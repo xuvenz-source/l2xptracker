@@ -22,11 +22,16 @@ jobs:
       - name: Replay recognition fixtures (experimental report)
         if: github.ref == 'refs/heads/experimental'
         run: python benchmark_recognition.py --output recognition-benchmark.json
+      - name: Measure globe rendering cache
+        if: github.ref == 'refs/heads/experimental'
+        run: python benchmark_hud.py --output hud-benchmark.json
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/experimental'
         with:
           name: recognition-benchmark
-          path: recognition-benchmark.json
+          path: |
+            recognition-benchmark.json
+            hud-benchmark.json
       - name: Compare installed Tahoma against verified native glyphs (research only)
         shell: pwsh
         run: |
@@ -227,7 +232,11 @@ jobs:
           cd release-files
           sha256sum -c "$NAME.sha256"
           unzip -tq "$NAME"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | if length <= 1 then .[0] // null else error("Ambiguous release") end')
+          if [[ "$existing" != null ]]; then
+            if jq -e --arg sha "$GITHUB_SHA" '.draft == false and .prerelease == true and .target_commitish == $sha' <<< "$existing" >/dev/null; then
+              echo 'Exact commit already published; immutable prerelease retained.'; exit 0
+            fi
             echo 'Existing prerelease is immutable; increment the experimental version.'; exit 1
           fi
           gh release create "$TAG" "$NAME" "$NAME.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "L2 Legacy Tracker $TAG" --notes "Opt-in Experimental build. May contain unstable features or inaccurate tracking. Stable is unaffected."

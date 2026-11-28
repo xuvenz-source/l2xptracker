@@ -12,7 +12,7 @@ from PIL import Image
 from version import BUILD_CHANNEL,VERSION
 from preferences import read_bool,write_preference
 from diagnostics import diagnostic
-from font_library import mask_string
+from font_library import mask_string,verified_profiles
 from gdi_tahoma import GdiTahoma
 
 ENABLED=BUILD_CHANNEL=='experimental'
@@ -42,7 +42,7 @@ def set_active(value):
     _active=value
 
 def report():
-    return dict(schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.')
+    return dict(schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
 
 def count(label):
     with _lock:
@@ -88,12 +88,38 @@ def extend_lookup(verified,generated):
         if len(labels)==1 and sig not in result:result[sig]=next(iter(labels))
     return result
 
+def coverage(profile,generated,reference):
+    """Shape evidence only; not a gameplay accuracy estimate."""
+    known={c:{mask_string(v) for v in variants} for c,variants in reference.items()}
+    out={}
+    for char in '0123456789':
+        sig=generated.get(char);variants=known.get(char,set())
+        conflicts=sorted(c for c,shapes in known.items() if c!=char and sig in shapes)
+        duplicates=sorted(c for c,shape in generated.items() if c!=char and shape==sig)
+        status=('missing_candidate' if sig is None else 'conflict' if conflicts or duplicates else
+                'unvalidated' if not variants else 'exact' if sig in variants else 'different')
+        out[char]=dict(status=status,verified_variants=len(variants),conflicts=conflicts,duplicates=duplicates)
+    return dict(profile=profile,digits=out,summary=dict(Counter(v['status'] for v in out.values())))
+
+@lru_cache(maxsize=1)
+def reference_inventory():
+    return verified_profiles()
+
+@lru_cache(maxsize=5)
+def known_shapes(profile):
+    return reference_inventory()[profile if profile in ('Fixed status','Level badge') else profile+' chat']
+
+def safe_candidates(profile):
+    generated=candidates(profile)
+    evidence=coverage(profile,generated,known_shapes(profile))
+    return {c:s for c,s in generated.items() if evidence['digits'][c]['status']!='conflict'}
+
 def vital_candidate(bar,fraction):
     if not active():return None
     from vital_digits import recognise_vital_pair,LOOKUP
-    generated=candidates('Fixed status')
-    if not generated:return None
     try:
+        generated=safe_candidates('Fixed status')
+        if not generated:return None
         tables={t:extend_lookup(lookup,generated) for t,lookup in LOOKUP.items()}
         result=recognise_vital_pair(bar,fraction,tables)
         count('vitals_candidate' if result is not None else 'vitals_abstain')
@@ -106,7 +132,7 @@ def chat_candidate(row,kind):
     if not active() or kind not in ('xp','adena'):return None
     from chat_native import recognise
     try:
-        result=recognise(row,kind,generated={size:candidates(size) for size in ('Large','Medium','Small')})
+        result=recognise(row,kind,generated={size:safe_candidates(size) for size in ('Large','Medium','Small')})
         count('chat_candidate' if result is not None else 'chat_abstain')
         return result
     except Exception:

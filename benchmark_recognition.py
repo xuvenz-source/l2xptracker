@@ -9,7 +9,7 @@ from pathlib import Path
 from collections import Counter
 import numpy as np
 from version import VERSION,BUILD_CHANNEL
-from experimental_tahoma import candidates,chat_candidate,vital_candidate
+from experimental_tahoma import candidates,chat_candidate,vital_candidate,coverage,known_shapes,PROFILES
 from vital_digits import recognise_vital_pair
 from chat_native import recognise
 
@@ -41,7 +41,8 @@ def run(iterations=10):
     sys.path.insert(0,str(Path(__file__).parent/'tests'))
     from test_vital_digits import sample,SAMPLES
     from test_chat_native import samples
-    fonts={p:len(candidates(p)) for p in ('Fixed status','Large','Medium','Small')}
+    fonts={p:len(candidates(p)) for p in PROFILES}
+    glyphs={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES}
     vital=[];chat=[]
     seen=set()
     for i in range(len(SAMPLES)):
@@ -56,7 +57,7 @@ def run(iterations=10):
         chat.append(((row,kind),expected if expected is not None else UNLABELLED))
         if expected is not None:
             chat.extend([((np.zeros_like(row),kind),None),((row[:,4:],kind),None)])
-    return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,
+    return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
                 chat=replay(chat,recognise,chat_candidate,iterations))
 

@@ -65,8 +65,9 @@ def centered(draw,text,n,y,size,maximum,stroke):
     box=draw.textbbox((0,0),text,font=font,stroke_width=stroke)
     draw.text(((n-(box[2]-box[0]))/2-box[0],y-(box[3]-box[1])/2-box[1]),text,font=font,fill=(250,247,242,255),stroke_width=stroke,stroke_fill=(11,10,14,255))
 
-@lru_cache(maxsize=24)
-def _render(kind,d,steps,value):
+@lru_cache(maxsize=8)
+def liquid_layer(kind,d,steps):
+    # Cached supersampled background, independent of numerical text.
     x,y,r,base,alpha,cavity,gloss=art_layers(d)
     rgb=base.astype(np.float32)
     if steps is None:
@@ -88,7 +89,11 @@ def _render(kind,d,steps,value):
         rgb[edge]=rgb[edge]*.82+np.array((30,25,23))
     rgb=rgb+(255-rgb)*gloss[...,None]
     rgba=np.dstack((np.clip(rgb,0,255).astype(np.uint8),alpha))
-    im=Image.fromarray(rgba,'RGBA')
+    return Image.fromarray(rgba,'RGBA')
+
+@lru_cache(maxsize=24)
+def _render(kind,d,steps,value):
+    im=liquid_layer(kind,d,steps).copy()
     draw=ImageDraw.Draw(im);n=d*SS
     lines=text_lines(value)
     if len(lines)==2:
@@ -123,7 +128,7 @@ def with_move_bar(image,kind):
     # Grip and label; no dependency on emoji or icon fonts.
     for y in (7,11,15):
         draw.line((5,y,10,y),fill=(183,161,119,255),width=1)
-    draw.text((14,12),kind.upper()+' MOVE',font=font_at(9 if w<105 else 11),fill=(237,218,180,255),anchor='lm')
+    draw.text((14,12),kind.upper() if w<105 else kind.upper()+' MOVE',font=font_at(9 if w<105 else 11),fill=(237,218,180,255),anchor='lm')
     x=w-13
     draw.arc((x-4,4,x+4,14),180,360,fill=(228,197,139,255),width=2)
     draw.rounded_rectangle((x-6,11,x+6,19),radius=2,fill=(228,197,139,255))
