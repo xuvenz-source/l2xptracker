@@ -84,6 +84,12 @@ class Archive:
             if not exists:
                 folder=self._default_folder(db)
                 if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
+    def inspect(self):
+        from archive_health import inspect_archive
+        return inspect_archive(self.path)
+    def backup(self,destination):
+        from archive_health import backup_archive
+        return backup_archive(self.path,destination)
     def records(self):
         with self.db() as db: rows=db.execute('SELECT id,name,kind,data FROM sessions').fetchall()
         return {i:dict(id=i,name=n,kind=k,data=json.loads(d)) for i,n,k,d in rows}
@@ -130,7 +136,10 @@ class Archive:
             destination=self._default_folder(db)
             if destination in removed:
                 parent=records[destination].get('folder','')
-                while parent in removed:parent=records[parent].get('folder','')
+                seen=set()
+                while parent in removed and parent not in seen:
+                    seen.add(parent);parent=records[parent].get('folder','')
+                if parent in seen:parent=''
                 db.execute("UPDATE history_preferences SET value=? WHERE key='destination'",(parent,))
             for i,folder in moves.items():
                 if records[i]['kind']=='folder':db.execute('UPDATE folders SET parent=? WHERE id=?',(folder,i))
@@ -147,29 +156,26 @@ class Archive:
             if not db.execute('UPDATE sessions SET name=? WHERE id=?',(name,id)).rowcount and not db.execute('UPDATE folders SET name=? WHERE id=?',(name,id)).rowcount:raise ValueError('Entry not found.')
     @staticmethod
     def sources(ids,records):
-        out=[]
+        out=[];seen=set()
         for id in ids:
             if id not in records:raise ValueError('Entry no longer exists.')
             r=records[id]
             if r['kind']=='folder':raise ValueError('Folders organise sessions; select sessions or merged reports to merge.')
+            if r['kind'] not in ('original','merged'):raise ValueError('Unknown session type.')
             for source in ([id] if r['kind']=='original' else r['data']['sources']):
-                if source not in out: out.append(source)
+                if source not in records or records[source]['kind']!='original':raise ValueError('Report references a missing or invalid original session. Check archive integrity.')
+                if source not in seen:seen.add(source);out.append(source)
         return out
     def merge(self,ids,name):
-        records=self.organised_records(); ids=list(dict.fromkeys(ids)); sources=self.sources(ids,records)
-        if len(sources)<2: raise ValueError('Select at least two distinct original sessions.')
-        # Keep the selected report hierarchy separately from the immutable,
-        # deduplicated original source list used for all calculations.
-        covered={s for i in ids if records[i]['kind']=='merged' for s in self.sources([i],records)}
-        children=[i for i in ids if records[i]['kind']=='merged' or i not in covered]
-        id=new_id()
+        ids=list(dict.fromkeys(ids));id=new_id();name=self._name(name)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            db.execute('INSERT INTO sessions VALUES (?,?,?,?)',(id,self._name(name),'merged',json.dumps(dict(sources=sources,children=children))))
-            # Place a merged report beside its selected inputs when they share
-            # a folder, without changing their actual folder assignments.
-            organised=self._organised(db)
-            locations={organised[i].get('folder','') for i in ids}
+            records=self._organised(db);sources=self.sources(ids,records)
+            if len(sources)<2:raise ValueError('Select at least two distinct original sessions.')
+            covered={s for i in ids if records[i]['kind']=='merged' for s in self.sources([i],records)}
+            children=[i for i in ids if records[i]['kind']=='merged' or i not in covered]
+            db.execute('INSERT INTO sessions VALUES (?,?,?,?)',(id,name,'merged',json.dumps(dict(sources=sources,children=children))))
+            locations={records[i].get('folder','') for i in ids}
             if len(locations)==1:
                 folder=next(iter(locations))
                 if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))

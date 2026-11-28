@@ -1000,6 +1000,10 @@ class App:
         if TAHOMA_EXPERIMENT:
             ttk.Button(advancedpage,text='Export Tahoma diagnostic report…',command=self.export_tahoma_report).pack(anchor='w',pady=(6,0))
             ttk.Label(advancedpage,text='Aggregate recognition counters and font profiles only. No screenshots, names, chat or session history.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+        ttk.Label(advancedpage,text='Session archive',style='Section.TLabel').pack(anchor='w',pady=(12,4))
+        ttk.Button(advancedpage,text='Check session archive integrity…',command=self.check_session_archive).pack(anchor='w')
+        ttk.Button(advancedpage,text='Export session archive backup…',command=self.export_session_archive).pack(anchor='w',pady=(5,0))
+        ttk.Label(advancedpage,text='Checks local history without repairing it. Backup includes saved sessions, folders, reviews and reports; it may contain player names and chat.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Open diagnostic folder',command=self.open_diagnostic_folder).pack(anchor='w',pady=(7,0))
         self.appearance.restyle(win)
     def build_hud_widgets(self,parent):
@@ -1212,6 +1216,24 @@ class App:
             data.export(path,metadata)
             messagebox.showinfo('OCR evidence','Saved '+path,parent=self.root)
         except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
+    def check_session_archive(self):
+        try:
+            result=self.archive.inspect()
+            counts='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['counts'].items()))
+            issues='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['issues'].items()))
+            if result['ok']:messagebox.showinfo('Archive integrity','No issues found by this check.\n\n'+counts,parent=self.root)
+            else:messagebox.showwarning('Archive integrity','Potential issues found. No records changed.\n\n'+issues,parent=self.root)
+        except Exception as e:messagebox.showerror('Archive integrity',str(e),parent=self.root)
+    def export_session_archive(self):
+        if self.running or self.pending or self.update_busy:
+            messagebox.showinfo('Archive backup','Stop tracking and finish pending OCR before exporting the saved archive.',parent=self.root);return
+        if not self.save_session():return
+        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.sqlite3',filetypes=[('SQLite archive','*.sqlite3')],initialfile='l2-session-backup.sqlite3')
+        if not path:return
+        try:
+            self.archive.backup(path)
+            messagebox.showinfo('Archive backup','Saved a checked copy of your session archive. Review before sharing; it contains saved game data.',parent=self.root)
+        except Exception as e:messagebox.showerror('Archive backup',str(e),parent=self.root)
     def open_diagnostic_folder(self):
         try:
             folder=settings.settings_path().parent;folder.mkdir(parents=True,exist_ok=True);os.startfile(folder)

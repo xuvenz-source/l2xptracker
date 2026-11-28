@@ -1,0 +1,61 @@
+import json,sqlite3,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+from history import Archive
+from archive_health import cycle_nodes,group_cycles
+from test_v016 import data
+
+class ArchiveHealthTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name);self.arc=Archive(self.root/'sessions.sqlite3')
+        for key in ('a','b'):self.arc.save(key,key,data(100,20,30))
+    def test_clean_archive_and_read_only(self):
+        folder=self.arc.create_folder('Farm');self.arc.move_entries(['a','b'],folder)
+        group=self.arc.merge(['a','b'],'Report')
+        before=self.arc.path.read_bytes()
+        report=self.arc.inspect()
+        self.assertTrue(report['ok'],report);self.assertEqual(report['counts']['original'],2)
+        self.assertEqual(report['counts']['merged'],1)
+        self.assertEqual(self.arc.path.read_bytes(),before)
+        self.assertEqual(self.arc.summary(group)['seconds'],200)
+    def test_corrupt_metadata_reported_not_repaired(self):
+        with self.arc.db() as db:
+            db.execute('INSERT INTO sessions VALUES (?,?,?,?)',('bad','Bad','original','not json'))
+            db.execute('INSERT INTO sessions VALUES (?,?,?,?)',('g','Group','merged',json.dumps(dict(sources=['a','a','missing'],children=['g']))))
+            db.execute('INSERT INTO folders VALUES (?,?,?)',('f','Folder','f'))
+        r=self.arc.inspect()
+        self.assertFalse(r['ok'])
+        for key in ('invalid_session_json','duplicate_group_sources','missing_or_invalid_source','folder_cycle_nodes','group_cycle_back_targets'):
+            self.assertGreater(r['issues'][key],0)
+        with self.assertRaisesRegex(ValueError,'missing or invalid'):self.arc.summary('g')
+    def test_backup_is_consistent_and_never_overwrites(self):
+        group=self.arc.merge(['a','b'],'Report')
+        out=self.root/'backup.sqlite3';self.arc.backup(out)
+        other=Archive(out);self.assertEqual(other.records(),self.arc.records())
+        self.assertEqual(other.summary(group)['seconds'],200)
+        self.arc.rename('a','Changed')
+        self.assertEqual(other.records()['a']['name'],'a')
+        with self.assertRaises(FileExistsError):self.arc.backup(out)
+        with self.assertRaises(ValueError):self.arc.backup(self.arc.path)
+    def test_backup_includes_committed_wal(self):
+        db=sqlite3.connect(self.arc.path)
+        try:
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute("UPDATE sessions SET name='WAL committed' WHERE id='a'");db.commit()
+            out=self.root/'wal-copy.sqlite3';self.arc.backup(out)
+            self.assertEqual(Archive(out).records()['a']['name'],'WAL committed')
+        finally:db.close()
+    def test_merge_reads_inside_transaction(self):
+        original=self.arc._organised
+        def checked(db):
+            self.assertTrue(db.in_transaction)
+            return original(db)
+        with patch.object(self.arc,'_organised',side_effect=checked),patch.object(self.arc,'organised_records',side_effect=AssertionError('outside transaction')):
+            group=self.arc.merge(['a','b'],'Group')
+        self.assertEqual(self.arc.summary(group)['seconds'],200)
+    def test_cycle_checks_are_iterative(self):
+        chain={str(i):str(i+1) for i in range(2000)};chain['2000']='1999'
+        self.assertEqual(cycle_nodes(chain),{'1999','2000'})
+        self.assertEqual(group_cycles({'a':['b','c'],'b':['c'],'c':[]}),set())
+        self.assertTrue(group_cycles({'a':['b'],'b':['a']}))

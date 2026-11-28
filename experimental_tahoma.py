@@ -119,7 +119,7 @@ def vital_candidate(bar,fraction):
     from vital_digits import recognise_vital_pair,LOOKUP
     try:
         generated=safe_candidates('Fixed status')
-        if not generated:return None
+        # Empty or rejected candidate sets must not suppress existing native matches.
         tables={t:extend_lookup(lookup,generated) for t,lookup in LOOKUP.items()}
         result=recognise_vital_pair(bar,fraction,tables)
         count('vitals_candidate' if result is not None else 'vitals_abstain')

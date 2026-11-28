@@ -42,3 +42,6 @@ This tool estimates performance from visible messages; OCR, non-kill XP, shared 
 
 
 Update channels: Stable is the default. Settings → Updates → Experimental opts into prerelease builds. Return to Dashboard to confirm a channel switch. Switch back to Stable the same way. Channel changes download a verified full package and keep an installation backup; session history and settings remain separate. Experimental releases may contain bugs or inaccurate tracking. No automatic telemetry.
+
+
+Experimental v0.61.6: Settings → Advanced → Session archive offers an integrity check (read-only, no automatic repairs) and an export of the saved SQLite archive to a new file. Stop tracking before exporting. It includes saved game data and may contain names or chat; do not share blindly. Backups do not include application settings or calibration. Existing archives remain in the same format.
