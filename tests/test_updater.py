@@ -1,5 +1,6 @@
 import hashlib,json,tempfile,unittest,zipfile
 from pathlib import Path
+from unittest.mock import patch
 from updater import release_info,expected_hash,extract_portable,install_manifest,validate_install,switch_install,safe_url,version_key,REPO
 from version import VERSION,APP_NAME,EXE_NAME,HELPER_NAME,MARKER,zip_name
 
@@ -54,18 +55,20 @@ class UpdateTests(unittest.TestCase):
                 out.writestr(APP_NAME+'/File.txt','one')
                 out.writestr(APP_NAME+'/file.txt','two')
             with self.assertRaises(ValueError):extract_portable(z,p/'stage')
+    @patch('updater.BUILD_CHANNEL','stable')
     def test_switch_and_backup(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d).resolve();root=p/'current';stage=p/'.l2tracker-update-test'
             install(root,VERSION);install(stage/APP_NAME,NEXT_VERSION)
-            backup=switch_install(root,stage,NEXT_VERSION,launch=lambda r:None)
+            backup=switch_install(root,stage,NEXT_VERSION,launch=lambda r:None,channel='stable')
             validate_install(root,NEXT_VERSION);validate_install(backup,VERSION)
+    @patch('updater.BUILD_CHANNEL','stable')
     def test_rollback(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d).resolve();root=p/'current';stage=p/'.l2tracker-update-test'
             install(root,VERSION);install(stage/APP_NAME,NEXT_VERSION)
             def fail(r):raise RuntimeError('startup failure')
-            with self.assertRaisesRegex(RuntimeError,'restored'):switch_install(root,stage,NEXT_VERSION,launch=fail)
+            with self.assertRaisesRegex(RuntimeError,'restored'):switch_install(root,stage,NEXT_VERSION,launch=fail,channel='stable')
             validate_install(root,VERSION)
     def test_unrelated_files_rejected(self):
         with tempfile.TemporaryDirectory() as d:

@@ -34,10 +34,11 @@ class UpdateUI:
         if not self.frozen:
             if manual:messagebox.showinfo('Updates','Automatic installation is available in the portable Windows build.',parent=self.app.root)
             return
+        requested_channel=load_update_channel()
         self.checking=True;self.button.configure(text='Checking…',state='disabled')
         def work():
-            try:self.queue.put(('checked',check_release(),manual))
-            except Exception as e:self.queue.put(('error',str(e),manual))
+            try:self.queue.put(('checked',(requested_channel,check_release(requested_channel)),manual))
+            except Exception as e:self.queue.put(('error',(requested_channel,str(e)),manual))
         threading.Thread(target=work,daemon=True).start()
 
     def idle(self):
@@ -118,6 +119,9 @@ class UpdateUI:
                 if kind in ('checked','error'):
                     self.checking=False
                     self.button.configure(text='Check for updates',state='normal',command=lambda:self.check(True))
+                    requested_channel,payload=payload
+                    if requested_channel!=load_update_channel():
+                        self.available=None;self.check(True);continue
                     if kind=='error':
                         if manual:messagebox.showwarning('Update check',payload,parent=self.app.root)
                         self.show_available()

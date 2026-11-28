@@ -42,7 +42,7 @@ def small(url,limit):
     if len(data)>limit:raise ValueError('Update metadata too large')
     return data
 
-def release_info(data,current=VERSION,channel='stable',installed_channel=BUILD_CHANNEL):
+def release_info(data,current=VERSION,channel='stable',installed_channel='stable'):
     if channel not in UPDATE_CHANNELS or installed_channel not in UPDATE_CHANNELS:raise ValueError('Invalid update channel')
     if data.get('draft') or bool(data.get('prerelease'))!=(channel=='experimental'):return None
     tag=data.get('tag_name','')
@@ -76,10 +76,11 @@ def release_info(data,current=VERSION,channel='stable',installed_channel=BUILD_C
     except ValueError:pass
     return info
 
-def check_release():
-    channel=load_update_channel()
+def check_release(channel=None):
+    channel=load_update_channel() if channel is None else channel
+    if channel not in UPDATE_CHANNELS:raise ValueError('Invalid update channel')
     try:
-        if channel=='stable':return release_info(json.loads(small(API,2*1024**2)),channel=channel)
+        if channel=='stable':return release_info(json.loads(small(API,2*1024**2)),channel=channel,installed_channel=BUILD_CHANNEL)
         # Dedicated prerelease feed; do not accidentally offer stable or
         # arbitrary prereleases. Pick by numeric version, not publication time.
         releases=json.loads(small(f'https://api.github.com/repos/{REPO}/releases?per_page=100',8*1024**2))
@@ -89,7 +90,7 @@ def check_release():
             if data.get('draft') or not data.get('prerelease') or not re.fullmatch(r'v\d{1,5}\.\d{1,5}(?:\.\d{1,5})?-experimental',tag):continue
             candidates.append((version_key(tag.removesuffix('-experimental')),data))
         if not candidates:return None
-        return release_info(max(candidates,key=lambda item:item[0])[1],channel=channel)
+        return release_info(max(candidates,key=lambda item:item[0])[1],channel=channel,installed_channel=BUILD_CHANNEL)
     except HTTPError as e:
         if e.code==404:return None
         raise
@@ -104,7 +105,9 @@ def validate_transition(version,channel):
     if channel not in UPDATE_CHANNELS:raise ValueError('Invalid update channel')
     if channel!=BUILD_CHANNEL:
         if load_update_channel()!=channel:raise ValueError('Update channel selection changed')
-        if channel=='stable' and version_key(version)>=version_key(CHANNEL_MIN_STABLE):return
+        if channel=='stable':
+            if version_key(version)<version_key(CHANNEL_MIN_STABLE):raise ValueError('Stable build does not support switching channels')
+            return
     if version_key(version)<=version_key(VERSION):raise ValueError('Update is not newer')
 
 def expected_hash(data,name):

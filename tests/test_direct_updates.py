@@ -52,7 +52,7 @@ class DirectUpdateTests(unittest.TestCase):
             def fetch(url,dest,digest):
                 self.assertEqual(url,info['delta']['url']);shutil.copyfile(patchfile,dest)
             checksum=(hashlib.sha256(patchfile.read_bytes()).hexdigest()+'  '+patchfile.name).encode()
-            with patch('updater.VERSION',base),patch('updater.small',return_value=checksum),patch('updater.download',side_effect=fetch) as download,patch('updater.smoke_test') as smoke:
+            with patch('updater.VERSION',base),patch('updater.BUILD_CHANNEL','stable'),patch('updater.load_update_channel',return_value='stable'),patch('updater.small',return_value=checksum),patch('updater.download',side_effect=fetch) as download,patch('updater.smoke_test') as smoke:
                 stage=stage_update(info,old)
             self.assertEqual(download.call_count,1);smoke.assert_called_once()
             self.assertEqual(inventory(stage/APP_NAME),inventory(new))

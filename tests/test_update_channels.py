@@ -4,7 +4,7 @@ from unittest.mock import patch
 from preferences import load_update_channel,save_update_channel,save_auto_update,load_auto_update
 from updater import release_info,check_release,switch_install,REPO
 from test_updater import release,install
-from test_auto_update import AutoUpdateTests
+import test_auto_update
 from version import VERSION
 
 def experimental(version):
@@ -33,11 +33,11 @@ class UpdateChannelTests(unittest.TestCase):
         self.assertTrue(info['switching']);self.assertNotIn('delta',info)
         self.assertIsNone(release_info(release('0.59.2'),current='0.61.2',installed_channel='experimental'))
     def test_confirm_switch_not_automatic(self):
-        u=AutoUpdateTests().ui();u.available={'version':'0.61.2','channel':'experimental','switching':True}
+        u=test_auto_update.AutoUpdateTests().ui();u.available={'version':'0.61.2','channel':'experimental','switching':True}
         u.maybe_auto_install();u.begin_install.assert_not_called()
     def test_experimental_feed_numeric_and_draft_filter(self):
         data=[experimental('0.62'),experimental('0.100'),dict(experimental('0.101'),draft=True),release('0.200')]
-        with patch('updater.load_update_channel',return_value='experimental'),patch('updater.small',return_value=json.dumps(data).encode()):
+        with patch('updater.BUILD_CHANNEL','stable'),patch('updater.load_update_channel',return_value='experimental'),patch('updater.small',return_value=json.dumps(data).encode()):
             self.assertEqual(check_release()['version'],'0.100')
     def test_downgrade_requires_channel_and_identity(self):
         with tempfile.TemporaryDirectory() as d:
