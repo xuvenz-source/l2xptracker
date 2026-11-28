@@ -20,13 +20,13 @@ from consumable_costs import key as cost_key, price as validate_price, load_pric
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
 from runtime_ocr import configure_ocr
-from version import VERSION
+from version import VERSION,BUILD_CHANNEL
 from diagnostics import setup_diagnostics, diagnostic
 from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
 from party_setup_ui import PartySetup
 from update_ui import UpdateUI
-from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates
+from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
 from chat_native import recognise as recognise_native_chat, recognise_small_shot
 from ocr_evidence import OcrEvidence, png as evidence_png
@@ -688,7 +688,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
 
 class App:
     def __init__(self,root):
-        self.root=root; root.title(f'L2 Legacy Farming Tracker — v{VERSION} Portable'); root.geometry('1320x840'); root.minsize(1040,660)
+        self.root=root; root.title(f'L2 Legacy Farming Tracker — v{VERSION} {BUILD_CHANNEL.title()} Portable'); root.geometry('1320x840'); root.minsize(1040,660)
         self.appearance=Appearance(root)
         self.pause_on_blur=load_focus_pause();self.auto_update=load_auto_update();self.settings_win=None
         self.hud_opacity=load_hud_opacity();self.hud_opacity_save_job=None
@@ -727,7 +727,7 @@ class App:
         except Exception as e: messagebox.showerror("Session storage",f"Could not open session history: {e}")
         header=ttk.Frame(root,padding=(20,15,20,6));header.pack(fill='x')
         ttk.Label(header,text='SESSION INTELLIGENCE',style='Eyebrow.TLabel').pack(side='left')
-        ttk.Label(header,text=f'PRESTIGE  /  v{VERSION}',style='Muted.TLabel').pack(side='right')
+        ttk.Label(header,text=f'PRESTIGE  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}',style='Muted.TLabel').pack(side='right')
         self.dark_mode=tk.BooleanVar(value=self.appearance.mode=='dark')
         self.party_status=tk.StringVar(value=self.party_label('Next session',self.next_party_members))
         actions=ttk.Frame(root,padding=(20,3,20,8));actions.pack(fill='x')
@@ -967,6 +967,11 @@ class App:
         self.auto_update_var=tk.BooleanVar(master=win,value=self.auto_update)
         ttk.Checkbutton(updatepage,text='Automatically install updates',variable=self.auto_update_var,command=self.change_update_policy).pack(anchor='w',pady=(6,3))
         ttk.Label(updatepage,text='On by default. Checks GitHub on launch and every 30 minutes; installs published releases and restarts only when idle. Turn off to approve updates manually.',style='Muted.TLabel',wraplength=500).pack(anchor='w')
+        channel_row=ttk.Frame(updatepage);channel_row.pack(fill='x',pady=(10,2))
+        ttk.Label(channel_row,text='Update channel:').pack(side='left',padx=(0,8))
+        self.update_channel_var=tk.StringVar(value=load_update_channel().title())
+        channel_picker=ttk.Combobox(channel_row,textvariable=self.update_channel_var,values=('Stable','Experimental'),state='readonly',width=18);channel_picker.pack(side='left');channel_picker.bind('<<ComboboxSelected>>',self.change_update_channel)
+        ttk.Label(updatepage,text=f'Installed: {BUILD_CHANNEL.title()} v{VERSION}. Experimental builds may contain bugs or inaccurate tracking. Switching channels requires confirmation; future updates follow your selected channel. Return to Dashboard to install.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
         backup_row=ttk.Frame(updatepage);backup_row.pack(fill='x',pady=(8,2))
         ttk.Label(backup_row,text='Keep installation backups:').pack(side='left',padx=(0,8))
         self.backup_retention_var=tk.StringVar(value={1:'1 previous version',2:'2 previous versions',0:'Keep all'}[load_backup_retention()])
@@ -1185,6 +1190,18 @@ class App:
     def change_backup_retention(self,*_):
         try:save_backup_retention({'1 previous version':1,'2 previous versions':2,'Keep all':0}[self.backup_retention_var.get()])
         except OSError as e:messagebox.showwarning('Backups',f'Could not save retention setting: {e}',parent=self.root)
+    def change_update_channel(self,*_):
+        previous=load_update_channel();selected=self.update_channel_var.get().lower()
+        if selected==previous:return
+        if self.update_busy or selected not in ('stable','experimental'):
+            self.update_channel_var.set(previous.title());return
+        if selected=='experimental' and not messagebox.askyesno('Experimental updates','Opt into experimental builds? Recognition may be inaccurate or features unstable. You can return to Stable at any time. No data is uploaded automatically.',parent=self.root):
+            self.update_channel_var.set(previous.title());return
+        try:save_update_channel(selected)
+        except OSError as e:
+            self.update_channel_var.set(previous.title());messagebox.showwarning('Updates',str(e),parent=self.root);return
+        self.status.set('Update channel: '+selected.title()+'. Return to Dashboard to install available builds.')
+        self.updates.channel_changed()
     def change_update_policy(self):
         value=bool(self.auto_update_var.get())
         self.auto_update=value
@@ -2294,7 +2311,7 @@ def portable_self_test(report):
         with sqlite3.connect(':memory:') as db: db.execute('SELECT 1').fetchone()
         with mss.mss() as capture:
             if not capture.monitors: raise RuntimeError('Screen capture unavailable')
-        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result}, indent=2), encoding='utf-8')
+        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
         return 0
     except Exception as exc:
         output.write_text(json.dumps({'ok': False, 'error': repr(exc)}, indent=2), encoding='utf-8')

@@ -86,3 +86,14 @@ def load_numeric_templates(path=None):
 def save_numeric_templates(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
     write_preference('numeric_templates_opt_in',value,path)
+
+
+UPDATE_CHANNELS=('stable','experimental')
+
+def load_update_channel(path=None):
+    value=read_preferences(path).get('update_channel','stable')
+    return value if value in UPDATE_CHANNELS else 'stable'
+
+def save_update_channel(value,path=None):
+    if value not in UPDATE_CHANNELS:raise ValueError('Invalid update channel')
+    write_preference('update_channel',value,path)

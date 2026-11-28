@@ -11,7 +11,7 @@ The application is unsigned. Verify its origin and obtain server staff approval.
 It reads visible pixels using local OCR; no injection, game memory reading,
 network interception, client changes or automated inputs.
 
-WORKSPACE (v0.60.1 — Prestige)
+WORKSPACE (v0.61 — Prestige)
 Overview: live farming metrics and level progress.
 Progression: XP/SP and next-level estimates.
 Loot & Adena: item prices, expenses and desired drops.
@@ -53,3 +53,6 @@ Automated build checks do not verify live gameplay or clean-PC compatibility.
 Current user guide and downloads:
 https://github.com/xuvenz-source/l2xptracker
 See THIRD PARTY.txt and bundled notices for dependency information.
+
+
+Update channels: Stable is the default. Settings → Updates → Experimental opts into prerelease builds. Return to Dashboard to confirm a channel switch. Switch back to Stable the same way. Channel changes download a verified full package and keep an installation backup; session history and settings remain separate. Experimental releases may contain bugs or inaccurate tracking. No automatic telemetry.

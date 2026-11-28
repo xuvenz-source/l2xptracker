@@ -1,6 +1,6 @@
 # User guide
 
-This describes the v0.60.1 Prestige source interface; earlier installed releases may use tabs or slightly different labels. Check the version on the main window and the published release before troubleshooting.
+This describes the v0.61 Prestige source interface; earlier installed releases may use tabs or slightly different labels. Check the version on the main window and the published release before troubleshooting.
 
 ## First session
 
@@ -39,3 +39,6 @@ The portable updater checks on startup and every 30 minutes, installs published 
 Preferences and history are stored separately from the installation. Settings → Advanced includes diagnostic-folder access and optional OCR evidence collection. Nothing is uploaded automatically. Review exported evidence for private names before sharing.
 
 This tool estimates performance from visible messages; OCR, non-kill XP, shared damage, reward changes and missed messages affect accuracy. Test against in-game totals with staff permission before relying on results.
+
+
+Update channels: Stable is the default. Settings → Updates → Experimental opts into prerelease builds. Return to Dashboard to confirm a channel switch. Switch back to Stable the same way. Channel changes download a verified full package and keep an installation backup; session history and settings remain separate. Experimental releases may contain bugs or inaccurate tracking. No automatic telemetry.

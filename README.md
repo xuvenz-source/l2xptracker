@@ -21,7 +21,7 @@ Python and Tesseract are bundled in the portable release. The application is uns
 - Observed loot, item valuations, consumable expenses, party rosters and saved presets.
 - Local session history, folders, drag-and-drop merging, CSV exports and OCR corrections.
 - Dark/light appearance, automatic verified updates and incremental downloads for compatible installations.
-- Prestige workspace in v0.60.1 source: Overview, Progression, Loot & Adena, Monster Library, Party, History, Reviews, Activity Log and Settings.
+- Prestige workspace in v0.61 source: Overview, Progression, Loot & Adena, Monster Library, Party, History, Reviews, Activity Log and Settings.
 
 The latest downloadable version is shown on Releases; source changes are not necessarily published yet.
 
@@ -53,3 +53,6 @@ The application modules remain at the repository root. Regression tests are in `
 Session data and preferences are stored locally under `%LOCALAPPDATA%\L2LegacyTracker`. Do not upload personal databases, screenshots or logs without removing sensitive information. OCR can miss or misread messages; estimated kills use personal XP/SP events as a proxy and default monster assignments are assumptions. Party estimates and drop forecasts are not guaranteed rewards.
 
 The tracker is experimental. Automated tests and packaging checks do not establish live gameplay reliability, clean-PC compatibility or server permission. Not affiliated with NCSoft or L2 Reborn. A project license has not been selected; public visibility alone does not grant an open-source license.
+
+
+Update channels: Stable is the default. Settings → Updates → Experimental opts into prerelease builds. Return to Dashboard to confirm a channel switch. Switch back to Stable the same way. Channel changes download a verified full package and keep an installation backup; session history and settings remain separate. Experimental releases may contain bugs or inaccurate tracking. No automatic telemetry.

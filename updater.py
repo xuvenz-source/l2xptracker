@@ -4,8 +4,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
-from version import VERSION, APP_NAME, EXE_NAME, HELPER_NAME, MARKER, zip_name
-from preferences import mark_failed_update, load_backup_retention
+from version import VERSION, BUILD_CHANNEL, CHANNEL_MIN_STABLE, APP_NAME, EXE_NAME, HELPER_NAME, MARKER, zip_name
+from preferences import mark_failed_update, load_backup_retention, load_update_channel, UPDATE_CHANNELS
 
 REPO='xuvenz-source/l2xptracker'
 API=f'https://api.github.com/repos/{REPO}/releases/latest'
@@ -42,23 +42,30 @@ def small(url,limit):
     if len(data)>limit:raise ValueError('Update metadata too large')
     return data
 
-def release_info(data,current=VERSION):
-    if data.get('draft') or data.get('prerelease'):return None
+def release_info(data,current=VERSION,channel='stable',installed_channel=BUILD_CHANNEL):
+    if channel not in UPDATE_CHANNELS or installed_channel not in UPDATE_CHANNELS:raise ValueError('Invalid update channel')
+    if data.get('draft') or bool(data.get('prerelease'))!=(channel=='experimental'):return None
     tag=data.get('tag_name','')
-    if not re.fullmatch(r'v\d{1,5}\.\d{1,5}(?:\.\d{1,5})?',tag):raise ValueError('Unexpected release tag')
-    if version_key(tag)<=version_key(current):return None
-    version=tag[1:];name=zip_name(version)
+    suffix='-experimental' if channel=='experimental' else ''
+    if not re.fullmatch(r'v\d{1,5}\.\d{1,5}(?:\.\d{1,5})?'+suffix,tag):raise ValueError('Unexpected release tag')
+    version=tag[1:len(tag)-len(suffix)] if suffix else tag[1:]
+    switching=channel!=installed_channel
+    if not switching and version_key(version)<=version_key(current):return None
+    if switching and channel=='stable' and version_key(version)<version_key(CHANNEL_MIN_STABLE):return None
+    if switching and channel=='experimental' and version_key(version)<=version_key(current):return None
+    name=zip_name(version)
     def asset(filename):
         matches=[a for a in data.get('assets',[]) if a.get('name')==filename]
         url=f'https://github.com/{REPO}/releases/download/{tag}/{filename}'
         if len(matches)!=1 or matches[0].get('browser_download_url')!=url:
             raise ValueError('Release missing expected portable ZIP or checksum')
         return url
-    info=dict(version=version,name=name,url=asset(name),checksum=asset(name+'.sha256'),notes=str(data.get('body') or '')[:1200])
+    info=dict(version=version,name=name,url=asset(name),checksum=asset(name+'.sha256'),notes=str(data.get('body') or '')[:1200],channel=channel,switching=switching)
     sizes={a.get('name'):a.get('size') for a in data.get('assets',[])}
     if type(sizes.get(name)) is int and 0<sizes[name]<=MAX_ZIP:info['size']=sizes[name]
     # Exact installed-version to latest-version delta; no intermediate patches.
     # Unsupported bases still use the verified full package.
+    if switching or channel=='experimental':return info
     from delta import delta_name
     patch=delta_name(current,version)
     try:
@@ -70,10 +77,35 @@ def release_info(data,current=VERSION):
     return info
 
 def check_release():
-    try:return release_info(json.loads(small(API,2*1024**2)))
+    channel=load_update_channel()
+    try:
+        if channel=='stable':return release_info(json.loads(small(API,2*1024**2)),channel=channel)
+        # Dedicated prerelease feed; do not accidentally offer stable or
+        # arbitrary prereleases. Pick by numeric version, not publication time.
+        releases=json.loads(small(f'https://api.github.com/repos/{REPO}/releases?per_page=100',8*1024**2))
+        candidates=[]
+        for data in releases:
+            tag=data.get('tag_name','')
+            if data.get('draft') or not data.get('prerelease') or not re.fullmatch(r'v\d{1,5}\.\d{1,5}(?:\.\d{1,5})?-experimental',tag):continue
+            candidates.append((version_key(tag.removesuffix('-experimental')),data))
+        if not candidates:return None
+        return release_info(max(candidates,key=lambda item:item[0])[1],channel=channel)
     except HTTPError as e:
         if e.code==404:return None
         raise
+
+def validate_channel_target(root,version,channel):
+    # New channel-aware builds record their identity in the frozen self-test.
+    data=json.loads((root/'Build self-test.json').read_text(encoding='utf-8'))
+    if not data.get('ok') or data.get('app_version')!=version or data.get('channel')!=channel:
+        raise ValueError('Update package channel or version does not match')
+
+def validate_transition(version,channel):
+    if channel not in UPDATE_CHANNELS:raise ValueError('Invalid update channel')
+    if channel!=BUILD_CHANNEL:
+        if load_update_channel()!=channel:raise ValueError('Update channel selection changed')
+        if channel=='stable' and version_key(version)>=version_key(CHANNEL_MIN_STABLE):return
+    if version_key(version)<=version_key(VERSION):raise ValueError('Update is not newer')
 
 def expected_hash(data,name):
     m=re.fullmatch(r'([0-9a-fA-F]{64})[ \t]+\*?'+re.escape(name),data.decode('ascii').strip())
@@ -163,10 +195,12 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
         else:download(asset['url'],archive,digest,progress=byte_progress,expected_size=asset.get('size'))
     progress('Checking installation and preparing update…')
     validate_install(root,VERSION)
-    if version_key(info['version'])<=version_key(VERSION):raise ValueError('Update is not newer')
+    channel=info.get('channel',BUILD_CHANNEL)
+    validate_transition(info['version'],channel)
+    if 'channel' in info and load_update_channel()!=channel:raise ValueError('Update channel selection changed')
     staging=Path(tempfile.mkdtemp(prefix='.l2tracker-update-',dir=root.parent)).resolve()
     try:
-        patch=info.get('delta')
+        patch=info.get('delta') if channel==BUILD_CHANNEL=='stable' else None
         if patch:
             try:
                 from delta import reconstruct
@@ -186,15 +220,17 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
         archive=staging/info['name'];fetch(info,archive,digest)
         progress('Extracting and verifying update files…')
         new=extract_portable(archive,staging)
-        validate_install(new,info['version']);progress('Testing the updated application…');smoke_test(new,staging/'smoke.json')
+        validate_install(new,info['version'])
+        if channel!=BUILD_CHANNEL or channel=='experimental':validate_channel_target(new,info['version'],channel)
+        progress('Testing the updated application…');smoke_test(new,staging/'smoke.json')
         archive.unlink();return staging
     except Exception:
         shutil.rmtree(staging,ignore_errors=True);raise
 
-def launch_helper(root,staging,version):
+def launch_helper(root,staging,version,channel=BUILD_CHANNEL):
     work=Path(tempfile.mkdtemp(prefix='L2TrackerUpdater-')).resolve()
     helper=work/HELPER_NAME;shutil.copy2(root/HELPER_NAME,helper)
-    return subprocess.Popen([str(helper),'--apply',str(os.getpid()),str(root),str(staging),version],
+    return subprocess.Popen([str(helper),'--apply',str(os.getpid()),str(root),str(staging),version,channel],
                             cwd=work,env=clean_env(),close_fds=True)
 
 def wait_for_exit(pid,timeout=60):
@@ -218,12 +254,13 @@ def launch_app(root):
     except subprocess.TimeoutExpired:return
     raise RuntimeError(f'Updated application exited during startup ({code})')
 
-def switch_install(root,staging,new_version,launch=launch_app):
+def switch_install(root,staging,new_version,launch=launch_app,channel=BUILD_CHANNEL):
     if staging.parent!=root.parent or not staging.name.startswith('.l2tracker-update-'):
         raise ValueError('Invalid staging location')
     new=staging/APP_NAME
     validate_install(root,VERSION);validate_install(new,new_version)
-    if version_key(new_version)<=version_key(VERSION):raise ValueError('Cannot downgrade')
+    validate_transition(new_version,channel)
+    if channel!=BUILD_CHANNEL or channel=='experimental':validate_channel_target(new,new_version,channel)
     backup=root.with_name(root.name+'.backup-'+VERSION+'-'+uuid.uuid4().hex[:8])
     os.replace(root,backup);moved=False
     try:
@@ -292,8 +329,9 @@ def prune_backups(root,keep=None,active_version=VERSION,protect=None):
 def helper_main():
     if len(sys.argv)==3 and sys.argv[1]=='--self-test':
         Path(sys.argv[2]).write_text('ok',encoding='utf-8');return 0
-    if len(sys.argv)!=6 or sys.argv[1]!='--apply' or os.name!='nt':return 1
-    _,_,pid,old,staged,version=sys.argv
+    if len(sys.argv) not in (6,7) or sys.argv[1]!='--apply' or os.name!='nt':return 1
+    _,_,pid,old,staged,version,*extra=sys.argv
+    channel=extra[0] if extra else BUILD_CHANNEL
     # A separate visible window survives the old application's exit.
     import tkinter as tk
     from updater_view import UpdateView
@@ -309,7 +347,7 @@ def helper_main():
         try:
             wait_for_exit(int(pid))
             q.put(('stage','Installing verified files and retaining a backup…'))
-            backup=switch_install(Path(old),Path(staged),version)
+            backup=switch_install(Path(old),Path(staged),version,channel=channel)
             shutil.rmtree(staged,ignore_errors=True)
             q.put(('stage','Removing older installation backups…'))
             # Never enter the rollback/error branch because of optional cleanup.

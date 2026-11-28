@@ -1,7 +1,7 @@
 name: Windows tests and portable build
 on:
   push:
-    branches: [main]
+    branches: [main, experimental]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -27,7 +27,7 @@ jobs:
           } else { Write-Host 'Tahoma unavailable; calibration skipped.' }
         continue-on-error: true
   build:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: windows-2022
     steps:
@@ -92,6 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(python3 -c 'from version import VERSION; print(VERSION)')
+          test "$(python3 -c 'from version import BUILD_CHANNEL; print(BUILD_CHANNEL)')" = stable
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           TAG="v$VERSION"
           # v0.31.2 is already assigned to its separately queued approved
@@ -181,3 +182,50 @@ jobs:
           fi
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=false -f make_latest=true --jq '{tag_name,draft,html_url}'
           gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq '.draft' | grep -qx false
+
+  publish_experimental:
+    if: github.ref == 'refs/heads/experimental' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: l2-tracker-experimental-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: L2-Legacy-Tracker-Windows-x64
+          path: release-files
+      - name: Publish verified opt-in prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'from version import VERSION; print(VERSION)')
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          test "$(python3 -c 'from version import BUILD_CHANNEL; print(BUILD_CHANNEL)')" = experimental
+          MIN=$(python3 -c 'from version import CHANNEL_MIN_STABLE; print(CHANNEL_MIN_STABLE)')
+          STABLE=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$STABLE" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          [[ "$(printf '%s\n' "v$MIN" "$STABLE" | sort -V | tail -1)" == "$STABLE" ]] || { echo "Channel-aware Stable must be published first"; exit 1; }
+          TAG="v$VERSION-experimental"
+          NAME="L2_Legacy_Tracker_v${VERSION}_Windows_x64_Portable.zip"
+          cd release-files
+          sha256sum -c "$NAME.sha256"
+          unzip -tq "$NAME"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Existing prerelease is immutable; increment the experimental version.'; exit 1
+          fi
+          gh release create "$TAG" "$NAME" "$NAME.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "L2 Legacy Tracker $TAG" --notes "Opt-in Experimental build. May contain unstable features or inaccurate tracking. Stable is unaffected."
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -er --arg tag "$TAG" --arg sha "$GITHUB_SHA" '[.[][] | select(.tag_name == $tag and .target_commitish == $sha and .draft == true and .prerelease == true)] | if length == 1 then .[0].id else error("Missing tested draft") end')
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" > draft.json
+          for file in "$NAME" "$NAME.sha256"; do
+            aid=$(jq -er --arg n "$file" '[.assets[] | select(.name == $n and .state == "uploaded")] | if length == 1 then .[0].id else error("Missing asset") end' draft.json)
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$aid" > "verify-$file"
+            cmp "$file" "verify-$file"
+          done
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --jq '{tag_name,draft,prerelease,html_url}'

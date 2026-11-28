@@ -4,7 +4,8 @@ from pathlib import Path
 from tkinter import ttk, messagebox
 import tkinter as tk
 from updater import check_release, stage_update, launch_helper
-from preferences import failed_update
+from preferences import failed_update,load_update_channel
+from version import BUILD_CHANNEL
 from updater_view import UpdateView
 
 CHECK_INTERVAL_MS=30*60*1000
@@ -18,6 +19,11 @@ class UpdateUI:
         self.button.pack(side='right',padx=6)
         app.root.after(200,self.poll)
         if self.frozen:app.root.after(CHECK_INTERVAL_MS,self.periodic_check)
+
+    def channel_changed(self):
+        self.available=None;self.attempted.clear()
+        if not self.checking:self.button.configure(text='Check for updates',state='normal',command=lambda:self.check(True))
+        self.check(True)
 
     def periodic_check(self):
         self.check(False)
@@ -50,6 +56,8 @@ class UpdateUI:
     def show_available(self):
         if not self.available:return
         v=self.available['version']
+        if self.available.get('switching'):
+            self.button.configure(text=f"Switch to {self.available['channel'].title()} v{v}",state='normal',command=self.manual_offer);return
         label=f'Retry update v{v}' if v==self.failed_version or v in self.attempted else f'Update v{v} available'
         self.button.configure(text=label,state='normal',command=self.manual_offer)
 
@@ -60,13 +68,13 @@ class UpdateUI:
             return
         info=self.available
         if messagebox.askyesno('Tracker update',
-            f"Version {info['version']} is available.\n\n{info['notes']}\n\nDownload, verify and install? The tracker will restart and retain a backup.",
+            f"Version {info['version']} ({info.get('channel',BUILD_CHANNEL).title()}) is available.\n\n{info['notes']}\n\nDownload, verify and install? The tracker will restart and retain a backup.",
             parent=self.app.root):
             self.begin_install(info)
 
     def maybe_auto_install(self):
         info=self.available
-        if (not info or self.checking or not self.app.auto_update or not self.idle()
+        if (not info or info.get('switching') or self.checking or not self.app.auto_update or not self.idle()
                 or info['version'] in self.attempted or info['version']==self.failed_version):
             return
         self.begin_install(info)
@@ -88,7 +96,7 @@ class UpdateUI:
         self.progress_view=UpdateView(self.progress_window,version);self.progress_view.pack(fill='both',expand=True);self.progress_view.stage('Preparing update…')
         root=Path(sys.executable).resolve().parent
         def work():
-            try:self.queue.put(('staged',(root,stage_update(info,root,lambda msg:self.queue.put(('progress',msg,False)),lambda n,total:self.queue.put(('bytes',(n,total),False))),version),True))
+            try:self.queue.put(('staged',(root,stage_update(info,root,lambda msg:self.queue.put(('progress',msg,False)),lambda n,total:self.queue.put(('bytes',(n,total),False))),version,info.get('channel',BUILD_CHANNEL)),True))
             except Exception as e:self.queue.put(('install_error',str(e),True))
         threading.Thread(target=work,daemon=True).start()
 
@@ -113,12 +121,14 @@ class UpdateUI:
                     if kind=='error':
                         if manual:messagebox.showwarning('Update check',payload,parent=self.app.root)
                         self.show_available()
+                    elif payload and payload.get('channel',load_update_channel())!=load_update_channel():
+                        self.available=None;self.check(True)
                     elif payload:
                         self.available=payload;self.show_available()
-                        if manual and not self.app.auto_update:self.manual_offer()
+                        if manual and not self.app.auto_update and not payload.get('switching'):self.manual_offer()
                     else:
                         self.available=None
-                        if manual:messagebox.showinfo('Updates','No newer published release is available.',parent=self.app.root)
+                        if manual:messagebox.showinfo('Updates','No eligible release is available for the selected channel.',parent=self.app.root)
                 elif kind=='progress':
                     self.app.status.set(payload)
                     if self.progress_view:self.progress_view.stage(payload)
@@ -128,11 +138,11 @@ class UpdateUI:
                 elif kind=='install_error':
                     self.fail(payload)
                 elif kind=='staged':
-                    root,staging,version=payload
+                    root,staging,version,channel=payload
                     try:
                         if not self.app.save_session():raise RuntimeError('Session could not be saved')
                         if self.progress_view:self.progress_view.stage('Installing verified update…')
-                        launch_helper(root,staging,version)
+                        launch_helper(root,staging,version,channel)
                     except Exception as e:
                         shutil.rmtree(staging,ignore_errors=True);self.fail(str(e));continue
                     try:

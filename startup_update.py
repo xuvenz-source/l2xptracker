@@ -1,7 +1,7 @@
 """Run startup release check before constructing the tracker UI."""
 import queue,sys,threading,shutil
 from pathlib import Path
-from version import VERSION
+from version import VERSION,BUILD_CHANNEL
 from preferences import load_auto_update,failed_update
 from updater import check_release,stage_update,launch_helper,prune_backups
 from diagnostics import diagnostic
@@ -48,13 +48,13 @@ class StartupUpdater:
         def work():
             try:
                 staging=stage_update(info,root,lambda msg:self.q.put(('stage',msg)),lambda n,total:self.q.put(('bytes',(n,total))))
-                self.q.put(('staged',(root,staging,info['version'])))
+                self.q.put(('staged',(root,staging,info['version'],info.get('channel',BUILD_CHANNEL))))
             except Exception as e:self.q.put(('error',str(e)))
         threading.Thread(target=work,daemon=True).start()
     def offer(self,info):
         self.info=info;self.state='offer'
-        self.view.complete(f"Version {info['version']} available.")
-        if load_auto_update() and info['version']!=failed_update():self.install()
+        self.view.complete(f"Version {info['version']} ({info.get('channel',BUILD_CHANNEL).title()}) available." )
+        if load_auto_update() and not info.get('switching') and info['version']!=failed_update():self.install()
         else:self.view.actions([('Install update',self.install),('Open tracker',self.continue_tracker)])
     def poll(self):
         self.poll_job=None
@@ -73,9 +73,9 @@ class StartupUpdater:
                     self.state='error';self.view.error(value)
                     self.view.actions([('Open tracker',self.continue_tracker)])
                 elif kind=='staged':
-                    root,staging,version=value
+                    root,staging,version,channel=value
                     self.state='handoff';self.view.stage('Installing verified update…')
-                    try:launch_helper(root,staging,version)
+                    try:launch_helper(root,staging,version,channel)
                     except Exception as e:
                         shutil.rmtree(staging,ignore_errors=True)
                         self.state='error';self.view.error(str(e));self.view.actions([('Open tracker',self.continue_tracker)])
