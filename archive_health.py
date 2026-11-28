@@ -58,7 +58,7 @@ def inspect_archive(path):
             elif kind=='original':
                 counts['original']+=1
                 seconds=data.get('seconds')
-                if (type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds<0
+                if (type(seconds) not in (int,float) or (type(seconds) is float and not math.isfinite(seconds)) or seconds<0
                         or any(not isinstance(data.get(k),list) for k in ('events','raw','reviews'))
                         or any(not isinstance(data.get(k),str) or not data[k] for k in ('start','end'))
                         or type(data.get('gaps')) is not int or data['gaps']<0

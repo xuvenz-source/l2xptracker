@@ -28,6 +28,8 @@ class ArchiveHealthTests(unittest.TestCase):
         self.assertFalse(r['ok'])
         for key in ('invalid_session_json','duplicate_group_sources','missing_or_invalid_source','folder_cycle_nodes','group_cycle_back_targets'):
             self.assertGreater(r['issues'][key],0)
+        # Invalid JSON is reported independently of the missing-source guard.
+        with self.arc.db() as db:db.execute("DELETE FROM sessions WHERE id='bad'")
         with self.assertRaisesRegex(ValueError,'missing or invalid'):self.arc.summary('g')
     def test_backup_is_consistent_and_never_overwrites(self):
         group=self.arc.merge(['a','b'],'Report')
