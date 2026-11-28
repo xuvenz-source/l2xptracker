@@ -4,6 +4,7 @@ from collections import OrderedDict
 import numpy as np
 from leveling import binding_for
 from vital_digits import recognise_vital_pair
+from experimental_tahoma import vital_candidate,count,ENABLED
 from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair
 
 CACHE_LIMIT=96
@@ -42,6 +43,7 @@ class VitalMonitor:
             # Native recognition runs on the newest pixels, even while an
             # older Tesseract fallback is still in flight. No process launch.
             self.native={k:recognise_vital_pair(bar,fraction) for k,(_,bar,fraction,_) in self.latest.items()}
+            self.provisional={k:vital_candidate(bar,fraction) for k,(_,bar,fraction,_) in self.latest.items() if ENABLED and self.native[k] is None}
         while True:
             try:token,stamp,k,signature,seen_fraction,result=self.numbers.get_nowait()
             except queue.Empty:break
@@ -87,13 +89,21 @@ class VitalMonitor:
             fraction=self.sample[1].get(k) if active and self.sample and now-self.sample[0]<=1.5 else None
             latest=self.latest.get(k)
             pair=(self.native.get(k) or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
+            candidate=self.provisional.get(k) if fraction is not None else None
+            if pair is not None and candidate is not None:
+                # OCR/native result always wins; candidate is never cached.
+                if latest is not None and self.compared.get(k)!=latest[3]:
+                    count('vitals_agree' if pair==candidate else 'vitals_disagree');self.compared[k]=latest[3]
             self.readings[k]=(fraction,pair)
-            values[k]=(k.upper(),display_value(fraction,pair))
+            text=display_value(fraction,pair)
+            if pair is None and candidate is not None and compatible_pair(candidate,fraction):
+                text=f'~{candidate[0]}/{candidate[1]} - ~{round(fraction*100)}%'
+            values[k]=(k.upper(),text)
         return values
 
     def clear_evidence(self):
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.latest={};self.native={}
+        self.attempts={};self.latest={};self.native={};self.provisional={};self.compared={}
 
     def remember(self,k,signature,pair):
         cache=self.cache[k]

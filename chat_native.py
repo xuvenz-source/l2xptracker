@@ -25,7 +25,7 @@ def signature(mask):
 def matches(sig,variants,tolerance=0):
     return sig is not None and any(sig[0]==shape and (sig[1]^bits).bit_count()<=tolerance for shape,bits in variants)
 
-def recognise_mask(mask,size,kind,threshold):
+def recognise_mask(mask,size,kind,threshold,generated=None):
     if mask.ndim!=2 or min(mask.shape)<3 or mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     ys=np.flatnonzero(mask.any(1))
     if not len(ys) or ys[-1]-ys[0]+1!=HEIGHT[size]+(3 if kind=='xp' else 0):return None
@@ -43,6 +43,12 @@ def recognise_mask(mask,size,kind,threshold):
             text=''
             for left,right in digits:
                 sig=signature(word[:,left:right]);choices=[d for d in '0123456789' if matches(sig,lib.get('d:'+d,()))]
+                if not choices and generated:
+                    from font_library import mask_string
+                    ys=np.flatnonzero(word[:,left:right].any(1))
+                    if len(ys):
+                        shape=mask_string(word[ys[0]:ys[-1]+1,left:right])
+                        choices=[d for d in '0123456789' if generated.get(d)==shape]
                 if len(choices)!=1:return None
                 text+=choices[0]
             if len(text)>1 and text.startswith('0'):return None
@@ -50,12 +56,12 @@ def recognise_mask(mask,size,kind,threshold):
     if values and values[0]<=0:return None
     return tuple(values)
 
-def recognise(row,kind):
+def recognise(row,kind,generated=None):
     if kind not in THRESHOLDS or row.ndim!=3 or row.shape[2]!=3 or not 12<=row.shape[0]<=26:return None
     masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
     results=[]
     for size in HEIGHT:
-        reads=[recognise_mask(m,size,kind,t) for m,t in zip(masks,THRESHOLDS[kind])]
+        reads=[recognise_mask(m,size,kind,t) if generated is None else recognise_mask(m,size,kind,t,generated.get(size)) for m,t in zip(masks,THRESHOLDS[kind])]
         if reads[0] is not None and reads[0]==reads[1]:results.append(reads[0])
     return results[0] if len(results)==1 else None
 

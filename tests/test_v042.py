@@ -31,8 +31,8 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(prune_backups(self.root,1,protect=a)[0],[b])
         self.assertTrue(a.exists())
         stage=self.p/'.l2tracker-update-test';install(stage/APP_NAME,NEXT_VERSION)
-        with self.assertRaises(RuntimeError):
-            switch_install(self.root,stage,NEXT_VERSION,launch=lambda r:(_ for _ in ()).throw(RuntimeError('failed')))
+        with patch('updater.BUILD_CHANNEL','stable'),self.assertRaises(RuntimeError):
+            switch_install(self.root,stage,NEXT_VERSION,launch=lambda r:(_ for _ in ()).throw(RuntimeError('failed')),channel='stable')
         self.assertTrue(a.exists());self.assertTrue(self.root.exists())
     def test_symlink_skipped(self):
         a=self.backup('0.29');b=self.backup('0.30');c=self.backup('0.31')

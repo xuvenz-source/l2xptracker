@@ -1,0 +1,102 @@
+"""Opt-in prerelease Tahoma candidates, generated locally, never shipped as fonts.
+
+Calibration run 46169022054, strongest per-profile digit candidate.
+Fixed status uses the tied unscaled 11px model to avoid unnecessary filtering.
+Generated candidates are provisional for vitals, comparison-only for rewards.
+"""
+import sys,threading
+from collections import Counter
+from functools import lru_cache
+import numpy as np
+from PIL import Image
+from version import BUILD_CHANNEL
+from diagnostics import diagnostic
+from font_library import mask_string
+from gdi_tahoma import GdiTahoma
+
+ENABLED=BUILD_CHANNEL=='experimental'
+# source pixels, target pixels, GDI quality, filter, phase, threshold
+PROFILES={
+ 'Fixed status':(11,11,3,'Nearest',(0.,0.),80),
+ 'Level badge':(16,10,3,'Bilinear',(0.,.5),80),
+ 'Large':(32,17,0,'Box',(.5,0.),210),
+ 'Medium':(32,13,3,'Box',(.5,0.),140),
+ 'Small':(16,12,3,'Bilinear',(.5,.5),112),
+}
+FILTERS={'Nearest':Image.Resampling.NEAREST,'Bilinear':Image.Resampling.BILINEAR,'Box':Image.Resampling.BOX}
+_lock=threading.Lock()
+_counts=Counter()
+
+def count(label):
+    with _lock:
+        _counts[label]+=1
+        total=sum(_counts.values())
+        if total%100==0:diagnostic('Experimental Tahoma aggregate counters: %s',dict(_counts))
+
+def counters():
+    with _lock:return dict(_counts)
+
+def sample(raster,source,target,method,phase):
+    ratio=source/target
+    a=np.pad(np.asarray(raster,dtype=np.uint8),4)
+    w,h=a.shape[1],a.shape[0]
+    ow=max(1,int((w-ratio)/ratio));oh=max(1,int((h-ratio)/ratio))
+    x,y=(p*ratio for p in phase)
+    return np.asarray(Image.fromarray(a).resize((ow,oh),FILTERS[method],box=(x,y,x+ow*ratio,y+oh*ratio)))
+
+@lru_cache(maxsize=5)
+def candidates(profile):
+    if not ENABLED or sys.platform!='win32':return {}
+    source,target,quality,method,phase,threshold=PROFILES[profile]
+    try:
+        masks={}
+        with GdiTahoma(source,400,quality) as font:
+            for digit in '0123456789':
+                a=sample(font.render(digit),source,target,method,phase)>=threshold
+                ys,xs=np.nonzero(a)
+                if len(xs):
+                    masks[digit]=mask_string(a[ys.min():ys.max()+1,xs.min():xs.max()+1])
+        diagnostic('Experimental Tahoma profile %s: %s, %d candidate digits',profile,PROFILES[profile],len(masks))
+        return masks
+    except Exception:
+        diagnostic('Experimental Tahoma profile unavailable: %s',profile,exc_info=True)
+        return {}
+
+def extend_lookup(verified,generated):
+    """Only unique, nonconflicting generated shapes can extend the library."""
+    groups={}
+    for char,sig in generated.items():groups.setdefault(sig,set()).add(char)
+    result=dict(verified)
+    for sig,labels in groups.items():
+        if len(labels)==1 and sig not in result:result[sig]=next(iter(labels))
+    return result
+
+def vital_candidate(bar,fraction):
+    if not ENABLED:return None
+    from vital_digits import recognise_vital_pair,LOOKUP
+    generated=candidates('Fixed status')
+    if not generated:return None
+    try:
+        tables={t:extend_lookup(lookup,generated) for t,lookup in LOOKUP.items()}
+        result=recognise_vital_pair(bar,fraction,tables)
+        count('vitals_candidate' if result is not None else 'vitals_abstain')
+        return result
+    except Exception:
+        count('vitals_error');return None
+
+def chat_candidate(row,kind):
+    """Require existing verified words and both colour thresholds."""
+    if not ENABLED or kind not in ('xp','adena'):return None
+    from chat_native import recognise
+    try:
+        result=recognise(row,kind,generated={size:candidates(size) for size in ('Large','Medium','Small')})
+        count('chat_candidate' if result is not None else 'chat_abstain')
+        return result
+    except Exception:
+        count('chat_error');return None
+
+def compare_chat(row,kind,expected):
+    if not ENABLED:return
+    value=chat_candidate(row,kind)
+    if value is not None:
+        count('chat_unconfirmed' if expected is None else 'chat_agree' if value==expected else 'chat_disagree')

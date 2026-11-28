@@ -11,7 +11,7 @@ from font_library import EXTRA,mask_string as signature,vital_lookup
 
 LOOKUP={threshold:vital_lookup(threshold) for threshold in (140,175)}
 
-def decode(mask,threshold):
+def decode(mask,threshold,lookup=None):
     if mask.ndim!=2 or min(mask.shape)<3 or mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     xs=np.flatnonzero(mask.any(0))
     if not len(xs):return None
@@ -24,7 +24,7 @@ def decode(mask,threshold):
         part=mask[:,left:right];ys=np.flatnonzero(part.any(1))
         if not len(ys):return None
         top,bottom=int(ys[0]),int(ys[-1])+1
-        char=LOOKUP[threshold].get(signature(part[top:bottom]))
+        char=(LOOKUP[threshold] if lookup is None else lookup).get(signature(part[top:bottom]))
         if char is None:return None
         glyphs.append((char,left,right,top,bottom))
     text=''.join(g[0] for g in glyphs)
@@ -42,15 +42,15 @@ def decode(mask,threshold):
     current,maximum=map(int,text.split('/'))
     return (current,maximum) if current<=maximum else None
 
-def recognise_vital_pair(bar,fraction):
+def recognise_vital_pair(bar,fraction,tables=None):
     """Return exact current/max or abstain; accepts only native-size pixels."""
     if fraction is None or not 0<=fraction<=1:return None
     if bar.ndim!=3 or bar.shape[2]!=3 or not 10<=bar.shape[0]<=16 or bar.shape[1]<40:return None
     w=bar.shape[1]
     crop=bar[:,max(0,w//2-50):min(w,w//2+50)]
     gray=np.asarray(Image.fromarray(crop).convert('L'))
-    low=decode(gray>=140,140)
+    low=decode(gray>=140,140) if tables is None else decode(gray>=140,140,tables[140])
     if low is None:return None
-    high=decode(gray>=175,175)
+    high=decode(gray>=175,175) if tables is None else decode(gray>=175,175,tables[175])
     if high!=low or abs(low[0]/low[1]-fraction)>.04:return None
     return low

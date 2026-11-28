@@ -29,6 +29,7 @@ from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
 from chat_native import recognise as recognise_native_chat, recognise_small_shot
+from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT
 from ocr_evidence import OcrEvidence, png as evidence_png
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
@@ -571,6 +572,15 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 except Exception:pass
             return result
         def report(kind,text):
+            if TAHOMA_EXPERIMENT:
+                native_kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
+                if native_kind:
+                    expected=None
+                    if kind in ('line','template_line'):
+                        pattern=r'You have acquired (\d+) XP and (\d+) SP\.' if native_kind=='xp' else r'You have (?:earned|obtained) (\d+) Adena\.'
+                        m=re.fullmatch(pattern,text.strip(),re.I)
+                        if m:expected=tuple(map(int,m.groups()))
+                    compare_chat(row,native_kind,expected)
             if evidence is not None:evidence.record(row,group,passes,kind,text)
             return kind,text
         # Fast path is restricted to the exact calibrated reward colours and
@@ -943,6 +953,7 @@ class App:
         self.numeric_templates_var=tk.BooleanVar(value=load_numeric_templates())
         ttk.Checkbutton(content,text='Native chat recognition — Large / Medium / Small (experimental)',variable=self.numeric_templates_var,command=self.change_numeric_templates).pack(anchor='w',pady=(3,0))
         ttk.Label(content,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
+        if TAHOMA_EXPERIMENT:ttk.Label(content,text='Tahoma experimental engine active: provisional HP/MP values use ~; chat candidates are compared locally without changing reward totals.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
         ttk.Label(content,text='Match your game colours and text size; apply before starting a session.',style='Muted.TLabel').pack(anchor='w')
         ttk.Label(content,text='Tracking',style='Section.TLabel').pack(anchor='w',pady=(4,5))
         self.focus_pause_var=tk.BooleanVar(master=win,value=self.pause_on_blur)
