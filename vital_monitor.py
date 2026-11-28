@@ -4,7 +4,8 @@ from collections import OrderedDict
 import numpy as np
 from leveling import binding_for
 from vital_digits import recognise_vital_pair
-from experimental_tahoma import vital_candidate,count,ENABLED
+from experimental_tahoma import vital_candidate,count,active as tahoma_active
+from PIL import Image
 from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair
 
 CACHE_LIMIT=96
@@ -42,8 +43,23 @@ class VitalMonitor:
             self.latest={k:(stamp,bar,fractions[k],vital_signature(bar)) for k,bar in numeric_bars.items() if fractions[k] is not None}
             # Native recognition runs on the newest pixels, even while an
             # older Tesseract fallback is still in flight. No process launch.
-            self.native={k:recognise_vital_pair(bar,fraction) for k,(_,bar,fraction,_) in self.latest.items()}
-            self.provisional={k:vital_candidate(bar,fraction) for k,(_,bar,fraction,_) in self.latest.items() if ENABLED and self.native[k] is None}
+            self.native={};self.provisional={}
+            for k,(_,bar,fraction,_) in self.latest.items():
+                # Native decoder thresholds differ from the OCR signature.
+                # Cache only the exact luminance crop and measured fraction;
+                # never reuse a different visible digit or fill measurement.
+                width=bar.shape[1]
+                gray=np.asarray(Image.fromarray(bar[:,max(0,width//2-50):min(width,width//2+50)]).convert('L'))
+                identity=(bar.shape,gray.shape,gray.tobytes(),fraction,tahoma_active())
+                previous=self.native_attempts.get(k)
+                if previous is not None and previous[0]==identity:
+                    native,provisional=previous[1:]
+                else:
+                    native=recognise_vital_pair(bar,fraction)
+                    provisional=vital_candidate(bar,fraction) if tahoma_active() and native is None else None
+                    self.native_attempts[k]=(identity,native,provisional)
+                self.native[k]=native
+                self.provisional[k]=provisional
         while True:
             try:token,stamp,k,signature,seen_fraction,result=self.numbers.get_nowait()
             except queue.Empty:break
@@ -89,7 +105,7 @@ class VitalMonitor:
             fraction=self.sample[1].get(k) if active and self.sample and now-self.sample[0]<=1.5 else None
             latest=self.latest.get(k)
             pair=(self.native.get(k) or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
-            candidate=self.provisional.get(k) if fraction is not None else None
+            candidate=self.provisional.get(k) if fraction is not None and tahoma_active() else None
             if pair is not None and candidate is not None:
                 # OCR/native result always wins; candidate is never cached.
                 if latest is not None and self.compared.get(k)!=latest[3]:
@@ -103,7 +119,7 @@ class VitalMonitor:
 
     def clear_evidence(self):
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.latest={};self.native={};self.provisional={};self.compared={}
+        self.attempts={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={}
 
     def remember(self,k,signature,pair):
         cache=self.cache[k]

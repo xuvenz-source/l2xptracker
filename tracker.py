@@ -29,7 +29,7 @@ from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
 from chat_native import recognise as recognise_native_chat, recognise_small_shot
-from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT
+from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active,report as tahoma_report
 from ocr_evidence import OcrEvidence, png as evidence_png
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
@@ -572,7 +572,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 except Exception:pass
             return result
         def report(kind,text):
-            if TAHOMA_EXPERIMENT:
+            if tahoma_active():
                 native_kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
                 if native_kind:
                     expected=None
@@ -953,7 +953,10 @@ class App:
         self.numeric_templates_var=tk.BooleanVar(value=load_numeric_templates())
         ttk.Checkbutton(content,text='Native chat recognition — Large / Medium / Small (experimental)',variable=self.numeric_templates_var,command=self.change_numeric_templates).pack(anchor='w',pady=(3,0))
         ttk.Label(content,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
-        if TAHOMA_EXPERIMENT:ttk.Label(content,text='Tahoma experimental engine active: provisional HP/MP values use ~; chat candidates are compared locally without changing reward totals.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
+        if TAHOMA_EXPERIMENT:
+            self.tahoma_var=tk.BooleanVar(value=tahoma_active())
+            ttk.Checkbutton(content,text='Enable experimental Tahoma candidates',variable=self.tahoma_var,command=self.change_tahoma).pack(anchor='w',pady=(3,0))
+            ttk.Label(content,text='Provisional HP/MP values use ~; chat candidates are compared locally without changing reward totals. Disable to use the existing verified recognition immediately.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
         ttk.Label(content,text='Match your game colours and text size; apply before starting a session.',style='Muted.TLabel').pack(anchor='w')
         ttk.Label(content,text='Tracking',style='Section.TLabel').pack(anchor='w',pady=(4,5))
         self.focus_pause_var=tk.BooleanVar(master=win,value=self.pause_on_blur)
@@ -994,6 +997,9 @@ class App:
         ttk.Checkbutton(advancedpage,text='Collect OCR evidence for next session',variable=self.ocr_evidence_var).pack(anchor='w')
         ttk.Label(advancedpage,text='Optional: retains up to 12 failed and 4 successful chat rows and the latest queued chat crop in memory. Export manually to share for diagnosis. Chat may contain player names. Nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
+        if TAHOMA_EXPERIMENT:
+            ttk.Button(advancedpage,text='Export Tahoma diagnostic report…',command=self.export_tahoma_report).pack(anchor='w',pady=(6,0))
+            ttk.Label(advancedpage,text='Aggregate recognition counters and font profiles only. No screenshots, names, chat or session history.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Open diagnostic folder',command=self.open_diagnostic_folder).pack(anchor='w',pady=(7,0))
         self.appearance.restyle(win)
     def build_hud_widgets(self,parent):
@@ -1162,6 +1168,18 @@ class App:
         for key,value in colours.items():
             self.colour_vars[key].set(value);self.colour_swatches[key].configure(bg=value)
 
+    def change_tahoma(self):
+        try:set_tahoma_active(bool(self.tahoma_var.get()))
+        except OSError as e:
+            self.tahoma_var.set(tahoma_active());messagebox.showwarning('Tahoma recognition',str(e),parent=self.root)
+    def export_tahoma_report(self):
+        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-tahoma-diagnostics.json')
+        if not path:return
+        try:
+            import json
+            Path(path).write_text(json.dumps(tahoma_report(),indent=2),encoding='utf-8')
+            messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
+        except OSError as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
     def change_numeric_templates(self):
         try:save_numeric_templates(bool(self.numeric_templates_var.get()))
         except OSError as e:messagebox.showwarning('Numeric recognition',str(e),parent=self.root)
@@ -2336,6 +2354,7 @@ if __name__=='__main__':
             import ctypes; ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except Exception:pass
     setup_diagnostics()
+    if TAHOMA_EXPERIMENT:initialise_tahoma()
     root=tk.Tk()
     def callback_error(exc,value,tb):
         diagnostic('Tk callback exception',exc_info=(exc,value,tb))

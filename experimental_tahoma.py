@@ -9,7 +9,8 @@ from collections import Counter
 from functools import lru_cache
 import numpy as np
 from PIL import Image
-from version import BUILD_CHANNEL
+from version import BUILD_CHANNEL,VERSION
+from preferences import read_bool,write_preference
 from diagnostics import diagnostic
 from font_library import mask_string
 from gdi_tahoma import GdiTahoma
@@ -26,6 +27,22 @@ PROFILES={
 FILTERS={'Nearest':Image.Resampling.NEAREST,'Bilinear':Image.Resampling.BILINEAR,'Box':Image.Resampling.BOX}
 _lock=threading.Lock()
 _counts=Counter()
+_active=True
+
+def initialise():
+    global _active
+    _active=read_bool('experimental_tahoma_enabled',True)
+
+def active():return ENABLED and _active
+
+def set_active(value):
+    global _active
+    if type(value) is not bool:raise ValueError('Expected boolean')
+    write_preference('experimental_tahoma_enabled',value)
+    _active=value
+
+def report():
+    return dict(schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.')
 
 def count(label):
     with _lock:
@@ -72,7 +89,7 @@ def extend_lookup(verified,generated):
     return result
 
 def vital_candidate(bar,fraction):
-    if not ENABLED:return None
+    if not active():return None
     from vital_digits import recognise_vital_pair,LOOKUP
     generated=candidates('Fixed status')
     if not generated:return None
@@ -86,7 +103,7 @@ def vital_candidate(bar,fraction):
 
 def chat_candidate(row,kind):
     """Require existing verified words and both colour thresholds."""
-    if not ENABLED or kind not in ('xp','adena'):return None
+    if not active() or kind not in ('xp','adena'):return None
     from chat_native import recognise
     try:
         result=recognise(row,kind,generated={size:candidates(size) for size in ('Large','Medium','Small')})
@@ -96,7 +113,7 @@ def chat_candidate(row,kind):
         count('chat_error');return None
 
 def compare_chat(row,kind,expected):
-    if not ENABLED:return
+    if not active():return
     from chat_native import recognise
     try:baseline=recognise(row,kind)
     except Exception:baseline=None
