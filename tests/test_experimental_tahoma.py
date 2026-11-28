@@ -22,7 +22,7 @@ class ExperimentalTahomaTests(unittest.TestCase):
     def test_comparison_does_not_emit_reward(self):
         with patch('experimental_tahoma.ENABLED',True),patch('experimental_tahoma.chat_candidate',return_value=(221,9)),patch('experimental_tahoma.count') as counter:
             self.assertIsNone(compare_chat(None,'xp',(221,9)))
-            counter.assert_called_once_with('chat_agree')
+            counter.assert_called_once_with('chat_new_agree')
     def test_texture_model_preserves_native_shape(self):
         a=np.zeros((10,10),np.uint8);a[2:8,3:7]=255
         b=sample(a,11,11,'Nearest',(0,0))

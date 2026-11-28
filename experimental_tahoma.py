@@ -97,6 +97,10 @@ def chat_candidate(row,kind):
 
 def compare_chat(row,kind,expected):
     if not ENABLED:return
+    from chat_native import recognise
+    try:baseline=recognise(row,kind)
+    except Exception:baseline=None
     value=chat_candidate(row,kind)
     if value is not None:
-        count('chat_unconfirmed' if expected is None else 'chat_agree' if value==expected else 'chat_disagree')
+        prefix='chat_existing_' if baseline is not None else 'chat_new_'
+        count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))

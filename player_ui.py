@@ -286,7 +286,11 @@ class PlayerStatus:
             values=self.vital_monitor.tick(a,self.config,self.generation,now)
             modes=getattr(a,'hud_config',{}).get('vital_modes',{})
             for k,(fraction,pair) in self.vital_monitor.readings.items():
-                self.widgets[k]=(k.upper(),display_value(fraction,pair,modes.get(k,'Both')))
+                # The monitor's text can include a provisional ~current/max.
+                # Never convert a provisional candidate into a verified pair.
+                text=values[k][1];exact,percent=text.split(' - ',1)
+                mode=modes.get(k,'Both')
+                self.widgets[k]=(k.upper(),exact if mode=='Value' else percent if mode=='Percent' else text)
                 self.widgets[k+'_fill']=fraction
             summary='  •  '.join(label+' '+value for label,value in values.values())
             if self.vital_summary.get()!=summary:self.vital_summary.set(summary)
