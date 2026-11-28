@@ -1,5 +1,5 @@
-VERSION = '0.61'
-BUILD_CHANNEL = 'stable'
+VERSION = '0.61.1'
+BUILD_CHANNEL = 'experimental'
 CHANNEL_MIN_STABLE = '0.61'
 APP_NAME = 'L2 Legacy Tracker'
 EXE_NAME = APP_NAME + '.exe'
