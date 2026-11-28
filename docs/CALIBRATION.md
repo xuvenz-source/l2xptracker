@@ -105,3 +105,5 @@ In v0.61.3, the player HUD uses provisional monitor text in the selected Value/P
 ### Experimental recognition replay and diagnostics (v0.61.4)
 
 Windows Experimental CI now replays existing labelled HP/MP and chat fixtures, including blank/clipped/incompatible-fill negative controls, and exports baseline/candidate/combined outcome counts and median CPU processing times. This is a small regression benchmark, not independent gameplay accuracy. Settings → Tracking provides a persisted switch for generated Tahoma candidates; Settings → Advanced exports only aggregate counts and profile metadata. HP/MP native recognition reuses the most recent result only while the exact luminance crop, fraction, shape and experimental enable state match. Capture invalidation clears this reuse. Existing OCR verification and reward policies remain unchanged.
+
+Rows labelled as unmatched by the legacy recogniser are reported as unlabelled outcomes, not false positives. Only deliberately constructed negative controls are treated as known rejects.

@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch,Mock
 import numpy as np
 import experimental_tahoma as tahoma
-from benchmark_recognition import classify,replay
+from benchmark_recognition import classify,replay,UNLABELLED
 from vital_monitor import VitalMonitor
 from leveling import binding_for
 from test_v06 import TARGET
@@ -22,6 +22,7 @@ class ExperimentalDiagnosticsTests(unittest.TestCase):
     def test_benchmark_categories(self):
         self.assertEqual(classify(None,None),'correct_reject')
         self.assertEqual(classify(7,None),'false_accept')
+        self.assertEqual(classify(7,UNLABELLED),'unlabelled_candidate')
         r=replay([((1,),1),((2,),None)],lambda x:None,lambda x:x,1)
         self.assertEqual(r['outcomes']['combined'],{'correct':1,'new_candidate':2,'false_accept':1})
     def test_native_reuse_and_invalidate(self):

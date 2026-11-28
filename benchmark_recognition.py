@@ -13,7 +13,10 @@ from experimental_tahoma import candidates,chat_candidate,vital_candidate
 from vital_digits import recognise_vital_pair
 from chat_native import recognise
 
+UNLABELLED=object()
+
 def classify(actual,expected):
+    if expected is UNLABELLED:return 'unlabelled_abstain' if actual is None else 'unlabelled_candidate'
     if actual is None:return 'abstain' if expected is not None else 'correct_reject'
     if expected is None:return 'false_accept'
     return 'correct' if actual==expected else 'wrong'
@@ -48,7 +51,9 @@ def run(iterations=10):
         vital.extend([((rgb,fraction),expected),((np.zeros_like(rgb),fraction),None),((rgb,1. if fraction<.5 else .1),None)])
     for size,kind,text,expected,row in samples():
         if kind not in ('xp','adena'):continue
-        chat.append(((row,kind),expected))
+        # A fixture that the original native decoder could not recognise is
+        # not necessarily a negative reward. Keep those outcomes unlabelled.
+        chat.append(((row,kind),expected if expected is not None else UNLABELLED))
         if expected is not None:
             chat.extend([((np.zeros_like(row),kind),None),((row[:,4:],kind),None)])
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,
