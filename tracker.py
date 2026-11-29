@@ -574,10 +574,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None,experimen
         def report(kind,text):
             if shadow is not None:
                 try:
-                    from experimental_metrics import comparison
+                    from experimental_metrics import comparison, metrics
                     reward,candidate,elapsed=shadow
                     event=parse(text) if kind in ('line','template_line') else None
-                    diagnostic('Experimental comparison: %s %s %.2f ms',reward,comparison(reward,candidate,event),elapsed)
+                    outcome=comparison(reward,candidate,event)
+                    metrics.record(outcome,elapsed)
+                    diagnostic('Experimental comparison: %s %s %.2f ms',reward,outcome,elapsed)
                 except Exception:
                     diagnostic('Experimental comparison failed',exc_info=True)
             if evidence is not None:evidence.record(row,group,passes,kind,text)
@@ -1003,6 +1005,22 @@ class App:
         ttk.Label(advancedpage,text='Optional: retains up to 12 failed and 4 successful chat rows and the latest queued chat crop in memory. Export manually to share for diagnosis. Chat may contain player names. Nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
         ttk.Button(advancedpage,text='Open diagnostic folder',command=self.open_diagnostic_folder).pack(anchor='w',pady=(7,0))
+        if BUILD_CHANNEL=='experimental':
+            from experimental_metrics import metrics
+            panel=ttk.LabelFrame(advancedpage,text='Experimental recognition — shadow mode',padding=10)
+            panel.pack(fill='x',pady=(12,4))
+            ttk.Label(panel,text='Since application launch. Experimental results never change session totals.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
+            summary=tk.StringVar(master=win)
+            ttk.Label(panel,textvariable=summary,justify='left').pack(anchor='w',pady=6)
+            def refresh_shadow():
+                data=metrics.snapshot();counts=data['counts']
+                agreement='Not available' if data['agreement'] is None else f"{data['agreement']:.1%}"
+                timing='Not available' if data['mean_ms'] is None else f"{data['mean_ms']:.2f} ms"
+                lines=[f"Compared messages: {data['total']}",f"Agreement among resolved reward pairs: {agreement}",f"Mean shadow processing time: {timing}"]
+                lines.extend(f"{key.replace('_',' ').capitalize()}: {counts.get(key,0)}" for key in ('agreement','experimental_only','baseline_only','value_conflict','category_conflict','both_unresolved','other_message'))
+                summary.set('\n'.join(lines))
+            ttk.Button(panel,text='Refresh diagnostics',command=refresh_shadow).pack(anchor='w')
+            refresh_shadow()
         self.appearance.restyle(win)
     def build_hud_widgets(self,parent):
         row=ttk.Frame(parent);row.pack(fill='x',pady=4)
