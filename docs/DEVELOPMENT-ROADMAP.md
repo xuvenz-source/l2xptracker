@@ -1,0 +1,30 @@
+# Quality and reliability roadmap
+
+Approved 30 November 2026 (Australia/Melbourne). This is the durable project development plan for work without the user's gaming PC. Update the checklist and evidence links as work is verified; do not mark a phase complete merely because a PR exists.
+
+## Phases
+
+- [ ] 1. Consolidation and stability: audit PR ancestry and current CI; reconcile outstanding work; audit duplicate/obsolete code, exception boundaries, start/stop/pause/resume/shutdown and HUD fault isolation. Exit: clean baseline and applicable tests passing.
+- [ ] 2. OCR accuracy and regression testing: native Tahoma rasterisation, ambiguous digits, OCR/pixel consensus, known failure fixtures (including 362 vs 382 XP where evidence permits), duplicate and missed messages, confidence and diagnostic archive replay. Exit: measurable results and conservative review of ambiguity.
+- [ ] 3. Updater and installation: bridge compatibility before removing legacy helper, delta downloads, integrity, rollback, interrupted updates, obsolete-file cleanup, channel switching, diagnostics preservation, progress/errors. Exit: simulated failures preserve a working install and data.
+- [ ] 4. Session and data integrity: crash recovery, atomic saves, backups, parent/child merging, correction recalculation, archive validation, settings migration, opt-in diagnostic retention. Exit: recovery and calculation tests.
+- [ ] 5. Performance: benchmark capture, redundant OCR, idle work, HUD refresh, history caching, bounded memory, startup and redraws. Exit: measurable improvements without recognition or responsiveness regressions.
+- [ ] 6. Interface and themes: Classic and Prestige parity, typography, spacing, DPI/resize, navigation, settings search, help, history drag/drop, HUD controls, empty/error states and onboarding. Exit: functional parity and layout checks.
+- [ ] 7. Farming analytics: location profiles, comparisons, net profit, peak/rolling efficiency, loot contributions, monster/party statistics, progression forecasts, filtering. Exit: deterministic calculation tests on synthetic sessions.
+- [ ] 8. Experimental release: isolated reviewable branches, regression/integration/failure tests, Windows packaging, experimental release candidate, live gameplay validation on user's PC, then stable promotion. Exit: live validation and release checks.
+
+## Development rules
+
+Keep Stable protected; do not publish merely to consolidate development work. Every fix should have a regression test where practical. Never invent OCR rewards or silently resolve conflicting valid amounts. Preserve user data and diagnostics; recognition remains passive and screen-based. Maintain theme parity, benchmark performance and report changes, test results and blockers. Do not commit private diagnostic captures or personal databases. Distinguish CI/synthetic verification from real gameplay and clean-PC validation.
+
+## Phase 1 — initial audit, 30 November 2026
+
+Baseline: Experimental v0.63.5, commit 04265f3eb51a1be8fc62678bbc3bfcc3de569955; main b9b25b2fe351030a7a8c8f2de6a1ad6995f0f469. [Windows run 46277557406](https://github.com/xuvenz-source/l2xptracker/actions/runs/46277557406) succeeded: unittest discovery, benchmarks, portable smoke build and experimental publishing. Optional installed-Tahoma calibration has continue-on-error; the run is not proof of live accuracy.
+
+- PRs #1, #3, #5–#10 closed/merged (some through integration branches).
+- PR #4 is open but its head 4d58977fe031082aed9604715898fdcdec8e3407 is an ancestor of Experimental (52 commits ahead, zero behind at audit). No duplicate merge; review later edits before closing the administrative PR.
+- PR #2 research branch is divergent (146 Experimental-only, two research-only commits at audit). Experimental already contains GDI/engine-comparison tools and CI; compare the remaining research changes in Phase 2 rather than blindly merge.
+- Initial defect: PresentationGuard failure/recovery reporting callbacks can raise out of the fault-isolation boundary. Add focused tests and harden the reporting boundary.
+- Next: audit session start, stop, pause, reset, close and worker completion; inspect whether UI rendering can interrupt event accounting/checkpointing; verify remaining stability tests and obsolete code before changing behavior.
+
+Phase 1 remains in progress. Windows live-game validation remains pending.
