@@ -57,14 +57,27 @@ def restore_archive(source, backup, recovery_directory):
         raise FileNotFoundError('Current archive or selected backup is missing')
     if source.samefile(backup):
         raise ValueError('Cannot restore the archive onto itself')
-    required={'sessions','folders','folder_placements','history_preferences'}
+    required={
+        'sessions':('id','name','kind','data'),
+        'folders':('id','name','parent'),
+        'folder_placements':('id','folder'),
+        'history_preferences':('key','value'),
+    }
     with closing(sqlite3.connect(backup.resolve().as_uri()+'?mode=ro',uri=True)) as candidate:
         candidate.execute('BEGIN')
         if candidate.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:
             raise ValueError('Selected backup failed integrity verification')
         tables={row[0] for row in candidate.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if not required.issubset(tables):
+        if not required.keys() <= tables:
             raise ValueError('Selected backup is not a complete session archive')
+        for table, columns in required.items():
+            actual=tuple(row[1] for row in candidate.execute(f'PRAGMA table_info({table})'))
+            if actual != columns:
+                raise ValueError(f'Incompatible archive schema: {table}')
+        import json
+        for kind, data in candidate.execute('SELECT kind,data FROM sessions'):
+            if not isinstance(json.loads(data),dict):
+                raise ValueError('Invalid session payload')
         recovery=backup_archive(source,recovery_directory,keep=7)
         with closing(sqlite3.connect(source)) as destination:
             candidate.backup(destination,pages=128,sleep=0.05)
