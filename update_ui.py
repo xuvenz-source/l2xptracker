@@ -44,6 +44,9 @@ class UpdateUI:
     def idle(self):
         a=self.app
         if a.running or a.pending or a.selecting or a.closing or a.update_busy or getattr(a,'reset_request',None) is not None:return False
+        if any(getattr(a,flag,False) for flag in ('restore_busy','calibration_busy')):return False
+        lock=getattr(a,'archive_backup_lock',None)
+        if lock is not None and lock.locked():return False
         tabs=getattr(a,'tabs',None)
         if isinstance(tabs,ttk.Notebook) and tabs.select()!=str(a.pages['dashboard']):return False
         # Do not restart while reviewing OCR, editing settings, exporting a file,
@@ -65,7 +68,7 @@ class UpdateUI:
     def manual_offer(self):
         if not self.available:return self.check(True)
         if not self.idle():
-            messagebox.showinfo('Update available','Stop tracking, finish queued OCR, return to Dashboard and close other tracker windows before installing.',parent=self.app.root)
+            messagebox.showinfo('Update available','Stop tracking, finish queued OCR and any backup, restoration or calibration, return to Dashboard and close other tracker windows before installing.',parent=self.app.root)
             return
         info=self.available
         if messagebox.askyesno('Tracker update',
