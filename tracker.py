@@ -1889,7 +1889,33 @@ class App:
                 diagnostic('Experimental profile loading failed; continuing standard recognition',exc_info=True)
         self.ocr_evidence=OcrEvidence() if hasattr(self,'ocr_evidence_var') and self.ocr_evidence_var.get() else None
         self.session_colours=rollover['colours'] if rollover is not None else (dict(self.chat_style['colours']) if hasattr(self,'chat_style') else None)
-        threading.Thread(target=self.capture,args=(self.target,dict(self.region),pitch,self.halt,self.jobs,self.pause_gate),daemon=True).start(); threading.Thread(target=self.worker,args=(self.jobs,),daemon=True).start()
+        self.ocr_exited=threading.Event()
+        def guarded_worker():
+            try:self.worker(self.jobs)
+            except Exception:
+                diagnostic('OCR worker terminated unexpectedly',exc_info=True)
+                self.inbox.put(('gap','OCR worker stopped unexpectedly; buffered lines may be lost.'))
+                self.halt.set()
+            finally:
+                self.ocr_exited.set()
+                self.inbox.put(('done','ocr'))
+        try:
+            threading.Thread(target=guarded_worker,daemon=True,name='ChatOCR').start()
+        except Exception:
+            diagnostic('OCR worker startup failed',exc_info=True)
+            self.inbox.put(('gap','Could not start OCR worker.'))
+            self.inbox.put(('done','ocr'))
+            self.inbox.put(('done','capture'))
+            self.stop()
+            return
+        try:
+            threading.Thread(target=self.capture,args=(self.target,dict(self.region),pitch,self.halt,self.jobs,self.pause_gate),daemon=True,name='ChatCapture').start()
+        except Exception:
+            diagnostic('Capture worker startup failed',exc_info=True)
+            self.inbox.put(('gap','Could not start capture worker.'))
+            self.jobs.put_nowait(None)
+            self.inbox.put(('done','capture'))
+            self.stop()
     def capture(self,target,region,pitch,halt,jobs,gate):
         revision=None; old=None; failures=0; last_active=None; last_status=None
         frames=0; batches=0; last_report=time.monotonic()
@@ -2005,7 +2031,10 @@ class App:
             self.inbox.put(('gap',f'Capture stopped: {e}')); halt.set()
         finally:
             diagnostic('capture ended: frames=%d queued_batches=%d active_seconds=%.1f',frames,batches,self.active_seconds)
-            jobs.put(None); self.inbox.put(('done','capture'))
+            while not getattr(self,'ocr_exited',threading.Event()).is_set():
+                try:jobs.put(None,timeout=.2);break
+                except queue.Full:continue
+            self.inbox.put(('done','capture'))
     def worker(self,jobs):
         deferred=None
         while True:
@@ -2035,7 +2064,6 @@ class App:
                 diagnostic('OCR exception',exc_info=True)
                 self.inbox.put(('gap',f'OCR error: {e}'))
             if end:break
-        self.inbox.put(('done','ocr'))
     def toggle_pause(self):
         if not self.running or getattr(self,'selecting',False):return
         paused=self.pause_gate.toggle()
@@ -2092,7 +2120,7 @@ class App:
                 except OSError as e:self.status.set('HUD position not saved: '+str(e))
             elif kind=='done':
                 self.pending-=1
-                if data=='capture' and self.running:self.stop()
+                if data in ('capture','ocr') and self.running:self.stop()
                 if not self.pending:
                     finished=True; self.start_btn.config(state='normal'); self.status.set('Session complete. Review OCR lines and warnings before relying on totals.')
             elif kind=='capture_state':self.capture_state=data
