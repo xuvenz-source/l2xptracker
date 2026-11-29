@@ -7,7 +7,7 @@ from experimental_chat import recognise_experimental
 class ExperimentalChatTests(unittest.TestCase):
     def setUp(self):
         self.row = np.zeros((20, 200, 3), dtype=np.uint8)
-        self.readers = {'Large': (object(), object())}
+        self.readers = {('xp','Large'): (object(), object())}
 
     @patch('experimental_chat.recognise_mask')
     @patch('experimental_chat.recognise', return_value=(100, 5))
@@ -28,8 +28,19 @@ class ExperimentalChatTests(unittest.TestCase):
     @patch('experimental_chat.recognise', return_value=None)
     @patch('experimental_chat.recognise_mask', return_value=(100,))
     def test_multiple_sizes_rejected(self, experimental, native):
-        readers = dict(self.readers, Small=(object(),object()))
+        readers = {('adena','Large'): (object(),object()), ('adena','Small'): (object(),object())}
         self.assertEqual(recognise_experimental(self.row,'adena',readers), (None,'fallback'))
+
+    @patch('experimental_chat.recognise', return_value=None)
+    @patch('experimental_chat.recognise_mask', side_effect=RuntimeError('reader failed'))
+    def test_reader_failure(self, experimental, native):
+        self.assertEqual(recognise_experimental(self.row,'xp',self.readers), (None,'fallback'))
+
+    @patch('experimental_chat.recognise', return_value=None)
+    @patch('experimental_chat.recognise_mask')
+    def test_colour_isolation(self, experimental, native):
+        self.assertEqual(recognise_experimental(self.row,'adena',self.readers), (None,'fallback'))
+        experimental.assert_not_called()
 
     @patch('experimental_chat.recognise', return_value=None)
     def test_missing_readers_and_unsupported_kind(self, native):
