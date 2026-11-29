@@ -35,14 +35,28 @@ def candidate_library(font,threshold):
 def compare(candidates,reference):
     """Exact agreement and best same-dimension agreement, per known char."""
     known=len(reference);exact=0;shape=0;similarities=[]
+    exact_chars=[];missing_chars=[];dimension_mismatches=[];ambiguous_chars=[]
+    signatures={}
+    for char,glyph in candidates.items():
+        signatures.setdefault((glyph.shape,glyph.astype(bool).tobytes()),[]).append(char)
     for char,variants in reference.items():
         glyph=candidates.get(char)
         scores=[1-float(np.mean(glyph!=v)) for v in variants if glyph is not None and glyph.shape==v.shape]
         best=max(scores,default=0.)
         shape+=bool(scores);exact+=best==1.;similarities.append(best)
-    return dict(known=known,exact=exact,same_dimensions=shape,mean_agreement=round(sum(similarities)/known,4) if known else 0.)
+        if glyph is None:missing_chars.append(char)
+        elif not scores:dimension_mismatches.append(char)
+        if best==1.:exact_chars.append(char)
+        if glyph is not None and len(signatures[(glyph.shape,glyph.astype(bool).tobytes())])>1:
+            ambiguous_chars.append(char)
+    return dict(known=known,exact=exact,same_dimensions=shape,mean_agreement=round(sum(similarities)/known,4) if known else 0.,
+                exact_characters=''.join(sorted(exact_chars)),
+                missing_characters=''.join(sorted(missing_chars)),
+                dimension_mismatch_characters=''.join(sorted(dimension_mismatches)),
+                ambiguous_characters=''.join(sorted(ambiguous_chars)))
 
 def run_calibration(font_dir,sizes=range(8,25)):
+    sizes=tuple(sizes)  # Reuse one-shot iterators for both font weights.
     references=verified_profiles()
     rankings={p:[] for p in references}
     available=[];missing=[]
