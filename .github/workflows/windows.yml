@@ -22,6 +22,9 @@ jobs:
       - name: Replay recognition fixtures (experimental report)
         if: github.ref == 'refs/heads/experimental'
         run: python benchmark_recognition.py --output recognition-benchmark.json
+      - name: Benchmark history summary computation
+        if: github.ref == 'refs/heads/experimental'
+        run: python benchmark_history.py --output history-benchmark.json
       - name: Measure globe rendering cache
         if: github.ref == 'refs/heads/experimental'
         run: python benchmark_hud.py --output hud-benchmark.json
@@ -32,6 +35,7 @@ jobs:
           path: |
             recognition-benchmark.json
             hud-benchmark.json
+            history-benchmark.json
       - name: Compare installed Tahoma against verified native glyphs (research only)
         shell: pwsh
         run: |

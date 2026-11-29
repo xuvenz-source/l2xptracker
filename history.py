@@ -189,6 +189,31 @@ class Archive:
             for i,data in plan.items():
                 db.execute("UPDATE sessions SET data=? WHERE id=? AND kind='merged'",(json.dumps(data),i))
         return bool(plan)
+    def table_summaries(self,records=None):
+        """Compute each original's table totals once, without detail reports."""
+        if records is None:records=self.records()
+        originals={}
+        for i,r in records.items():
+            if r['kind']!='original':continue
+            p=r['data'];events=p['events'];totals=Counter();kills=0
+            for _,typ,who,item,q,sp,_ in events:
+                if who=='You' and typ!='consumable' and item in ('XP / SP','Adena') and q is not None:
+                    totals[who,item]+=q
+                if typ=='xp' and who.casefold()=='you' and (q is not None or sp is not None):kills+=1
+            originals[i]=dict(seconds=p['seconds'],start=p['start'],totals=totals,kills=kills,pending=len(p['reviews']),complete=p['complete'])
+        result={}
+        for i,r in records.items():
+            if r['kind']=='folder':continue
+            sources=self.sources([i],records)
+            if not sources:raise ValueError('Report has no original sessions. Check archive integrity.')
+            parts=[originals[s] for s in sources]
+            totals=Counter()
+            for p in parts:totals.update(p['totals'])
+            result[i]=dict(id=i,name=r['name'],kind=r['kind'],sources=sources,
+                seconds=sum(p['seconds'] for p in parts),start=min(p['start'] for p in parts),
+                totals=totals,kills=sum(p['kills'] for p in parts),pending=sum(p['pending'] for p in parts),
+                complete=all(p['complete'] for p in parts))
+        return result
     def summary(self,id,records=None):
         if records is None: records=self.records()
         r=records[id]; sources=self.sources([id],records)

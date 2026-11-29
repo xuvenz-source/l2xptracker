@@ -111,8 +111,21 @@ def known_shapes(profile):
 
 def safe_candidates(profile):
     generated=candidates(profile)
-    evidence=coverage(profile,generated,known_shapes(profile))
-    return {c:s for c,s in generated.items() if evidence['digits'][c]['status']!='conflict'}
+    reference=known_shapes(profile)
+    # A cached reference inventory is fixed for this process. Keep the
+    # generated content in the key so a different glyph set cannot reuse it.
+    signatures=cached_reference_signatures(profile) if reference is reference_inventory()[profile if profile in ('Fixed status','Level badge') else profile+' chat'] else tuple((c,tuple(mask_string(v) for v in vs)) for c,vs in reference.items())
+    return dict(_safe_candidates(profile,tuple(sorted(generated.items())),id(reference),signatures))
+
+@lru_cache(maxsize=16)
+def _safe_candidates(profile,generated,reference_id,reference_signatures):
+    known={c:set(vs) for c,vs in reference_signatures}
+    labels=Counter(sig for _,sig in generated)
+    return tuple((c,sig) for c,sig in generated if labels[sig]==1 and not any(other!=c and sig in shapes for other,shapes in known.items()))
+
+@lru_cache(maxsize=5)
+def cached_reference_signatures(profile):
+    return tuple((c,tuple(mask_string(v) for v in vs)) for c,vs in known_shapes(profile).items())
 
 def vital_candidate(bar,fraction):
     if not active():return None

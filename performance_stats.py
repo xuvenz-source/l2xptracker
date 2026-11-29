@@ -1,0 +1,37 @@
+"""Bounded in-process timings; never retain game text or images."""
+import math,threading,time
+from collections import deque
+from contextlib import contextmanager
+
+LIMIT=256
+NAMES=('chat_ocr_call','chat_batch','history_table','history_detail')
+class PerformanceStats:
+    def __init__(self):
+        self.lock=threading.Lock();self.samples={k:deque(maxlen=LIMIT) for k in NAMES}
+        self.counts={k:0 for k in NAMES};self.errors={k:0 for k in NAMES};self.queue_peak=0
+    def record(self,name,elapsed,failed=False):
+        if name not in self.samples or not math.isfinite(elapsed) or elapsed<0:return
+        with self.lock:
+            self.samples[name].append(elapsed*1000);self.counts[name]+=1;self.errors[name]+=bool(failed)
+    @contextmanager
+    def timed(self,name):
+        start=time.perf_counter();failed=True
+        try:
+            yield
+            failed=False
+        finally:self.record(name,time.perf_counter()-start,failed)
+    def observe_queue(self,depth):
+        if type(depth) is int and depth>=0:
+            with self.lock:self.queue_peak=max(self.queue_peak,depth)
+    def report(self):
+        with self.lock:
+            data={k:(list(v),self.counts[k],self.errors[k]) for k,v in self.samples.items()}
+            peak=self.queue_peak
+        out={}
+        for k,(v,total,errors) in data.items():
+            v.sort();n=len(v)
+            def percentile(p):return round(v[max(0,math.ceil(n*p)-1)],3) if n else None
+            out[k]=dict(calls=total,errors=errors,recent_samples=n,p50_ms=percentile(.5),p95_ms=percentile(.95))
+        return dict(scope='Current process, latest 256 timing samples per operation; queue depth counts batches, not rows.',operations=out,chat_queue_peak_batches=peak)
+
+performance=PerformanceStats()

@@ -22,6 +22,8 @@ from history_ui import HistoryWindow
 from runtime_ocr import configure_ocr
 from version import VERSION,BUILD_CHANNEL
 from diagnostics import setup_diagnostics, diagnostic
+from performance_stats import performance
+from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
 from party_setup_ui import PartySetup
@@ -162,7 +164,8 @@ def padded(im,scale=4,nearest=False):
 
 
 def single_ocr(im,config='--psm 7',nearest=False):
-    return pytesseract.image_to_string(padded(im,nearest=nearest),config=config,timeout=5).strip()
+    with performance.timed('chat_ocr_call'):
+        return pytesseract.image_to_string(padded(im,nearest=nearest),config=config,timeout=5).strip()
 
 
 def adena_like(line):
@@ -696,7 +699,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             yield report('uncertain:'+category if category else 'uncertain',review_text)
 
 
-class App:
+class App(DiagnosticActions):
     def __init__(self,root):
         self.root=root; root.title(f'L2 Legacy Farming Tracker — v{VERSION} {BUILD_CHANNEL.title()} Portable'); root.geometry('1320x840'); root.minsize(1040,660)
         self.appearance=Appearance(root)
@@ -1176,14 +1179,6 @@ class App:
         try:set_tahoma_active(bool(self.tahoma_var.get()))
         except OSError as e:
             self.tahoma_var.set(tahoma_active());messagebox.showwarning('Tahoma recognition',str(e),parent=self.root)
-    def export_tahoma_report(self):
-        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-tahoma-diagnostics.json')
-        if not path:return
-        try:
-            import json
-            Path(path).write_text(json.dumps(tahoma_report(),indent=2),encoding='utf-8')
-            messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
-        except OSError as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
     def change_numeric_templates(self):
         try:save_numeric_templates(bool(self.numeric_templates_var.get()))
         except OSError as e:messagebox.showwarning('Numeric recognition',str(e),parent=self.root)
@@ -1202,42 +1197,6 @@ class App:
         except (ValueError,OSError) as e:
             messagebox.showwarning('Chat settings',str(e),parent=self.root);return False
 
-    def export_ocr_evidence(self):
-        data=getattr(self,'ocr_evidence',None)
-        if data is None or not any(data.count()):
-            messagebox.showinfo('OCR evidence','Enable collection in Tracking settings, start a new session and generate chat messages first.',parent=self.root);return
-        if not messagebox.askokcancel('Export OCR evidence','This ZIP contains selected game chat images, OCR results and capture settings. Review its contents before sharing. Export now?',parent=self.root):return
-        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialfile='l2-ocr-evidence.zip')
-        if not path:return
-        try:
-            metadata=dict(colours=getattr(self,'session_colours',None),pitch=getattr(self,'session_pitch',None),templates=getattr(self,'session_templates',False))
-            try:metadata['tesseract']=str(pytesseract.get_tesseract_version())
-            except Exception:metadata['tesseract']='unavailable'
-            data.export(path,metadata)
-            messagebox.showinfo('OCR evidence','Saved '+path,parent=self.root)
-        except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
-    def check_session_archive(self):
-        try:
-            result=self.archive.inspect()
-            counts='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['counts'].items()))
-            issues='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['issues'].items()))
-            if result['ok']:messagebox.showinfo('Archive integrity','No issues found by this check.\n\n'+counts,parent=self.root)
-            else:messagebox.showwarning('Archive integrity','Potential issues found. No records changed.\n\n'+issues,parent=self.root)
-        except Exception as e:messagebox.showerror('Archive integrity',str(e),parent=self.root)
-    def export_session_archive(self):
-        if self.running or self.pending or self.update_busy:
-            messagebox.showinfo('Archive backup','Stop tracking and finish pending OCR before exporting the saved archive.',parent=self.root);return
-        if not self.save_session():return
-        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.sqlite3',filetypes=[('SQLite archive','*.sqlite3')],initialfile='l2-session-backup.sqlite3')
-        if not path:return
-        try:
-            self.archive.backup(path)
-            messagebox.showinfo('Archive backup','Saved a checked copy of your session archive. Review before sharing; it contains saved game data.',parent=self.root)
-        except Exception as e:messagebox.showerror('Archive backup',str(e),parent=self.root)
-    def open_diagnostic_folder(self):
-        try:
-            folder=settings.settings_path().parent;folder.mkdir(parents=True,exist_ok=True);os.startfile(folder)
-        except OSError as e:messagebox.showwarning('Diagnostics',str(e),parent=self.root)
     def change_backup_retention(self,*_):
         try:save_backup_retention({'1 previous version':1,'2 previous versions':2,'Keep all':0}[self.backup_retention_var.get()])
         except OSError as e:messagebox.showwarning('Backups',f'Could not save retention setting: {e}',parent=self.root)
@@ -1821,7 +1780,9 @@ class App:
                 if nxt[0]!=ts or nxt[1].shape[1:]!=rows.shape[1:]:
                     deferred=nxt;break
                 group.append(nxt[1])
+            started=time.perf_counter();failed=False
             try:
+                performance.observe_queue(jobs.qsize()+(deferred is not None))
                 colours=getattr(self,'session_colours',None)
                 batch=np.concatenate(group)
                 evidence=getattr(self,'ocr_evidence',None)
@@ -1830,8 +1791,9 @@ class App:
                 for kind,line in results:
                     if line.strip():self.inbox.put((kind,(ts,line)))
             except Exception as e:
-                diagnostic('OCR exception',exc_info=True)
+                failed=True;diagnostic('OCR exception',exc_info=True)
                 self.inbox.put(('gap',f'OCR error: {e}'))
+            finally:performance.record('chat_batch',time.perf_counter()-started,failed)
             if end:break
         self.inbox.put(('done','ocr'))
     def toggle_pause(self):

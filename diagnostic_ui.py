@@ -1,0 +1,55 @@
+"""Settings diagnostic actions, separate from the tracker lifecycle."""
+import os
+from pathlib import Path
+from tkinter import messagebox,filedialog
+import pytesseract
+import settings
+from experimental_tahoma import report as tahoma_report
+from performance_stats import performance
+
+class DiagnosticActions:
+    def export_tahoma_report(self):
+        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-tahoma-diagnostics.json')
+        if not path:return
+        try:
+            import json
+            report=tahoma_report();report['performance']=performance.report()
+            Path(path).write_text(json.dumps(report,indent=2),encoding='utf-8')
+            messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
+        except OSError as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
+    def export_ocr_evidence(self):
+        data=getattr(self,'ocr_evidence',None)
+        if data is None or not any(data.count()):
+            messagebox.showinfo('OCR evidence','Enable collection in Tracking settings, start a new session and generate chat messages first.',parent=self.root);return
+        if not messagebox.askokcancel('Export OCR evidence','This ZIP contains selected game chat images, OCR results and capture settings. Review its contents before sharing. Export now?',parent=self.root):return
+        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialfile='l2-ocr-evidence.zip')
+        if not path:return
+        try:
+            metadata=dict(colours=getattr(self,'session_colours',None),pitch=getattr(self,'session_pitch',None),templates=getattr(self,'session_templates',False))
+            try:metadata['tesseract']=str(pytesseract.get_tesseract_version())
+            except Exception:metadata['tesseract']='unavailable'
+            data.export(path,metadata)
+            messagebox.showinfo('OCR evidence','Saved '+path,parent=self.root)
+        except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
+    def check_session_archive(self):
+        try:
+            result=self.archive.inspect()
+            counts='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['counts'].items()))
+            issues='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['issues'].items()))
+            if result['ok']:messagebox.showinfo('Archive integrity','No issues found by this check.\n\n'+counts,parent=self.root)
+            else:messagebox.showwarning('Archive integrity','Potential issues found. No records changed.\n\n'+issues,parent=self.root)
+        except Exception as e:messagebox.showerror('Archive integrity',str(e),parent=self.root)
+    def export_session_archive(self):
+        if self.running or self.pending or self.update_busy:
+            messagebox.showinfo('Archive backup','Stop tracking and finish pending OCR before exporting the saved archive.',parent=self.root);return
+        if not self.save_session():return
+        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.sqlite3',filetypes=[('SQLite archive','*.sqlite3')],initialfile='l2-session-backup.sqlite3')
+        if not path:return
+        try:
+            self.archive.backup(path)
+            messagebox.showinfo('Archive backup','Saved a checked copy of your session archive. Review before sharing; it contains saved game data.',parent=self.root)
+        except Exception as e:messagebox.showerror('Archive backup',str(e),parent=self.root)
+    def open_diagnostic_folder(self):
+        try:
+            folder=settings.settings_path().parent;folder.mkdir(parents=True,exist_ok=True);os.startfile(folder)
+        except OSError as e:messagebox.showwarning('Diagnostics',str(e),parent=self.root)

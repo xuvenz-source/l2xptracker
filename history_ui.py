@@ -9,6 +9,7 @@ from history import consumables_for
 from consumable_costs import cost_summary, money, write_cost_csv
 from loot_values import loot_summary, unit_label, write_loot_csv
 from scroll_ui import table_scroll
+from performance_stats import performance
 
 class FolderPicker(simpledialog.Dialog):
     def __init__(self,parent,records,title,current=''):
@@ -79,7 +80,9 @@ class HistoryWindow:
     def refresh(self,select=None):
         self.cancel_drag()
         try:
-            self.records=self.archive.organised_records(); self.summaries={i:self.archive.summary(i,self.records) for i,r in self.records.items() if r['kind']!='folder'}
+            with performance.timed('history_table'):
+                records=self.archive.organised_records();summaries=self.archive.table_summaries(records)
+            self.records=records;self.summaries=summaries;self.detail_cache=None
             self.destination.set('New sessions: '+dict(folder_options(self.records)).get(self.archive.default_folder(),'History root'))
         except Exception as e:messagebox.showerror('History',str(e),parent=self.win);return
         old_paths=tuple(self.tree.selection())
@@ -185,7 +188,13 @@ class HistoryWindow:
             children=[r for r in self.records.values() if r.get('folder')==record['id']]
             self.details.set(f"{record['name']}  |  {sum(r['kind']=='folder' for r in children)} folders  |  {sum(r['kind']!='folder' for r in children)} sessions/reports\nOrganisational folder — statistics are not merged.")
             return
-        s=self.summaries[ids[0]];t=s['totals']
+        try:
+            if getattr(self,'detail_cache',None) is None or self.detail_cache[0]!=ids[0]:
+                with performance.timed('history_detail'):
+                    self.detail_cache=(ids[0],self.archive.summary(ids[0],self.records))
+            s=self.detail_cache[1];t=s['totals']
+        except Exception as e:
+            self.details.set('Could not load session details: '+str(e));return
         self.details.set(f"{s['name']}  |  {len(s['sources'])} original session(s)  |  Active {duration(s['seconds'])}  |  EXP {t['You','XP / SP']:,}  |  SP {t['You','SP']:,}  |  Adena {t['You','Adena']:,}\nPending reviews: {s['pending']}  |  Capture/OCR warnings: {s['gaps']}"+('\nExpand the group above to inspect individual sessions.' if s['kind']=='merged' else ''))
         self.details.set(self.details.get()+f"\nKills: {s['kills']:,} ({rate(s['kills'],s['seconds'])}/h; XP events)")
         valued={(r['who'],r['item']):r for r in s['loot_report']['rows']}
