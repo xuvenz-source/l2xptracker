@@ -911,7 +911,9 @@ class App:
             self.tabs.select(self.pages[key]);self.sync_navigation(key)
     def sync_navigation(self,key):
         active='review' if key=='kill_review' else key
-        for name,button in self.nav_buttons.items():button.state(['selected'] if name==active else ['!selected'])
+        for name,button in self.nav_buttons.items():
+            selected=name==active
+            if button.instate(['selected'])!=selected:button.state(['selected'] if selected else ['!selected'])
     def page_changed(self,*_):
         if self.update_busy:
             if self.tabs.select()!=str(self.pages['dashboard']):self.tabs.select(self.pages['dashboard'])
