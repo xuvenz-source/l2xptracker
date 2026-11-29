@@ -1449,7 +1449,7 @@ class App(DiagnosticActions):
         return p.progress.level
     def record_monster_context(self,initial=False):
         if not hasattr(self,'monster_library') or not (self.running or initial):return
-        ctx=monsters.context(self.monster_library,self.monster_level(),not self.party_members)
+        ctx=monsters.context(self.monster_library,self.monster_level(),not self.party_members,self.party_members)
         # Store only state changes. Use capture timestamps for delayed OCR.
         if not self.monster_contexts or self.monster_contexts[-1]['context']!=ctx:
             self.monster_contexts.append(dict(at='' if initial else datetime.now().isoformat(timespec='microseconds'),context=ctx))
