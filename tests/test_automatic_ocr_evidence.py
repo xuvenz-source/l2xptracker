@@ -1,0 +1,111 @@
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import Mock,patch
+import numpy as np
+from ocr_evidence import OcrEvidence
+from diagnostic_ui import DiagnosticActions
+from updater import install_manifest,switch_install,validate_install
+from delta import build_delta,reconstruct
+from test_updater import install,NEXT_VERSION
+from version import APP_NAME,VERSION,MARKER
+
+
+class AutomaticEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder=Path(self.tmp.name).resolve()/'diagnostics'
+        self.folder.mkdir()
+        self.app=DiagnosticActions()
+        self.app.root=Mock()
+        self.app.ocr_evidence=OcrEvidence()
+        self.app.ocr_evidence_var=Mock()
+        self.app.ocr_evidence_var.get.return_value=True
+        self.app.ocr_evidence_metadata=Mock(return_value={'pitch':19})
+        self.app.running=False
+        self.app.pending=0
+        self.app.ocr_evidence.record(np.zeros((17,100,3),np.uint8),('adena',),[], 'uncertain:adena','fixture')
+
+    def test_save_after_drain_once(self):
+        with patch('diagnostic_ui.evidence_directory',return_value=self.folder):
+            self.app.pending=1
+            self.assertTrue(self.app.finalize_ocr_evidence())
+            self.assertEqual(list(self.folder.iterdir()),[])
+            self.app.pending=0
+            self.assertTrue(self.app.finalize_ocr_evidence())
+            self.assertTrue(self.app.finalize_ocr_evidence())
+        paths=list(self.folder.glob('*.zip'))
+        self.assertEqual(len(paths),1)
+        with zipfile.ZipFile(paths[0]) as z:
+            self.assertIsNone(z.testzip())
+            manifest=json.loads(z.read('manifest.json'))
+            self.assertEqual(manifest['pitch'],19)
+            self.assertEqual(manifest['samples'][0]['text'],'fixture')
+            self.assertIn('row-01/raw.png',z.namelist())
+
+    def test_disabled_and_empty_collection_do_not_write(self):
+        with patch('diagnostic_ui.evidence_directory',return_value=self.folder) as directory:
+            self.app.ocr_evidence_var.get.return_value=False
+            self.assertTrue(self.app.finalize_ocr_evidence())
+            self.app.ocr_evidence_var.get.return_value=True
+            self.app.ocr_evidence=OcrEvidence()
+            self.assertTrue(self.app.finalize_ocr_evidence())
+            directory.assert_not_called()
+
+    def test_failure_retains_evidence_and_removes_partial_zip(self):
+        with patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('ocr_evidence.os.replace',side_effect=OSError('disk failure')),patch('diagnostic_ui.messagebox.showwarning') as warning:
+            self.assertFalse(self.app.finalize_ocr_evidence())
+            warning.assert_called_once()
+        self.assertEqual(list(self.folder.iterdir()),[])
+        self.assertEqual(self.app.ocr_evidence.count(),(1,0))
+        self.assertIsNone(getattr(self.app,'ocr_evidence_saved',None))
+
+
+class DiagnosticsUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p=Path(self.tmp.name).resolve()
+        self.root=self.p/'current'
+        self.stage=self.p/'.l2tracker-update-test'
+        self.new=self.stage/APP_NAME
+        install(self.root,VERSION)
+        install(self.new,NEXT_VERSION)
+        (self.root/'diagnostics').mkdir()
+        (self.root/'diagnostics'/'evidence.zip').write_bytes(b'private')
+        (self.root/MARKER).write_text(json.dumps(install_manifest(self.root,VERSION)))
+
+    def reserve_target(self):
+        (self.new/'diagnostics').mkdir()
+        (self.new/MARKER).write_text(json.dumps(install_manifest(self.new,NEXT_VERSION)))
+
+    @patch('updater.BUILD_CHANNEL','stable')
+    def test_upgrade_preserves_evidence_and_valid_manifest(self):
+        self.reserve_target()
+        backup=switch_install(self.root,self.stage,NEXT_VERSION,launch=lambda r:None,channel='stable')
+        self.assertEqual((self.root/'diagnostics'/'evidence.zip').read_bytes(),b'private')
+        self.assertEqual((backup/'diagnostics'/'evidence.zip').read_bytes(),b'private')
+        validate_install(self.root,NEXT_VERSION)
+
+    @patch('updater.BUILD_CHANNEL','stable')
+    def test_legacy_target_preserves_sibling_copy(self):
+        switch_install(self.root,self.stage,NEXT_VERSION,launch=lambda r:None,channel='stable')
+        paths=list(self.p.glob('current.diagnostics-*'))
+        self.assertEqual(len(paths),1)
+        self.assertEqual((paths[0]/'evidence.zip').read_bytes(),b'private')
+        validate_install(self.root,NEXT_VERSION)
+
+    def test_delta_does_not_package_private_data(self):
+        self.reserve_target()
+        (self.new/'diagnostics'/'private.zip').write_bytes(b'never ship')
+        patchfile=self.p/'delta.zip'
+        build_delta(self.root,self.new,VERSION,NEXT_VERSION,patchfile)
+        with zipfile.ZipFile(patchfile) as z:
+            self.assertFalse(any('/diagnostics/' in n for n in z.namelist()))
+        rebuilt=reconstruct(patchfile,self.root,self.p/'check',VERSION,NEXT_VERSION)
+        self.assertTrue((rebuilt/'diagnostics').is_dir())
+        self.assertEqual(list((rebuilt/'diagnostics').iterdir()),[])
+        validate_install(rebuilt,NEXT_VERSION)
