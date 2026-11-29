@@ -206,3 +206,53 @@ class BackupTests(unittest.TestCase):
                             restore_archive(source,candidate,root/'recovery')
                         self.assertEqual(source.read_bytes(),before)
                         self.assertFalse((root/'recovery').exists())
+
+    def test_relationship_validation(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            source=root/'sessions.sqlite3'
+            candidate=root/'candidate.sqlite3'
+            with closing(sqlite3.connect(source)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT)')
+                db.commit()
+            before=source.read_bytes()
+            with closing(sqlite3.connect(candidate)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT, name TEXT, kind TEXT, data TEXT)')
+                db.execute('CREATE TABLE folders (id TEXT, name TEXT, parent TEXT)')
+                db.execute('CREATE TABLE folder_placements (id TEXT, folder TEXT)')
+                db.execute('CREATE TABLE history_preferences (key TEXT, value TEXT)')
+                cases=[
+                    ([('g',{'sources':['missing']})],[],[]),
+                    ([('g',{'sources':['a','a']})],[],[]),
+                    ([('g',{'sources':['a'],'children':['g']})],[],[]),
+                    ([('g',{'sources':['a'],'children':['h']}),('h',{'sources':['a'],'children':['g']})],[],[]),
+                    ([('g',{'sources':['a'],'children':['b']})],[],[]),
+                    ([],[('f','Folder','f')],[]),
+                    ([],[('f','Folder','missing')],[]),
+                    ([],[('a','Folder','')],[]),
+                    ([],[],[('a','missing')]),
+                    ([],[],[('missing','')]),
+                ]
+                for groups,folders,placements in cases:
+                    with self.subTest(groups=groups,folders=folders,placements=placements):
+                        for table in ('sessions','folders','folder_placements'):
+                            db.execute('DELETE FROM '+table)
+                        db.executemany('INSERT INTO sessions VALUES (?,?,?,?)',
+                            [('a','A','original','{}'),('b','B','original','{}')]+
+                            [(i,i,'merged',json.dumps(data)) for i,data in groups])
+                        db.executemany('INSERT INTO folders VALUES (?,?,?)',folders)
+                        db.executemany('INSERT INTO folder_placements VALUES (?,?)',placements)
+                        db.commit()
+                        with self.assertRaises(ValueError):
+                            restore_archive(source,candidate,root/'recovery')
+                        self.assertEqual(source.read_bytes(),before)
+                        self.assertFalse((root/'recovery').exists())
+                db.execute('DELETE FROM folder_placements')
+                db.execute('INSERT INTO sessions VALUES (?,?,?,?)',
+                    ('g','Group','merged',json.dumps({'sources':['a','b']})))
+                db.commit()
+                recovery=restore_archive(source,candidate,root/'recovery')
+                self.assertTrue(recovery.is_file())
+                with closing(sqlite3.connect(source)) as restored:
+                    self.assertEqual(restored.execute('SELECT COUNT(*) FROM sessions').fetchone(),(3,))
