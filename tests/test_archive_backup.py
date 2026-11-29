@@ -101,3 +101,22 @@ class BackupTests(unittest.TestCase):
                 with self.assertRaises(OSError):
                     restore_archive(source,old,root/'recovery')
             self.assertEqual(source.read_bytes(),original)
+
+    def test_daily_backup_replaces_corrupt_snapshot(self):
+        from archive_backup import daily_backup
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            source=root/'sessions.sqlite3'
+            with closing(sqlite3.connect(source)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT)')
+                db.execute("INSERT INTO sessions VALUES ('keep')")
+                db.commit()
+            first=daily_backup(source,root/'backups')
+            self.assertIsNotNone(first)
+            self.assertIsNone(daily_backup(source,root/'backups'))
+            first.write_bytes(b'corrupt snapshot')
+            replacement=daily_backup(source,root/'backups')
+            self.assertIsNotNone(replacement)
+            with closing(sqlite3.connect(replacement)) as db:
+                self.assertEqual(db.execute('SELECT id FROM sessions').fetchall(),[('keep',)])
+            self.assertIsNone(daily_backup(source,root/'backups'))
