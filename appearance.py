@@ -25,7 +25,9 @@ def save_mode(mode,path=None):
     path=Path(path or preference_path());path.parent.mkdir(parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(prefix='.appearance-',dir=path.parent)
     try:
-        with os.fdopen(fd,'w',encoding='utf-8') as out:json.dump({'mode':mode},out)
+        with os.fdopen(fd,'w',encoding='utf-8') as out:
+            json.dump({'mode':mode},out)
+            out.flush();os.fsync(out.fileno())
         os.replace(tmp,path)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
