@@ -1,8 +1,18 @@
-"""Opt-in bounded local evidence. Nothing is written until explicit export."""
-import io,json,threading,zipfile
+"""Opt-in bounded local evidence; automatic local export after session drain."""
+import io,json,threading,zipfile,os,sys,tempfile,uuid
+from datetime import datetime, timezone
+from pathlib import Path
 from collections import deque
 from PIL import Image
 from version import VERSION
+
+def evidence_directory():
+    root=Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent
+    folder=root/'diagnostics'
+    if folder.is_symlink() or (folder.exists() and (not folder.is_dir() or folder.resolve()!=folder)):
+        raise OSError('Diagnostics must be an ordinary local folder.')
+    folder.mkdir(exist_ok=True)
+    return folder
 
 def png(image):
     out=io.BytesIO()
@@ -51,3 +61,22 @@ class OcrEvidence:
                     entry['passes'].append(dict(image=name,text=result,nearest=nearest))
                 manifest['samples'].append(entry)
             archive.writestr('manifest.json',json.dumps(manifest,indent=2,ensure_ascii=False))
+
+    def export_automatic(self,directory,metadata):
+        """Publish a complete ZIP, never a partially written evidence file."""
+        directory=Path(directory)
+        directory.mkdir(parents=True,exist_ok=True)
+        if not any(self.count()):return None
+        stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+        target=directory/f'l2-ocr-evidence-{stamp}-{uuid.uuid4().hex[:12]}.zip'
+        fd,name=tempfile.mkstemp(prefix='.ocr-evidence-',suffix='.tmp',dir=directory)
+        os.close(fd)
+        temp=Path(name)
+        try:
+            self.export(temp,metadata)
+            with zipfile.ZipFile(temp) as archive:
+                if archive.testzip() is not None:raise OSError('OCR evidence ZIP failed integrity check.')
+            os.replace(temp,target)
+            return target
+        finally:
+            temp.unlink(missing_ok=True)
