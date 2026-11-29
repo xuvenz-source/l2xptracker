@@ -14,6 +14,10 @@ def unique_object(pairs):
     return result
 
 
+def reject_constant(value):
+    raise ValueError('Invalid JSON constant: '+value)
+
+
 def load_profiles(config_path, font_dir):
     """Return (readers, errors); missing or invalid profiles never enable OCR."""
     path = Path(config_path)
@@ -24,7 +28,7 @@ def load_profiles(config_path, font_dir):
             raw = stream.read(65537)
         if len(raw) > 65536:
             raise ValueError('Configuration exceeds size limit')
-        config = json.loads(raw,object_pairs_hook=unique_object)
+        config = json.loads(raw,object_pairs_hook=unique_object,parse_constant=reject_constant)
         if not isinstance(config, dict) or type(config.get('schema')) is not int or config.get('schema') != 1:
             raise ValueError('Unsupported configuration schema')
         profiles = config.get('profiles')
