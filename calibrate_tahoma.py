@@ -32,10 +32,18 @@ def candidate_library(font,threshold):
         if mask is not None:result[char]=mask
     return result
 
+def foreground_iou(a,b):
+    """Foreground intersection over union; background pixels earn no credit."""
+    a=np.asarray(a,dtype=bool);b=np.asarray(b,dtype=bool)
+    union=np.count_nonzero(a|b)
+    return float(np.count_nonzero(a&b))/union if union else 0.
+
+
 def compare(candidates,reference):
     """Exact agreement and best same-dimension agreement, per known char."""
     known=len(reference);exact=0;shape=0;similarities=[]
     exact_chars=[];missing_chars=[];dimension_mismatches=[];ambiguous_chars=[]
+    foreground_scores=[];digit_collisions=[];unique_exact=0
     signatures={}
     for char,glyph in candidates.items():
         signatures.setdefault((glyph.shape,glyph.astype(bool).tobytes()),[]).append(char)
@@ -43,6 +51,13 @@ def compare(candidates,reference):
         glyph=candidates.get(char)
         scores=[1-float(np.mean(glyph!=v)) for v in variants if glyph is not None and glyph.shape==v.shape]
         best=max(scores,default=0.)
+        foreground_scores.append(max((foreground_iou(glyph,v) for v in variants
+                                      if glyph is not None and glyph.shape==v.shape),default=0.))
+        if glyph is not None:
+            aliases=signatures[(glyph.shape,glyph.astype(bool).tobytes())]
+            unique_exact+=best==1. and len(aliases)==1
+            if char in string.digits and any(other in string.digits and other!=char for other in aliases):
+                digit_collisions.append(char)
         shape+=bool(scores);exact+=best==1.;similarities.append(best)
         if glyph is None:missing_chars.append(char)
         elif not scores:dimension_mismatches.append(char)
@@ -50,6 +65,9 @@ def compare(candidates,reference):
         if glyph is not None and len(signatures[(glyph.shape,glyph.astype(bool).tobytes())])>1:
             ambiguous_chars.append(char)
     return dict(known=known,exact=exact,same_dimensions=shape,mean_agreement=round(sum(similarities)/known,4) if known else 0.,
+                unique_exact=unique_exact,
+                mean_foreground_iou=round(sum(foreground_scores)/known,4) if known else 0.,
+                digit_collision_characters=''.join(sorted(digit_collisions)),
                 exact_characters=''.join(sorted(exact_chars)),
                 missing_characters=''.join(sorted(missing_chars)),
                 dimension_mismatch_characters=''.join(sorted(dimension_mismatches)),
@@ -74,7 +92,7 @@ def run_calibration(font_dir,sizes=range(8,25)):
                     score=compare(candidates,reference)
                     rankings[profile].append(dict(weight=style,pixels=size,coverage_threshold=threshold,candidate_characters=len(candidates),**score))
     for p,rows in rankings.items():
-        rows.sort(key=lambda r:(r['exact'],r['mean_agreement'],r['same_dimensions']),reverse=True)
+        rows.sort(key=lambda r:(-len(r['digit_collision_characters']),r['unique_exact'],r['exact'],r['mean_foreground_iou'],r['mean_agreement'],r['same_dimensions']),reverse=True)
         rankings[p]=rows[:5]
     return dict(status='offline_candidates_only',font_files_found=available,font_files_missing=missing,
                 verified_characters={p:''.join(sorted(ref)) for p,ref in references.items()},
