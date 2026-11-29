@@ -1104,6 +1104,42 @@ class App:
                 bar.stop();progress.destroy()
                 messagebox.showerror('Restore history','Could not start restoration.',parent=win);return
             self.root.after(150,finish)
+        inventory_status=tk.StringVar(master=win,value='Check backup health and disk usage on demand.')
+        ttk.Label(backup_panel,textvariable=inventory_status,wraplength=620).pack(anchor='w',pady=5)
+        def inspect_backups():
+            if not self.archive or self.update_busy or self.closing or getattr(self,'restore_busy',False):return
+            if not self.archive_backup_lock.acquire(blocking=False):
+                inventory_status.set('Wait for the current backup operation.');return
+            inventory_button.configure(state='disabled')
+            inventory_status.set('Checking backup health…')
+            result=queue.Queue(maxsize=1)
+            folder=self.archive.path.parent/'session-backups'
+            def work():
+                try:
+                    from archive_backup import backup_inventory
+                    data=backup_inventory(folder)
+                    outcome=(f"{data['healthy']} healthy • {data['damaged_or_unreadable']} damaged or unreadable • "
+                             f"{data['total_bytes']/1048576:.2f} MiB\nLatest healthy: {data['latest'] or 'None'}")
+                except Exception:
+                    diagnostic('Backup inventory failed',exc_info=True)
+                    outcome='Could not inspect backups. See diagnostic log.'
+                finally:self.archive_backup_lock.release()
+                result.put(outcome)
+            def poll():
+                try:outcome=result.get_nowait()
+                except queue.Empty:
+                    self.root.after(200,poll);return
+                if win.winfo_exists():
+                    inventory_status.set(outcome)
+                    inventory_button.configure(state='normal')
+            try:threading.Thread(target=work,daemon=True,name='BackupInventory').start()
+            except Exception:
+                self.archive_backup_lock.release()
+                inventory_button.configure(state='normal')
+                inventory_status.set('Could not start backup inspection.');return
+            self.root.after(200,poll)
+        inventory_button=ttk.Button(backup_panel,text='Check backup health',command=inspect_backups)
+        inventory_button.pack(anchor='w',pady=(0,6))
         backup_actions=ttk.Frame(backup_panel);backup_actions.pack(fill='x')
         backup_button=ttk.Button(backup_actions,text='Back up now',command=manual_backup)
         backup_button.pack(side='left')
