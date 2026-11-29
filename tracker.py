@@ -750,7 +750,8 @@ class App:
         if self.archive:self.root.after(1500,self.schedule_archive_backup)
         header=ttk.Frame(root,padding=(20,15,20,6));header.pack(fill='x')
         ttk.Label(header,text='SESSION INTELLIGENCE',style='Eyebrow.TLabel').pack(side='left')
-        ttk.Label(header,text=f'PRESTIGE  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}',style='Muted.TLabel').pack(side='right')
+        self.workspace_heading=tk.StringVar(value=f'PRESTIGE  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}')
+        ttk.Label(header,textvariable=self.workspace_heading,style='Muted.TLabel').pack(side='right')
         self.dark_mode=tk.BooleanVar(value=self.appearance.mode=='dark')
         self.workspace_layout=tk.StringVar(value=load_layout().title())
         self.party_status=tk.StringVar(value=self.party_label('Next session',self.next_party_members))
@@ -1465,6 +1466,7 @@ class App:
         except OSError as e:messagebox.showwarning('Settings',f'Changed for this run, but could not save: {e}',parent=self.root)
     def apply_workspace_layout(self):
         classic=self.workspace_layout.get()=='Classic'
+        self.workspace_heading.set(f'{self.workspace_layout.get().upper()}  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}')
         self.tabs.configure(style='Compact.TNotebook' if classic else 'Workspace.TNotebook')
         if classic:self.sidebar.pack_forget()
         elif not self.sidebar.winfo_manager():
