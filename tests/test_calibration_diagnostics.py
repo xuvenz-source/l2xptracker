@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from calibrate_tahoma import compare, foreground_iou
+from calibrate_tahoma import compare, foreground_iou, digit_separation
 
 
 class CalibrationDiagnosticsTests(unittest.TestCase):
@@ -37,6 +37,19 @@ class CalibrationDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result['exact'], 2)
         self.assertEqual(result['unique_exact'], 0)
         self.assertEqual(result['digit_collision_characters'], '38')
+
+    def test_digit_separation_includes_unverified_digits(self):
+        a = np.array([[1, 1], [1, 1]], dtype=bool)
+        b = np.array([[1, 1], [0, 1]], dtype=bool)
+        c = np.array([[1]], dtype=bool)
+        self.assertEqual(digit_separation({'0': a, '3': b, '8': a.copy(), '9': c}), [
+            {'pair': '03', 'different_pixels': 1},
+            {'pair': '08', 'different_pixels': 0},
+            {'pair': '38', 'different_pixels': 1},
+        ])
+
+    def test_digit_separation_empty(self):
+        self.assertEqual(digit_separation({}), [])
 
     def test_empty_reference(self):
         result = compare({}, {})
