@@ -25,6 +25,7 @@ def inventory(root):
     result={}
     for path in root.rglob('*'):
         name=path.relative_to(root).as_posix()
+        if name.split('/')[0].casefold()=='diagnostics':continue
         safe_path(root,name)
         if path.is_dir():continue
         if not path.is_file() or name==MANIFEST:raise ValueError('Invalid installation file')
@@ -51,6 +52,7 @@ def reconstruct(archive,old,staging,base,target):
     files=data['files'];changed=data['changed']
     if not isinstance(files,dict) or not isinstance(changed,list) or len(files)>20000 or len(set(changed))!=len(changed) or not set(changed)<=set(files):raise ValueError('Invalid delta manifest')
     if len({n.casefold() for n in files})!=len(files) or MANIFEST in files:raise ValueError('Duplicate delta path')
+    if (new/'diagnostics').exists() or any(n.split('/')[0].casefold()=='diagnostics' for n in files):raise ValueError('Delta must not contain local diagnostics')
     if set(inventory(new))!=set(changed):raise ValueError('Unexpected delta contents')
     total=0
     for name,info in files.items():
@@ -63,6 +65,8 @@ def reconstruct(archive,old,staging,base,target):
             if not src.is_file() or src.stat().st_size!=info['size'] or digest(src)!=info['sha256']:raise ValueError('Local file differs; full update required')
             dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dst)
         if not dst.is_file() or dst.stat().st_size!=info['size'] or digest(dst)!=info['sha256']:raise ValueError('Delta file verification failed')
+    from version import MARKER
+    if 'diagnostics' in json.loads((new/MARKER).read_text(encoding='utf-8'))['entries']:(new/'diagnostics').mkdir()
     validate_install(new,target)
     return new
 
