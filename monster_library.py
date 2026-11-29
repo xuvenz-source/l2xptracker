@@ -30,7 +30,11 @@ def profile(drop,level,xp,sp,legacy=False):
     d['monster']=label
     return dict(id=name.casefold()+'|'+str(level or 0),name=name,level=level,xp=xp,sp=sp,drop=d)
 
-def empty():return dict(profiles={},active=[],full_solo=False,learned=[],default=None)
+def party_key(members):
+    if not isinstance(members,(list,tuple)):return ()
+    return tuple(sorted({x.strip().casefold() for x in members if isinstance(x,str) and x.strip() and x.strip().casefold()!='you'}))
+
+def empty():return dict(profiles={},active=[],full_solo=False,learned=[],default=None,party_matching=False,party_learned=[])
 
 def load(path=None):
     prefs=read_preferences(path);raw=prefs.get('monster_library')
@@ -48,6 +52,14 @@ def load(path=None):
         result['default']=default if isinstance(default,str) and default in result['active'] else None
         result['full_solo']=raw.get('full_solo') is True
         result['learned']=[x for x in raw.get('learned',[]) if isinstance(x,dict) and x.get('id') in result['profiles'] and type(x.get('level')) is int and type(x.get('xp')) is int and type(x.get('sp')) is int]
+        result['party_matching']=raw.get('party_matching') is True
+        for x in raw.get('party_learned',[]):
+            if not isinstance(x,dict) or x.get('id') not in result['profiles']:continue
+            level,xp,sp=x.get('level'),x.get('xp'),x.get('sp')
+            roster=party_key(x.get('party'))
+            if roster and type(level) is int and 1<=level<=75 and type(xp) is int and xp>0 and type(sp) is int and sp>=0:
+                item=dict(id=x['id'],level=level,xp=xp,sp=sp,party=list(roster))
+                if item not in result['party_learned']:result['party_learned'].append(item)
         return result
     result=empty();old=clean_drop(prefs.get('drop_targets'))
     if old['monster']:
@@ -61,18 +73,22 @@ def expected(p,level):
     factor=Decimal('1.1')**max(0,level-p['level'])
     return int(Decimal(p['xp'])/factor),int(Decimal(p['sp'])/factor)
 
-def context(lib,level,solo):
+def context(lib,level,solo,party_members=()):
     # Formula is a candidate model, not a proven rule for every server state.
     enabled=bool(lib['full_solo'] and solo and type(level) is int)
+    party=party_key(party_members) if not solo else ()
+    party_enabled=bool(lib.get('party_matching') and party and type(level) is int)
     candidates=[]
     for k in lib['active']:
         p=lib['profiles'][k];pair=expected(p,level) if enabled else None
         pairs=[list(pair)] if pair is not None else []
         if enabled:
             pairs.extend([x['xp'],x['sp']] for x in lib['learned'] if x['id']==k and x['level']==level)
+        if party_enabled:
+            pairs.extend([x['xp'],x['sp']] for x in lib.get('party_learned',[]) if x['id']==k and x['level']==level and party_key(x['party'])==party)
         candidates.append(dict(id=k,name=p['drop']['monster'],pairs=pairs))
     default=next((dict(id=p['id'],name=p['name']) for p in candidates if p['id']==lib.get('default')),None)
-    return dict(level=level,normal=enabled,solo=bool(solo),candidates=candidates,default=default)
+    return dict(level=level,normal=enabled,solo=bool(solo),party=list(party),party_matching=party_enabled,candidates=candidates,default=default)
 
 def at_context(timeline,ts):
     i=bisect_right([c['at'] for c in timeline],ts)-1
@@ -105,11 +121,11 @@ def suggestions(e,ctx):
 def classify(e,ctx):
     xp,sp=e[4:6]
     result=dict(id=None,name=None,method='unknown',xp=xp,sp=sp,context=ctx)
-    if type(xp) is int and type(sp) is int and ctx.get('normal'):
+    if type(xp) is int and type(sp) is int and (ctx.get('normal') or ctx.get('party_matching')):
         matches=[p for p in ctx['candidates'] if [xp,sp] in p['pairs']]
         # A verified unique signature takes priority over an assumed default.
         if len(matches)==1 and all(p['pairs'] for p in ctx['candidates']):
-            result.update(id=matches[0]['id'],name=matches[0]['name'],method='signature')
+            result.update(id=matches[0]['id'],name=matches[0]['name'],method='party_signature' if ctx.get('party_matching') else 'signature')
             return result
         if len(matches)>1:result['method']='ambiguous'
     default=ctx.get('default')
@@ -139,7 +155,7 @@ def assign(records,events,indices,p):
         e=events[i];key=str(i);old=records.get(key,{})
         records[key]=dict(id=p['id'] if p else None,name=p['drop']['monster'] if p else None,method='manual' if p else 'manual_unknown',xp=e[4],sp=e[5],context=old.get('context',dict(level=None,normal=False,candidates=[])))
 
-def learning_signature(records,indices):
+def learning_signature(records,indices,party=False):
     """Capture-time eligibility, independent of automatic matching opt-in."""
     if not indices:raise ValueError('Select at least one kill to learn.')
     entries=[records.get(str(i),{}) for i in indices]
@@ -147,23 +163,30 @@ def learning_signature(records,indices):
     for entry in entries:
         ctx=entry.get('context',{})
         # Old archives only prove solo when normal matching was enabled.
-        if ctx.get('solo',ctx.get('normal')) is not True:
-            raise ValueError('Cannot learn a normal solo signature from party kills or kills without confirmed solo context.')
+        roster=party_key(ctx.get('party'))
+        if party:
+            if not roster or ctx.get('solo') is True:
+                raise ValueError('Learning a party signature requires the recorded party roster at capture time.')
+        elif ctx.get('solo',ctx.get('normal')) is not True:
+            raise ValueError('Choose party signature learning for party kills; solo context is required for normal solo signatures.')
         level=ctx.get('level')
         if type(level) is not int or not 1<=level<=75:
             raise ValueError('Learning requires a known player level at capture time. Bind player status or set the level manually before farming.')
         xp,sp=entry.get('xp'),entry.get('sp')
         if type(xp) is not int or type(sp) is not int or xp<=0 or sp<0:
             raise ValueError('Learning requires complete positive XP and non-negative SP. Resolve partial OCR reviews first.')
-        keys.add((level,xp,sp))
-    if len(keys)!=1:raise ValueError('Select kills with the same player level and XP/SP reward.')
+        keys.add((level,xp,sp,roster) if party else (level,xp,sp))
+    if len(keys)!=1:raise ValueError('Select kills with the same player level, XP/SP reward and party roster.')
     return next(iter(keys))
 
 
-def learn(lib,records,indices,p):
-    level,xp,sp=learning_signature(records,indices)
+def learn(lib,records,indices,p,party=False):
+    signature=learning_signature(records,indices,party)
+    level,xp,sp=signature[:3]
     item=dict(id=p['id'],level=level,xp=xp,sp=sp)
-    if item not in lib['learned']:lib['learned'].append(item)
+    if party:item['party']=list(signature[3])
+    bucket=lib.setdefault('party_learned',[]) if party else lib['learned']
+    if item not in bucket:bucket.append(item)
     return item
 
 def accumulate_counts(events,records,result,names,start=0):
