@@ -744,6 +744,7 @@ class App(DiagnosticActions):
             except Exception as e:
                 self.hud.close();self.hud=None;self.hud_enabled.set(False);self.status.set('HUD layout unavailable: '+str(e))
         self.player=PlayerStatus(self)
+        self.archive_backup_lock=threading.Lock()
         try: self.archive=Archive()
         except Exception as e: messagebox.showerror("Session storage",f"Could not open session history: {e}")
         header=ttk.Frame(root,padding=(20,15,20,6));header.pack(fill='x')
@@ -893,6 +894,7 @@ class App(DiagnosticActions):
         self.tabs.bind('<<NotebookTabChanged>>',self.page_changed)
         self.appearance.restyle(root)
         root.after(100,self.tick);root.after(25,self.hud_tick);root.protocol('WM_DELETE_WINDOW',self.close)
+        if self.archive:root.after(1500,self.schedule_archive_backup)
     def open_command_search(self):
         if self.update_busy or self.selecting:return
         old=getattr(self,'command_window',None)
@@ -1036,6 +1038,8 @@ class App(DiagnosticActions):
         ttk.Label(advancedpage,text='Session archive',style='Section.TLabel').pack(anchor='w',pady=(12,4))
         ttk.Button(advancedpage,text='Check session archive integrity…',command=self.check_session_archive).pack(anchor='w')
         ttk.Button(advancedpage,text='Export session archive backup…',command=self.export_session_archive).pack(anchor='w',pady=(5,0))
+        ttk.Button(advancedpage,text='Open automatic history backups',command=self.open_managed_backups).pack(anchor='w',pady=(5,0))
+        ttk.Label(advancedpage,text='Automatic local snapshots: once per UTC day while idle, up to seven healthy copies. Restore is not available yet.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Label(advancedpage,text='Checks local history without repairing it. Backup includes saved sessions, folders, reviews and reports; it may contain player names and chat.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Open diagnostic folder',command=self.open_diagnostic_folder).pack(anchor='w',pady=(7,0))
         self.appearance.restyle(win)
@@ -1628,6 +1632,9 @@ class App(DiagnosticActions):
         if resume and self.running and self.pause_gate.snapshot()[0]:self.toggle_pause()
     def start(self,rollover=None):
         if getattr(self,'update_busy',False):return
+        lock=getattr(self,'archive_backup_lock',None)
+        if lock is not None and lock.locked():
+            messagebox.showinfo('History backup','A history backup is in progress. Start tracking after it finishes.',parent=self.root);return
         if self.running or self.pending or self.closing or getattr(self,'selecting',False):return
         if rollover is None and hasattr(self,'colour_vars') and not self.apply_chat_style():return
         if self.saved and (not self.target or not self.api.usable(self.target.hwnd) or self.api.pid(self.target.hwnd)!=self.target.pid):
@@ -2383,6 +2390,9 @@ class App(DiagnosticActions):
         self.refresh_totals();self.refresh_reviews();self.status.set(f"Opened saved session: {r['name']}. Reviews will update the archive and merged reports.")
         return True
     def close(self):
+        lock=getattr(self,'archive_backup_lock',None)
+        if lock is not None and lock.locked():
+            messagebox.showinfo('History backup','A history backup is in progress. Close after it finishes.',parent=self.root);return False
         if getattr(self,'selecting',False):return False
         if getattr(self,'update_busy',False):
             messagebox.showinfo('Update in progress','The update is being verified. Close after it finishes or reports an error.');return False
