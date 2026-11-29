@@ -1024,7 +1024,7 @@ class App:
             calibration_status=tk.StringVar(master=win,value='Calibration uses local fonts only. Stop tracking before starting.')
             ttk.Label(panel,textvariable=calibration_status,wraplength=620,style='Muted.TLabel').pack(anchor='w',pady=(8,4))
             def calibrate_shadow():
-                if self.running or getattr(self,'calibration_busy',False):
+                if self.running or self.pending or self.closing or getattr(self,'update_busy',False) or getattr(self,'calibration_busy',False):
                     calibration_status.set('Stop tracking or wait for the current calibration.')
                     return
                 path=settings.settings_path().with_name('experimental_profiles.json')
@@ -1660,6 +1660,8 @@ class App:
         self.selection_direct=False
         if resume and self.running and self.pause_gate.snapshot()[0]:self.toggle_pause()
     def start(self,rollover=None):
+        if getattr(self,'calibration_busy',False):
+            messagebox.showinfo('Calibration in progress','Wait for Tahoma calibration to finish before starting tracking.');return
         if getattr(self,'update_busy',False):return
         if self.running or self.pending or self.closing or getattr(self,'selecting',False):return
         if rollover is None and hasattr(self,'colour_vars') and not self.apply_chat_style():return
@@ -2356,6 +2358,8 @@ class App:
         self.refresh_totals();self.refresh_reviews();self.status.set(f"Opened saved session: {r['name']}. Reviews will update the archive and merged reports.")
         return True
     def close(self):
+        if getattr(self,'calibration_busy',False):
+            messagebox.showinfo('Calibration in progress','Wait for Tahoma calibration to finish before closing.');return False
         if getattr(self,'selecting',False):return False
         if getattr(self,'update_busy',False):
             messagebox.showinfo('Update in progress','The update is being verified. Close after it finishes or reports an error.');return False
