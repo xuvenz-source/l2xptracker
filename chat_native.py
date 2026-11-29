@@ -25,7 +25,7 @@ def signature(mask):
 def matches(sig,variants,tolerance=0):
     return sig is not None and any(sig[0]==shape and (sig[1]^bits).bit_count()<=tolerance for shape,bits in variants)
 
-def recognise_mask(mask,size,kind,threshold):
+def recognise_mask(mask,size,kind,threshold,*,digit_reader=None):
     if mask.ndim!=2 or min(mask.shape)<3 or mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     ys=np.flatnonzero(mask.any(1))
     if not len(ys) or ys[-1]-ys[0]+1!=HEIGHT[size]+(3 if kind=='xp' else 0):return None
@@ -38,6 +38,11 @@ def recognise_mask(mask,size,kind,threshold):
         if label is not None:
             if not matches(signature(word),lib.get('w:'+label,()),0 if kind=='shot' else 2):return None
         else:
+            if digit_reader is not None:
+                value=digit_reader.read(np.pad(word,1))
+                if value is None:return None
+                values.append(value)
+                continue
             digits=parts(word,1)
             if not 1<=len(digits)<=7 or any(not 1<=b-c<=4 for (_,c),(b,_) in zip(digits,digits[1:])):return None
             text=''
