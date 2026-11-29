@@ -117,14 +117,19 @@ def classify(e,ctx):
         result.update(id=default['id'],name=default['name'],method='default')
     return result
 
-def sync(events,records,timeline):
+def sync(events,records,timeline,start=0):
     # Indexes are stable: OCR reviews append or replace in place, never reorder.
-    for i,e in enumerate(events):
+    boundaries=[c['at'] for c in timeline]
+    for i in range(start,len(events)):
+        e=events[i]
         if not reward(e):continue
         key=str(i);old=records.get(key)
         if old and old['method'] in ('manual','manual_unknown'):continue
         if old and (old['xp'],old['sp'])==tuple(e[4:6]):continue
-        ctx=old['context'] if old else at_context(timeline,e[0])
+        if old:ctx=old['context']
+        else:
+            index=bisect_right(boundaries,e[0])-1
+            ctx=timeline[index]['context'] if index>=0 else dict(level=None,normal=False,candidates=[])
         records[key]=classify(e,ctx)
 
 def assign(records,events,indices,p):
@@ -144,15 +149,46 @@ def learn(lib,records,indices,p):
     item=dict(id=p['id'],level=level,xp=xp,sp=sp)
     if item not in lib['learned']:lib['learned'].append(item)
 
-def counts(events,records):
-    result=Counter();names={};unknown=0
-    for i,e in enumerate(events):
+def accumulate_counts(events,records,result,names,start=0):
+    unknown=0
+    for i in range(start,len(events)):
+        e=events[i]
         if not reward(e):continue
         r=records.get(str(i),{})
         if r.get('id'):
             result[r['id']]+=1;names[r['id']]=r['name']
         else:unknown+=1
+    return unknown
+
+def counts(events,records):
+    result=Counter();names={}
+    unknown=accumulate_counts(events,records,result,names)
     return result,names,unknown
+
+
+class LiveMonsterCounts:
+    """Append-only live cache. Explicitly invalidate after in-place corrections."""
+    def __init__(self):
+        self.invalidate()
+
+    def invalidate(self):
+        self.events=None;self.records=None;self.tracking=None
+        self.offset=0;self.result=Counter();self.names={};self.unknown=0
+
+    def update(self,events,records,timeline,tracking):
+        if (self.events is not events or self.records is not records
+                or self.tracking!=tracking or len(events)<self.offset):
+            self.invalidate()
+            self.events=events;self.records=records;self.tracking=tracking
+        try:
+            if self.offset<len(events):
+                if tracking:sync(events,records,timeline,self.offset)
+                self.unknown+=accumulate_counts(events,records,self.result,self.names,self.offset)
+                self.offset=len(events)
+        except Exception:
+            self.invalidate()
+            raise
+        return self.result.copy(),dict(self.names),self.unknown
 
 def history_counts(parts):
     total=Counter();unknown=0
