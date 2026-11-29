@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 import numpy as np
-from experimental_selection import score, select_profiles
+from experimental_selection import score, select_profiles, save_selected_profiles
+from pathlib import Path
+import json
 
 
 class SelectionTests(unittest.TestCase):
@@ -29,6 +31,25 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(config,{'schema':1,'profiles':[]})
         self.assertEqual(len(counts),6)
         self.assertTrue(all(v==0 for v in counts.values()))
+
+
+class SaveTests(unittest.TestCase):
+    def test_save_and_preserve(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'profiles.json'
+            config={'schema':1,'profiles':[{'kind':'xp'}]}
+            self.assertTrue(save_selected_profiles(path,config))
+            self.assertEqual(json.loads(path.read_text()),config)
+            with self.assertRaises(FileExistsError):
+                save_selected_profiles(path,{'schema':1,'profiles':[{'kind':'adena'}]})
+            self.assertEqual(json.loads(path.read_text()),config)
+            self.assertEqual(list(path.parent.iterdir()),[path])
+
+    def test_empty_not_saved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'profiles.json'
+            self.assertFalse(save_selected_profiles(path,{'schema':1,'profiles':[]}))
+            self.assertFalse(path.exists())
 
 
 if __name__=='__main__':
