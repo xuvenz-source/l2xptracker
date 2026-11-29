@@ -2428,9 +2428,36 @@ def portable_self_test(report):
         if game_result!=EXPECTED:raise RuntimeError(f'Game glyph OCR smoke test mismatch: {game_result!r}')
         root = tk.Tk(); root.withdraw(); root.update_idletasks(); root.destroy()
         with sqlite3.connect(':memory:') as db: db.execute('SELECT 1').fetchone()
+        # Exercise the packaged archive modules without accessing real history.
+        import tempfile
+        from managed_backups import daily_backup
+        from instance_lock import InstanceLease
+        with tempfile.TemporaryDirectory(prefix='L2TrackerSmoke-') as folder:
+            base=Path(folder)
+            archive=Archive(base/'sessions.sqlite3')
+            stamp='2026-01-01T00:00:00'
+            record=dict(start=stamp,end=stamp,seconds=60,
+                        events=[(stamp,'xp','You','XP / SP',100,5,'smoke')],
+                        raw=[],reviews=[],next_review=1,gaps=0,complete=True)
+            archive.save('smoke','Smoke test',record)
+            lease=InstanceLease(archive.path)
+            competitor=InstanceLease(archive.path)
+            try:
+                if not lease.acquire() or competitor.acquire():
+                    raise RuntimeError('Archive instance lease smoke test failed')
+            finally:
+                competitor.release();lease.release()
+            saved=daily_backup(archive.path,base/'session-backups')
+            if saved is None:raise RuntimeError('Archive backup smoke test did not create a snapshot')
+            copied=Archive(saved)
+            if not copied.inspect()['ok'] or copied.summary('smoke')['totals']['You','XP / SP']!=100:
+                raise RuntimeError('Archive backup smoke test mismatch')
+            copied.save('smoke','Smoke test',dict(record,seconds=120))
+            if copied.summary('smoke')['seconds']!=120 or archive.summary('smoke')['seconds']!=60:
+                raise RuntimeError('Archive backup write isolation smoke test failed')
         with mss.mss() as capture:
             if not capture.monitors: raise RuntimeError('Screen capture unavailable')
-        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
+        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'archive_backup': True,'archive_lease': True,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
         return 0
     except Exception as exc:
         output.write_text(json.dumps({'ok': False, 'error': repr(exc)}, indent=2), encoding='utf-8')
