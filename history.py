@@ -79,9 +79,9 @@ class Archive:
         return name
     def save(self,id,name,data):
         # Updates never overwrite a name assigned in the history window.
+        payload=json.dumps(data)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            payload=json.dumps(data)
             inserted=db.execute('INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING',(id,self._name(name),'original',payload)).rowcount
             if not inserted:
                 db.execute("UPDATE sessions SET data=? WHERE id=? AND kind='original'",(payload,id))
