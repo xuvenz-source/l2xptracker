@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 from settings import settings_path
 from history import rate
+from prestige_art import mix,gradient_bands,MetricSigil
 
 PALETTES={
     'dark':dict(bg='#0B1117',panel='#141C24',field='#10171E',text='#F3F0E9',muted='#AAB3BE',border='#65543B',hover='#29313A',selected='#44351F',disabled='#77808D',gold='#D9B67A',green='#9BDFC0',blue='#B1C1EF',warn='#F1B578',red='#FFA5A5',primary='#D9B67A',primary_hover='#E8C990',primary_text='#171410'),
@@ -88,6 +89,7 @@ class Appearance:
         s.configure('Muted.TLabel',foreground=p['muted'],font=('Segoe UI',9))
         s.configure('Status.TLabel',foreground=p['muted'],font=('Segoe UI',10))
         s.configure('Card.TFrame',background=p['panel'],relief='solid',borderwidth=1)
+        s.configure('Prestige.Inner.TFrame',background=p['panel'],borderwidth=0,relief='flat')
         s.configure('Prestige.Card.TFrame',background=p['panel'],borderwidth=1,relief='solid',bordercolor=p['border'])
         s.configure('Prestige.Heading.TLabel',background=p['panel'],foreground=p['text'],font=(heading,15 if ornate else 12,'bold'))
         s.configure('Prestige.Value.TLabel',background=p['panel'],foreground=p['text'],font=('Georgia',20,'bold'))
@@ -155,6 +157,7 @@ class Appearance:
             widget.tag_configure('review',foreground=p['warn'])
             widget.tag_configure('ignored',foreground=p['muted'])
         if isinstance(widget,(RateTrend,ProgressRing,PrestigeMark)) or widget.__class__.__name__=='SidebarOrnament':widget.redraw()
+        if isinstance(widget,MetricSigil):widget.draw(p)
         if getattr(widget,'theme_restyle',None):widget.theme_restyle(self.theme)
         for child in widget.winfo_children():self.restyle(child)
 
@@ -246,7 +249,7 @@ class RateTrend(ttk.Frame):
         self.subtitle=tk.StringVar(master=self)
         ttk.Label(self,textvariable=self.subtitle,style='CardLabel.TLabel').pack(anchor='w',pady=(2,3))
         self.canvas=tk.Canvas(self,height=194,highlightthickness=0,borderwidth=0)
-        self.canvas.pack(fill='both',expand=True);self.canvas.bind('<Configure>',lambda e:self.redraw());self.select(0)
+        self.canvas.pack(fill='both',expand=True);self.canvas.bind('<Configure>',lambda e:self.redraw());self.canvas.bind('<Motion>',self.hover);self.canvas.bind('<Leave>',lambda e:self.canvas.delete('hover'));self.plot=None;self.select(0)
     def select(self,i):
         self.series=i
         for j,b in enumerate(self.buttons):b.configure(style='Primary.TButton' if i==j else 'Compact.TButton')
@@ -263,6 +266,7 @@ class RateTrend(ttk.Frame):
         if changed:self.redraw()
     def redraw(self):
         p=self.appearance.palette;cv=self.canvas;cv.configure(background=p['panel']);cv.delete('all')
+        self.plot=None
         w=max(1,cv.winfo_width());h=max(1,cv.winfo_height())
         if w<100 or h<60:return
         if len(self.points)<2:
@@ -278,8 +282,29 @@ class RateTrend(ttk.Frame):
         xy=[v for x,y in series for v in (l+(r-l)*(x-lo)/max(1,hi-lo),b-(b-t)*y/max_y)]
         rgb=lambda c:tuple(int(c[i:i+2],16) for i in (1,3,5))
         shade='#%02x%02x%02x'%tuple(round(a*.12+b*.88) for a,b in zip(rgb(colour),rgb(p['panel'])))
-        cv.create_polygon(l,b,*xy,r,b,fill=shade,outline='')
+        if self.appearance.theme=='prestige':
+            for i,poly in enumerate(gradient_bands(xy,b)):
+                cv.create_polygon(*poly,fill=mix(p['panel'],colour,.23-.17*i/11),outline='')
+        else:cv.create_polygon(l,b,*xy,r,b,fill=shade,outline='')
         cv.create_line(*xy,fill=colour,width=2)
+        self.plot=(xy,series,(l,t,r,b),colour)
         x,y=xy[-2:];cv.create_oval(x-3,y-3,x+3,y+3,fill=colour,outline=p['panel'])
         cv.create_text(l,b+13,text=f'{lo/60:.1f}m',anchor='w',fill=p['muted'],font=('Segoe UI',9))
         cv.create_text(r,b+13,text=f'{hi/60:.1f}m',anchor='e',fill=p['muted'],font=('Segoe UI',9))
+
+    def hover(self,event):
+        cv=self.canvas;cv.delete('hover')
+        if self.plot is None:return
+        xy,series,(l,t,r,b),colour=self.plot
+        if not l<=event.x<=r or not t<=event.y<=b:return
+        index=min(range(len(series)),key=lambda i:abs(xy[i*2]-event.x))
+        x,y=xy[index*2:index*2+2];seconds,value=series[index];p=self.appearance.palette
+        cv.create_line(x,t,x,b,fill=p['muted'],dash=(2,3),tags='hover')
+        cv.create_oval(x-4,y-4,x+4,y+4,fill=colour,outline=p['panel'],tags='hover')
+        label=f'{seconds/60:.1f}m  ·  {value:,.0f} / h'
+        tx=max(l+76,min(r-76,x));ty=max(t+13,y-16)
+        item=cv.create_text(tx,ty,text=label,fill=p['text'],font=('Segoe UI',9),tags='hover')
+        bounds=cv.bbox(item)
+        if bounds:
+            bg=cv.create_rectangle(bounds[0]-5,bounds[1]-3,bounds[2]+5,bounds[3]+3,fill=p['field'],outline=p['border'],tags='hover')
+            cv.tag_lower(bg,item)

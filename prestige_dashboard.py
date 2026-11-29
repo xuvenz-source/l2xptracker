@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 from history import rate
 from appearance import RateTrend
+from prestige_art import MetricSigil
 
 def set_text(var,value):
     if var.get()!=value:var.set(value)
@@ -37,7 +38,7 @@ class PrestigeCards(ttk.Frame):
             self.columnconfigure(i,weight=1,uniform='prestige')
             card=ttk.Frame(self,style='Prestige.Card.TFrame',padding=(10,10))
             card.grid(row=0,column=i,sticky='nsew',padx=4,pady=4);self.cards.append(card)
-            sigil=ttk.Label(card,text=icon,style=style+'.Sigil.TLabel');sigil.pack(anchor='w');self.sigils.append(sigil)
+            sigil=MetricSigil(card,('xp','sp','adena','loot')[i]);sigil.pack(anchor='w');self.sigils.append(sigil)
             label=tk.StringVar(master=self,value=name);value=tk.StringVar(master=self,value='0');detail=tk.StringVar(master=self,value='—')
             self.labels.append(label);self.values.append(value);self.totals.append(detail)
             title=ttk.Label(card,textvariable=label,style='CardLabel.TLabel');title.pack(anchor='w',pady=(3,0));sigil.title_widget=title
@@ -69,7 +70,7 @@ class SessionPanel(ttk.Frame):
         ttk.Label(self,textvariable=app.session_clock,style='Prestige.Clock.TLabel').pack(anchor='center',pady=(12,12))
         ttk.Separator(self).pack(fill='x',pady=(0,9))
         for key,label in (('xp','XP'),('sp','SP'),('adena','Adena'),('loot','Loot'),('xp_rate','XP / hour'),('sp_rate','SP / hour'),('adena_rate','Adena / hour'),('net','Net Adena / hour'),('kills','Kills / hour')):
-            row=ttk.Frame(self,style='Prestige.Card.TFrame');row.pack(fill='x',pady=3)
+            row=ttk.Frame(self,style='Prestige.Inner.TFrame');row.pack(fill='x',pady=3)
             ttk.Label(row,text=label,style='CardLabel.TLabel').pack(side='left')
             var=tk.StringVar(master=self,value='—');self.values[key]=var
             ttk.Label(row,textvariable=var,style='Prestige.SessionValue.TLabel').pack(side='right')
@@ -95,7 +96,7 @@ class RecentLoot(ttk.Frame):
         ttk.Label(self,text='Recent loot',style='Prestige.Heading.TLabel').pack(anchor='w',pady=(0,9))
         self.rows=[];self.last=None
         for _ in range(4):
-            line=ttk.Frame(self,style='Prestige.Card.TFrame');line.pack(fill='x',pady=5)
+            line=ttk.Frame(self,style='Prestige.Inner.TFrame');line.pack(fill='x',pady=5)
             name=tk.StringVar(master=self);amount=tk.StringVar(master=self)
             ttk.Label(line,textvariable=amount,style='Prestige.SessionValue.TLabel').pack(side='right',padx=(6,0))
             label=ttk.Label(line,textvariable=name,style='CardBody.TLabel',wraplength=160);label.pack(side='left',fill='x',expand=True)

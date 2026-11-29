@@ -54,3 +54,6 @@ Experimental v0.62.1: Settings → Appearance offers Classic (default for existi
 
 
 Experimental v0.62.2: headline metrics reflow to two columns when space is limited, and the current-session panel moves below the chart rather than crowding it. Recent loot refreshes on corrections to recent events as well as appends. History summary synchronises text layout when supported by Tk; regression test verifies the actual final line is visible rather than relying only on estimated scrollbar fractions.
+
+
+Experimental v0.62.3 adds native vector metric icons, layered chart shading in Prestige, and a chart hover readout for both desktop themes. Session and recent-loot rows use flat inner frames rather than nested card borders. No new dependencies, artwork files or tracking changes. The chart still reports session-average rates at actual recorded sample times.

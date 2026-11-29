@@ -11,6 +11,12 @@ class PrestigeRedesignTests(unittest.TestCase):
         rows=[('t','item','You','Suede',2,0,''),('t','consumable','You','Shot',1,0,''),('t','adena','Alpha','Adena',55,0,'')]
         self.assertEqual(recent_loot(rows),[('Alpha · Adena',55),('Suede',2)])
         self.assertEqual(compact_number(24893560),'24.89 M')
+    def test_gradient_geometry(self):
+        from prestige_art import gradient_bands,mix
+        self.assertEqual(mix('#000000','#FFFFFF',.5),'#808080')
+        bands=gradient_bands([0,10,10,0],20,2)
+        self.assertEqual(bands[0],(0,20,0,10.0,10,0.0,10,20))
+        self.assertEqual(bands[1],(0,20,0,15.0,10,10.0,10,20))
     def test_live_widgets_and_theme_switch(self):
         try:root=tk.Tk()
         except tk.TclError:self.skipTest('No display')
