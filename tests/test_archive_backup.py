@@ -59,3 +59,45 @@ class BackupTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT id FROM sessions').fetchall(),[('old',)])
             with closing(sqlite3.connect(recovery)) as db:
                 self.assertEqual(db.execute('SELECT id FROM sessions').fetchall(),[('old',),('new',)])
+
+    def test_invalid_restore_leaves_source_unchanged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            source=root/'sessions.sqlite3'
+            with closing(sqlite3.connect(source)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT)')
+                db.execute("INSERT INTO sessions VALUES ('keep')")
+                db.commit()
+            original=source.read_bytes()
+            corrupt=root/'corrupt.sqlite3'
+            corrupt.write_bytes(b'not a database')
+            incompatible=root/'incompatible.sqlite3'
+            with closing(sqlite3.connect(incompatible)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT)')
+            for candidate in (corrupt,incompatible):
+                with self.subTest(candidate=candidate.name):
+                    with self.assertRaises((ValueError,sqlite3.DatabaseError)):
+                        restore_archive(source,candidate,root/'recovery')
+                    self.assertEqual(source.read_bytes(),original)
+                    self.assertFalse((root/'recovery').exists())
+
+    def test_recovery_failure_prevents_restore(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            source=root/'sessions.sqlite3'
+            with closing(sqlite3.connect(source)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT, name TEXT, kind TEXT, data TEXT)')
+                db.execute('CREATE TABLE folders (id TEXT, name TEXT, parent TEXT)')
+                db.execute('CREATE TABLE folder_placements (id TEXT, folder TEXT)')
+                db.execute('CREATE TABLE history_preferences (key TEXT, value TEXT)')
+                db.execute("INSERT INTO sessions VALUES ('old','Old','original','{}')")
+                db.commit()
+                old=backup_archive(source,root/'backups')
+                db.execute("INSERT INTO sessions VALUES ('new','New','original','{}')")
+                db.commit()
+            original=source.read_bytes()
+            with patch('archive_backup.backup_archive',side_effect=OSError('disk full')):
+                with self.assertRaises(OSError):
+                    restore_archive(source,old,root/'recovery')
+            self.assertEqual(source.read_bytes(),original)
