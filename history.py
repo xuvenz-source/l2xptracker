@@ -211,7 +211,8 @@ class Archive:
             if r['kind']=='folder':continue
             sources=self.sources([i],records)
             if not sources:raise ValueError('Report has no original sessions. Check archive integrity.')
-            parts=[originals[s] for s in sources]
+            # Match full report accumulation order for fractional session durations.
+            parts=sorted((originals[s] for s in sources),key=lambda p:p['start'])
             totals=Counter()
             for p in parts:totals.update(p['totals'])
             result[i]=dict(id=i,name=r['name'],kind=r['kind'],sources=sources,
