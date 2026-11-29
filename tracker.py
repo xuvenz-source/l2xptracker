@@ -2042,8 +2042,8 @@ class App(DiagnosticActions):
         stats=self.session_statistics()
         self.kills=stats.kills
         if hasattr(self,'monster_library'):
-            if self.monster_tracking:monsters.sync(self.events,self.monster_kills,self.monster_contexts)
-            self.monster_counts_cache=None
+            if not hasattr(self,'live_monsters'):self.live_monsters=monsters.LiveMonsterCounts()
+            self.monster_counts_cache=self.live_monsters.update(self.events,self.monster_kills,self.monster_contexts,self.monster_tracking)
         if hasattr(self,'loot_status'):self.loot_report=stats.loot
         if hasattr(self,'consumable_tree'):
             self.consumable_report=stats.cost
@@ -2267,6 +2267,7 @@ class App(DiagnosticActions):
             self.reviews.approve(r.id,corrected,parse,self.events,self.totals)
             # Partial reviews can replace an existing event without changing length.
             if hasattr(self,'live_statistics'):self.live_statistics.invalidate()
+            if hasattr(self,'live_monsters'):self.live_monsters.invalidate()
             self.party_cache=None
         except ValueError as e:messagebox.showwarning('Review',str(e),parent=self.review_win); return
         self.raw.append((r.timestamp,'review_approved',f'#{r.id}: {corrected} | original: {r.text}'))
