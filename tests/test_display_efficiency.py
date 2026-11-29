@@ -1,0 +1,56 @@
+import unittest
+from unittest.mock import Mock
+from tracker import App
+
+
+class DisplayEfficiencyTests(unittest.TestCase):
+    def test_log_prunes_display_only_and_respects_scroll(self):
+        app=App.__new__(App)
+        app.log=Mock()
+        app.log.yview.return_value=(.2,.4)
+        app.log.index.return_value='5502.0'
+        app.raw=[('t','parsed','old')]
+        app.events=[('t','adena','You','Adena',10,0,'old')]
+        app.append('WARNING: sample')
+        app.log.delete.assert_called_once_with('1.0','502.0')
+        app.log.see.assert_not_called()
+        app.log.insert.assert_called_once_with('end','WARNING: sample\n',('review',))
+        self.assertEqual(len(app.raw),1)
+        self.assertEqual(len(app.events),1)
+        self.assertEqual(app.log.config.call_args_list[-1].kwargs,{'state':'disabled'})
+
+    def test_log_follows_bottom_without_pruning_small_log(self):
+        app=App.__new__(App)
+        app.log=Mock()
+        app.log.yview.return_value=(.9,1.0)
+        app.log.index.return_value='12.0'
+        app.append('✓ reward')
+        app.log.see.assert_called_once_with('end')
+        app.log.delete.assert_not_called()
+
+    def test_log_insert_failure_restores_read_only_state(self):
+        app=App.__new__(App)
+        app.log=Mock()
+        app.log.yview.return_value=(0,1)
+        app.log.insert.side_effect=RuntimeError('simulated error')
+        with self.assertRaises(RuntimeError):
+            app.append('reward')
+        self.assertEqual(app.log.config.call_args_list[-1].kwargs,{'state':'disabled'})
+
+    def test_idle_hud_without_native_window_uses_slower_poll(self):
+        app=App.__new__(App)
+        app.hud=None;app.api=None;app.running=False
+        app.root=Mock();app.move_btn=Mock()
+        app.move_btn.cget.return_value='Move HUD in game'
+        app.hud_tick()
+        app.move_btn.config.assert_not_called()
+        app.root.after.assert_called_once_with(150,app.hud_tick)
+
+    def test_active_hud_retains_poll_cadence(self):
+        app=App.__new__(App)
+        app.hud=Mock();app.hud.placement=None
+        app.api=None;app.running=True;app.root=Mock();app.move_btn=Mock()
+        app.move_btn.cget.return_value='Cancel HUD move'
+        app.hud_tick()
+        app.move_btn.config.assert_called_once_with(text='Move HUD in game')
+        app.root.after.assert_called_once_with(25,app.hud_tick)
