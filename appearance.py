@@ -191,8 +191,12 @@ class ProgressRing(ttk.Frame):
         if data==self.data:return
         self.data=data;self.sp.set('Session SP   '+data[2]);self.eta.set('Next level   '+data[3]);self.redraw()
     def redraw(self):
-        p=self.appearance.palette;cv=self.canvas;cv.configure(background=p['panel']);cv.delete('all')
+        p=self.appearance.palette;cv=self.canvas
         w,h=cv.winfo_width(),cv.winfo_height()
+        key=(w,h,self.appearance.mode,self.data)
+        if key==getattr(self,'_draw_key',None):return
+        self._draw_key=key
+        cv.configure(background=p['panel']);cv.delete('all')
         if w<40 or h<40:return
         x,y=w/2,h/2;r=min(w,h)*.36;level,percent,_,_=self.data
         rect=(x-r,y-r,x+r,y+r)
