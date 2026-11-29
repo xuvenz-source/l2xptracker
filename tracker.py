@@ -38,6 +38,7 @@ from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
 from chat_native import recognise as recognise_native_chat, recognise_small_shot
+from small_reward import recognise as recognise_small_reward
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png
 from scroll_ui import ScrollPage,table_scroll
@@ -479,7 +480,12 @@ def check_xp_pixel_conflict(row,resolved,reads):
     try:verified=strict_reward(row,'xp')
     except Exception:
         diagnostic('XP pixel cross-check failed',exc_info=True);return resolved
-    if verified is None:return resolved
+    if verified is None:
+        try:small=recognise_small_reward(row,'xp')
+        except Exception:
+            diagnostic('Small XP pixel cross-check failed',exc_info=True);small=None
+        if small is None:return resolved
+        verified=(small,None)
     values,_=verified
     xp,sp=event[3:5]
     if tuple(values)==(xp,sp):return resolved
@@ -624,6 +630,18 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     compare_chat(row,native_kind,expected)
             if evidence is not None:evidence.record(row,group,passes,kind,text)
             return kind,text
+        # Exact Small reward masks are restricted to the native configured
+        # colours and the existing opt-in. No generated digits are trusted.
+        if use_templates:
+            small_kind=('xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else
+                        'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
+            if small_kind:
+                try:small=recognise_small_reward(row,small_kind)
+                except Exception:
+                    diagnostic('Small reward verification failed; using established OCR path',exc_info=True);small=None
+                if small is not None:
+                    line=f'You have acquired {small[0]} XP and {small[1]} SP.' if small_kind=='xp' else f'You have earned {small[0]} Adena.'
+                    yield report('template_line',line);continue
         # Fast path is restricted to the exact calibrated reward colours and
         # verified word shapes. Any uncertainty uses the established OCR path.
         if use_templates:
