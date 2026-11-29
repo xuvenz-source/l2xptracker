@@ -1,11 +1,14 @@
 """Settings diagnostic actions, separate from the tracker lifecycle."""
 import os
+import threading
 from pathlib import Path
 from tkinter import messagebox,filedialog
 import pytesseract
 import settings
 from experimental_tahoma import report as tahoma_report
 from performance_stats import performance
+from diagnostics import diagnostic
+from managed_backups import daily_backup
 
 class DiagnosticActions:
     def export_tahoma_report(self):
@@ -40,6 +43,9 @@ class DiagnosticActions:
             else:messagebox.showwarning('Archive integrity','Potential issues found. No records changed.\n\n'+issues,parent=self.root)
         except Exception as e:messagebox.showerror('Archive integrity',str(e),parent=self.root)
     def export_session_archive(self):
+        lock=getattr(self,'archive_backup_lock',None)
+        if lock is not None and lock.locked():
+            messagebox.showinfo('Archive backup','An automatic backup is in progress. Try again when it finishes.',parent=self.root);return
         if self.running or self.pending or self.update_busy:
             messagebox.showinfo('Archive backup','Stop tracking and finish pending OCR before exporting the saved archive.',parent=self.root);return
         if not self.save_session():return
@@ -49,6 +55,39 @@ class DiagnosticActions:
             self.archive.backup(path)
             messagebox.showinfo('Archive backup','Saved a checked copy of your session archive. Review before sharing; it contains saved game data.',parent=self.root)
         except Exception as e:messagebox.showerror('Archive backup',str(e),parent=self.root)
+    def managed_backup_directory(self):
+        return self.archive.path.parent/'session-backups'
+
+    def open_managed_backups(self):
+        try:
+            if not self.archive:raise ValueError('Session archive is unavailable.')
+            folder=self.managed_backup_directory()
+            folder.mkdir(parents=True,exist_ok=True)
+            os.startfile(folder)
+        except (OSError,ValueError) as e:messagebox.showwarning('History backups',str(e),parent=self.root)
+
+    def schedule_archive_backup(self):
+        """Start only while idle; the worker never calls Tk."""
+        if not self.archive:return
+        interval=300000
+        if self.updates.idle() and self.archive_backup_lock.acquire(blocking=False):
+            source=self.archive.path
+            directory=self.managed_backup_directory()
+            def work():
+                try:
+                    saved=daily_backup(source,directory)
+                    if saved:diagnostic('Automatic session archive backup completed')
+                except Exception:
+                    diagnostic('Automatic session archive backup failed',exc_info=True)
+                finally:self.archive_backup_lock.release()
+            try:
+                threading.Thread(target=work,daemon=True,name='ArchiveBackup').start()
+                interval=3600000
+            except Exception:
+                self.archive_backup_lock.release()
+                diagnostic('Could not start archive backup worker',exc_info=True)
+        self.root.after(interval,self.schedule_archive_backup)
+
     def open_diagnostic_folder(self):
         try:
             folder=settings.settings_path().parent;folder.mkdir(parents=True,exist_ok=True);os.startfile(folder)
