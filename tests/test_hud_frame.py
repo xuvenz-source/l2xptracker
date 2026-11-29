@@ -1,0 +1,82 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock,patch
+from hud import Hud,HudFrame,rate_text
+from hud_pair import HudPair
+
+
+class HudFrameTests(unittest.TestCase):
+    def test_metrics_and_desktop_shared_only_within_one_frame(self):
+        frame=HudFrame()
+        user=Mock()
+        user.GetSystemMetrics.side_effect=lambda i:{76:0,77:0,78:1920,79:1080}[i]
+        self.assertEqual(frame.desktop(user),dict(left=0,top=0,width=1920,height=1080))
+        frame.desktop(user)
+        self.assertEqual(user.GetSystemMetrics.call_count,4)
+        with patch('hud.rate_text',wraps=rate_text) as fmt:
+            a=frame.metrics(60,200,100,3,None,0,{})
+            b=frame.metrics(60,200,100,3,None,0,{})
+            self.assertIs(a,b)
+            self.assertEqual(a[1],('12,000','6,000','180'))
+            self.assertEqual(fmt.call_count,3)
+            fresh=HudFrame().metrics(60,400,100,3,None,0,{})
+            self.assertEqual(fresh[1][0],'24,000')
+            self.assertEqual(fmt.call_count,6)
+
+    def panel(self):
+        h=Hud.__new__(Hud)
+        h.hwnd=1;h.shown=True;h.position=(20,20);h.preferred=None
+        h.layout=dict(cells=[('xp',0,0,10,10)],title='XP / SP')
+        h.next_metric_paint=10
+        h.widget_values={'xp':('EXP/H','old')}
+        h.values=('old','old','old')
+        h.paused=False;h.capture_state='SESSION ACTIVE';h.drag=None
+        h.placement=None;h.native_drag=False
+        for name in ('key_down','release_press','cursor','set_interactive','wants_input','cancel_placement','hide','protected','dimensions'):
+            setattr(h,name,Mock())
+        h.key_down.return_value=False;h.cursor.return_value=(100,100)
+        h.protected.return_value=();h.dimensions.return_value=(100,50)
+        h.u=Mock();h.u.GetSystemMetrics.return_value=1000
+        return h
+
+    def test_no_rate_calculation_before_paint_is_due(self):
+        h=self.panel()
+        api=Mock()
+        api.usable.return_value=True;api.pid.return_value=7;api.foreground.return_value=1
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        frame=HudFrame()
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=5),patch.object(frame,'metrics',side_effect=AssertionError('premature metrics')):
+            h.update(api,target,{},True,60,200,100,3,paused=True,frame=frame)
+        self.assertTrue(h.paused)
+        h.u.InvalidateRect.assert_called_once()
+        self.assertEqual(api.foreground.call_count,2)
+        self.assertEqual(h.key_down.call_count,2)
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=10):
+            h.update(api,target,{},True,60,200,100,3,paused=True,frame=HudFrame())
+        self.assertEqual(h.widget_values,{'xp':('EXP/H','6,000')})
+
+    def test_post_update_focus_loss_still_hides_panel(self):
+        h=self.panel()
+        api=Mock()
+        api.usable.return_value=True;api.pid.return_value=7
+        api.foreground.side_effect=[1,2]
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=5):
+            h.update(api,target,{},True,60,200,100,3,frame=HudFrame())
+        h.hide.assert_called_once()
+        self.assertEqual(api.foreground.call_count,2)
+
+    def test_pair_shares_frame_but_never_reuses_across_ticks(self):
+        primary,loot=Mock(),Mock()
+        primary.shown=loot.shown=False
+        pair=HudPair(primary,loot)
+        pair.configure_layout(dict(show_xp=True,show_loot=True))
+        api=Mock();api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1)
+        pair.update(api,target,{},True,60,100,200)
+        first=primary.update.call_args.kwargs['frame']
+        self.assertIs(first,loot.update.call_args.kwargs['frame'])
+        pair.update(api,target,{},True,61,100,200)
+        self.assertIsNot(first,primary.update.call_args.kwargs['frame'])
