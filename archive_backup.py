@@ -7,6 +7,15 @@ from datetime import datetime, timezone
 from contextlib import closing
 
 
+def valid_snapshot(path):
+    try:
+        with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            return (db.execute('PRAGMA quick_check').fetchall()==[('ok',)]
+                    and bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone()))
+    except (sqlite3.Error,OSError):
+        return False
+
+
 def backup_archive(source, directory, keep=7):
     source, directory = Path(source), Path(directory)
     if type(keep) is not int or keep < 1:
@@ -28,7 +37,8 @@ def backup_archive(source, directory, keep=7):
         target=directory/f'sessions-{stamp}.sqlite3'
         os.replace(temporary,target)
         backups=sorted(directory.glob('sessions-????????T????????????Z.sqlite3'),reverse=True)
-        for old in backups[keep:]:
+        healthy=[path for path in backups if valid_snapshot(path)]
+        for old in healthy[keep:]:
             try: old.unlink()
             except OSError: pass
         return target
@@ -42,13 +52,8 @@ def daily_backup(source, directory, keep=7):
     directory=Path(directory)
     today=datetime.now(timezone.utc).strftime('%Y%m%d')
     for existing in directory.glob(f'sessions-{today}T????????????Z.sqlite3'):
-        try:
-            with closing(sqlite3.connect(existing.resolve().as_uri()+'?mode=ro',uri=True)) as db:
-                if (db.execute('PRAGMA quick_check').fetchall()==[('ok',)]
-                        and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone()):
-                    return None
-        except (sqlite3.Error,OSError):
-            continue
+        if valid_snapshot(existing):
+            return None
     return backup_archive(source,directory,keep)
 
 
