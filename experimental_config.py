@@ -6,6 +6,14 @@ from experimental_templates import load_readers
 from chat_native import HEIGHT
 
 
+def unique_object(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:raise ValueError('Duplicate configuration key: '+key)
+        result[key]=value
+    return result
+
+
 def load_profiles(config_path, font_dir):
     """Return (readers, errors); missing or invalid profiles never enable OCR."""
     path = Path(config_path)
@@ -16,7 +24,7 @@ def load_profiles(config_path, font_dir):
             raw = stream.read(65537)
         if len(raw) > 65536:
             raise ValueError('Configuration exceeds size limit')
-        config = json.loads(raw)
+        config = json.loads(raw,object_pairs_hook=unique_object)
         if not isinstance(config, dict) or type(config.get('schema')) is not int or config.get('schema') != 1:
             raise ValueError('Unsupported configuration schema')
         profiles = config.get('profiles')
