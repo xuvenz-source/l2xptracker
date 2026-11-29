@@ -42,3 +42,28 @@ class PresentationGuardTests(unittest.TestCase):
         view.side_effect=RuntimeError('failed again')
         self.assertFalse(guard.run('chart',view))
         self.assertEqual(failure.call_count,2)
+
+    def test_reporting_failures_do_not_escape_or_break_retry_state(self):
+        clock=Mock(return_value=0)
+        failure=Mock(side_effect=OSError('log unavailable'))
+        recovery=Mock(side_effect=RuntimeError('notification unavailable'))
+        guard=PresentationGuard(failure,recovery,clock=clock)
+        view=Mock(side_effect=TypeError('bad view'))
+        other=Mock()
+        self.assertFalse(guard.run('dashboard',view))
+        self.assertFalse(guard.run('dashboard',view))
+        self.assertEqual(view.call_count,1)
+        failure.assert_called_once()
+        self.assertTrue(guard.run('other',other))
+        clock.return_value=5
+        self.assertFalse(guard.run('dashboard',view))
+        failure.assert_called_once()
+        clock.return_value=10
+        view.side_effect=None
+        self.assertTrue(guard.run('dashboard',view))
+        recovery.assert_called_once_with('dashboard')
+        self.assertNotIn('dashboard',guard.retry_at)
+        self.assertTrue(guard.run('dashboard',view))
+        view.side_effect=RuntimeError('second outage')
+        self.assertFalse(guard.run('dashboard',view))
+        self.assertEqual(failure.call_count,2)
