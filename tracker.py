@@ -1890,7 +1890,15 @@ class App(DiagnosticActions):
                 except Exception:diagnostic('HUD cleanup failed',exc_info=True)
         if hasattr(self,'reset_btn'):self.reset_btn.config(state='disabled')
     def append(self,s):
-        self.log.config(state='normal'); self.log.insert('end',s+'\n',('accepted' if s.startswith('✓') else 'review' if 'REVIEW' in s or s.startswith('WARNING') else 'ignored',)); self.log.see('end'); self.log.config(state='disabled')
+        # Bound only the display; raw messages and recorded events are untouched.
+        follow=self.log.yview()[1]>=.999
+        self.log.config(state='normal')
+        try:
+            self.log.insert('end',s+'\n',('accepted' if s.startswith('✓') else 'review' if 'REVIEW' in s or s.startswith('WARNING') else 'ignored',))
+            lines=int(self.log.index('end-1c').split('.')[0])-1
+            if lines>5500:self.log.delete('1.0',f'{lines-5000+1}.0')
+            if follow:self.log.see('end')
+        finally:self.log.config(state='disabled')
     def tick(self):
         try:
             with performance.timed('ui_tick'):self.process_inbox()
