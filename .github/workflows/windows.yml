@@ -20,16 +20,16 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
       - name: Replay recognition fixtures (experimental report)
-        if: github.ref == 'refs/heads/experimental'
+        if: github.ref == 'refs/heads/experimental' || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.event.pull_request.head.repo.full_name == github.repository)
         run: python benchmark_recognition.py --output recognition-benchmark.json
       - name: Benchmark history summary computation
-        if: github.ref == 'refs/heads/experimental'
+        if: github.ref == 'refs/heads/experimental' || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.event.pull_request.head.repo.full_name == github.repository)
         run: python benchmark_history.py --output history-benchmark.json
       - name: Measure globe rendering cache
-        if: github.ref == 'refs/heads/experimental'
+        if: github.ref == 'refs/heads/experimental' || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.event.pull_request.head.repo.full_name == github.repository)
         run: python benchmark_hud.py --output hud-benchmark.json
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/experimental'
+        if: github.ref == 'refs/heads/experimental' || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.event.pull_request.head.repo.full_name == github.repository)
         with:
           name: recognition-benchmark
           path: |
@@ -44,7 +44,7 @@ jobs:
           } else { Write-Host 'Tahoma unavailable; calibration skipped.' }
         continue-on-error: true
   build:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'integration/'))
     needs: test
     runs-on: windows-2022
     steps:
