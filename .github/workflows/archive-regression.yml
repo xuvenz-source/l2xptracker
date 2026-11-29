@@ -44,3 +44,5 @@ jobs:
       - run: python -m unittest discover -s tests -p "test_instance_lock.py" -v
 
       - run: python -m unittest discover -s tests -p "test_update_maintenance.py" -v
+
+      - run: python -m unittest discover -s tests -p "test_workspace_layout.py" -v
