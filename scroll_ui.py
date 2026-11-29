@@ -37,6 +37,7 @@ class ScrollPage(ttk.Frame):
         while w is not None:
             if isinstance(w,ScrollPage):
                 n=getattr(event,'num',0)
+                if n not in (4,5) and not getattr(event,'delta',0):return
                 delta=-1 if n==4 else 1 if n==5 else -int(event.delta/120) or (-1 if event.delta>0 else 1)
                 w.canvas.yview_scroll(delta*3,'units');return 'break'
             w=getattr(w,'master',None)
