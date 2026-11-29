@@ -3,7 +3,7 @@ import argparse, json, os, shutil, struct, subprocess, sys, tempfile, zipfile
 from importlib import metadata
 from pathlib import Path
 from version import VERSION, APP_NAME, HELPER_NAME, MARKER, zip_name
-from updater import install_manifest, extract_portable, validate_install
+from updater import install_manifest, extract_portable, validate_install, updater_payload
 
 ROOT = Path(__file__).resolve().parent
 NAME = APP_NAME
@@ -53,7 +53,7 @@ def copy_python_notices(dest):
 
 
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument('--tesseract'); args=parser.parse_args()
+    parser=argparse.ArgumentParser(); parser.add_argument('--tesseract'); parser.add_argument('--embedded-only',action='store_true',help='Omit legacy top-level helper (requires bridge-aware updater)'); args=parser.parse_args()
     if os.name!='nt' or struct.calcsize('P')!=8 or os.environ.get('PROCESSOR_ARCHITECTURE','').upper() not in ('AMD64','X86_64'):
         raise RuntimeError('Run this builder on 64-bit x86 Windows using 64-bit Python.')
     ocr=find_tesseract(args.tesseract)
@@ -67,7 +67,9 @@ def main():
         app=work/'dist'/NAME
         helper_cmd=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onefile','--windowed','--noupx','--name',Path(HELPER_NAME).stem,'--distpath',str(work/'helper-dist'),'--workpath',str(work/'helper-build'),'--specpath',str(work),'--paths',str(ROOT),str(ROOT/'updater.py')]
         subprocess.run(helper_cmd,cwd=ROOT,check=True)
-        shutil.copy2(work/'helper-dist'/HELPER_NAME,app/HELPER_NAME)
+        embedded=app/'_internal'/'updater'/HELPER_NAME
+        embedded.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(work/'helper-dist'/HELPER_NAME,embedded)
         copy_ocr(ocr,app/'ocr')
         copy_python_notices(app/'Third-party notices')
         shutil.copy2(ROOT/'READ ME - Portable.txt',app/'READ ME.txt')
@@ -82,12 +84,23 @@ def main():
         result=json.loads(report.read_text(encoding='utf-8'))
         if p.returncode or not result.get('ok'): raise RuntimeError('Frozen app failed self-test: '+str(result))
         helper_report=work/'helper-smoke.txt'
-        p=subprocess.run([str(app/HELPER_NAME),'--self-test',str(helper_report)],cwd=work,env=env,timeout=90)
+        # Run an extracted copy outside the installation, just like a live update.
+        helper_test=work/'helper-test'
+        helper_test.mkdir()
+        helper=helper_test/HELPER_NAME
+        shutil.copy2(updater_payload(app),helper)
+        p=subprocess.run([str(helper),'--self-test',str(helper_report)],cwd=helper_test,env=env,timeout=90)
         if p.returncode or not helper_report.is_file() or helper_report.read_text(encoding='utf-8')!='ok':raise RuntimeError('Update helper self-test failed')
         print('Frozen tracker and updater self-tests passed.',flush=True)
         shutil.copy2(report,app/'Build self-test.json')
         (app/'diagnostics').mkdir(exist_ok=True)
+        # Verify the clean layout first, even in the transitional bridge build.
         (app/MARKER).write_text(json.dumps(install_manifest(app,VERSION),indent=2),encoding='utf-8')
+        validate_install(app,VERSION)
+        if not args.embedded_only:
+            # Pre-bridge updaters require this top-level file in their target.
+            shutil.copy2(embedded,app/HELPER_NAME)
+            (app/MARKER).write_text(json.dumps(install_manifest(app,VERSION),indent=2),encoding='utf-8')
         output=ROOT/'Share with friends'; output.mkdir(exist_ok=True)
         final=output/ZIPNAME; partial=output/(ZIPNAME+'.tmp')
         try:
