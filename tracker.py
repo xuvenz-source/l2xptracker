@@ -17,6 +17,7 @@ from session_pause import PauseGate
 from review import ReviewQueue, candidates, review_fields, correction_message, effective_category, currency_message
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, count_kills, rate, consumables_for
 from live_statistics import LiveStatistics, live_periods
+from table_updates import sync_rows, row_id
 from consumable_costs import key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
@@ -2043,35 +2044,30 @@ class App(DiagnosticActions):
         if hasattr(self,'monster_library'):
             if self.monster_tracking:monsters.sync(self.events,self.monster_kills,self.monster_contexts)
             self.monster_counts_cache=None
-        selected_loot=None
-        if hasattr(self,'loot_status'):
-            selected=self.tree.selection()
-            selected_loot=self.loot_rows.get(selected[0]) if selected else None
-            self.loot_report=stats.loot
-            self.loot_rows={}
-        self.tree.delete(*self.tree.get_children())
+        if hasattr(self,'loot_status'):self.loot_report=stats.loot
         if hasattr(self,'consumable_tree'):
-            selected=self.consumable_tree.selection()
-            old=self.consumable_tree.item(selected[0],'values')[0] if selected else None
             self.consumable_report=stats.cost
-            self.consumable_tree.delete(*self.consumable_tree.get_children())
+            rows=[]
             for r in self.consumable_report['rows']:
                 unit=money(next(iter(r['prices']))) if len(r['prices'])==1 else 'Not set'
-                iid=self.consumable_tree.insert('','end',values=(r['item'],f"{r['uses']:,}",unit,money(r['cost']) if r['priced'] else '—'))
-                if r['item']==old:self.consumable_tree.selection_set(iid)
+                rows.append((('cost',cost_key(r['item'])),(r['item'],f"{r['uses']:,}",unit,money(r['cost']) if r['priced'] else '—')))
+            sync_rows(self.consumable_tree,rows)
             self.cost_status.set(cost_summary(self.consumable_report,self.totals['You','Adena'],self.active_seconds))
         valued={(r['who'],r['item']):r for r in self.loot_report['rows']} if hasattr(self,'loot_status') else {}
+        rows=[];editable={}
         for (who,item),qty in sorted(self.totals.items()):
             if item in ('XP / SP','SP'):continue
+            key=('reward',who,item)
             r=valued.get((who,item))
-            if r is None:self.tree.insert('','end',values=(who,item,f'{qty:,}'));continue
-            iid=self.tree.insert('','end',values=(who,item,f'{qty:,}',unit_label(r),money(r['value']) if r['priced'] else '—'))
-            self.loot_rows[iid]=(who,item)
-            if selected_loot==(who,item):self.tree.selection_set(iid)
+            if r is None:rows.append((key,(who,item,f'{qty:,}')));continue
+            rows.append((key,(who,item,f'{qty:,}',unit_label(r),money(r['value']) if r['priced'] else '—')))
+            editable[row_id(key)]=(who,item)
         if hasattr(self,'loot_status'):self.loot_status.set(loot_summary(self.loot_report,self.active_seconds))
         for row in party_rows(self.current_party_report()):
-            # Rates use the live timer in the summary; row amounts refresh on events.
-            if row[1]!='Adena/hr (estimated)':self.tree.insert('','end',values=row)
+            # Keep observed and estimated rewards in separate, stable rows.
+            if row[1]!='Adena/hr (estimated)':rows.append((('estimate',row[0],row[1]),row))
+        sync_rows(self.tree,rows)
+        self.loot_rows=editable
     def edit_loot_value(self,event=None):
         if getattr(self,'update_busy',False) or getattr(self,'reset_request',None) is not None:return
         if event is not None and self.tree.identify_region(event.x,event.y)!='cell':return
