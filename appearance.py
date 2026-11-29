@@ -20,13 +20,21 @@ def load_mode(path=None):
         return mode if mode in PALETTES else 'dark'
     except (OSError,ValueError,AttributeError,TypeError):return 'dark'
 
-def save_mode(mode,path=None):
+def load_layout(path=None):
+    try:
+        layout=json.loads(Path(path or preference_path()).read_text(encoding='utf-8')).get('layout')
+        return layout if layout in ('prestige','classic') else 'prestige'
+    except (OSError,ValueError,AttributeError,TypeError):return 'prestige'
+
+def save_mode(mode,path=None,layout=None):
     if mode not in PALETTES:raise ValueError('Unknown appearance')
     path=Path(path or preference_path());path.parent.mkdir(parents=True,exist_ok=True)
+    layout=load_layout(path) if layout is None else layout
+    if layout not in ('prestige','classic'):raise ValueError('Unknown workspace layout')
     fd,tmp=tempfile.mkstemp(prefix='.appearance-',dir=path.parent)
     try:
         with os.fdopen(fd,'w',encoding='utf-8') as out:
-            json.dump({'mode':mode},out)
+            json.dump({'mode':mode,'layout':layout},out)
             out.flush();os.fsync(out.fileno())
         os.replace(tmp,path)
     finally:
