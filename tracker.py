@@ -1760,6 +1760,7 @@ class App:
         self.selection_direct=False
         if resume and self.running and self.pause_gate.snapshot()[0]:self.toggle_pause()
     def start(self,rollover=None):
+        if getattr(self,'restore_busy',False):return
         if getattr(self,'calibration_busy',False):
             messagebox.showinfo('Calibration in progress','Wait for Tahoma calibration to finish before starting tracking.');return
         if getattr(self,'update_busy',False):return
@@ -2458,7 +2459,7 @@ class App:
         self.refresh_totals();self.refresh_reviews();self.status.set(f"Opened saved session: {r['name']}. Reviews will update the archive and merged reports.")
         return True
     def schedule_archive_backup(self):
-        if self.archive and self.archive_backup_lock.acquire(blocking=False):
+        if self.archive and not self.closing and not self.update_busy and not getattr(self,'restore_busy',False) and self.archive_backup_lock.acquire(blocking=False):
             source=self.archive.path
             def work():
                 try:
@@ -2477,6 +2478,8 @@ class App:
     def close(self):
         if getattr(self,'restore_busy',False):
             return False
+        if self.archive_backup_lock.locked():
+            messagebox.showinfo('Backup in progress','Wait for the session backup to finish before closing.');return False
         if getattr(self,'calibration_busy',False):
             messagebox.showinfo('Calibration in progress','Wait for Tahoma calibration to finish before closing.');return False
         if getattr(self,'selecting',False):return False
