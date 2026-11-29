@@ -1,5 +1,6 @@
 """Offline candidate selection for shadow mode, never authoritative OCR."""
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 import string
 from PIL import ImageFont
@@ -49,7 +50,7 @@ def select_profiles(font_dir, sizes=range(8,25), coverage=(80,112,140,175,210,24
         if len(raw)>16*1024*1024:continue
         digest = sha256(raw).hexdigest()
         for pixels in sizes:
-            font = ImageFont.truetype(str(path),pixels)
+            font = ImageFont.truetype(BytesIO(raw),pixels)
             rasters = {d:render_character(font,d) for d in string.digits}
             masks = {t:{d:m for d,a in rasters.items() if (m:=trim(a>=t)) is not None} for t in coverage}
             for (kind,size), (low,high) in refs.items():
