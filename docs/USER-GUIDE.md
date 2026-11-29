@@ -63,3 +63,10 @@ Experimental v0.62.4: the desktop status strip shows tracker-process CPU (100% e
 
 
 Experimental v0.62.5 begins secondary-page polish: History has a themed toolbar and saved original-session count; Reviews has a themed filter bar, explicit evidence heading and horizontal table scrolling; Settings has clearer introductory hierarchy. Both desktop themes share the same controls. The trim test now explicitly sizes its host window rather than testing a one-pixel-wide decorative canvas.
+
+
+## Automatic session history protection (integration preview)
+
+The tracker attempts one validated automatic session archive snapshot per UTC calendar day while idle. It checks shortly after startup, then hourly when idle, and retries the eligibility check every five minutes while busy. Tracking, pending OCR, updates and open dialogs defer the backup. Starting a session, closing or installing an update is temporarily blocked while the snapshot is being created.
+
+Settings → Advanced → Open automatic history backups opens the dedicated local session-backups directory. Up to seven healthy managed snapshots are retained; damaged snapshots, unrelated filenames and manual exports are not deleted by routine retention. A new snapshot must pass SQLite and archive-content validation before any older healthy snapshot is removed. Failures are recorded in the diagnostic log. Existing manual archive export remains available. These snapshots cover saved history, not settings or calibration, and do not protect against disk failure. Copy important backups to a separate trusted drive. Automatic restoration is not available in this integration preview.
