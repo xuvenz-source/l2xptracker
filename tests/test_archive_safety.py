@@ -16,3 +16,11 @@ class RestorationSafetyTests(unittest.TestCase):
 
     def test_unavailable_archive(self):
         self.assertIsNotNone(restoration_blocker(SimpleNamespace(archive=None)))
+
+    def test_backup_in_progress(self):
+        import threading
+        lock=threading.Lock()
+        app=SimpleNamespace(archive=object(),archive_backup_lock=lock)
+        with lock:
+            self.assertIsNotNone(restoration_blocker(app))
+        self.assertIsNone(restoration_blocker(app))
