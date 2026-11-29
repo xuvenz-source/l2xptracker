@@ -21,7 +21,8 @@ class LivePresentationTests(unittest.TestCase):
         app.consumable_report={'cost':Decimal('12.50'),'unpriced':0}
         app.record_monster_context=Mock();app.update_drop_targets=Mock()
         app.refresh_totals=Mock();app.append=Mock();app.save_session=Mock(return_value=True)
-        app.stop=Mock();app.stats=Mock()
+        app.stop=Mock();app.stats=Mock();app.root=Mock()
+        app.pause_gate=Mock();app.pause_gate.snapshot.return_value=(False,0)
         app.current_party_report=Mock(return_value={})
         app.dashboard=Mock()
         app.dashboard.update_metrics.side_effect=TypeError('simulated display error')
@@ -31,7 +32,7 @@ class LivePresentationTests(unittest.TestCase):
         with patch('tracker.party_summary',return_value=''):
             for amount in (111,222):
                 app.inbox.put(('line',('t',f'You have obtained {amount} Adena.')))
-                app.process_inbox()
+                app.tick()
         self.assertEqual(app.totals['You','Adena'],333)
         self.assertEqual(len(app.events),2)
         self.assertEqual(len(app.raw),2)
@@ -52,4 +53,4 @@ class LivePresentationTests(unittest.TestCase):
         with patch('prestige_dashboard.set_text') as update:
             panel.values={k:Mock() for k in ('xp','sp','adena','loot','xp_rate','sp_rate','adena_rate','net','kills')}
             panel.update_metrics(30.0,100,5,20,2,1,Decimal('12.50'),1)
-            self.assertTrue(any('900*' in str(call) for call in update.call_args_list))
+            update.assert_any_call(panel.values['net'],'900*')
