@@ -1049,10 +1049,35 @@ class App:
                 backup_button.configure(state='normal')
                 backup_status.set('Could not start backup.');return
             self.root.after(200,poll)
+        def restore_backup():
+            from archive_safety import restoration_blocker
+            from tkinter import filedialog
+            reason=restoration_blocker(self)
+            if reason:
+                messagebox.showinfo('Restore history',reason,parent=win);return
+            source=self.archive.path
+            selected=filedialog.askopenfilename(parent=win,title='Select session backup',initialdir=source.parent/'session-backups',filetypes=[('SQLite backups','*.sqlite3')])
+            if not selected:return
+            if not messagebox.askyesno('Restore session history','Replace current history with the selected backup? A recovery snapshot will be saved first. Newer sessions will not be merged.',parent=win):return
+            reason=restoration_blocker(self)
+            if reason:
+                messagebox.showinfo('Restore history',reason,parent=win);return
+            if not self.archive_backup_lock.acquire(blocking=False):
+                messagebox.showinfo('Restore history','Wait for the current backup to finish.',parent=win);return
+            try:
+                from archive_backup import restore_archive
+                recovery=restore_archive(source,selected,source.parent/'session-recovery')
+            except Exception as exc:
+                diagnostic('Archive restoration failed',exc_info=True)
+                messagebox.showerror('Restore history',str(exc),parent=win);return
+            finally:self.archive_backup_lock.release()
+            messagebox.showinfo('History restored',f'Recovery snapshot saved: {recovery.name}. The tracker will now close. Reopen it to load restored history.',parent=win)
+            self.close()
         backup_actions=ttk.Frame(backup_panel);backup_actions.pack(fill='x')
         backup_button=ttk.Button(backup_actions,text='Back up now',command=manual_backup)
         backup_button.pack(side='left')
         ttk.Button(backup_actions,text='Open backup folder',command=open_backups).pack(side='left',padx=6)
+        ttk.Button(backup_actions,text='Restore backup…',command=restore_backup).pack(side='left',padx=6)
         if BUILD_CHANNEL=='experimental':
             from experimental_metrics import metrics
             panel=ttk.LabelFrame(advancedpage,text='Experimental recognition — shadow mode',padding=10)
