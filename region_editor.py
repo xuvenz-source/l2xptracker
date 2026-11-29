@@ -4,7 +4,7 @@ from tkinter import ttk,messagebox
 from PIL import Image,ImageTk
 from leveling import binding_for,read_number
 from player_frame import verified_player_frame
-from vitals import clean_vitals,layout_from_regions
+from vitals import clean_vitals
 import threading,queue
 from settings import validate
 from copy import deepcopy
@@ -159,7 +159,7 @@ class RegionEditor:
         self.player_fit_busy=True;self.info.set('Finding the level badge and verifying both status readings…')
         result=queue.Queue()
         def work():
-            try:result.put(verified_player_frame(shot,read_number))
+            try:result.put(verified_player_frame(shot,read_number,include_bars=True))
             except Exception:result.put(None)
         def poll():
             try:fit=result.get_nowait()
@@ -169,11 +169,11 @@ class RegionEditor:
             if self.regions.get('frame')!=snapshot or any(self.regions.get(k)!=v for k,v in previous.items()):
                 self.info.set('Selection changed. Run Auto-fit player again.');return
             if fit is None:
-                self.info.set('Could not verify both player readings. Include the complete compact frame with visible HP/MP bars, or clear the frame and bind level and XP separately.');return
-            regions,values=fit
+                self.info.set('Could not verify both player readings. Include the complete player frame with full HP or MP, including its margins, or clear the frame and bind level and XP separately.');return
+            regions,values,bars=fit
             for k,z in regions.items():
                 self.regions[k]=dict(z,left=x+z['left'],top=y+z['top'])
-            layout=layout_from_regions(snapshot,regions)
+            layout=clean_vitals(dict(frame=snapshot,bars=bars),self.shot.width,self.shot.height)
             if layout is not None:self.regions['vitals']=layout
             else:self.regions.pop('vitals',None)
             self.regions.pop('frame',None);self.selected.set('level');self.draw()
