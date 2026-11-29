@@ -29,6 +29,7 @@ class DiagnosticActions:
 
     def finalize_ocr_evidence(self):
         """Called on the UI thread only after both session workers drain."""
+        if getattr(self,'running',False) or getattr(self,'pending',0):return True
         data=getattr(self,'ocr_evidence',None)
         if data is None or getattr(self,'ocr_evidence_saved',None) or not any(data.count()):return True
         choice=getattr(self,'ocr_evidence_var',None)
