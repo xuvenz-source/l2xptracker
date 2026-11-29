@@ -471,6 +471,23 @@ def configured_xp_resolution(row,reads,read= None):
         return 'sp_partial',f'You have acquired {sv} SP; XP unknown. [XP conflict or unreadable: {evidence}]'
     return None
 
+def check_xp_pixel_conflict(row,resolved,reads):
+    """Exact verified pixels may flag an OCR disagreement, never guess a value."""
+    if not resolved or resolved[0]!='line':return resolved
+    event=parse(resolved[1])
+    if not event or event[0]!='xp':return resolved
+    try:verified=strict_reward(row,'xp')
+    except Exception:
+        diagnostic('XP pixel cross-check failed',exc_info=True);return resolved
+    if verified is None:return resolved
+    values,_=verified
+    xp,sp=event[3:5]
+    if tuple(values)==(xp,sp):return resolved
+    evidence=' | '.join(reads)+f' | verified pixel candidate: {values[0]} XP and {values[1]} SP'
+    if values[1]==sp:return 'sp_partial',f'You have acquired {sp} SP; XP unknown. [XP conflict or unreadable: {evidence}]'
+    if values[0]==xp:return 'xp_partial',f'You have acquired {xp} XP; SP unknown. [SP conflict: {evidence}]'
+    return 'uncertain:xp',f'{resolved[1]} [XP pixel conflict: {evidence}]'
+
 def recover_adena_digits(row,reads,read_number):
     """Conservative second opinion for known 6/8 and 7/slash ambiguities.
 
@@ -702,6 +719,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     if recovered is not None:
                         yield report('template_line',f'You have acquired {recovered[0]} XP and {recovered[1]} SP.')
                         continue
+                if group==('xp',) and colours['xp'].upper()=='#FF00FF':resolved=check_xp_pixel_conflict(row,resolved,reads)
                 if resolved:yield report(*resolved);continue
             targets=[k for k in group if k!='other']
             if 'adena' in targets and 'item' not in targets:
