@@ -47,6 +47,12 @@ def daily_backup(source, directory, keep=7):
 
 
 def restore_archive(source, backup, recovery_directory):
+    from archive_lock import archive_lock
+    with archive_lock(source):
+        return _restore_archive(source, backup, recovery_directory)
+
+
+def _restore_archive(source, backup, recovery_directory):
     """Restore via SQLite transaction, retaining a verified pre-restore snapshot.
 
     Caller must stop tracking and exclude all other application writers.
