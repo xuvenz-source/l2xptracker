@@ -1200,7 +1200,13 @@ class App:
                     if win.winfo_exists():
                         calibration_status.set(message)
                         calibration_button.configure(state='normal')
-                threading.Thread(target=work,daemon=True).start()
+                try:threading.Thread(target=work,daemon=True,name='TahomaCalibration').start()
+                except Exception:
+                    self.calibration_busy=False
+                    calibration_button.configure(state='normal')
+                    calibration_status.set('Could not start calibration.')
+                    diagnostic('Calibration worker startup failed',exc_info=True)
+                    return
                 self.root.after(200,poll)
             calibration_button=ttk.Button(panel,text='Calibrate local Tahoma fonts',command=calibrate_shadow)
             calibration_button.pack(anchor='w')
