@@ -42,6 +42,7 @@ class InstanceLeaseTests(unittest.TestCase):
             child=subprocess.Popen([sys.executable,'-c',script,str(path)],
                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
             lease=InstanceLease(path)
+            reader=None
             try:
                 ready=queue.Queue()
                 reader=threading.Thread(target=lambda:ready.put(child.stdout.readline()),daemon=True)
@@ -55,7 +56,7 @@ class InstanceLeaseTests(unittest.TestCase):
                 if child.poll() is None:
                     child.kill()
                 child.wait(timeout=10)
-                reader.join(timeout=10)
+                if reader is not None and reader.ident is not None:reader.join(timeout=10)
                 child.stdout.close()
                 child.stderr.close()
                 lease.release()
