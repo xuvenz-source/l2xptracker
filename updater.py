@@ -171,6 +171,9 @@ def validate_install(root,version):
         raise ValueError('Use a normal local installation folder')
     if json.loads((root/MARKER).read_text(encoding='utf-8'))!=install_manifest(root,version):
         raise ValueError('Installation folder changed; extract a fresh ZIP to a dedicated folder')
+    diagnostics=root/'diagnostics'
+    if diagnostics.exists() or diagnostics.is_symlink():
+        if not diagnostics.is_dir() or not ordinary_tree(diagnostics):raise ValueError('Diagnostics must be a normal local directory')
     for name in (EXE_NAME,HELPER_NAME,'_internal','ocr'):
         p=root/name
         if p.is_symlink() or not p.exists():raise ValueError('Incomplete installation')
@@ -264,6 +267,18 @@ def switch_install(root,staging,new_version,launch=launch_app,channel=BUILD_CHAN
     validate_install(root,VERSION);validate_install(new,new_version)
     validate_transition(new_version,channel)
     if channel!=BUILD_CHANNEL or channel=='experimental':validate_channel_target(new,new_version,channel)
+    # Carry local evidence forward only after the staged package is verified.
+    # Older packages have no reserved diagnostics directory: keep a separate
+    # sibling copy rather than modify their installation manifest.
+    diagnostics=root/'diagnostics'
+    if diagnostics.is_dir() and any(diagnostics.iterdir()):
+        target=new/'diagnostics'
+        if target.is_dir():
+            if any(target.iterdir()):raise ValueError('Staged diagnostics directory must be empty')
+            shutil.copytree(diagnostics,target,dirs_exist_ok=True)
+        else:
+            target=root.with_name(root.name+'.diagnostics-'+uuid.uuid4().hex[:12])
+            shutil.copytree(diagnostics,target)
     backup=root.with_name(root.name+'.backup-'+VERSION+'-'+uuid.uuid4().hex[:8])
     os.replace(root,backup);moved=False
     try:
