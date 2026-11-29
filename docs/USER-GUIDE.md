@@ -60,3 +60,6 @@ Experimental v0.62.3 adds native vector metric icons, layered chart shading in P
 
 
 Experimental v0.62.4: the desktop status strip shows tracker-process CPU (100% equals one logical core), Windows working-set memory, current queued OCR batches and recent median OCR call latency. CPU and memory exclude child Tesseract processes; unavailable readings display a dash. Values refresh at most every two seconds, locally, and do not affect tracking decisions. Prestige cards gain layered metallic edge trim; Classic uses a minimal divider and sans-serif metric numbers. No new dependencies.
+
+
+Experimental v0.62.5 begins secondary-page polish: History has a themed toolbar and saved original-session count; Reviews has a themed filter bar, explicit evidence heading and horizontal table scrolling; Settings has clearer introductory hierarchy. Both desktop themes share the same controls. The trim test now explicitly sizes its host window rather than testing a one-pixel-wide decorative canvas.

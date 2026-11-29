@@ -943,7 +943,8 @@ class App(DiagnosticActions):
         if self.update_busy:return
         self.navigate('settings');self.settings_tabs.select(self.settings_scroll[label])
     def build_settings(self,win):
-        ttk.Label(win,text='Settings',style='Title.TLabel').pack(anchor='w',pady=(0,8))
+        ttk.Label(win,text='Settings',style='Title.TLabel').pack(anchor='w',pady=(0,3))
+        ttk.Label(win,text='Capture, overlays, appearance and application preferences',style='Muted.TLabel').pack(anchor='w',pady=(0,8))
         settings_tabs=self.settings_tabs=ttk.Notebook(win);settings_tabs.pack(fill='both',expand=True)
         self.settings_scroll={}
         for label in ('Tracking','HUD','Player status','Appearance','Updates','Advanced'):
@@ -2104,7 +2105,7 @@ class App(DiagnosticActions):
         ttk.Label(win,text='OCR review',style='Title.TLabel',padding=(12,10,12,0)).pack(anchor='w')
         ttk.Button(win,text='Review unidentified monster kills…',command=self.open_monster_reviews).pack(anchor='w',padx=10,pady=4)
         ttk.Label(win,text='Select a message, confirm the type and enter the missing numbers. Already-counted amounts are locked.',wraplength=740,padding=10).pack(fill='x')
-        filters=ttk.Frame(win);filters.pack(fill='x',padx=10,pady=(0,6))
+        filters=ttk.Frame(win,style='Page.Toolbar.TFrame',padding=(8,5));filters.pack(fill='x',padx=10,pady=(0,6))
         self.review_filter=tk.StringVar(value='all');self.review_filters={}
         self.review_labels={'all':'All','xp':'XP / SP','adena':'Adena','item':'Items','consumable':'Consumables'}
         for key,label in self.review_labels.items():
@@ -2114,8 +2115,9 @@ class App(DiagnosticActions):
         self.review_tree=ttk.Treeview(frame,columns=('time','state','line'),show='headings',selectmode='browse',height=6)
         for c,t,w in [('time','Captured',155),('state','Status',130),('line','Message',460)]:
             self.review_tree.heading(c,text=t); self.review_tree.column(c,width=w)
-        scroll=ttk.Scrollbar(frame,orient='vertical',command=self.review_tree.yview); self.review_tree.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); self.review_tree.pack(fill='both',expand=True)
-        evidence=ttk.Frame(win);evidence.pack(fill='x',padx=10,pady=5)
+        table_scroll(frame,self.review_tree)
+        ttk.Label(win,text='Captured message and OCR evidence',style='Section.TLabel').pack(anchor='w',padx=10,pady=(9,2))
+        evidence=ttk.Frame(win,style='Page.Toolbar.TFrame',padding=4);evidence.pack(fill='x',padx=10,pady=5)
         self.review_evidence=tk.Text(evidence,height=5,wrap='word',state='disabled'); self.review_evidence.pack(side='left',fill='x',expand=True)
         sb=ttk.Scrollbar(evidence,orient='vertical',command=self.review_evidence.yview);sb.pack(side='right',fill='y');self.review_evidence.configure(yscrollcommand=sb.set)
         editor=ttk.LabelFrame(win,text='Corrected values',padding=8);editor.pack(fill='x',padx=10)

@@ -19,6 +19,7 @@ class TelemetryTests(unittest.TestCase):
         try:root=tk.Tk()
         except tk.TclError:self.skipTest('No display')
         try:
+            root.geometry('320x100')
             trim=CardTrim(root);trim.pack(fill='x');root.update_idletasks()
             trim.draw(theme_palette('prestige','dark'),'prestige');root.update_idletasks()
             self.assertEqual(int(trim.cget('height')),8)
