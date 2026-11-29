@@ -25,7 +25,7 @@ from diagnostics import setup_diagnostics, diagnostic
 from performance_stats import performance
 from inbox_processing import drain_inbox
 from diagnostic_ui import DiagnosticActions
-from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode
+from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode, save_appearance
 from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
 from party_setup_ui import PartySetup
@@ -747,6 +747,7 @@ class App(DiagnosticActions):
         ttk.Label(header,text='SESSION INTELLIGENCE',style='Eyebrow.TLabel').pack(side='left')
         ttk.Label(header,text=f'PRESTIGE  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}',style='Muted.TLabel').pack(side='right')
         self.dark_mode=tk.BooleanVar(value=self.appearance.mode=='dark')
+        self.desktop_theme=tk.StringVar(value=self.appearance.theme.title())
         self.party_status=tk.StringVar(value=self.party_label('Next session',self.next_party_members))
         actions=ttk.Frame(root,padding=(20,3,20,8));actions.pack(fill='x')
         self.start_btn=ttk.Button(actions,text='Start session',command=self.start,style='Primary.TButton');self.start_btn.pack(side='left')
@@ -989,6 +990,12 @@ class App(DiagnosticActions):
         self.build_hud_widgets(hudpage)
         self.player.build(playerpage)
         ttk.Label(appearancepage,text='Appearance',style='Section.TLabel').pack(anchor='w')
+        ttk.Label(appearancepage,text='Desktop theme',style='Muted.TLabel').pack(anchor='w',pady=(10,4))
+        for name,description in (('Prestige','Ornate gold accents, fantasy typography and decorative details.'),('Classic','Clean, compact panels, neutral colours and modern typography.')):
+            ttk.Radiobutton(appearancepage,text=name,value=name,variable=self.desktop_theme,command=self.toggle_appearance).pack(anchor='w',pady=(5,0))
+            ttk.Label(appearancepage,text=description,style='Muted.TLabel',wraplength=560).pack(anchor='w',padx=(22,0))
+        ttk.Separator(appearancepage).pack(fill='x',pady=12)
+        ttk.Label(appearancepage,text='Colour mode',style='Section.TLabel').pack(anchor='w')
         ttk.Checkbutton(appearancepage,text='Light mode',variable=self.dark_mode,onvalue=False,offvalue=True,command=self.toggle_appearance).pack(anchor='w',pady=(6,5))
         ttk.Label(updatepage,text='Updates',style='Section.TLabel').pack(anchor='w')
         self.auto_update_var=tk.BooleanVar(master=win,value=self.auto_update)
@@ -1258,8 +1265,9 @@ class App(DiagnosticActions):
         except OSError as e:messagebox.showwarning('Settings',f'Changed for this run, but could not save: {e}',parent=self.root)
     def toggle_appearance(self):
         mode='dark' if self.dark_mode.get() else 'light'
-        self.appearance.apply(mode)
-        try:save_mode(mode)
+        theme=self.desktop_theme.get().lower()
+        self.appearance.apply(mode,theme)
+        try:save_appearance(mode,theme)
         except OSError as e:messagebox.showwarning('Appearance',f'Theme changed, but preference could not be saved: {e}',parent=self.root)
     @staticmethod
     def party_label(prefix,members):

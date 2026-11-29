@@ -22,7 +22,7 @@ class ResponsiveTests(unittest.TestCase):
                     self.assertTrue(h.summary_text.winfo_ismapped())
                     self.assertGreater(h.summary_text.winfo_height(),15)
                     h.details.set('\n'.join('Detail '+str(i) for i in range(50)));root.update_idletasks()
-                    h.summary_text.yview_moveto(1);self.assertAlmostEqual(h.summary_text.yview()[1],1)
+                    h.summary_text.yview_moveto(1);root.update_idletasks();self.assertAlmostEqual(h.summary_text.yview()[1],1)
                     self.assertTrue(h.tree.cget('xscrollcommand'))
                     h.detail_tabs.select(1);root.update_idletasks();self.assertTrue(h.loot.winfo_ismapped())
                     app.navigate('dashboard');root.update_idletasks()

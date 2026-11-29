@@ -11,6 +11,22 @@ PALETTES={
     'light':dict(bg='#F2F5F9',panel='#FFFFFF',field='#FFFFFF',text='#202C3B',muted='#526377',border='#C7D1DE',hover='#DFE7F1',selected='#CEDFF5',disabled='#65758B',gold='#81520A',green='#176748',blue='#285D9E',warn='#92500E',red='#A62938',primary='#21664E',primary_hover='#17543F',primary_text='#FFFFFF')
 }
 
+THEMES=('prestige','classic')
+CLASSIC_PALETTES={
+    'dark':dict(PALETTES['dark'],bg='#14171D',panel='#20242C',field='#191D24',text='#EDF0F4',muted='#A8B2C0',border='#363D49',hover='#303743',selected='#293D55',gold='#8CB9F4',primary='#366CB0',primary_hover='#477FC4',primary_text='#FFFFFF'),
+    'light':dict(PALETTES['light'],gold='#285D9E',primary='#285D9E',primary_hover='#214D84',selected='#DCE9F8')
+}
+
+def theme_palette(theme,mode):
+    if theme not in THEMES or mode not in PALETTES:raise ValueError('Unknown appearance')
+    return (PALETTES if theme=='prestige' else CLASSIC_PALETTES)[mode]
+
+def load_theme(path=None):
+    try:
+        value=json.loads(Path(path or preference_path()).read_text(encoding='utf-8')).get('theme')
+        return value if value in THEMES else 'classic'
+    except (OSError,ValueError,AttributeError,TypeError):return 'classic'
+
 def preference_path():
     return settings_path().with_name('appearance.json')
 
@@ -22,10 +38,14 @@ def load_mode(path=None):
 
 def save_mode(mode,path=None):
     if mode not in PALETTES:raise ValueError('Unknown appearance')
+    save_appearance(mode,load_theme(path),path)
+
+def save_appearance(mode,theme,path=None):
+    theme_palette(theme,mode)
     path=Path(path or preference_path());path.parent.mkdir(parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(prefix='.appearance-',dir=path.parent)
     try:
-        with os.fdopen(fd,'w',encoding='utf-8') as out:json.dump({'mode':mode},out)
+        with os.fdopen(fd,'w',encoding='utf-8') as out:json.dump({'mode':mode,'theme':theme},out)
         os.replace(tmp,path)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
@@ -35,19 +55,21 @@ def metric_values(seconds,adena,xp,kills):
 
 class Appearance:
     def __init__(self,root):
-        self.root=root;self.mode=load_mode()
+        self.root=root;self.mode=load_mode();self.theme=load_theme()
         self.style=ttk.Style(root)
         self.apply(self.mode)
-    def apply(self,mode):
-        p=PALETTES[mode];self.mode=mode;self.palette=p
+    def apply(self,mode,theme=None):
+        theme=self.theme if theme is None else theme
+        p=theme_palette(theme,mode);self.mode=mode;self.theme=theme;self.palette=p
+        ornate=theme=='prestige';heading='Georgia' if ornate else 'Segoe UI'
         s=self.style;s.theme_use('clam')
         s.configure('.',background=p['bg'],foreground=p['text'],font=('Segoe UI',10),bordercolor=p['border'],lightcolor=p['border'],darkcolor=p['border'],focuscolor=p['blue'],troughcolor=p['bg'],selectbackground=p['selected'],selectforeground=p['text'])
         for style in ('TFrame','TLabel','TLabelframe','TLabelframe.Label','TCheckbutton','TRadiobutton'):
             s.configure(style,background=p['bg'],foreground=p['text'])
-        s.configure('Title.TLabel',font=('Georgia',23,'bold'))
+        s.configure('Title.TLabel',font=(heading,23 if ornate else 20,'bold'))
         s.configure('Brand.TLabel',font=('Segoe UI',15,'bold'),foreground=p['gold'])
         s.configure('Sidebar.TFrame',background=p['field'])
-        s.configure('SidebarBrand.TLabel',background=p['field'],foreground=p['gold'],font=('Georgia',20,'bold'))
+        s.configure('SidebarBrand.TLabel',background=p['field'],foreground=p['gold'],font=(heading,20 if ornate else 18,'bold'))
         s.configure('SidebarSub.TLabel',background=p['field'],foreground=p['muted'],font=('Segoe UI',8))
         s.configure('Eyebrow.TLabel',foreground=p['gold'],font=('Segoe UI',9,'bold'))
         s.configure('Clock.TLabel',foreground=p['text'],font=('Consolas',20,'bold'))
@@ -55,7 +77,7 @@ class Appearance:
         s.configure('Quiet.TLabel',foreground=p['muted'],font=('Segoe UI',10))
         s.configure('Gold.CardTitle.TLabel',background=p['panel'],foreground=p['gold'],font=('Segoe UI',14,'bold'))
         s.configure('SidebarCaption.TLabel',background=p['field'],foreground=p['muted'],font=('Segoe UI',9,'bold'))
-        s.configure('Nav.TButton',background=p['field'],foreground=p['muted'],anchor='w',padding=(13,10),borderwidth=0,relief='flat')
+        s.configure('Nav.TButton',background=p['field'],foreground=p['muted'],anchor='w',padding=(13,10 if ornate else 8),borderwidth=0,relief='flat')
         s.map('Nav.TButton',background=[('pressed',p['selected']),('selected',p['selected']),('active',p['hover'])],foreground=[('selected',p['gold']),('active',p['text'])])
         s.configure('Workspace.TNotebook',background=p['bg'],borderwidth=0,tabmargins=(0,0,0,0))
         s.layout('Workspace.TNotebook.Tab',[])
@@ -67,9 +89,9 @@ class Appearance:
         s.configure('Status.TLabel',foreground=p['muted'],font=('Segoe UI',10))
         s.configure('Card.TFrame',background=p['panel'],relief='solid',borderwidth=1)
         s.configure('Prestige.Card.TFrame',background=p['panel'],borderwidth=1,relief='solid',bordercolor=p['border'])
-        s.configure('Prestige.Heading.TLabel',background=p['panel'],foreground=p['text'],font=('Georgia',15,'bold'))
+        s.configure('Prestige.Heading.TLabel',background=p['panel'],foreground=p['text'],font=(heading,15 if ornate else 12,'bold'))
         s.configure('Prestige.Value.TLabel',background=p['panel'],foreground=p['text'],font=('Georgia',20,'bold'))
-        s.configure('Prestige.Clock.TLabel',background=p['panel'],foreground=p['text'],font=('Georgia',24,'bold'))
+        s.configure('Prestige.Clock.TLabel',background=p['panel'],foreground=p['text'],font=(heading,24 if ornate else 22,'bold'))
         s.configure('Prestige.SessionValue.TLabel',background=p['panel'],foreground=p['text'],font=('Segoe UI',10,'bold'))
         s.configure('Prestige.Rate.TLabel',background=p['panel'],foreground=p['green'],font=('Segoe UI',9,'bold'))
         for style,colour in (('Gold','gold'),('Violet','blue'),('Blue','blue')):
@@ -95,7 +117,7 @@ class Appearance:
         for style in ('TCheckbutton','TRadiobutton'):
             s.configure(style,indicatorbackground=p['field'],indicatorforeground=p['blue'],indicatormargin=(0,0,6,0))
             s.map(style,background=[('active',p['bg'])],foreground=[('disabled',p['disabled'])],indicatorbackground=[('selected',p['selected']),('disabled',p['panel']),('!selected',p['field'])])
-        s.configure('Treeview',background=p['panel'],fieldbackground=p['panel'],foreground=p['text'],rowheight=34,borderwidth=0,relief='flat')
+        s.configure('Treeview',background=p['panel'],fieldbackground=p['panel'],foreground=p['text'],rowheight=34 if ornate else 29,borderwidth=0,relief='flat')
         s.map('Treeview',background=[('selected',p['selected'])],foreground=[('selected',p['text'])])
         s.configure('Treeview.Heading',background=p['bg'],foreground=p['muted'],font=('Segoe UI',9,'bold'),padding=(8,7),relief='flat')
         s.map('Treeview.Heading',background=[('active',p['hover'])])
@@ -133,6 +155,7 @@ class Appearance:
             widget.tag_configure('review',foreground=p['warn'])
             widget.tag_configure('ignored',foreground=p['muted'])
         if isinstance(widget,(RateTrend,ProgressRing,PrestigeMark)) or widget.__class__.__name__=='SidebarOrnament':widget.redraw()
+        if getattr(widget,'theme_restyle',None):widget.theme_restyle(self.theme)
         for child in widget.winfo_children():self.restyle(child)
 
 class Dashboard(ttk.Frame):
@@ -168,6 +191,8 @@ class PrestigeMark(tk.Canvas):
         self.appearance=appearance;self.bind('<Configure>',lambda e:self.redraw());self.redraw()
     def redraw(self):
         p=self.appearance.palette;self.configure(background=p['field']);self.delete('all')
+        if self.appearance.theme=='classic':
+            self.create_text(19,19,text='L2',fill=p['gold'],font=('Segoe UI',14,'bold'));return
         for x in (12,26):
             self.create_polygon(x-5,3,x,8,x+3,4,x+2,29,x+5,35,x,31,x-3,35,x-2,9,fill=p['gold'],outline='')
         self.create_line(19,4,19,34,fill=p['border'])
@@ -192,10 +217,11 @@ class ProgressRing(ttk.Frame):
         if w<40 or h<40:return
         x,y=w/2,h/2;r=min(w,h)*.36;level,percent,_,_=self.data
         rect=(x-r,y-r,x+r,y+r)
-        cv.create_oval(x-r-6,y-r-6,x+r+6,y+r+6,outline=p['gold'],width=1)
+        if self.appearance.theme=='prestige':
+            cv.create_oval(x-r-6,y-r-6,x+r+6,y+r+6,outline=p['gold'],width=1)
+            for dy in (-r-6,r+6):
+                cv.create_polygon(x,y+dy-5,x+5,y+dy,x,y+dy+5,x-5,y+dy,fill=p['gold'],outline=p['panel'])
         cv.create_oval(*rect,outline=p['border'],width=7)
-        for dy in (-r-6,r+6):
-            cv.create_polygon(x,y+dy-5,x+5,y+dy,x,y+dy+5,x-5,y+dy,fill=p['gold'],outline=p['panel'])
         try:f=max(0,min(100,float(percent.rstrip('*').rstrip('%'))))
         except ValueError:f=0
         if f>=100:cv.create_oval(*rect,outline=p['blue'],width=7)

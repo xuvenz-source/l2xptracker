@@ -32,17 +32,21 @@ def recent_loot(events,limit=4):
 
 class PrestigeCards(ttk.Frame):
     def __init__(self,parent):
-        super().__init__(parent);self.values=[];self.totals=[];self.labels=[]
+        super().__init__(parent);self.values=[];self.totals=[];self.labels=[];self.sigils=[]
         for i,(name,icon,style) in enumerate((('XP gained','XP','Gold'),('SP gained','SP','Violet'),('Adena','◇','Gold'),('Items looted','□','Blue'))):
             self.columnconfigure(i,weight=1,uniform='prestige')
             card=ttk.Frame(self,style='Prestige.Card.TFrame',padding=(10,10))
             card.grid(row=0,column=i,sticky='nsew',padx=(0 if i==0 else 4,0 if i==3 else 4))
-            ttk.Label(card,text=icon,style=style+'.Sigil.TLabel').pack(anchor='w')
+            sigil=ttk.Label(card,text=icon,style=style+'.Sigil.TLabel');sigil.pack(anchor='w');self.sigils.append(sigil)
             label=tk.StringVar(master=self,value=name);value=tk.StringVar(master=self,value='0');detail=tk.StringVar(master=self,value='—')
             self.labels.append(label);self.values.append(value);self.totals.append(detail)
-            ttk.Label(card,textvariable=label,style='CardLabel.TLabel').pack(anchor='w',pady=(3,0))
+            title=ttk.Label(card,textvariable=label,style='CardLabel.TLabel');title.pack(anchor='w',pady=(3,0));sigil.title_widget=title
             ttk.Label(card,textvariable=value,style='Prestige.Value.TLabel').pack(anchor='w',pady=(2,4))
             ttk.Label(card,textvariable=detail,style='Prestige.Rate.TLabel').pack(anchor='w')
+    def theme_restyle(self,theme):
+        for sigil in self.sigils:
+            if theme=='classic':sigil.pack_forget()
+            elif not sigil.winfo_manager():sigil.pack(anchor='w',before=sigil.title_widget)
     def update_metrics(self,seconds,adena,xp,kills,cost=None,unpriced=0,eta='—',kills_left='—',sp=0,loot=0,types=0):
         # Existing callers can reset with the original four-argument API.
         for i,n in enumerate((xp,sp,adena,loot)):
@@ -117,6 +121,8 @@ class SidebarOrnament(tk.Canvas):
     def redraw(self):
         p=self.appearance.palette;self.configure(background=p['field']);self.delete('all')
         w=self.winfo_width();x=w/2;y=21
+        if self.appearance.theme=='classic':
+            self.create_line(12,y,w-12,y,fill=p['border']);return
         self.create_line(12,y,x-11,y,fill=p['gold']);self.create_line(x+11,y,w-12,y,fill=p['gold'])
         self.create_polygon(x,y-9,x+7,y,x,y+9,x-7,y,outline=p['gold'],fill='')
         self.create_polygon(x,y-4,x+3,y,x,y+4,x-3,y,fill=p['gold'],outline='')

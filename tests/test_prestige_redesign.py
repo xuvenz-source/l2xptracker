@@ -33,6 +33,10 @@ class PrestigeRedesignTests(unittest.TestCase):
             trend.sample('a',1,1,True,2,3,4,5);trend.sample('a',31,10,True,20,30,40,50)
             self.assertEqual(len(trend.points[-1]),6)
             for i in range(5):trend.select(i)
-            for mode in ('light','dark'):appearance.apply(mode);root.update_idletasks()
+            for theme in ('classic','prestige'):
+                for mode in ('light','dark'):
+                    appearance.apply(mode,theme);root.update_idletasks()
+                    self.assertEqual(bool(cards.sigils[0].winfo_manager()),theme=='prestige')
+                    self.assertEqual(cards.values[0].get(),'200')
             self.assertEqual(recent.rows[0][0].get(),'Suede')
         finally:root.destroy()
