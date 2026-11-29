@@ -2084,7 +2084,15 @@ class App:
         if self.running:self.halt.set(); self.running=False; self.ended=time.monotonic(); self.session_end=now(); self.stop_btn.config(state='disabled'); self.pause_btn.config(text='Pause',state='disabled'); self.status.set('Stopped capturing; processing buffered lines…')
         if hasattr(self,'reset_btn'):self.reset_btn.config(state='disabled')
     def append(self,s):
-        self.log.config(state='normal'); self.log.insert('end',s+'\n',('accepted' if s.startswith('✓') else 'review' if 'REVIEW' in s or s.startswith('WARNING') else 'ignored',)); self.log.see('end'); self.log.config(state='disabled')
+        follow=self.log.yview()[1]>=0.999
+        self.log.config(state='normal')
+        try:
+            self.log.insert('end',s+'\n',('accepted' if s.startswith('✓') else 'review' if 'REVIEW' in s or s.startswith('WARNING') else 'ignored',))
+            # Bound only the visible activity widget; raw and event history remain intact.
+            lines=int(self.log.index('end-1c').split('.')[0])-1
+            if lines>5500:self.log.delete('1.0',f'{lines-5000+1}.0')
+            if follow:self.log.see('end')
+        finally:self.log.config(state='disabled')
     def tick(self):
         try:self.process_inbox()
         except Exception:
