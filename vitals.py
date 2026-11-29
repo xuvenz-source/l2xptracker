@@ -10,12 +10,12 @@ def inside(r,w,h):
 def clean_vitals(value,w,h):
     if not isinstance(value,dict):return None
     frame=value.get('frame')
-    if not inside(frame,w,h) or not (65<=frame['height']<=180 and 180<=frame['width']<=500):return None
+    if not inside(frame,w,h) or not (frame['height']>=40 and frame['width']>=80 and frame['width']*frame['height']<=4_000_000):return None
     bars=value.get('bars')
     if not isinstance(bars,dict):return None
     hp,mp=bars.get('hp'),bars.get('mp')
     if not all(inside(r,frame['width'],frame['height']) for r in (hp,mp)):return None
-    if hp['left']!=mp['left'] or hp['width']!=mp['width'] or not 180<=hp['width']<=350 or not 7<=hp['height']<=13 or not 7<=mp['height']<=13 or not 10<=mp['top']-hp['top']<=15:return None
+    if hp['left']!=mp['left'] or hp['width']!=mp['width'] or hp['width']<65 or not 5<=hp['height']<=26 or not 5<=mp['height']<=26 or not 7<=mp['top']-hp['top']<=30 or hp['top']+hp['height']>mp['top']:return None
     return dict(frame=dict(frame),bars={'hp':dict(hp),'mp':dict(mp)})
 
 def layout_from_regions(frame,regions):
@@ -34,11 +34,11 @@ def crop_bar(rgb,r):
 
 def bar_fraction(bar,kind):
     """Estimate the coloured fill; abstain on blank or irregular pixels."""
-    if bar.ndim!=3 or bar.shape[2]!=3 or bar.shape[0]<7 or bar.shape[1]<180:return None
+    if bar.ndim!=3 or bar.shape[2]!=3 or bar.shape[0]<5 or bar.shape[1]<65:return None
     r,g,b=bar.astype(np.int16).transpose(2,0,1)
     mask=(r>95)&(r-g>45)&(r-b>50) if kind=='hp' else (b>100)&(b-r>85)&(b-g>45)
-    xs=np.flatnonzero(mask.sum(0)>=3)
-    if not len(xs) or xs[0]>5:return None
+    xs=np.flatnonzero(mask.sum(0)>=max(2,round(bar.shape[0]*.3)))
+    if not len(xs) or xs[0]>max(5,round(bar.shape[0]*.5)):return None
     end=int(xs[-1])+1
     # Text overlays can obscure sections of the fill. A disconnected tail
     # or mostly empty region is not reliable evidence of a filled bar.
