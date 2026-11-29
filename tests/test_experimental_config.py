@@ -54,12 +54,12 @@ class ExperimentalConfigTests(unittest.TestCase):
         self.assertFalse(readers)
         self.assertIn('Duplicate configuration key',errors[0])
 
-
-if __name__=='__main__':
-    unittest.main()
-
     def test_nonstandard_json_constant(self):
         self.path.write_text('{"schema":1,"profiles":[],"extra":NaN}',encoding='utf-8')
         readers,errors=load_profiles(self.path,self.path.parent)
         self.assertFalse(readers)
         self.assertIn('Invalid JSON constant',errors[0])
+
+
+if __name__=='__main__':
+    unittest.main()
