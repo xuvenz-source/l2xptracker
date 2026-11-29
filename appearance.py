@@ -235,8 +235,12 @@ class RateTrend(ttk.Frame):
             self.points=[p for p in self.points if p[0]>=seconds-3600];changed=True
         if changed:self.redraw()
     def redraw(self):
-        p=self.appearance.palette;cv=self.canvas;cv.configure(background=p['panel']);cv.delete('all')
+        p=self.appearance.palette;cv=self.canvas
         w=max(1,cv.winfo_width());h=max(1,cv.winfo_height())
+        key=(w,h,self.appearance.mode,self.series,tuple(self.points))
+        if key==getattr(self,'_draw_key',None):return
+        self._draw_key=key
+        cv.configure(background=p['panel']);cv.delete('all')
         if w<100 or h<60:return
         if len(self.points)<2:
             cv.create_text(w/2,h/2,text='Live trend appears after 30 active seconds.',fill=p['muted'],font=('Segoe UI',10));return
