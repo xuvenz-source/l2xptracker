@@ -44,3 +44,28 @@ def daily_backup(source, directory, keep=7):
     if any(directory.glob(f'sessions-{today}T????????????Z.sqlite3')):
         return None
     return backup_archive(source,directory,keep)
+
+
+def restore_archive(source, backup, recovery_directory):
+    """Restore via SQLite transaction, retaining a verified pre-restore snapshot.
+
+    Caller must stop tracking and exclude all other application writers.
+    Recovery snapshots use a separate directory from routine retention.
+    """
+    source, backup = Path(source), Path(backup)
+    if not source.is_file() or not backup.is_file():
+        raise FileNotFoundError('Current archive or selected backup is missing')
+    if source.samefile(backup):
+        raise ValueError('Cannot restore the archive onto itself')
+    required={'sessions','folders','folder_placements','history_preferences'}
+    with closing(sqlite3.connect(backup.resolve().as_uri()+'?mode=ro',uri=True)) as candidate:
+        candidate.execute('BEGIN')
+        if candidate.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:
+            raise ValueError('Selected backup failed integrity verification')
+        tables={row[0] for row in candidate.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not required.issubset(tables):
+            raise ValueError('Selected backup is not a complete session archive')
+        recovery=backup_archive(source,recovery_directory,keep=7)
+        with closing(sqlite3.connect(source)) as destination:
+            candidate.backup(destination,pages=128,sleep=0.05)
+        return recovery
