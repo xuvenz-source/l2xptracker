@@ -241,7 +241,7 @@ class ProgressRing(ttk.Frame):
         cv.create_text(x,y+34,text=percent+' XP' if percent!='—' else 'Not calibrated',fill=p['gold'],font=('Segoe UI',10))
 
 def trend_values(seconds,xp,adena,kills):
-    return tuple(n*3600/seconds for n in (xp,adena,kills)) if seconds>0 else (0,0,0)
+    return tuple(float(n)*3600/float(seconds) for n in (xp,adena,kills)) if seconds>0 else (0,0,0)
 
 class RateTrend(ttk.Frame):
     """Three live session-average rate series, sampled in active time."""
@@ -267,7 +267,7 @@ class RateTrend(ttk.Frame):
         changed=key!=self.key or bool(self.points and seconds<self.points[-1][0])
         if changed:self.key=key;self.points=[]
         if running and seconds>=1 and (not self.points or seconds-self.points[-1][0]>=30):
-            values=tuple(n*3600/seconds for n in (xp,sp,adena,loot,kills)) if self.extended else trend_values(seconds,xp,adena,kills)
+            values=tuple(float(n)*3600/float(seconds) for n in (xp,sp,adena,loot,kills)) if self.extended else trend_values(seconds,xp,adena,kills)
             self.points.append((seconds,*values))
             self.points=[p for p in self.points if p[0]>=seconds-3600];changed=True
         if changed:self.redraw()
