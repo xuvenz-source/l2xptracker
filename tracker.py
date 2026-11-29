@@ -907,7 +907,7 @@ class App:
         query.trace_add('write',search);entry.bind('<Down>',lambda e:move(1));entry.bind('<Up>',lambda e:move(-1));win.bind('<Return>',choose);win.bind('<Escape>',lambda e:win.destroy());items.bind('<Double-1>',choose)
         self.appearance.restyle(win);search();entry.focus_set()
     def navigate(self,key):
-        if not self.update_busy:
+        if not self.update_busy and not getattr(self,'restore_busy',False):
             self.tabs.select(self.pages[key]);self.sync_navigation(key)
     def sync_navigation(self,key):
         active='review' if key=='kill_review' else key
@@ -915,6 +915,7 @@ class App:
             selected=name==active
             if button.instate(['selected'])!=selected:button.state(['selected'] if selected else ['!selected'])
     def page_changed(self,*_):
+        if getattr(self,'restore_busy',False):return
         if self.update_busy:
             if self.tabs.select()!=str(self.pages['dashboard']):self.tabs.select(self.pages['dashboard'])
             return
