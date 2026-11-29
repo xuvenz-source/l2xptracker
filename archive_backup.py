@@ -110,6 +110,36 @@ def _restore_archive(source, backup, recovery_directory):
             sources=payload['sources']
             if not sources or len(set(sources))!=len(sources) or any(kinds.get(s)!='original' for s in sources):
                 raise ValueError('Invalid merged session references')
+        groups={}
+        source_sets={identifier:{identifier} for identifier,kind in kinds.items() if kind=='original'}
+        for identifier,data in candidate.execute("SELECT id,data FROM sessions WHERE kind='merged'"):
+            payload=json.loads(data)
+            source_sets[identifier]=set(payload['sources'])
+            children=payload.get('children',payload['sources'])
+            if not isinstance(children,list) or any(not isinstance(child,str) for child in children):
+                raise ValueError('Invalid merged report children')
+            if len(set(children))!=len(children):
+                raise ValueError('Duplicate merged report children')
+            groups[identifier]=children
+        for identifier,children in groups.items():
+            if any(child not in source_sets or child==identifier or not source_sets[child]<=source_sets[identifier] for child in children):
+                raise ValueError('Invalid merged report hierarchy')
+        # Iterative depth-first traversal avoids recursion limits on corrupt input.
+        completed=set()
+        for identifier in groups:
+            active=set()
+            stack=[(identifier,False)]
+            while stack:
+                node,leaving=stack.pop()
+                if leaving:
+                    active.remove(node)
+                    completed.add(node)
+                elif node in active:
+                    raise ValueError('Circular merged report hierarchy')
+                elif node not in completed and node in groups:
+                    active.add(node)
+                    stack.append((node,True))
+                    stack.extend((child,False) for child in groups[node])
         folders={}
         for identifier,name,parent in candidate.execute('SELECT id,name,parent FROM folders'):
             if not isinstance(identifier,str) or not identifier or identifier in kinds or identifier in folders:
