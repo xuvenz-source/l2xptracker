@@ -27,7 +27,7 @@ def load_layout(path=None):
     except (OSError,ValueError,AttributeError,TypeError):return 'prestige'
 
 def save_mode(mode,path=None,layout=None):
-    if mode not in PALETTES:raise ValueError('Unknown appearance')
+    if not isinstance(mode,str) or mode not in PALETTES:raise ValueError('Unknown appearance')
     path=Path(path or preference_path());path.parent.mkdir(parents=True,exist_ok=True)
     layout=load_layout(path) if layout is None else layout
     if layout not in ('prestige','classic'):raise ValueError('Unknown workspace layout')
