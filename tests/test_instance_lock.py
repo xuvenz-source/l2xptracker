@@ -28,3 +28,26 @@ class InstanceLeaseTests(unittest.TestCase):
             finally:
                 first.release()
                 second.release()
+
+    def test_process_exit_releases_lease(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'sessions.sqlite3'
+            script=("import sys,time; from instance_lock import InstanceLease; "
+                    "lease=InstanceLease(sys.argv[1]); "
+                    "assert lease.acquire(); print('ready',flush=True); time.sleep(60)")
+            child=subprocess.Popen([sys.executable,'-c',script,str(path)],
+                                   stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            lease=InstanceLease(path)
+            try:
+                self.assertEqual(child.stdout.readline().strip(),'ready')
+                self.assertFalse(lease.acquire())
+                child.kill()
+                child.wait(timeout=10)
+                self.assertTrue(lease.acquire())
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                child.communicate(timeout=10)
+                lease.release()
