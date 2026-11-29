@@ -6,7 +6,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog, colorchooser
 import numpy as np
-from PIL import Image, ImageTk, ImageOps
+from PIL import Image, ImageTk
 import mss
 import pytesseract
 from window_focus import Windows, capture_region, BACKGROUND_WAIT
@@ -15,7 +15,7 @@ from hud import Hud, WIDTH, HEIGHT, safe_position, hud_position
 from globe_hud import GlobeHud
 from session_pause import PauseGate
 from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message
-from history import Archive, new_id, now, snapshot, totals_for, review_queue, count_kills, rate, consumables_for
+from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from live_statistics import LiveStatistics, live_periods
 from table_updates import sync_rows, row_id
 from consumable_costs import key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
@@ -29,7 +29,7 @@ from inbox_processing import drain_inbox
 from presentation_guard import PresentationGuard
 from worker_lifecycle import signal_end
 from diagnostic_ui import DiagnosticActions
-from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode, save_appearance
+from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
 from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot
 from status_strip import StatusStrip
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
@@ -38,7 +38,7 @@ from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
 from chat_native import recognise as recognise_native_chat, recognise_small_shot
-from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active,report as tahoma_report
+from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
@@ -46,7 +46,7 @@ from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibra
 from leveling import save_status,binding_for
 from sp_forecast import clean_anchor
 from hud_pair import HudPair,load_loot_position,load_main_position,load_vitals_position,load_position
-from drop_targets import load as load_drop_targets, display as display_drops
+from drop_targets import load as load_drop_targets
 from drop_ui import DropEditor,CropWindow,OverlayCropWindow
 import monster_library as monsters
 from monster_ui import MonsterLibraryWindow,KillReviewWindow
@@ -56,8 +56,8 @@ from vital_globes import globe_rectangles
 from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
-from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, styled_rows, row_alignment, aligned_rows, bottom_clipped
-from party import roster, report as party_report, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
+from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_alignment, aligned_rows, bottom_clipped
+from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
 def parse(line):
