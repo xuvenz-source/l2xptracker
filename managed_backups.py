@@ -15,7 +15,7 @@ NAME=re.compile(r'sessions-[0-9]{8}T[0-9]{12}Z-[0-9a-f]{32}\.sqlite3')
 
 
 def managed_files(directory):
-    return sorted((p for p in Path(directory).iterdir()
+    return sorted((p for p in Path(directory).resolve().iterdir()
                    if NAME.fullmatch(p.name) and not p.is_symlink() and p.is_file()),
                   key=lambda p:p.name,reverse=True)
 
