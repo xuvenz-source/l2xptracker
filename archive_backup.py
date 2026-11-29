@@ -104,6 +104,34 @@ def _restore_archive(source, backup, recovery_directory):
                 raise ValueError('Invalid merged session sources')
         if candidate.execute('SELECT id FROM sessions GROUP BY id HAVING COUNT(*)>1 LIMIT 1').fetchone():
             raise ValueError('Duplicate session identifier')
+        kinds=dict(candidate.execute('SELECT id,kind FROM sessions'))
+        for identifier,data in candidate.execute("SELECT id,data FROM sessions WHERE kind='merged'"):
+            payload=json.loads(data)
+            sources=payload['sources']
+            if not sources or len(set(sources))!=len(sources) or any(kinds.get(s)!='original' for s in sources):
+                raise ValueError('Invalid merged session references')
+        folders={}
+        for identifier,name,parent in candidate.execute('SELECT id,name,parent FROM folders'):
+            if not isinstance(identifier,str) or not identifier or identifier in kinds or identifier in folders:
+                raise ValueError('Invalid or duplicate folder identifier')
+            if not isinstance(name,str) or not isinstance(parent,str):
+                raise ValueError('Invalid folder metadata')
+            folders[identifier]=parent
+        checked=set()
+        for identifier in folders:
+            path=set()
+            current=identifier
+            while current and current not in checked:
+                if current in path or current not in folders:
+                    raise ValueError('Invalid folder hierarchy')
+                path.add(current)
+                current=folders[current]
+            checked.update(path)
+        placed=set()
+        for identifier,folder in candidate.execute('SELECT id,folder FROM folder_placements'):
+            if identifier not in kinds or identifier in placed or not isinstance(folder,str) or (folder and folder not in folders):
+                raise ValueError('Invalid folder placement')
+            placed.add(identifier)
         recovery=backup_archive(source,recovery_directory,keep=7)
         with closing(sqlite3.connect(source)) as destination:
             candidate.backup(destination,pages=128,sleep=0.05)
