@@ -2031,7 +2031,8 @@ class App:
             self.inbox.put(('gap',f'Capture stopped: {e}')); halt.set()
         finally:
             diagnostic('capture ended: frames=%d queued_batches=%d active_seconds=%.1f',frames,batches,self.active_seconds)
-            while not getattr(self,'ocr_exited',threading.Event()).is_set():
+            exited=getattr(self,'ocr_exited',None)
+            while exited is None or not exited.is_set():
                 try:jobs.put(None,timeout=.2);break
                 except queue.Full:continue
             self.inbox.put(('done','capture'))
