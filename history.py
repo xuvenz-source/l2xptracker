@@ -149,13 +149,14 @@ class Archive:
             if not db.execute('UPDATE sessions SET name=? WHERE id=?',(name,id)).rowcount and not db.execute('UPDATE folders SET name=? WHERE id=?',(name,id)).rowcount:raise ValueError('Entry not found.')
     @staticmethod
     def sources(ids,records):
-        out=[]
+        out=[];seen=set()
         for id in ids:
             if id not in records:raise ValueError('Entry no longer exists.')
             r=records[id]
             if r['kind']=='folder':raise ValueError('Folders organise sessions; select sessions or merged reports to merge.')
             for source in ([id] if r['kind']=='original' else r['data']['sources']):
-                if source not in out: out.append(source)
+                if source not in seen:
+                    seen.add(source);out.append(source)
         return out
     def merge(self,ids,name):
         records=self.organised_records(); ids=list(dict.fromkeys(ids)); sources=self.sources(ids,records)
