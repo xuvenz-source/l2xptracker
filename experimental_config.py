@@ -17,7 +17,7 @@ def load_profiles(config_path, font_dir):
         if len(raw) > 65536:
             raise ValueError('Configuration exceeds size limit')
         config = json.loads(raw)
-        if not isinstance(config, dict) or config.get('schema') != 1:
+        if not isinstance(config, dict) or type(config.get('schema')) is not int or config.get('schema') != 1:
             raise ValueError('Unsupported configuration schema')
         profiles = config.get('profiles')
         if not isinstance(profiles, list) or len(profiles) > 6:
@@ -30,7 +30,7 @@ def load_profiles(config_path, font_dir):
             if not isinstance(profile, dict):
                 raise ValueError('Expected profile object')
             kind, size = profile.get('kind'), profile.get('size')
-            if kind not in ('xp', 'adena') or size not in tuple(HEIGHT):
+            if not isinstance(kind,str) or not isinstance(size,str) or kind not in ('xp', 'adena') or size not in HEIGHT:
                 raise ValueError('Unknown reward kind or chat size')
             key = (kind, size)
             if key in seen:
@@ -44,6 +44,6 @@ def load_profiles(config_path, font_dir):
                 raise ValueError('Invalid font fingerprint')
             readers[key] = load_readers(Path(font_dir)/name, digest,
                                         profile.get('pixels'), profile.get('thresholds', ()))
-        except (OSError, ValueError, TypeError) as exc:
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
             errors.append(f'Profile {index+1}: {exc}')
     return readers, errors
