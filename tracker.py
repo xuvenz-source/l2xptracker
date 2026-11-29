@@ -1021,6 +1021,43 @@ class App:
                 summary.set('\n'.join(lines))
             ttk.Button(panel,text='Refresh diagnostics',command=refresh_shadow).pack(anchor='w')
             refresh_shadow()
+            calibration_status=tk.StringVar(master=win,value='Calibration uses local fonts only. Stop tracking before starting.')
+            ttk.Label(panel,textvariable=calibration_status,wraplength=620,style='Muted.TLabel').pack(anchor='w',pady=(8,4))
+            def calibrate_shadow():
+                if self.running or getattr(self,'calibration_busy',False):
+                    calibration_status.set('Stop tracking or wait for the current calibration.')
+                    return
+                path=settings.settings_path().with_name('experimental_profiles.json')
+                if path.exists():
+                    calibration_status.set('Existing profiles preserved. Back up and move the profile file before recalibrating.')
+                    return
+                self.calibration_busy=True
+                calibration_button.configure(state='disabled')
+                calibration_status.set('Comparing local Tahoma fonts with verified game glyphs…')
+                result=queue.Queue(maxsize=1)
+                def work():
+                    try:
+                        from experimental_selection import select_profiles,save_selected_profiles
+                        config,counts=select_profiles(Path(os.environ.get('WINDIR',r'C:\Windows'))/'Fonts')
+                        saved=save_selected_profiles(path,config)
+                        message=(f"Saved {len(config['profiles'])} of 6 profiles. Applies next session." if saved else 'No uniquely supported profiles found. Existing OCR remains active.')
+                        diagnostic('Calibration candidate counts: %s',counts)
+                    except Exception:
+                        diagnostic('Experimental calibration failed',exc_info=True)
+                        message='Calibration failed. Existing OCR remains active; see diagnostic log.'
+                    result.put(message)
+                def poll():
+                    try:message=result.get_nowait()
+                    except queue.Empty:
+                        self.root.after(200,poll);return
+                    self.calibration_busy=False
+                    if win.winfo_exists():
+                        calibration_status.set(message)
+                        calibration_button.configure(state='normal')
+                threading.Thread(target=work,daemon=True).start()
+                self.root.after(200,poll)
+            calibration_button=ttk.Button(panel,text='Calibrate local Tahoma fonts',command=calibrate_shadow)
+            calibration_button.pack(anchor='w')
         self.appearance.restyle(win)
     def build_hud_widgets(self,parent):
         row=ttk.Frame(parent);row.pack(fill='x',pady=4)
