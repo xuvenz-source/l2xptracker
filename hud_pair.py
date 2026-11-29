@@ -2,6 +2,8 @@
 from hud_layout import panel_config,main_config,clean
 import time
 from preferences import read_preferences
+from diagnostics import diagnostic
+from presentation_guard import PresentationGuard
 
 def load_position(key):
     p=read_preferences().get(key)
@@ -16,6 +18,7 @@ def local_rect(hud,geo):
 class HudPair:
     def __init__(self,primary,loot,main=None,vitals=None):
         self.primary=primary;self.loot=loot;self.main=main;self.vitals=vitals;self.globes={};self.config=None;self.details=[];self.title='ADENA / LOOT';self.next_detail_paint=0
+        self.panel_guard=PresentationGuard(self.panel_failed,self.panel_recovered)
     @property
     def preferred(self):return self.primary.preferred
     @preferred.setter
@@ -65,6 +68,17 @@ class HudPair:
         self.details=list(rows);self.title=title;self.loot.detail_rows=self.details
         if geometry_changed and self.config is not None:self.loot.configure_layout(panel_config(self.config,'loot'),title,len(rows))
         if self.loot.hwnd:self.loot.u.InvalidateRect(self.loot.hwnd,None,False)
+    def panel_failed(self,name,error):
+        diagnostic('HUD panel failed: %s',name,exc_info=True)
+
+    def panel_recovered(self,name):
+        diagnostic('HUD panel recovered: %s',name)
+
+    def panel_name(self,h):
+        for name,panel in (('Main controls',self.main),('XP / SP',self.primary),('Adena / Loot',self.loot),('HP / MP',self.vitals)):
+            if panel is h:return name
+        return next((kind.upper()+' globe' for kind,panel in self.globes.items() if panel is h),'HUD')
+
     def update(self,api,target,chat,running,*args,protected=(),**kwargs):
         geo=api.geometry(target.hwnd) if running and target else None
         # Hide disabled panels first, so stale rectangles never block placement.
@@ -83,4 +97,7 @@ class HudPair:
         for h in self.panels():
             if active[h]:
                 others=tuple(r for other in self.panels() if other is not h for r in local_rect(other,geo))
-                h.update(api,target,chat,True,*args,protected=(*protected,*others),**kwargs)
+                if not self.panel_guard.run(self.panel_name(h),h.update,api,target,chat,True,*args,protected=(*protected,*others),**kwargs):
+                    # A failed panel must not leave an overlay covering the game.
+                    # If hiding fails, let the outer HUD handler fail closed.
+                    h.hide()
