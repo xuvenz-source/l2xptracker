@@ -74,6 +74,11 @@ class DiagnosticsUpdateTests(unittest.TestCase):
         self.new=self.stage/APP_NAME
         install(self.root,VERSION)
         install(self.new,NEXT_VERSION)
+        # Real portable packages contain runtime and OCR files. The delta
+        # format reconstructs files, not arbitrary empty directories.
+        for root in (self.root,self.new):
+            (root/'_internal'/'runtime.dll').write_bytes(b'runtime')
+            (root/'ocr'/'engine.exe').write_bytes(b'engine')
         (self.root/'diagnostics').mkdir()
         (self.root/'diagnostics'/'evidence.zip').write_bytes(b'private')
         (self.root/MARKER).write_text(json.dumps(install_manifest(self.root,VERSION)))
