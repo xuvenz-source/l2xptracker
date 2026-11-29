@@ -53,3 +53,8 @@ The tracker attempts a daily backup while running (UTC calendar day). It retains
 Before restoring, restart the tracker and do not open or start a session. Select a backup and confirm replacement. Restoration does not merge newer sessions. A recovery snapshot of current history is saved in the sibling session-recovery directory before replacement. Reopen the tracker after successful restoration.
 
 Backups remain on the local disk. Copy important snapshots to another trusted storage device to protect against disk failure. Do not share snapshots containing private session information.
+
+
+## Workspace layouts
+
+In Settings → Appearance, choose Prestige for sidebar navigation or Classic for compact notebook tabs. Light mode is independent of the layout. Both preferences are saved locally; changing either does not reset the current session.
