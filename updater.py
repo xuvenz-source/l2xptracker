@@ -166,6 +166,19 @@ def extract_portable(archive,directory):
 def install_manifest(root,version):
     return dict(schema=1,version=version,entries=sorted(p.name for p in root.iterdir() if p.name!=MARKER))
 
+def updater_payload(root):
+    """Prefer the packaged internal helper; accept legacy installations."""
+    embedded=root/'_internal'/'updater'/HELPER_NAME
+    legacy=root/HELPER_NAME
+    for candidate in (embedded,legacy):
+        if candidate.exists() or candidate.is_symlink():
+            if not candidate.is_file() or not ordinary_tree(candidate) or any(
+                    p.is_symlink() or getattr(p,'is_junction',lambda:False)()
+                    for p in candidate.parents if p!=root and p.is_relative_to(root)):
+                raise ValueError('Invalid update helper')
+            return candidate
+    raise ValueError('Incomplete installation: update helper missing')
+
 def validate_install(root,version):
     if root.is_symlink() or root.resolve()!=root or not root.is_dir():
         raise ValueError('Use a normal local installation folder')
@@ -174,11 +187,12 @@ def validate_install(root,version):
     diagnostics=root/'diagnostics'
     if diagnostics.exists() or diagnostics.is_symlink():
         if not diagnostics.is_dir() or not ordinary_tree(diagnostics):raise ValueError('Diagnostics must be a normal local directory')
-    for name in (EXE_NAME,HELPER_NAME,'_internal','ocr'):
+    for name in (EXE_NAME,'_internal','ocr'):
         p=root/name
         if p.is_symlink() or not p.exists():raise ValueError('Incomplete installation')
-    if not (root/EXE_NAME).is_file() or not (root/HELPER_NAME).is_file() or not (root/'_internal').is_dir() or not (root/'ocr').is_dir():
+    if not (root/EXE_NAME).is_file() or not (root/'_internal').is_dir() or not (root/'ocr').is_dir():
         raise ValueError('Incomplete installation')
+    updater_payload(root)
 
 def clean_env():
     env=os.environ.copy()
@@ -235,9 +249,14 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
 
 def launch_helper(root,staging,version,channel=BUILD_CHANNEL):
     work=Path(tempfile.mkdtemp(prefix='L2TrackerUpdater-')).resolve()
-    helper=work/HELPER_NAME;shutil.copy2(root/HELPER_NAME,helper)
-    return subprocess.Popen([str(helper),'--apply',str(os.getpid()),str(root),str(staging),version,channel],
-                            cwd=work,env=clean_env(),close_fds=True)
+    helper=work/HELPER_NAME
+    try:
+        shutil.copy2(updater_payload(root),helper)
+        return subprocess.Popen([str(helper),'--apply',str(os.getpid()),str(root),str(staging),version,channel],
+                                cwd=work,env=clean_env(),close_fds=True)
+    except Exception:
+        shutil.rmtree(work,ignore_errors=True)
+        raise
 
 def wait_for_exit(pid,timeout=60):
     import ctypes
