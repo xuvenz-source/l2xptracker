@@ -35,8 +35,10 @@ class SharedFontTests(unittest.TestCase):
         self.assertEqual(len(set(CHARACTERS)),94)
         a=np.array([[1,0],[0,1]],dtype=bool)
         reference={'1':(a,), '2':(~a,), '3':(a,)}
-        self.assertEqual(compare({'1':a,'2':a,'3':np.ones((3,3),bool)},reference),
-                         dict(known=3,exact=1,same_dimensions=2,mean_agreement=.3333))
+        result=compare({'1':a,'2':a,'3':np.ones((3,3),bool)},reference)
+        expected=dict(known=3,exact=1,same_dimensions=2,mean_agreement=.3333)
+        self.assertEqual({key:result[key] for key in expected},expected)
+        self.assertEqual(result['digit_collision_characters'],'12')
     def test_missing_font_is_explicit_and_does_not_generate_runtime_data(self):
         with tempfile.TemporaryDirectory() as d:
             with patch('calibrate_tahoma.ImageFont.truetype',side_effect=AssertionError('missing font')):
