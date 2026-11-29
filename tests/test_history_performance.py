@@ -22,6 +22,42 @@ class HistoryPerformanceTests(unittest.TestCase):
             self.assertEqual(fast[h]['seconds'],300)
             a.save('a','a',data(500,100,300))
             self.assertEqual(a.table_summaries()[h]['seconds'],700)
+    def test_partial_rewards_overlap_folders_and_checkpoints(self):
+        with tempfile.TemporaryDirectory() as d:
+            a=Archive(Path(d)/'archive.sqlite3')
+            first=data(0.1,20,30,'2026-01-01T00:00:01')
+            first['events']=[('t','xp','You','XP / SP',None,9,'partial'),
+                             ('t','xp','You','XP / SP',20,None,'partial'),
+                             ('t','consumable','You','Shot',5,0,'used'),
+                             ('t','adena','You','Adena',30,0,'reward'),
+                             ('t','adena','Other','Adena',999,0,'party')]
+            first['reviews']=[dict(id=1,timestamp='t',text='partial',event_index=0,sp_counted=9)]
+            first['next_review']=2
+            first['complete']=False
+            a.save('a','A',first)
+            a.save('b','B',data(0.2,40,50,'2026-01-01T00:00:02'))
+            empty=data(0.3,0,0,'2026-01-01T00:00:03')
+            empty['events']=[]
+            a.save('c','C',empty)
+            group=a.merge(['c','a'],'Group')
+            parent=a.merge([group,'a','b'],'Parent')
+            folder=a.create_folder('Farm')
+            a.move_entries([parent],folder)
+            records=a.organised_records()
+            fast=a.table_summaries(records)
+            self.assertNotIn(folder,fast)
+            for key,row in fast.items():
+                full=a.summary(key,records)
+                for field in ('seconds','start','kills','pending','complete','sources'):
+                    self.assertEqual(row[field],full[field],(key,field))
+                for field in (('You','XP / SP'),('You','Adena')):
+                    self.assertEqual(row['totals'][field],full['totals'][field])
+            self.assertEqual(fast[parent]['totals']['You','XP / SP'],60)
+            self.assertEqual(fast[parent]['totals']['You','Adena'],80)
+            self.assertEqual(fast[parent]['kills'],3)
+            self.assertEqual(fast[parent]['pending'],1)
+            self.assertFalse(fast[parent]['complete'])
+
     def test_benchmark_equivalence(self):
         self.assertTrue(run(12,10,3)['equal_table_values'])
     def test_timing_is_bounded_and_counts_errors(self):
