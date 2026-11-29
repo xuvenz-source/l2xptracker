@@ -547,7 +547,7 @@ def recover_no_grade_soulshot(reads):
         if event is not None:
             if event[0]!='consumable' or event[1]!='You' or event[2].casefold()!='soulshot: no grade' or event[3]!=1:return None
             votes+=1;non_ao+=1;continue
-        if re.fullmatch(r'Use Soulshot:\s*(?:No Grads|Ne Grace|(?:Ni|Ho|Wo|Heo) Grade)',text,re.I):
+        if re.fullmatch(r'Use Soulshot:\s*(?:No Grads|Ne Grace|(?:Ni|Nio|Ho|Wo|Heo) Grade)',text,re.I):
             votes+=1;non_ao+=1
         elif re.fullmatch(r'Use Soulshot:\s*(?:Ao|Wis) Grade',text,re.I):
             # Ao and Wis are weaker observed aliases. Require another
