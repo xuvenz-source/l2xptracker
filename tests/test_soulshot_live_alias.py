@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 from tracker import recover_no_grade_soulshot, configured_ocr_rows, parse
-from chat_style import DEFAULT_COLOURS
+from chat_style import CUSTOM_COLOURS
 
 
 class LiveSoulshotAliasTests(unittest.TestCase):
@@ -26,5 +26,5 @@ class LiveSoulshotAliasTests(unittest.TestCase):
         mask=np.zeros(row.shape[:2],dtype=bool)
         mask[4:10,4:100]=True
         with patch('tracker.row_group',return_value=('consumable',)),patch('tracker.pixel_masks',return_value={('consumable',):mask}),patch('tracker.single_ocr',side_effect=self.reads),patch('tracker.recognise_small_shot',return_value=False),patch('tracker.tahoma_active',return_value=False):
-            result=list(configured_ocr_rows([row],DEFAULT_COLOURS,use_templates=False))
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=False))
         self.assertEqual(result,[('line','Use Soulshot: No Grade.')])
