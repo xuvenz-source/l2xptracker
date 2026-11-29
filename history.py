@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from review import Review, ReviewQueue
 from settings import settings_path
@@ -17,7 +18,11 @@ def now(): return datetime.now().isoformat(timespec='seconds')
 def new_id(): return uuid.uuid4().hex
 def duration(seconds):
     s=int(seconds); return f'{s//3600:02}:{s%3600//60:02}:{s%60:02}'
-def rate(total, seconds): return f'{total*3600/seconds:,.0f}' if seconds>0 else '—'
+def rate(total, seconds):
+    if seconds<=0:return '—'
+    if isinstance(total,Decimal) or isinstance(seconds,Decimal):
+        total=Decimal(str(total));seconds=Decimal(str(seconds))
+    return f'{total*3600/seconds:,.0f}'
 def totals_for(events):
     totals=Counter()
     for ts,typ,who,item,q,sp,raw in events:
