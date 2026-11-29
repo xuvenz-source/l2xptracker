@@ -28,6 +28,9 @@ jobs:
       - name: Measure globe rendering cache
         if: github.ref == 'refs/heads/experimental' || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.event.pull_request.head.repo.full_name == github.repository)
         run: python benchmark_hud.py --output hud-benchmark.json
+      - name: Compare Tahoma digit rasterisation engines (research)
+        if: github.ref == 'refs/heads/experimental' || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.event.pull_request.head.repo.full_name == github.repository)
+        run: python compare_tahoma_engines.py --output tahoma-engine-comparison.json
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/experimental' || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.event.pull_request.head.repo.full_name == github.repository)
         with:
@@ -36,6 +39,7 @@ jobs:
             recognition-benchmark.json
             hud-benchmark.json
             history-benchmark.json
+            tahoma-engine-comparison.json
       - name: Compare installed Tahoma against verified native glyphs (research only)
         shell: pwsh
         run: |
