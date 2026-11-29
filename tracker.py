@@ -1791,8 +1791,8 @@ class App:
                 colours=getattr(self,'session_colours',None)
                 batch=np.concatenate(group)
                 evidence=getattr(self,'ocr_evidence',None)
-                if colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence,experimental_readers=getattr(self,'session_experimental_readers',None))
-                else:results=(configured_ocr_rows(batch,colours,use_templates=True,experimental_readers=getattr(self,'session_experimental_readers',None)) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
+                if colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence,**({'experimental_readers':self.session_experimental_readers} if getattr(self,'session_experimental_readers',None) else {}))
+                else:results=(configured_ocr_rows(batch,colours,use_templates=True,**({'experimental_readers':self.session_experimental_readers} if getattr(self,'session_experimental_readers',None) else {})) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
                 for kind,line in results:
                     if line.strip():self.inbox.put((kind,(ts,line)))
             except Exception as e:
