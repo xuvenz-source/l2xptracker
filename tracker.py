@@ -1019,6 +1019,8 @@ class App:
                 os.startfile(folder)
             except OSError as exc:messagebox.showerror('Backup folder',str(exc),parent=win)
         def manual_backup():
+            if self.update_busy or self.closing or getattr(self,'restore_busy',False):
+                backup_status.set('Wait for the current operation to finish.');return
             if not self.archive:
                 backup_status.set('Session archive unavailable.');return
             if not self.archive_backup_lock.acquire(blocking=False):
@@ -1078,11 +1080,12 @@ class App:
                 try:
                     from archive_backup import restore_archive
                     recovery=restore_archive(source,selected,source.parent/'session-recovery')
-                    result.put((True,recovery.name))
+                    outcome=(True,recovery.name)
                 except Exception as exc:
                     diagnostic('Archive restoration failed',exc_info=True)
-                    result.put((False,str(exc)))
+                    outcome=(False,str(exc))
                 finally:self.archive_backup_lock.release()
+                result.put(outcome)
             def finish():
                 try:ok,detail=result.get_nowait()
                 except queue.Empty:
@@ -2068,6 +2071,8 @@ class App:
         if self.closing and not self.pending:
             self.closing=False
             if self.close():return
+            if not self.running and not self.pending and not self.update_busy:
+                self.start_btn.configure(state='normal')
         if hasattr(self,'player'):self.player.tick()
         self.record_monster_context()
         self.update_drop_targets()
