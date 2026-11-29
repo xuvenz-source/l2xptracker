@@ -7,7 +7,11 @@ class ScrollPage(ttk.Frame):
         super().__init__(parent)
         self.canvas=tk.Canvas(self,highlightthickness=0,borderwidth=0,takefocus=0)
         self.bar=ttk.Scrollbar(self,orient='vertical',command=self.canvas.yview)
-        self.bar.pack(side='right',fill='y');self.canvas.pack(side='left',fill='both',expand=True)
+        self.bar.pack(side='right',fill='y')
+        self.horizontal=ttk.Scrollbar(self,orient='horizontal',command=self.canvas.xview)
+        self.horizontal.pack(side='bottom',fill='x')
+        self.canvas.pack(side='left',fill='both',expand=True)
+        self.canvas.configure(xscrollcommand=self.horizontal.set)
         self.canvas.configure(yscrollcommand=self.bar.set)
         self.content=ttk.Frame(self.canvas,padding=padding)
         self.window=self.canvas.create_window(0,0,window=self.content,anchor='nw')
@@ -20,9 +24,12 @@ class ScrollPage(ttk.Frame):
             for event in ('<MouseWheel>','<Button-4>','<Button-5>'):
                 top.bind(event,self.dispatch_wheel,add='+')
     def sync(self,event=None):
+        width=max(self.canvas.winfo_width(),self.content.winfo_reqwidth())
+        if int(float(self.canvas.itemcget(self.window,'width') or 0))!=width:
+            self.canvas.itemconfigure(self.window,width=width)
         self.canvas.configure(scrollregion=self.canvas.bbox('all'))
     def resize(self,event):
-        self.canvas.itemconfigure(self.window,width=event.width);self.sync()
+        self.sync()
     @staticmethod
     def dispatch_wheel(event):
         w=event.widget
