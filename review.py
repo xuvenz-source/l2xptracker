@@ -43,8 +43,10 @@ class ReviewQueue:
                 raise ValueError(f'{r.xp_counted} XP was already counted. Keep that XP value and enter the correct SP.')
             if r.sp_counted is not None and sp != r.sp_counted:
                 raise ValueError(f'{r.sp_counted} SP was already counted. Keep that SP value and enter the correct XP.')
+            if type(r.event_index) is not int or not 0<=r.event_index<len(events):
+                raise ValueError('The original partial event is no longer available.')
             old = events[r.event_index]
-            if old[1:6] != ('xp','You','XP / SP',r.xp_counted,r.sp_counted):
+            if len(old)!=7 or old[0]!=r.timestamp or tuple(old[1:6]) != ('xp','You','XP / SP',r.xp_counted,r.sp_counted):
                 raise ValueError('The original partial event is no longer available.')
             events[r.event_index] = (r.timestamp,typ,who,item,qty,sp,corrected)
             if r.xp_counted is None: totals[(who,item)] += qty
@@ -59,7 +61,7 @@ class ReviewQueue:
 def currency_message(text):
     """Currency label, even if its amount is damaged. Never repair digits."""
     text=text.strip(' .,;:|')
-    return bool(re.match(r'^(?:You ha[v-y]e|[\w-]+ has)\s+(?:obtained|obtainéd|earned|eamed)\s+.*\b(?:Adena|Ad[e c]na|Aden4|Adans|Adeno|Adene)(?:\s*\(\s*(?:x\s*)?[\d,]+\s*\)|\s+x\s*[\d,]+)?$',text,re.I))
+    return bool(re.match(r'^(?:You (?:ha[v-y]e|heave)|[\w-]+ has)\s+(?:obtained|obtainéd|earned|eamed)\s+.*\b(?:Adena|Ad[e c]na|Aden4|Adans|Adeno|Adene)(?:\s*\(\s*(?:x\s*)?[\d,]+\s*\)|\s+x\s*[\d,]+)?$',text,re.I))
 
 def effective_category(r,parse):
     # Older versions classified earned quest items as Adena based on colour.

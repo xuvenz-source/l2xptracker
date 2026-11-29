@@ -71,6 +71,10 @@ class VitalMonitor:
         for k,(stamp,bar,fraction,signature) in self.latest.items():
             if key is None or now-stamp>1.5 or k in self.ocr_busy:continue
             if self.native.get(k) is not None or self.cached(k,signature,fraction) is not None:continue
+            # A conflicting OCR signature stays quarantined until normal
+            # cache eviction or capture/session invalidation. Retrying that
+            # exact input cannot improve a permanently rejected cache entry.
+            if self.conflicted(k,signature):continue
             previous,last=self.attempts.get(k,(None,-1e9))
             if now-last<(RETRY_SECONDS if signature==previous else CHANGE_INTERVAL):continue
             self.ocr_busy.add(k);self.attempts[k]=(signature,now)
@@ -105,7 +109,7 @@ class VitalMonitor:
             fraction=self.sample[1].get(k) if active and self.sample and now-self.sample[0]<=1.5 else None
             latest=self.latest.get(k)
             pair=(self.native.get(k) or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
-            candidate=self.provisional.get(k) if fraction is not None and tahoma_active() else None
+            candidate=self.provisional.get(k) if fraction is not None and tahoma_active() and latest is not None and not self.conflicted(k,latest[3]) else None
             if pair is not None and candidate is not None:
                 # OCR/native result always wins; candidate is never cached.
                 if latest is not None and self.compared.get(k)!=latest[3]:
@@ -128,6 +132,10 @@ class VitalMonitor:
         else:cache[signature]=pair
         cache.move_to_end(signature)
         while len(cache)>CACHE_LIMIT:cache.popitem(last=False)
+
+    def conflicted(self,k,signature):
+        cache=self.cache[k]
+        return signature in cache and cache[signature] is None
 
     def cached(self,k,signature,fraction):
         cache=self.cache[k];pair=cache.get(signature)

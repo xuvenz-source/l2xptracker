@@ -57,6 +57,9 @@ def parse(line):
     s = re.sub(r'\s+', ' ', line).strip(' .,;:|')
     # Only correct known word-level errors, never guess XP or SP digits.
     s = re.sub(r'^You haye (?=acquired |obtained |earned |used )', 'You have ', s, flags=re.I)
+    # Observed personal Adena prefix typo. Limit correction to the complete
+    # currency sentence, preserving every digit and rejecting damaged amounts.
+    s = re.sub(r'^You heave (?=(?:obtained|earned|eamed) [0-9]+(?:,[0-9]{3})* Adena$)', 'You have ', s, flags=re.I)
     n = r'(\d[\d,]*)'
     def num(t): return int(t.replace(',', ''))
     m = re.fullmatch(r'You have acquired '+n+r' XP and '+n+r' SP', s, re.I)
