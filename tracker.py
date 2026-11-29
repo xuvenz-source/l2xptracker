@@ -2477,6 +2477,20 @@ if __name__=='__main__':
         except Exception:pass
     setup_diagnostics()
     root=tk.Tk()
+    from instance_lock import InstanceLease
+    lease=InstanceLease(settings.settings_path().with_name('sessions.sqlite3'))
+    try:
+        acquired=lease.acquire()
+    except OSError as exc:
+        root.withdraw()
+        messagebox.showerror('Tracker startup',f'Cannot lock session archive: {exc}',parent=root)
+        root.destroy()
+        sys.exit(1)
+    if not acquired:
+        root.withdraw()
+        messagebox.showinfo('Tracker already open','Close the other tracker instance before opening this one.',parent=root)
+        root.destroy()
+        sys.exit(1)
     def callback_error(exc,value,tb):
         diagnostic('Tk callback exception',exc_info=(exc,value,tb))
         messagebox.showerror('Tracker error',f'A control failed.\n\nDiagnostic log:\n{settings.settings_path().parent / "tracker-diagnostics.log"}\n\nTo open the folder, use Settings → Advanced → Open diagnostic folder.',parent=root)
@@ -2490,4 +2504,5 @@ if __name__=='__main__':
         from startup_update import StartupUpdater
         startup=StartupUpdater(root,open_tracker)
     else:open_tracker()
-    root.mainloop()
+    try:root.mainloop()
+    finally:lease.release()
