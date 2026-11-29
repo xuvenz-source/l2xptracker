@@ -4,6 +4,12 @@ on:
     paths:
       - 'archive_*.py'
       - 'instance_lock.py'
+      - 'update_ui.py'
+      - 'updater.py'
+      - 'preferences.py'
+      - 'updater_view.py'
+      - 'version.py'
+      - 'tests/test_update_maintenance.py'
       - 'tests/test_archive*.py'
       - 'tests/test_instance_lock.py'
       - '.github/workflows/archive-regression.yml'
@@ -26,3 +32,5 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest discover -s tests -p "test_archive*.py" -v
       - run: python -m unittest discover -s tests -p "test_instance_lock.py" -v
+
+      - run: python -m unittest discover -s tests -p "test_update_maintenance.py" -v
