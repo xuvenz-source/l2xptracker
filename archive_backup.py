@@ -41,8 +41,14 @@ def daily_backup(source, directory, keep=7):
     """Create at most one scheduled backup per UTC calendar day."""
     directory=Path(directory)
     today=datetime.now(timezone.utc).strftime('%Y%m%d')
-    if any(directory.glob(f'sessions-{today}T????????????Z.sqlite3')):
-        return None
+    for existing in directory.glob(f'sessions-{today}T????????????Z.sqlite3'):
+        try:
+            with closing(sqlite3.connect(existing.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+                if (db.execute('PRAGMA quick_check').fetchall()==[('ok',)]
+                        and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone()):
+                    return None
+        except (sqlite3.Error,OSError):
+            continue
     return backup_archive(source,directory,keep)
 
 
