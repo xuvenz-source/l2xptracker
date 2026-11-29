@@ -79,7 +79,11 @@ class HistoryWindow:
     def refresh(self,select=None):
         self.cancel_drag()
         try:
-            self.records=self.archive.organised_records(); self.summaries={i:self.archive.summary(i,self.records) for i,r in self.records.items() if r['kind']!='folder'}
+            records=self.archive.organised_records()
+            originals=self.archive.original_overviews(records)
+            summaries={i:self.archive.overview(i,records,originals) for i,r in records.items() if r['kind']!='folder'}
+            self.records,self.summaries=records,summaries
+            self.detail_cache=None
             self.destination.set('New sessions: '+dict(folder_options(self.records)).get(self.archive.default_folder(),'History root'))
         except Exception as e:messagebox.showerror('History',str(e),parent=self.win);return
         old_paths=tuple(self.tree.selection())
@@ -185,7 +189,15 @@ class HistoryWindow:
             children=[r for r in self.records.values() if r.get('folder')==record['id']]
             self.details.set(f"{record['name']}  |  {sum(r['kind']=='folder' for r in children)} folders  |  {sum(r['kind']!='folder' for r in children)} sessions/reports\nOrganisational folder — statistics are not merged.")
             return
-        s=self.summaries[ids[0]];t=s['totals']
+        identifier=ids[0]
+        try:
+            if self.detail_cache is None or self.detail_cache[0]!=identifier:
+                self.detail_cache=(identifier,self.archive.summary(identifier,self.records))
+            s=self.detail_cache[1]
+        except Exception as e:
+            self.details.set(f'Unable to load session details: {e}')
+            return
+        t=s['totals']
         self.details.set(f"{s['name']}  |  {len(s['sources'])} original session(s)  |  Active {duration(s['seconds'])}  |  EXP {t['You','XP / SP']:,}  |  SP {t['You','SP']:,}  |  Adena {t['You','Adena']:,}\nPending reviews: {s['pending']}  |  Capture/OCR warnings: {s['gaps']}"+('\nExpand the group above to inspect individual sessions.' if s['kind']=='merged' else ''))
         self.details.set(self.details.get()+f"\nKills: {s['kills']:,} ({rate(s['kills'],s['seconds'])}/h; XP events)")
         valued={(r['who'],r['item']):r for r in s['loot_report']['rows']}
