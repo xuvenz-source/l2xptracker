@@ -564,6 +564,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None,experimen
         group=row_group(row,colours)
         if not group or group==('other',):continue
         passes=[]
+        shadow=None
         def read(im,nearest=False):
             result=single_ocr(im,nearest=nearest)
             if evidence is not None:
@@ -571,6 +572,14 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None,experimen
                 except Exception:pass
             return result
         def report(kind,text):
+            if shadow is not None:
+                try:
+                    from experimental_metrics import comparison
+                    reward,candidate,elapsed=shadow
+                    event=parse(text) if kind in ('line','template_line') else None
+                    diagnostic('Experimental comparison: %s %s %.2f ms',reward,comparison(reward,candidate,event),elapsed)
+                except Exception:
+                    diagnostic('Experimental comparison failed',exc_info=True)
             if evidence is not None:evidence.record(row,group,passes,kind,text)
             return kind,text
         # Fast path is restricted to the exact calibrated reward colours and
@@ -604,7 +613,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None,experimen
                 from experimental_chat import recognise_experimental
                 started=time.monotonic()
                 values,source=recognise_experimental(row,native_kind,experimental_readers)
-                diagnostic('Experimental reward recognition: %s %s %.2f ms',native_kind,source,(time.monotonic()-started)*1000)
+                shadow=(native_kind,values if source=='experimental' else None,(time.monotonic()-started)*1000)
+                diagnostic('Experimental reward recognition: %s %s %.2f ms',native_kind,source,shadow[2])
                 # Shadow mode: never replace the established OCR result.
             except Exception:
                 diagnostic('Experimental shadow recognition failed; continuing OCR',exc_info=True)
