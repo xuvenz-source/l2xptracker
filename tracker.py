@@ -1014,7 +1014,7 @@ class App:
         ttk.Label(backup_panel,textvariable=backup_status,wraplength=620).pack(anchor='w',pady=5)
         def open_backups():
             try:
-                folder=settings.settings_path().parent/'session-backups'
+                folder=(self.archive.path.parent if self.archive else settings.settings_path().parent)/'session-backups'
                 folder.mkdir(parents=True,exist_ok=True)
                 os.startfile(folder)
             except OSError as exc:messagebox.showerror('Backup folder',str(exc),parent=win)
@@ -1033,11 +1033,12 @@ class App:
                 try:
                     from archive_backup import backup_archive
                     saved=backup_archive(source,source.parent/'session-backups')
-                    result.put('Backup saved: '+saved.name)
+                    outcome='Backup saved: '+saved.name
                 except Exception:
                     diagnostic('Manual archive backup failed',exc_info=True)
-                    result.put('Backup failed. See diagnostic log.')
+                    outcome='Backup failed. See diagnostic log.'
                 finally:self.archive_backup_lock.release()
+                result.put(outcome)
             def poll():
                 try:message=result.get_nowait()
                 except queue.Empty:
@@ -1070,7 +1071,7 @@ class App:
             result=queue.Queue(maxsize=1)
             progress=tk.Toplevel(self.root)
             progress.title('Restoring history')
-            progress.transient(win)
+            progress.transient(win.winfo_toplevel())
             progress.protocol('WM_DELETE_WINDOW',lambda:None)
             ttk.Label(progress,text='Validating backup and restoring history. Please wait.',padding=20).pack()
             bar=ttk.Progressbar(progress,mode='indeterminate',length=300)
