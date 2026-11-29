@@ -24,6 +24,7 @@ from version import VERSION,BUILD_CHANNEL
 from diagnostics import setup_diagnostics, diagnostic
 from performance_stats import performance
 from inbox_processing import drain_inbox
+from presentation_guard import PresentationGuard
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode, save_appearance
 from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot
@@ -1852,8 +1853,7 @@ class App(DiagnosticActions):
         try:
             with performance.timed('ui_tick'):self.process_inbox()
             if hasattr(self,'telemetry'):
-                try:self.telemetry.refresh()
-                except Exception:diagnostic('Telemetry sample failed',exc_info=True)
+                self.present('Telemetry',self.telemetry.refresh)
         except Exception:
             diagnostic('UI processing exception',exc_info=True)
             self.status.set('Tracker UI error — see tracker-diagnostics.log in LocalAppData. Stop and restart the session if needed.')
@@ -1935,28 +1935,40 @@ class App(DiagnosticActions):
             if self.close():return
         if hasattr(self,'player'):self.player.tick()
         self.record_monster_context()
-        self.update_drop_targets()
+        self.present('Live overview',self.refresh_live_presentation)
+    def present(self,name,callback,*args,**kwargs):
+        if not hasattr(self,'presentation_guard'):
+            def failed(component,error):
+                diagnostic('Presentation failed: %s',component,exc_info=True)
+                try:self.append(f'WARNING: {component} display may be stale; tracking continues. See diagnostics.')
+                except Exception:pass
+            def recovered(component):
+                diagnostic('Presentation recovered: %s',component)
+            self.presentation_guard=PresentationGuard(failed,recovered)
+        return self.presentation_guard.run(name,callback,*args,**kwargs)
+    def refresh_live_presentation(self):
+        self.present('Monster targets',self.update_drop_targets)
         if hasattr(self,'session_state'):
             state=('Paused' if self.pause_gate.snapshot()[0] else getattr(self,'capture_state','SESSION ACTIVE').title()) if self.running else ('Finishing session' if self.pending else 'Idle')
             if self.session_state.get()!=state:self.session_state.set(state)
             d=int(self.active_seconds);clock=f'{d//3600:02}:{d//60%60:02}:{d%60:02}'
             if self.session_clock.get()!=clock:self.session_clock.set(clock)
-        if hasattr(self,'session_panel'):self.session_panel.sync()
+        if hasattr(self,'session_panel'):self.present('Session controls',self.session_panel.sync)
         loot,loot_types=personal_loot(self.totals) if hasattr(self,'session_panel') else (0,0)
-        if hasattr(self,'recent_loot'):self.recent_loot.update_events(self.events)
+        if hasattr(self,'recent_loot'):self.present('Recent loot',self.recent_loot.update_events,self.events)
         if hasattr(self,'trend'):
-            if isinstance(self.trend,PrestigeTrend):self.trend.sample(self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills,self.totals['You','SP'],loot)
-            else:self.trend.sample(self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills)
+            if isinstance(self.trend,PrestigeTrend):self.present('Performance chart',self.trend.sample,self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills,self.totals['You','SP'],loot)
+            else:self.present('Performance chart',self.trend.sample,self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills)
         if self.started is not None:
             dur=self.active_seconds; h=max(1,dur)/3600; xp=self.totals[('You','XP / SP')]; sp=self.totals[('You','SP')]; ad=self.totals[('You','Adena')]
             widgets=getattr(getattr(self,'player',None),'widgets',{})
             eta=widgets.get('eta',('', '—'))[1];left=widgets.get('killsnext',('', '—'))[1]
             if hasattr(self,'dashboard'):
                 args=(dur,ad,xp,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'],eta,left)
-                if isinstance(self.dashboard,PrestigeCards):self.dashboard.update_metrics(*args,sp=sp,loot=loot,types=loot_types)
-                else:self.dashboard.update_metrics(*args)
-            if hasattr(self,'session_panel'):self.session_panel.update_metrics(dur,xp,sp,ad,loot,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'])
-        elif hasattr(self,'session_panel'):self.session_panel.update_metrics(0,0,0,0,0,0)
+                if isinstance(self.dashboard,PrestigeCards):self.present('Dashboard cards',self.dashboard.update_metrics,*args,sp=sp,loot=loot,types=loot_types)
+                else:self.present('Dashboard cards',self.dashboard.update_metrics,*args)
+            if hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,dur,xp,sp,ad,loot,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'])
+        elif hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,0,0,0,0,0,0)
         if self.started is not None:
             if hasattr(self,'progress_ring'):self.progress_ring.update_metrics(widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
             if hasattr(self,'cost_status'):self.cost_status.set(cost_summary(self.consumable_report,ad,dur))
