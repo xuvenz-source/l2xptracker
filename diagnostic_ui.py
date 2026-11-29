@@ -9,6 +9,7 @@ from experimental_tahoma import report as tahoma_report
 from performance_stats import performance
 from diagnostics import diagnostic
 from managed_backups import daily_backup
+from ocr_evidence import evidence_directory
 
 class DiagnosticActions:
     def export_tahoma_report(self):
@@ -20,18 +21,39 @@ class DiagnosticActions:
             Path(path).write_text(json.dumps(report,indent=2),encoding='utf-8')
             messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
         except OSError as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
+    def ocr_evidence_metadata(self):
+        metadata=dict(colours=getattr(self,'session_colours',None),pitch=getattr(self,'session_pitch',None),templates=getattr(self,'session_templates',False))
+        try:metadata['tesseract']=str(pytesseract.get_tesseract_version())
+        except Exception:metadata['tesseract']='unavailable'
+        return metadata
+
+    def finalize_ocr_evidence(self):
+        """Called on the UI thread only after both session workers drain."""
+        data=getattr(self,'ocr_evidence',None)
+        if data is None or getattr(self,'ocr_evidence_saved',None) or not any(data.count()):return True
+        choice=getattr(self,'ocr_evidence_var',None)
+        if choice is None or not choice.get():return True
+        try:
+            self.ocr_evidence_saved=data.export_automatic(evidence_directory(),self.ocr_evidence_metadata())
+        except Exception:
+            diagnostic('Automatic OCR evidence export failed',exc_info=True)
+            messagebox.showwarning('OCR evidence','Automatic evidence save failed. Use Export OCR evidence to save manually before starting another session or closing.',parent=self.root)
+            return False
+        return True
+
+    def open_ocr_diagnostics(self):
+        try:os.startfile(evidence_directory())
+        except OSError as e:messagebox.showwarning('OCR diagnostics',str(e),parent=self.root)
+
     def export_ocr_evidence(self):
         data=getattr(self,'ocr_evidence',None)
         if data is None or not any(data.count()):
-            messagebox.showinfo('OCR evidence','Enable collection in Tracking settings, start a new session and generate chat messages first.',parent=self.root);return
+            messagebox.showinfo('OCR evidence','Enable collection in Settings → Advanced, start a new session and generate chat messages first.',parent=self.root);return
         if not messagebox.askokcancel('Export OCR evidence','This ZIP contains selected game chat images, OCR results and capture settings. Review its contents before sharing. Export now?',parent=self.root):return
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialfile='l2-ocr-evidence.zip')
         if not path:return
         try:
-            metadata=dict(colours=getattr(self,'session_colours',None),pitch=getattr(self,'session_pitch',None),templates=getattr(self,'session_templates',False))
-            try:metadata['tesseract']=str(pytesseract.get_tesseract_version())
-            except Exception:metadata['tesseract']='unavailable'
-            data.export(path,metadata)
+            data.export(path,self.ocr_evidence_metadata())
             messagebox.showinfo('OCR evidence','Saved '+path,parent=self.root)
         except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
     def check_session_archive(self):
