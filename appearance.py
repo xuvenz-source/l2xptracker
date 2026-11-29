@@ -93,7 +93,8 @@ class Appearance:
         s.map('Treeview.Heading',background=[('active',p['hover'])])
         for orientation in ('Vertical','Horizontal'):
             s.configure(orientation+'.TScrollbar',background=p['border'],troughcolor=p['bg'],arrowcolor=p['text'],borderwidth=0)
-        s.map('Vertical.TScrollbar',background=[('active',p['hover'])])
+        for orientation in ('Vertical','Horizontal'):
+            s.map(orientation+'.TScrollbar',background=[('active',p['hover'])])
         # Classic widgets and pop-downs do not inherit ttk styles.
         for name,value in [('Background',p['bg']),('Foreground',p['text']),('Font','{Segoe UI} 10'),('selectBackground',p['selected']),('selectForeground',p['text']),('insertBackground',p['text']),('TCombobox*Listbox.background',p['field']),('TCombobox*Listbox.foreground',p['text'])]:
             self.root.option_add('*'+name,value)
