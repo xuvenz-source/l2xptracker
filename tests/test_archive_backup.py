@@ -45,12 +45,14 @@ class BackupTests(unittest.TestCase):
             root=Path(folder)
             source=root/'sessions.sqlite3'
             with closing(sqlite3.connect(source)) as db:
-                for table in ('sessions','folders','folder_placements','history_preferences'):
-                    db.execute(f'CREATE TABLE {table} (id TEXT)')
-                db.execute("INSERT INTO sessions VALUES ('old')")
+                db.execute('CREATE TABLE sessions (id TEXT, name TEXT, kind TEXT, data TEXT)')
+                db.execute('CREATE TABLE folders (id TEXT, name TEXT, parent TEXT)')
+                db.execute('CREATE TABLE folder_placements (id TEXT, folder TEXT)')
+                db.execute('CREATE TABLE history_preferences (key TEXT, value TEXT)')
+                db.execute("INSERT INTO sessions VALUES ('old','Old','original','{}')")
                 db.commit()
                 old=backup_archive(source,root/'backups')
-                db.execute("INSERT INTO sessions VALUES ('new')")
+                db.execute("INSERT INTO sessions VALUES ('new','New','original','{}')")
                 db.commit()
             recovery=restore_archive(source,old,root/'recovery')
             with closing(sqlite3.connect(source)) as db:
