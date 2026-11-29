@@ -149,7 +149,8 @@ class Dashboard(ttk.Frame):
         metrics=list(metric_values(seconds,adena,xp,kills))
         if cost is not None:
             net=adena-float(cost);metrics[0]=(rate(net,seconds),f'Gross {adena:,} · known costs {cost:,.0f}')
-        self.labels[0].set(('NET ADENA / HR*' if unpriced else 'NET ADENA / HR') if cost is not None else 'ADENA / HR')
+        label=('NET ADENA / HR*' if unpriced else 'NET ADENA / HR') if cost is not None else 'ADENA / HR'
+        if self.labels[0].get()!=label:self.labels[0].set(label)
         if self.with_eta:metrics.append((eta,'Kills left: '+kills_left))
         for v,t,(number,total) in zip(self.values,self.totals,metrics):
             if v.get()!=number:v.set(number)
