@@ -92,9 +92,15 @@ def _restore_archive(source, backup, recovery_directory):
             if actual != columns:
                 raise ValueError(f'Incompatible archive schema: {table}')
         import json
-        for kind, data in candidate.execute('SELECT kind,data FROM sessions'):
+        for identifier, kind, data in candidate.execute('SELECT id,kind,data FROM sessions'):
+            if not isinstance(identifier,str) or not identifier.strip():
+                raise ValueError('Invalid session identifier')
+            if not isinstance(kind,str) or not kind.strip():
+                raise ValueError('Invalid session kind')
             if not isinstance(json.loads(data),dict):
                 raise ValueError('Invalid session payload')
+        if candidate.execute('SELECT id FROM sessions GROUP BY id HAVING COUNT(*)>1 LIMIT 1').fetchone():
+            raise ValueError('Duplicate session identifier')
         recovery=backup_archive(source,recovery_directory,keep=7)
         with closing(sqlite3.connect(source)) as destination:
             candidate.backup(destination,pages=128,sleep=0.05)
