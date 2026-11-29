@@ -32,6 +32,8 @@ class InstanceLeaseTests(unittest.TestCase):
     def test_process_exit_releases_lease(self):
         import subprocess
         import sys
+        import queue
+        import threading
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'sessions.sqlite3'
             script=("import sys,time; from instance_lock import InstanceLease; "
@@ -41,7 +43,10 @@ class InstanceLeaseTests(unittest.TestCase):
                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
             lease=InstanceLease(path)
             try:
-                self.assertEqual(child.stdout.readline().strip(),'ready')
+                ready=queue.Queue()
+                reader=threading.Thread(target=lambda:ready.put(child.stdout.readline()),daemon=True)
+                reader.start()
+                self.assertEqual(ready.get(timeout=10).strip(),'ready')
                 self.assertFalse(lease.acquire())
                 child.kill()
                 child.wait(timeout=10)
@@ -49,5 +54,8 @@ class InstanceLeaseTests(unittest.TestCase):
             finally:
                 if child.poll() is None:
                     child.kill()
-                child.communicate(timeout=10)
+                child.wait(timeout=10)
+                reader.join(timeout=10)
+                child.stdout.close()
+                child.stderr.close()
                 lease.release()
