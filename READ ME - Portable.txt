@@ -44,6 +44,15 @@ Automatic installation is enabled by default and waits until idle. The updater
 checks published releases on startup and every 30 minutes, verifies downloads
 and restarts the tracker. Launch only the main executable. Use Settings > Updates
 for preferences and backups. Compatible installs use direct incremental patches.
+The updater runs a temporary copy of the helper packaged in _internal/updater.
+The v0.63.5 bridge package also includes the legacy top-level helper so earlier
+clients can install it automatically. Do not delete either file from the bridge.
+Later embedded-only packages require a bridge-aware updater or a fresh full ZIP
+extraction. Close Explorer windows using the installation before updating.
+Temporary Windows folder locks are retried; persistent locks leave the previous
+installation available. Owned abandoned staging folders are removed after a
+successful update; unmarked folders from older versions are left for manual review.
+The diagnostics folder contains local OCR evidence and is preserved on update.
 
 SUPPORT
 Settings > Advanced provides diagnostics and optional OCR evidence collection.
