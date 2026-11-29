@@ -2459,8 +2459,9 @@ class App:
                 self.hud_enabled.set(False);self.append(f'HUD disabled: {e}')
                 try:hud.close()
                 except Exception:diagnostic('HUD close exception',exc_info=True)
-        self.move_btn.config(text='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game')
-        self.root.after(25,self.hud_tick)
+        label='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game'
+        if self.move_btn.cget('text')!=label:self.move_btn.config(text=label)
+        self.root.after(25 if self.running and self.hud and self.hud_enabled.get() else 150,self.hud_tick)
     def export(self):
         if getattr(self,'update_busy',False):return
         if self.pending: messagebox.showinfo('Export','Stop tracking and allow the OCR queue to finish first.');return
