@@ -140,3 +140,22 @@ class BackupTests(unittest.TestCase):
             self.assertTrue(second.exists())
             self.assertTrue(third.exists())
             self.assertTrue(damaged.exists())
+
+    def test_inventory_read_only(self):
+        from archive_backup import backup_inventory
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            self.assertEqual(backup_inventory(root/'missing')['healthy'],0)
+            source=root/'sessions.sqlite3'
+            with closing(sqlite3.connect(source)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT)')
+                db.commit()
+            dest=root/'backups'
+            good=backup_archive(source,dest)
+            bad=dest/'sessions-99991231T235959999999Z.sqlite3'
+            bad.write_bytes(b'broken')
+            before={p.name:p.read_bytes() for p in dest.iterdir()}
+            data=backup_inventory(dest)
+            self.assertEqual(data,dict(healthy=1,damaged_or_unreadable=1,
+                total_bytes=sum(map(len,before.values())),latest=good.name))
+            self.assertEqual(before,{p.name:p.read_bytes() for p in dest.iterdir()})
