@@ -209,6 +209,44 @@ def smoke_test(root,report):
     if proc.returncode or not report.is_file() or not json.loads(report.read_text(encoding='utf-8')).get('ok'):
         raise RuntimeError('New application failed its self-test; current version unchanged')
 
+STAGE_OWNER='.l2tracker-stage-owner.json'
+
+def stage_owner(root,staging,state):
+    return dict(schema=1,installation=str(root.resolve()),folder=staging.name,state=state)
+
+def register_stage(root,staging):
+    with (staging/STAGE_OWNER).open('x',encoding='utf-8') as out:
+        json.dump(stage_owner(root,staging,'active'),out)
+
+def abandon_stage(root,staging):
+    """Only mark a stage this updater owns; callers must verify live install."""
+    try:
+        if staging.parent!=root.parent or not staging.name.startswith('.l2tracker-update-') or not ordinary_tree(staging):return
+        marker=staging/STAGE_OWNER
+        if not marker.is_file() or marker.stat().st_size>4096:return
+        if json.loads(marker.read_text(encoding='utf-8'))!=stage_owner(root,staging,'active'):return
+        temp=staging/(STAGE_OWNER+'.tmp')
+        with temp.open('x',encoding='utf-8') as out:json.dump(stage_owner(root,staging,'abandoned'),out)
+        os.replace(temp,marker)
+    except (OSError,ValueError,TypeError):pass
+
+def prune_abandoned_stages(root,active_version,protect=None):
+    """Never remove unmarked legacy folders, active stages or other installs."""
+    removed=[];warnings=[]
+    try:
+        validate_install(root,active_version)
+        for path in root.parent.iterdir():
+            if path==protect or not re.fullmatch(r'\.l2tracker-update-[a-z0-9_]{8}',path.name):continue
+            try:
+                if not path.is_dir() or not ordinary_tree(path):continue
+                marker=path/STAGE_OWNER
+                if not marker.is_file() or marker.stat().st_size>4096:continue
+                if json.loads(marker.read_text(encoding='utf-8'))!=stage_owner(root,path,'abandoned'):continue
+                shutil.rmtree(path);removed.append(path)
+            except (OSError,ValueError,TypeError) as exc:warnings.append(f'{path.name}: {exc}')
+    except (OSError,ValueError,TypeError) as exc:warnings.append(str(exc))
+    return removed,warnings
+
 def stage_update(info,root,progress=lambda text:None,byte_progress=None):
     def fetch(asset,archive,digest):
         if byte_progress is None:download(asset['url'],archive,digest)
@@ -220,6 +258,7 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
     if 'channel' in info and load_update_channel()!=channel:raise ValueError('Update channel selection changed')
     staging=Path(tempfile.mkdtemp(prefix='.l2tracker-update-',dir=root.parent)).resolve()
     try:
+        register_stage(root,staging)
         patch=info.get('delta') if channel==BUILD_CHANNEL=='stable' else None
         if patch:
             try:
@@ -235,6 +274,7 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
                 progress(f'Incremental patch unavailable: {exc}. Using full package.')
                 shutil.rmtree(staging)
                 staging.mkdir()
+                register_stage(root,staging)
         progress('Downloading full update package…')
         digest=expected_hash(small(info['checksum'],4096),info['name'])
         archive=staging/info['name'];fetch(info,archive,digest)
@@ -245,6 +285,7 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
         progress('Testing the updated application…');smoke_test(new,staging/'smoke.json')
         archive.unlink();return staging
     except Exception:
+        abandon_stage(root,staging)
         shutil.rmtree(staging,ignore_errors=True);raise
 
 def launch_helper(root,staging,version,channel=BUILD_CHANNEL):
@@ -410,12 +451,19 @@ def helper_main():
             q.put(('stage','Installing verified files and retaining a backup…'))
             backup=switch_install(Path(old),Path(staged),version,channel=channel)
             shutil.rmtree(staged,ignore_errors=True)
-            q.put(('stage','Removing older installation backups…'))
+            q.put(('stage','Removing older installation backups and abandoned update files…'))
             # Never enter the rollback/error branch because of optional cleanup.
             try:removed,warnings=prune_backups(Path(old),active_version=version,protect=backup)
             except Exception as e:removed,warnings=[],[str(e)]
-            q.put(('done',(len(removed),len(warnings))))
+            try:stale,extra=prune_abandoned_stages(Path(old),version,protect=Path(staged));warnings.extend(extra)
+            except Exception as e:stale=[];warnings.append(str(e))
+            q.put(('done',(len(removed),len(stale),len(warnings))))
         except Exception as exc:
+            # Only retire a failed stage if the original install survived or was restored.
+            try:
+                validate_install(Path(old),VERSION)
+                abandon_stage(Path(old),Path(staged))
+            except (OSError,ValueError,TypeError):pass
             try:mark_failed_update(version)
             except OSError:pass
             q.put(('error',str(exc)))
@@ -425,8 +473,8 @@ def helper_main():
                 kind,value=q.get_nowait()
                 if kind=='stage':view.stage(value)
                 elif kind=='done':
-                    count,warnings=value;result[0]=0
-                    view.complete('Update installed. Tracker launched.'+(f' Removed {count} old backup(s).' if count else '')+(' Some backups could not be cleaned.' if warnings else ''))
+                    count,stale,warnings=value;result[0]=0
+                    view.complete('Update installed. Tracker launched.'+(f' Removed {count} old backup(s).' if count else '')+(f' Removed {stale} abandoned update folder(s).' if stale else '')+(' Some update files could not be cleaned.' if warnings else ''))
                     root.after(450,root.destroy);return
                 else:
                     view.error(value+'\nSettings and session history were not modified.')
