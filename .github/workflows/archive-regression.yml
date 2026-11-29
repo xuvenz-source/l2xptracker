@@ -4,6 +4,9 @@ on:
     paths:
       - 'archive_*.py'
       - 'tracker.py'
+      - 'appearance.py'
+      - 'history.py'
+      - 'tests/test_experimental*.py'
       - 'experimental_*.py'
       - 'build_portable.py'
       - 'instance_lock.py'
