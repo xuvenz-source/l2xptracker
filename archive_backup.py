@@ -99,3 +99,22 @@ def _restore_archive(source, backup, recovery_directory):
         with closing(sqlite3.connect(source)) as destination:
             candidate.backup(destination,pages=128,sleep=0.05)
         return recovery
+
+
+def backup_inventory(directory):
+    """Inspect managed snapshots without changing or deleting any files."""
+    healthy=damaged=unreadable=total_bytes=0
+    latest=None
+    for path in sorted(Path(directory).glob('sessions-????????T????????????Z.sqlite3'),reverse=True):
+        try:
+            total_bytes+=path.stat().st_size
+        except OSError:
+            unreadable+=1
+            continue
+        if valid_snapshot(path):
+            healthy+=1
+            if latest is None:latest=path.name
+        else:
+            damaged+=1
+    return dict(healthy=healthy,damaged_or_unreadable=damaged+unreadable,
+                total_bytes=total_bytes,latest=latest)
