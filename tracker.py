@@ -2023,9 +2023,10 @@ class App(DiagnosticActions):
             if hasattr(self,'progress_ring'):self.progress_ring.update_metrics(widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
             if hasattr(self,'cost_status'):self.cost_status.set(cost_summary(self.consumable_report,ad,dur))
             if hasattr(self,'loot_status'):self.loot_status.set(loot_summary(self.loot_report,dur))
-            self.stats.set(f'{"PAUSED  |  " if self.running and self.pause_gate.snapshot()[0] else ""}Active {int(dur)//3600:02}:{int(dur)%3600//60:02}:{int(dur)%60:02}  |  SP {sp:,}  |  Capture/OCR warnings {self.gaps}  |  Pending review {len(self.reviews.pending)}')
+            status=f'{"PAUSED  |  " if self.running and self.pause_gate.snapshot()[0] else ""}Active {int(dur)//3600:02}:{int(dur)%3600//60:02}:{int(dur)%60:02}  |  SP {sp:,}  |  Capture/OCR warnings {self.gaps}  |  Pending review {len(self.reviews.pending)}'
             extra=party_summary(self.current_party_report())
-            if extra:self.stats.set(self.stats.get()+'\n'+extra)
+            if extra:status+='\n'+extra
+            if self.stats.get()!=status:self.stats.set(status)
     def refresh_totals(self):
         self.party_cache=None
         if hasattr(self,'player'):self.player.sp_cache=None;self.player.manual_xp_cache=None
@@ -2331,8 +2332,10 @@ class App(DiagnosticActions):
                 self.hud_enabled.set(False);self.append(f'HUD disabled: {e}')
                 try:hud.close()
                 except Exception:diagnostic('HUD close exception',exc_info=True)
-        self.move_btn.config(text='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game')
-        self.root.after(25,self.hud_tick)
+        label='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game'
+        if self.move_btn.cget('text')!=label:self.move_btn.config(text=label)
+        # Keep native input and position polling at full rate in active sessions.
+        self.root.after(25 if self.running and self.hud else 150,self.hud_tick)
     def export(self):
         if getattr(self,'update_busy',False):return
         if self.pending: messagebox.showinfo('Export','Stop tracking and allow the OCR queue to finish first.');return
