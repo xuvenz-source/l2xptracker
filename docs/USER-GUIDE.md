@@ -42,3 +42,14 @@ This tool estimates performance from visible messages; OCR, non-kill XP, shared 
 
 
 Update channels: Stable is the default. Settings → Updates → Experimental opts into prerelease builds. Return to Dashboard to confirm a channel switch. Switch back to Stable the same way. Channel changes download a verified full package and keep an installation backup; session history and settings remain separate. Experimental releases may contain bugs or inaccurate tracking. No automatic telemetry.
+
+
+## Session history protection
+
+In Settings → Advanced, use Session history protection to create a local snapshot, open the backup directory, inspect backup health and disk usage, or restore a backup.
+
+The tracker attempts a daily backup while running (UTC calendar day). It retains up to seven healthy routine snapshots; damaged snapshots are preserved separately from that count. Health checks are read-only and report SQLite integrity and the presence of the session table, not a guarantee of successful restoration.
+
+Before restoring, restart the tracker and do not open or start a session. Select a backup and confirm replacement. Restoration does not merge newer sessions. A recovery snapshot of current history is saved in the sibling session-recovery directory before replacement. Reopen the tracker after successful restoration.
+
+Backups remain on the local disk. Copy important snapshots to another trusted storage device to protect against disk failure. Do not share snapshots containing private session information.
