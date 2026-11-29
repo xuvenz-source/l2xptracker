@@ -1007,6 +1007,52 @@ class App:
         ttk.Label(advancedpage,text='Optional: retains up to 12 failed and 4 successful chat rows and the latest queued chat crop in memory. Export manually to share for diagnosis. Chat may contain player names. Nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
         ttk.Button(advancedpage,text='Open diagnostic folder',command=self.open_diagnostic_folder).pack(anchor='w',pady=(7,0))
+        backup_panel=ttk.LabelFrame(advancedpage,text='Session history protection',padding=10)
+        backup_panel.pack(fill='x',pady=(12,4))
+        ttk.Label(backup_panel,text='Automatic daily backups • seven retained locally',style='Muted.TLabel').pack(anchor='w')
+        backup_status=tk.StringVar(master=win,value='Select Back up now to create a verified snapshot.')
+        ttk.Label(backup_panel,textvariable=backup_status,wraplength=620).pack(anchor='w',pady=5)
+        def open_backups():
+            try:
+                folder=settings.settings_path().parent/'session-backups'
+                folder.mkdir(parents=True,exist_ok=True)
+                os.startfile(folder)
+            except OSError as exc:messagebox.showerror('Backup folder',str(exc),parent=win)
+        def manual_backup():
+            if not self.archive:
+                backup_status.set('Session archive unavailable.');return
+            if not self.archive_backup_lock.acquire(blocking=False):
+                backup_status.set('A backup is already running. Try again shortly.');return
+            backup_button.configure(state='disabled')
+            backup_status.set('Creating and verifying backup…')
+            result=queue.Queue(maxsize=1)
+            source=self.archive.path
+            def work():
+                try:
+                    from archive_backup import backup_archive
+                    saved=backup_archive(source,source.parent/'session-backups')
+                    result.put('Backup saved: '+saved.name)
+                except Exception:
+                    diagnostic('Manual archive backup failed',exc_info=True)
+                    result.put('Backup failed. See diagnostic log.')
+                finally:self.archive_backup_lock.release()
+            def poll():
+                try:message=result.get_nowait()
+                except queue.Empty:
+                    self.root.after(200,poll);return
+                if win.winfo_exists():
+                    backup_status.set(message)
+                    backup_button.configure(state='normal')
+            try:threading.Thread(target=work,daemon=True,name='ManualArchiveBackup').start()
+            except Exception:
+                self.archive_backup_lock.release()
+                backup_button.configure(state='normal')
+                backup_status.set('Could not start backup.');return
+            self.root.after(200,poll)
+        backup_actions=ttk.Frame(backup_panel);backup_actions.pack(fill='x')
+        backup_button=ttk.Button(backup_actions,text='Back up now',command=manual_backup)
+        backup_button.pack(side='left')
+        ttk.Button(backup_actions,text='Open backup folder',command=open_backups).pack(side='left',padx=6)
         if BUILD_CHANNEL=='experimental':
             from experimental_metrics import metrics
             panel=ttk.LabelFrame(advancedpage,text='Experimental recognition — shadow mode',padding=10)
