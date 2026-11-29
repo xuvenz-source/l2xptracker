@@ -1064,15 +1064,42 @@ class App:
                 messagebox.showinfo('Restore history',reason,parent=win);return
             if not self.archive_backup_lock.acquire(blocking=False):
                 messagebox.showinfo('Restore history','Wait for the current backup to finish.',parent=win);return
-            try:
-                from archive_backup import restore_archive
-                recovery=restore_archive(source,selected,source.parent/'session-recovery')
-            except Exception as exc:
-                diagnostic('Archive restoration failed',exc_info=True)
-                messagebox.showerror('Restore history',str(exc),parent=win);return
-            finally:self.archive_backup_lock.release()
-            messagebox.showinfo('History restored',f'Recovery snapshot saved: {recovery.name}. The tracker will now close. Reopen it to load restored history.',parent=win)
-            self.close()
+            self.restore_busy=True
+            result=queue.Queue(maxsize=1)
+            progress=tk.Toplevel(self.root)
+            progress.title('Restoring history')
+            progress.transient(win)
+            progress.protocol('WM_DELETE_WINDOW',lambda:None)
+            ttk.Label(progress,text='Validating backup and restoring history. Please wait.',padding=20).pack()
+            bar=ttk.Progressbar(progress,mode='indeterminate',length=300)
+            bar.pack(padx=20,pady=(0,20));bar.start(15)
+            progress.grab_set()
+            def work():
+                try:
+                    from archive_backup import restore_archive
+                    recovery=restore_archive(source,selected,source.parent/'session-recovery')
+                    result.put((True,recovery.name))
+                except Exception as exc:
+                    diagnostic('Archive restoration failed',exc_info=True)
+                    result.put((False,str(exc)))
+                finally:self.archive_backup_lock.release()
+            def finish():
+                try:ok,detail=result.get_nowait()
+                except queue.Empty:
+                    self.root.after(150,finish);return
+                bar.stop();progress.grab_release();progress.destroy()
+                self.restore_busy=False
+                if not ok:
+                    messagebox.showerror('Restore history',detail,parent=win);return
+                messagebox.showinfo('History restored',f'Recovery snapshot saved: {detail}. The tracker will now close. Reopen it to load restored history.',parent=win)
+                self.close()
+            try:threading.Thread(target=work,daemon=False,name='ArchiveRestore').start()
+            except Exception:
+                self.archive_backup_lock.release()
+                self.restore_busy=False
+                bar.stop();progress.destroy()
+                messagebox.showerror('Restore history','Could not start restoration.',parent=win);return
+            self.root.after(150,finish)
         backup_actions=ttk.Frame(backup_panel);backup_actions.pack(fill='x')
         backup_button=ttk.Button(backup_actions,text='Back up now',command=manual_backup)
         backup_button.pack(side='left')
@@ -2448,6 +2475,8 @@ class App:
         self.root.after(3600000,self.schedule_archive_backup)
 
     def close(self):
+        if getattr(self,'restore_busy',False):
+            return False
         if getattr(self,'calibration_busy',False):
             messagebox.showinfo('Calibration in progress','Wait for Tahoma calibration to finish before closing.');return False
         if getattr(self,'selecting',False):return False
