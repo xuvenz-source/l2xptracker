@@ -1,4 +1,4 @@
-import tempfile,unittest
+import tempfile,unittest,threading
 from pathlib import Path
 from unittest.mock import Mock,patch
 from preferences import load_auto_update,save_auto_update,save_focus_pause,load_focus_pause,failed_update,mark_failed_update
@@ -17,6 +17,7 @@ class AutoUpdateTests(unittest.TestCase):
     def ui(self):
         u=UpdateUI.__new__(UpdateUI);u.app=Mock()
         u.app.running=False;u.app.pending=0;u.app.selecting=False;u.app.closing=False;u.app.update_busy=False;u.app.reset_request=None
+        u.app.archive_backup_lock=threading.Lock()
         u.app.auto_update=True;u.app.root.grab_current.return_value=None;u.app.root.winfo_children.return_value=[]
         u.checking=False;u.available={'version':'0.99','notes':''};u.attempted=set();u.failed_version=''
         u.begin_install=Mock();u.button=Mock()
