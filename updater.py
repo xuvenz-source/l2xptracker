@@ -260,6 +260,30 @@ def launch_app(root):
     except subprocess.TimeoutExpired:return
     raise RuntimeError(f'Updated application exited during startup ({code})')
 
+def rename_install(source,destination,timeout=15):
+    """Retry transient Windows sharing/access errors, never force a rename.
+
+    Explorer, scanners and exiting child processes can hold directory
+    handles briefly. A persistent lock must leave the old install intact.
+    """
+    deadline=time.monotonic()+timeout
+    while True:
+        try:
+            os.replace(source,destination)
+            return
+        except OSError as exc:
+            if getattr(exc,'winerror',None) not in (5,32,33):raise
+            if not source.is_dir() or destination.exists() or destination.is_symlink():raise
+            remaining=deadline-time.monotonic()
+            if remaining<=0:
+                raise RuntimeError(
+                    'Windows could not rename the installation folder. Close other tracker instances, '
+                    'File Explorer windows or terminals open in the tracker or diagnostics folder, '
+                    'and any program using its files. Retry the update. '
+                    f'Folder: {source}. Original error: {exc}') from exc
+            time.sleep(min(.5,remaining))
+
+
 def switch_install(root,staging,new_version,launch=launch_app,channel=BUILD_CHANNEL):
     if staging.parent!=root.parent or not staging.name.startswith('.l2tracker-update-'):
         raise ValueError('Invalid staging location')
@@ -280,13 +304,13 @@ def switch_install(root,staging,new_version,launch=launch_app,channel=BUILD_CHAN
             target=root.with_name(root.name+'.diagnostics-'+uuid.uuid4().hex[:12])
             shutil.copytree(diagnostics,target)
     backup=root.with_name(root.name+'.backup-'+VERSION+'-'+uuid.uuid4().hex[:8])
-    os.replace(root,backup);moved=False
+    rename_install(root,backup);moved=False
     try:
-        os.replace(new,root);moved=True;launch(root)
+        rename_install(new,root);moved=True;launch(root)
     except Exception as exc:
         try:
-            if moved:os.replace(root,root.with_name(root.name+'.failed-'+uuid.uuid4().hex[:8]))
-            os.replace(backup,root)
+            if moved:rename_install(root,root.with_name(root.name+'.failed-'+uuid.uuid4().hex[:8]))
+            rename_install(backup,root)
         except Exception as rollback:
             raise RuntimeError(f'Update failed. Restore backup manually: {backup}. Rollback error: {rollback}') from rollback
         raise RuntimeError(f'Update failed; previous installation restored: {exc}') from exc
