@@ -746,6 +746,8 @@ class App:
         self.player=PlayerStatus(self)
         try: self.archive=Archive()
         except Exception as e: messagebox.showerror("Session storage",f"Could not open session history: {e}")
+        self.archive_backup_lock=threading.Lock()
+        if self.archive:self.root.after(1500,self.schedule_archive_backup)
         header=ttk.Frame(root,padding=(20,15,20,6));header.pack(fill='x')
         ttk.Label(header,text='SESSION INTELLIGENCE',style='Eyebrow.TLabel').pack(side='left')
         ttk.Label(header,text=f'PRESTIGE  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}',style='Muted.TLabel').pack(side='right')
@@ -2357,6 +2359,23 @@ class App:
             self.review_tree.delete(*self.review_tree.get_children());self.review_selected=None
         self.refresh_totals();self.refresh_reviews();self.status.set(f"Opened saved session: {r['name']}. Reviews will update the archive and merged reports.")
         return True
+    def schedule_archive_backup(self):
+        if self.archive and self.archive_backup_lock.acquire(blocking=False):
+            source=self.archive.path
+            def work():
+                try:
+                    from archive_backup import daily_backup
+                    saved=daily_backup(source,source.parent/'session-backups')
+                    if saved:diagnostic('Daily session archive backup completed')
+                except Exception:
+                    diagnostic('Daily session archive backup failed',exc_info=True)
+                finally:self.archive_backup_lock.release()
+            try:threading.Thread(target=work,daemon=True,name='ArchiveBackup').start()
+            except Exception:
+                self.archive_backup_lock.release()
+                diagnostic('Could not start archive backup',exc_info=True)
+        self.root.after(3600000,self.schedule_archive_backup)
+
     def close(self):
         if getattr(self,'calibration_busy',False):
             messagebox.showinfo('Calibration in progress','Wait for Tahoma calibration to finish before closing.');return False
