@@ -20,7 +20,8 @@ class TelemetryTests(unittest.TestCase):
         except tk.TclError:self.skipTest('No display')
         try:
             root.geometry('320x100')
-            trim=CardTrim(root);trim.pack(fill='x');root.update_idletasks()
+            trim=CardTrim(root);trim.configure(width=320);trim.pack(fill='x');root.update()
+            self.assertGreaterEqual(trim.winfo_width(),8,'Canvas must be laid out before checking decoration')
             trim.draw(theme_palette('prestige','dark'),'prestige');root.update_idletasks()
             self.assertEqual(int(trim.cget('height')),8)
             self.assertGreater(len(trim.find_all()),1)
