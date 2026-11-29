@@ -486,6 +486,17 @@ def recover_adena_digits(row,reads,read_number):
     events=[e for text in reads if (e:=parse(text)) is not None]
     if any(e[0]!='adena' or e[1]!='You' for e in events):return None
     valid={e[3] for e in events}
+    # Observed G/6 and dollar/5 damage only triggers independent verification.
+    damaged=[]
+    for text in reads:
+        m=re.fullmatch(r'You have (?:earned|obtained|eamed) ([0-9G$]+) Adena[.,]?',text.strip(),re.I)
+        if m and re.search(r'[G$]',m[1],re.I):damaged.append(m[1])
+    if damaged:
+        if valid-{value}:return None
+        if not all(t.upper().replace('G','6').replace(chr(36),'5')==str(value) for t in damaged):return None
+        try:
+            return value if all(read_number(crop,nearest)==str(value) for nearest in (True,False)) else None
+        except Exception:return None
     if valid=={value}:return value
     if valid and value not in valid:return None
     def close(other):
