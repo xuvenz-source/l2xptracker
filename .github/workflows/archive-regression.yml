@@ -14,6 +14,8 @@ on:
       - 'hud.py'
       - 'tests/test_workspace_layout.py'
       - 'history.py'
+      - 'history_ui.py'
+      - 'tests/test_history*.py'
       - 'tests/test_experimental*.py'
       - 'experimental_*.py'
       - 'build_portable.py'
@@ -55,3 +57,4 @@ jobs:
 
       - run: python -m unittest discover -s tests -p "test_experimental*.py" -v
       - run: python -m unittest discover -s tests -p "test_calibration*.py" -v
+      - run: python -m unittest discover -s tests -p "test_history*.py" -v
