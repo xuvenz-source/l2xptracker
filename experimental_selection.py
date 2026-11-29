@@ -44,7 +44,10 @@ def select_profiles(font_dir, sizes=range(8,25), coverage=(80,112,140,175,210,24
         path = Path(font_dir)/name
         if not path.is_file():
             continue
-        digest = sha256(path.read_bytes()).hexdigest()
+        with path.open('rb') as stream:
+            raw=stream.read(16*1024*1024+1)
+        if len(raw)>16*1024*1024:continue
+        digest = sha256(raw).hexdigest()
         for pixels in sizes:
             font = ImageFont.truetype(str(path),pixels)
             rasters = {d:render_character(font,d) for d in string.digits}
