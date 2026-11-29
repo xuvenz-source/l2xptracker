@@ -385,6 +385,9 @@ def ordinary_tree(path):
         st=p.lstat()
         return not (stat.S_ISLNK(st.st_mode) or getattr(st,'st_file_attributes',0)&0x400) and (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode))
     if not ordinary(path):return False
+    # A regular file is already a complete tree. Windows os.walk(file)
+    # raises NotADirectoryError when its error callback is enabled.
+    if path.is_file():return True
     for folder,dirs,files in os.walk(path,followlinks=False,onerror=lambda e:(_ for _ in ()).throw(e)):
         for name in dirs+files:
             if not ordinary(Path(folder)/name):return False
