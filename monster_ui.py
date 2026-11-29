@@ -10,6 +10,7 @@ class MonsterLibraryWindow:
         self.app=app;self.embedded=parent is not None;self.win=parent if self.embedded else tk.Toplevel(app.root)
         if not self.embedded:self.win.title('Monster Library');self.win.geometry('850x570');self.win.minsize(650,420)
         self.full=tk.BooleanVar(value=app.monster_library['full_solo'])
+        self.party_match=tk.BooleanVar(value=app.monster_library.get('party_matching',False))
         self.status=tk.StringVar()
         ttk.Label(self.win,text='BESTIARY',style='Eyebrow.TLabel',padding=(8,0)).pack(anchor='w')
         ttk.Label(self.win,text='Monster Library',style='Title.TLabel',padding=(8,3)).pack(anchor='w')
@@ -33,6 +34,7 @@ class MonsterLibraryWindow:
         ttk.Label(card,textvariable=self.detail_stats,style='CardBody.TLabel',wraplength=700).pack(anchor='w',pady=(3,0))
         self.tree.bind('<<TreeviewSelect>>',self.show_profile)
         ttk.Checkbutton(self.win,text='Enable exact reward matching: solo, full stamina, normal rewards',variable=self.full).pack(anchor='w',padx=10)
+        ttk.Checkbutton(self.win,text='Use learned party signatures (same configured roster and player level)',variable=self.party_match).pack(anchor='w',padx=10)
         default_row=ttk.Frame(self.win,padding=8);default_row.pack(fill='x')
         ttk.Label(default_row,text='Default monster for kills:').pack(side='left')
         self.default_choice=ttk.Combobox(default_row,state='readonly',width=36);self.default_choice.pack(side='left',padx=6)
@@ -46,7 +48,7 @@ class MonsterLibraryWindow:
         for k,p in lib['profiles'].items():
             pair=expected(p,level)
             self.tree.insert('','end',iid=k,values=(p['drop']['monster'],f"{p['xp']} / {p['sp']}" if p['xp'] is not None else 'Not verified',f'{pair[0]} / {pair[1]}' if pair else '—',len(p['drop']['selected']),'Default' if k==lib.get('default') else 'Active' if k in lib['active'] else 'Saved'))
-        self.tree.selection_set(lib['active']);self.full.set(lib['full_solo'])
+        self.tree.selection_set(lib['active']);self.full.set(lib['full_solo']);self.party_match.set(lib.get('party_matching',False))
         self.default_ids=[None,*lib['profiles']]
         self.default_choice['values']=['No default',*[lib['profiles'][k]['drop']['monster'] for k in self.default_ids[1:]]]
         self.default_choice.current(self.default_ids.index(lib.get('default')) if lib.get('default') in self.default_ids else 0)
@@ -59,10 +61,11 @@ class MonsterLibraryWindow:
         p=lib['profiles'][ids[0]];d=p['drop'];self.detail_name.set(d['monster'])
         targets=[d['rows'][i]['name'] for i in d['selected'] if 0<=i<len(d['rows'])]
         saved=[x for x in lib['learned'] if x['id']==p['id']]
+        party_saved=[x for x in lib.get('party_learned',[]) if x['id']==p['id']]
         signatures=', '.join(f"Lv.{x['level']}: {x['xp']:,} XP / {x['sp']:,} SP" for x in saved[-3:])
-        self.detail_stats.set(f"Base XP: {p['xp'] if p['xp'] is not None else '—'}   ·   Base SP: {p['sp'] if p['sp'] is not None else '—'}   ·   Desired: "+(', '.join(targets) or 'None')+f"\nLearned signatures: {len(saved)}"+(' · '+signatures if signatures else ''))
+        self.detail_stats.set(f"Base XP: {p['xp'] if p['xp'] is not None else '—'}   ·   Base SP: {p['sp'] if p['sp'] is not None else '—'}   ·   Desired: "+(', '.join(targets) or 'None')+f"\nLearned solo: {len(saved)} · Party: {len(party_saved)}"+(' · '+signatures if signatures else ''))
     def apply(self):
-        lib=deepcopy(self.app.monster_library);lib['active']=list(self.tree.selection());lib['full_solo']=bool(self.full.get())
+        lib=deepcopy(self.app.monster_library);lib['active']=list(self.tree.selection());lib['full_solo']=bool(self.full.get());lib['party_matching']=bool(self.party_match.get())
         idx=self.default_choice.current();lib['default']=self.default_ids[idx] if idx>=0 else None
         if lib['default'] and lib['default'] not in lib['active']:lib['active'].append(lib['default'])
         try:self.app.set_monster_library(lib)
@@ -100,8 +103,8 @@ class KillReviewWindow:
         ttk.Button(row,text='Assign selected',style='Primary.TButton',command=self.apply).pack(side='left')
         ttk.Button(row,text='Mark unknown',command=lambda:self.apply(True)).pack(side='left',padx=5)
         ttk.Button(self.win,text='Assign all unassigned to current default…',command=self.apply_default).pack(anchor='w',padx=8)
-        ttk.Checkbutton(self.win,text='Remember as normal reward signature (not shared damage)',variable=self.learn).pack(anchor='w',padx=8)
-        ttk.Label(self.win,text='Learning requires a known capture-time level, solo play and identical complete XP/SP. Automatic matching is enabled separately in Monster Library.',wraplength=600,padding=(8,3)).pack(anchor='w')
+        ttk.Checkbutton(self.win,text='Remember reward signature (solo or recorded party; not shared damage)',variable=self.learn).pack(anchor='w',padx=8)
+        ttk.Label(self.win,text='Learning requires a known capture-time level and identical complete XP/SP. Party signatures are separate and require the same recorded roster. Enable matching in Monster Library.',wraplength=600,padding=(8,3)).pack(anchor='w')
         ttk.Label(self.win,textvariable=self.status,padding=8,wraplength=600).pack(anchor='w')
         panel.pack(fill='both',expand=True)
         app.appearance.restyle(self.win);self.refresh()
@@ -149,15 +152,27 @@ class KillReviewWindow:
         try:
             # For an unclassified capture, recover its recorded context, never
             # substitute the player's current level or party state.
-            from monster_library import at_context
+            from monster_library import at_context,party_key
             for i in ids:
                 if 0<=i<len(a.events) and str(i) not in records:
-                    records[str(i)]=dict(context=at_context(a.monster_contexts,a.events[i][0]))
+                    records[str(i)]=dict(context=at_context(getattr(a,'monster_contexts',[]),a.events[i][0]))
             assign(records,a.events,ids,p)
             if p and self.learn.get():
-                level,xp,sp=learning_signature(records,ids)
-                if not messagebox.askyesno('Learn signature',f'Confirm {xp:,} XP / {sp:,} SP at player level {level} are normal full-stamina solo rewards, not shared damage or another modifier.',parent=self.win):return
-                learned=learn(lib,records,ids,p);a.set_monster_library(lib)
+                # Recover old capture-time party membership only from the saved
+                # party timeline, never the currently configured roster.
+                for i in ids:
+                    ctx=records[str(i)]['context']
+                    if 'party' not in ctx and not ctx.get('solo',ctx.get('normal')):
+                        periods=[period for period in getattr(a,'party_periods',[]) if period['at']<=a.events[i][0]]
+                        if periods:
+                            roster=party_key(periods[-1]['members'])
+                            if roster:records[str(i)]['context']=dict(ctx,party=list(roster),solo=False)
+                party=bool(party_key(records[str(ids[0])]['context'].get('party')))
+                signature=learning_signature(records,ids,party)
+                level,xp,sp=signature[:3]
+                scope='party reward with '+', '.join(signature[3]) if party else 'normal full-stamina solo reward'
+                if not messagebox.askyesno('Learn signature',f'Confirm {xp:,} XP / {sp:,} SP at player level {level} is a repeatable {scope}, not shared damage or another modifier. Party rewards may change as member levels and proximity change.',parent=self.win):return
+                learned=learn(lib,records,ids,p,party);a.set_monster_library(lib)
         except (ValueError,OSError) as e:
             self.status.set(str(e));messagebox.showwarning('Monster identification',str(e),parent=self.win);return
         a.monster_kills=records;a.monster_counts_cache=None;a.update_drop_targets()
@@ -166,7 +181,8 @@ class KillReviewWindow:
         note=f'Assigned {len(ids)} kills.'
         if learned:
             note+=f" Learned Lv.{learned['level']}: {learned['xp']:,} XP / {learned['sp']:,} SP."
-            if not lib['full_solo']:note+=' Enable exact reward matching in Monster Library to use it.'
+            if learned.get('party') and not lib.get('party_matching'):note+=' Enable learned party signatures in Monster Library to use it.'
+            elif not learned.get('party') and not lib['full_solo']:note+=' Enable exact reward matching in Monster Library to use it.'
             elif p['id'] not in lib['active']:note+=' Add this monster to the active roster to use it.'
         if not saved:note+=' Session save failed; retry saving.'
         self.status.set(note)
