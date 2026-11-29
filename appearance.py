@@ -211,7 +211,7 @@ class ProgressRing(ttk.Frame):
         cv.create_text(x,y+34,text=percent+' XP' if percent!='—' else 'Not calibrated',fill=p['gold'],font=('Segoe UI',10))
 
 def trend_values(seconds,xp,adena,kills):
-    return tuple(n*3600/seconds for n in (xp,adena,kills)) if seconds>0 else (0,0,0)
+    return tuple(float(n)*3600/float(seconds) for n in (xp,adena,kills)) if seconds>0 else (0,0,0)
 
 class RateTrend(ttk.Frame):
     """Three live session-average rate series, sampled in active time."""
