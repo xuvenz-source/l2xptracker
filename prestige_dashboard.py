@@ -32,17 +32,23 @@ def recent_loot(events,limit=4):
 
 class PrestigeCards(ttk.Frame):
     def __init__(self,parent):
-        super().__init__(parent);self.values=[];self.totals=[];self.labels=[];self.sigils=[]
+        super().__init__(parent);self.values=[];self.totals=[];self.labels=[];self.sigils=[];self.cards=[];self.columns=4;self.bind('<Configure>',self.reflow)
         for i,(name,icon,style) in enumerate((('XP gained','XP','Gold'),('SP gained','SP','Violet'),('Adena','◇','Gold'),('Items looted','□','Blue'))):
             self.columnconfigure(i,weight=1,uniform='prestige')
             card=ttk.Frame(self,style='Prestige.Card.TFrame',padding=(10,10))
-            card.grid(row=0,column=i,sticky='nsew',padx=(0 if i==0 else 4,0 if i==3 else 4))
+            card.grid(row=0,column=i,sticky='nsew',padx=4,pady=4);self.cards.append(card)
             sigil=ttk.Label(card,text=icon,style=style+'.Sigil.TLabel');sigil.pack(anchor='w');self.sigils.append(sigil)
             label=tk.StringVar(master=self,value=name);value=tk.StringVar(master=self,value='0');detail=tk.StringVar(master=self,value='—')
             self.labels.append(label);self.values.append(value);self.totals.append(detail)
             title=ttk.Label(card,textvariable=label,style='CardLabel.TLabel');title.pack(anchor='w',pady=(3,0));sigil.title_widget=title
             ttk.Label(card,textvariable=value,style='Prestige.Value.TLabel').pack(anchor='w',pady=(2,4))
             ttk.Label(card,textvariable=detail,style='Prestige.Rate.TLabel').pack(anchor='w')
+    def reflow(self,event):
+        columns=2 if event.width<660 else 4
+        if columns==self.columns:return
+        self.columns=columns
+        for i in range(4):self.columnconfigure(i,weight=1 if i<columns else 0,uniform='prestige' if i<columns else '')
+        for i,card in enumerate(self.cards):card.grid_configure(row=i//columns,column=i%columns)
     def theme_restyle(self,theme):
         for sigil in self.sigils:
             if theme=='classic':sigil.pack_forget()
@@ -100,7 +106,7 @@ class RecentLoot(ttk.Frame):
     def update_events(self,events):
         # Same list and length implies no newly appended event. Include last
         # event identity to detect a replaced final event or restored session.
-        key=(id(events),len(events),id(events[-1]) if events else None)
+        key=tuple(tuple(e) for e in events[-256:])
         if key==self.last:return
         self.last=key;rows=recent_loot(events)
         for i,(name,amount) in enumerate(self.rows):

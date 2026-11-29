@@ -796,6 +796,14 @@ class App(DiagnosticActions):
         self.progress_ring=ProgressRing(pair,self.appearance);self.progress_ring.grid(row=0,column=0,sticky='nsew',padx=(0,4))
         self.recent_loot=RecentLoot(pair,lambda:self.navigate('loot'));self.recent_loot.grid(row=0,column=1,sticky='nsew',padx=(4,0))
         self.session_panel=SessionPanel(middle,self);self.session_panel.grid(row=0,column=1,sticky='nsew')
+        def reflow_dashboard(event):
+            narrow=event.width<790
+            if getattr(middle,'narrow',None)==narrow:return
+            middle.narrow=narrow
+            middle.columnconfigure(1,weight=0 if narrow else 1,minsize=0 if narrow else 224)
+            main.grid_configure(row=0,column=0,padx=(0,0 if narrow else 8))
+            self.session_panel.grid_configure(row=1 if narrow else 0,column=0 if narrow else 1,pady=(8,0) if narrow else 0)
+        middle.bind('<Configure>',reflow_dashboard)
         lower=ttk.Frame(overview);lower.pack(fill='x',pady=(0,10));lower.columnconfigure(0,weight=1,uniform='lower');lower.columnconfigure(1,weight=1,uniform='lower')
         farm=ttk.Frame(lower,style='Card.TFrame',padding=12);farm.grid(row=0,column=0,sticky='nsew',padx=(0,5))
         ttk.Label(farm,text='CURRENT FARM',style='CardLabel.TLabel').pack(anchor='w')

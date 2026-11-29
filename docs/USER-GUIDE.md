@@ -51,3 +51,6 @@ Experimental v0.62 — Prestige dashboard, first implementation of the approved 
 
 
 Experimental v0.62.1: Settings → Appearance offers Classic (default for existing preferences without a theme) and Prestige. Both support independent dark/light mode; switching is immediate and retains the same dashboard widgets, live session and HUD configuration. Classic uses neutral blue accents, compact tables, sans-serif headings and hides decorative metric sigils. Prestige retains gold detailing and ornate progression. No schema change. Returning to old Stable may discard the extra theme preference if its appearance settings are saved.
+
+
+Experimental v0.62.2: headline metrics reflow to two columns when space is limited, and the current-session panel moves below the chart rather than crowding it. Recent loot refreshes on corrections to recent events as well as appends. History summary synchronises text layout when supported by Tk; regression test verifies the actual final line is visible rather than relying only on estimated scrollbar fractions.

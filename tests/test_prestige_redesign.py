@@ -26,6 +26,9 @@ class PrestigeRedesignTests(unittest.TestCase):
             recent=RecentLoot(root,Mock());recent.update_events([('t','item','You','Suede',2,0,'')])
             cards.update_metrics(60,100,200,2,sp=12,loot=2,types=1)
             self.assertEqual([v.get() for v in cards.values],['200','12','100','2'])
+            from types import SimpleNamespace
+            cards.reflow(SimpleNamespace(width=600));self.assertEqual(cards.cards[3].grid_info()['row'],1)
+            cards.reflow(SimpleNamespace(width=900));self.assertEqual(cards.cards[3].grid_info()['column'],3)
             session.update_metrics(60,200,12,100,2,2,20,1)
             self.assertEqual(session.values['net'].get(),'4,800*')
             self.assertTrue(session.buttons['start_btn'].instate(['disabled']))

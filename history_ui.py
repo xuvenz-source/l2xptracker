@@ -62,6 +62,10 @@ class HistoryWindow:
         self.summary_text=tk.Text(overview,height=5,wrap='word',state='disabled',takefocus=True)
         sb=ttk.Scrollbar(overview,orient='vertical',command=self.summary_text.yview);sb.pack(side='right',fill='y')
         self.summary_text.configure(yscrollcommand=sb.set);self.summary_text.pack(fill='both',expand=True)
+        # Force display-line metrics after content changes where supported.
+        # Tk's asynchronous wrapped-line measurement can leave stale scrollbar fractions.
+        self.summary_text.bind('<Configure>',lambda e:self.schedule_summary_sync(),add='+')
+        self.summary_sync_job=None
         self.details.trace_add('write',self.show_summary);self.show_summary()
         self.loot=ttk.Treeview(loot,columns=('who','item','qty'),show='headings',height=5)
         for c,t,w in [('who','Player',125),('item','Item',320),('qty','Quantity / value',230)]:
@@ -76,7 +80,15 @@ class HistoryWindow:
         self.tree.bind('<<TreeviewSelect>>',self.detail);self.refresh()
         if hasattr(app,'appearance'):app.appearance.restyle(self.win)
     def show_summary(self,*_):
-        self.summary_text.configure(state='normal');self.summary_text.delete('1.0','end');self.summary_text.insert('1.0',self.details.get());self.summary_text.configure(state='disabled');self.summary_text.yview_moveto(0)
+        self.summary_text.configure(state='normal');self.summary_text.delete('1.0','end');self.summary_text.insert('1.0',self.details.get());self.summary_text.configure(state='disabled');self.summary_text.yview_moveto(0);self.schedule_summary_sync()
+    def schedule_summary_sync(self):
+        if self.summary_sync_job is None:self.summary_sync_job=self.summary_text.after_idle(self.sync_summary_layout)
+    def sync_summary_layout(self):
+        self.summary_sync_job=None
+        try:
+            # The update subcommand synchronises Tk 8.6 text pixel metrics.
+            self.summary_text.tk.call(self.summary_text._w,'update')
+        except tk.TclError:pass
     def refresh(self,select=None):
         self.cancel_drag()
         try:
