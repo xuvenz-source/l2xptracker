@@ -120,3 +120,23 @@ class BackupTests(unittest.TestCase):
             with closing(sqlite3.connect(replacement)) as db:
                 self.assertEqual(db.execute('SELECT id FROM sessions').fetchall(),[('keep',)])
             self.assertIsNone(daily_backup(source,root/'backups'))
+
+    def test_corrupt_snapshot_does_not_displace_healthy_history(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            source=root/'sessions.sqlite3'
+            with closing(sqlite3.connect(source)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT)')
+                db.commit()
+            dest=root/'backups'
+            first=backup_archive(source,dest,keep=2)
+            damaged=dest/'sessions-99991231T235959999999Z.sqlite3'
+            damaged.write_bytes(b'corrupt')
+            second=backup_archive(source,dest,keep=2)
+            self.assertTrue(first.exists())
+            self.assertTrue(second.exists())
+            third=backup_archive(source,dest,keep=2)
+            self.assertFalse(first.exists())
+            self.assertTrue(second.exists())
+            self.assertTrue(third.exists())
+            self.assertTrue(damaged.exists())
