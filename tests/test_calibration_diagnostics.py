@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from calibrate_tahoma import compare
+from calibrate_tahoma import compare, foreground_iou
 
 
 class CalibrationDiagnosticsTests(unittest.TestCase):
@@ -19,6 +19,24 @@ class CalibrationDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result['dimension_mismatch_characters'], '2')
         self.assertEqual(result['ambiguous_characters'], '1')
         self.assertAlmostEqual(result['mean_agreement'], 0.3333)
+
+    def test_foreground_overlap_ignores_background(self):
+        a = np.zeros((10, 10), dtype=bool)
+        b = a.copy()
+        a[0, 0] = True
+        b[0, 1] = True
+        self.assertEqual(foreground_iou(a, b), 0.0)
+        self.assertEqual(foreground_iou(a, a), 1.0)
+        b[0, 0] = True
+        self.assertEqual(foreground_iou(a, b), 0.5)
+        self.assertEqual(compare({'1': b}, {'1': (a,)})['mean_foreground_iou'], 0.5)
+
+    def test_digit_collision_is_not_unique_exact(self):
+        a = np.array([[1, 1]], dtype=bool)
+        result = compare({'3': a, '8': a.copy()}, {'3': (a,), '8': (a,)})
+        self.assertEqual(result['exact'], 2)
+        self.assertEqual(result['unique_exact'], 0)
+        self.assertEqual(result['digit_collision_characters'], '38')
 
     def test_empty_reference(self):
         result = compare({}, {})
