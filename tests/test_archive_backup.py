@@ -159,3 +159,25 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(data,dict(healthy=1,damaged_or_unreadable=1,
                 total_bytes=sum(map(len,before.values())),latest=good.name))
             self.assertEqual(before,{p.name:p.read_bytes() for p in dest.iterdir()})
+
+    def test_restore_rejects_duplicate_session_ids(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            source=root/'sessions.sqlite3'
+            candidate=root/'candidate.sqlite3'
+            with closing(sqlite3.connect(source)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT)')
+                db.commit()
+            with closing(sqlite3.connect(candidate)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT, name TEXT, kind TEXT, data TEXT)')
+                db.execute('CREATE TABLE folders (id TEXT, name TEXT, parent TEXT)')
+                db.execute('CREATE TABLE folder_placements (id TEXT, folder TEXT)')
+                db.execute('CREATE TABLE history_preferences (key TEXT, value TEXT)')
+                db.executemany('INSERT INTO sessions VALUES (?,?,?,?)',
+                    [('same','One','original','{}'),('same','Two','original','{}')])
+                db.commit()
+            before=source.read_bytes()
+            with self.assertRaisesRegex(ValueError,'Duplicate session'):
+                restore_archive(source,candidate,root/'recovery')
+            self.assertEqual(source.read_bytes(),before)
+            self.assertFalse((root/'recovery').exists())
