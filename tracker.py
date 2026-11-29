@@ -1031,9 +1031,10 @@ class App(DiagnosticActions):
         ttk.Label(updatepage,text='Preferences are saved automatically.',style='Muted.TLabel').pack(anchor='w',pady=(10,0))
         ttk.Label(advancedpage,text='OCR troubleshooting',style='Section.TLabel').pack(anchor='w')
         self.ocr_evidence_var=tk.BooleanVar(value=False)
-        ttk.Checkbutton(advancedpage,text='Collect OCR evidence for next session',variable=self.ocr_evidence_var).pack(anchor='w')
-        ttk.Label(advancedpage,text='Optional: retains up to 12 failed and 4 successful chat rows and the latest queued chat crop in memory. Export manually to share for diagnosis. Chat may contain player names. Nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+        ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var).pack(anchor='w')
+        ttk.Label(advancedpage,text='Optional: retains up to 12 failed and 4 successful chat rows and the latest chat crop. When checked at session start and stop, saves a local ZIP in the application diagnostics folder after buffered OCR finishes. Chat may contain player names. Nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
+        ttk.Button(advancedpage,text='Open OCR diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
         if TAHOMA_EXPERIMENT:
             ttk.Button(advancedpage,text='Export Tahoma diagnostic report…',command=self.export_tahoma_report).pack(anchor='w',pady=(6,0))
             ttk.Label(advancedpage,text='Aggregate recognition counters and font profiles only. No screenshots, names, chat or session history.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
@@ -1692,6 +1693,7 @@ class App(DiagnosticActions):
         self.session_pitch=pitch;self.capture_state='WAITING FOR CHAT'
         self.session_templates=load_numeric_templates()
         self.ocr_evidence=OcrEvidence() if hasattr(self,'ocr_evidence_var') and self.ocr_evidence_var.get() else None
+        self.ocr_evidence_saved=None
         self.session_colours=rollover['colours'] if rollover is not None else (dict(self.chat_style['colours']) if hasattr(self,'chat_style') else None)
         self.ocr_exited=threading.Event()
         try:
@@ -1978,17 +1980,21 @@ class App(DiagnosticActions):
         if reviews_changed:self.refresh_reviews()
         if changed: self.refresh_totals()
         if finished and hasattr(self,'player'):self.player.tick(finished=True)
+        evidence_ok=self.finalize_ocr_evidence() if finished else True
         if self.session_id and (finished or (self.running and time.monotonic()-self.last_archive_save>=15)):
             saved=self.save_session(quiet=not finished)
-            if saved and finished:self.status.set('Session saved. Open Session history to rename or merge it.')
+            if saved and finished:
+                self.status.set('Session saved. OCR evidence saved in diagnostics.' if getattr(self,'ocr_evidence_saved',None) else 'Session saved. Open Session history to rename or merge it.')
+                if not evidence_ok:self.status.set('Session saved. OCR evidence export failed — export manually in Advanced settings.')
             if finished and getattr(self,'reset_request',None) is not None:
                 request=self.reset_request;self.reset_request=None
-                if saved and not self.closing:
+                if saved and evidence_ok and not self.closing:
                     # Both old workers have finished and the archive is committed.
                     # Start with a fresh capture baseline and never replay old rows.
                     self.start(rollover=request)
                     if self.running and getattr(self,'history_window',None):self.history_window.refresh()
                 elif not saved:self.status.set('Reset cancelled — previous session could not be saved. Retry saving before starting another session.')
+                elif not evidence_ok:self.status.set('Reset cancelled — export OCR evidence manually before restarting.')
         if self.closing and not self.pending:
             self.closing=False
             if self.close():return
