@@ -48,6 +48,12 @@ class ExperimentalConfigTests(unittest.TestCase):
         self.assertFalse(readers)
         self.assertTrue(errors)
 
+    def test_duplicate_json_keys(self):
+        self.path.write_text('{"schema":1,"schema":1,"profiles":[]}',encoding='utf-8')
+        readers,errors=load_profiles(self.path,self.path.parent)
+        self.assertFalse(readers)
+        self.assertIn('Duplicate configuration key',errors[0])
+
 
 if __name__=='__main__':
     unittest.main()
