@@ -95,10 +95,13 @@ def _restore_archive(source, backup, recovery_directory):
         for identifier, kind, data in candidate.execute('SELECT id,kind,data FROM sessions'):
             if not isinstance(identifier,str) or not identifier.strip():
                 raise ValueError('Invalid session identifier')
-            if not isinstance(kind,str) or not kind.strip():
+            if kind not in ('original','merged'):
                 raise ValueError('Invalid session kind')
-            if not isinstance(json.loads(data),dict):
+            payload=json.loads(data)
+            if not isinstance(payload,dict):
                 raise ValueError('Invalid session payload')
+            if kind=='merged' and (not isinstance(payload.get('sources'),list) or any(not isinstance(item,str) or not item for item in payload['sources'])):
+                raise ValueError('Invalid merged session sources')
         if candidate.execute('SELECT id FROM sessions GROUP BY id HAVING COUNT(*)>1 LIMIT 1').fetchone():
             raise ValueError('Duplicate session identifier')
         recovery=backup_archive(source,recovery_directory,keep=7)
