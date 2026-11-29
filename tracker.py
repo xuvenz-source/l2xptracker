@@ -2443,6 +2443,22 @@ if __name__=='__main__':
         try:
             import ctypes; ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except Exception:pass
+    # All current tracker processes share the archive, including portable
+    # installations and update-channel switches. Self-tests bypass this lease.
+    from instance_lock import InstanceLease
+    lease=InstanceLease(settings.settings_path().with_name('sessions.sqlite3'))
+    try:
+        acquired=lease.acquire()
+    except OSError as exc:
+        if '--after-update' in sys.argv:sys.exit(1)
+        root=tk.Tk();root.withdraw()
+        messagebox.showerror('Session storage',f'Could not acquire the history lock: {exc}',parent=root)
+        root.destroy();sys.exit(1)
+    if not acquired:
+        if '--after-update' in sys.argv:sys.exit(1)
+        root=tk.Tk();root.withdraw()
+        messagebox.showinfo('Tracker already running','Close the other tracker before opening another installation. Both use the same session history.',parent=root)
+        root.destroy();sys.exit(1)
     setup_diagnostics()
     if TAHOMA_EXPERIMENT:initialise_tahoma()
     root=tk.Tk()
@@ -2459,4 +2475,5 @@ if __name__=='__main__':
         from startup_update import StartupUpdater
         startup=StartupUpdater(root,open_tracker)
     else:open_tracker()
-    root.mainloop()
+    try:root.mainloop()
+    finally:lease.release()
