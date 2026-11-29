@@ -37,6 +37,54 @@ def group_cycles(edges):
 def read_only(path):
     return sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True,timeout=5)
 
+# Match the schema created by history.Archive, including the primary keys
+# required by its ON CONFLICT statements. SQLite TEXT PRIMARY KEY is nullable
+# in legacy rowid tables, so identifiers also require explicit row validation.
+SCHEMA={
+    'sessions':('id','name','kind','data'),
+    'folders':('id','name','parent'),
+    'folder_placements':('id','folder'),
+    'history_preferences':('key','value'),
+}
+
+def schema_issues(db):
+    issues=Counter()
+    objects={name:kind for name,kind in db.execute("SELECT name,type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")}
+    for table,columns in SCHEMA.items():
+        if objects.get(table)!='table':
+            issues['missing_archive_table']+=1
+            continue
+        rows=list(db.execute(f'PRAGMA table_xinfo({table})'))
+        if (tuple(row[1] for row in rows)!=columns or
+                any(row[2].upper()!='TEXT' or row[5]!=(1 if i==0 else 0)
+                    or row[6]!=0 or (i>0 and row[3]!=1)
+                    for i,row in enumerate(rows))):
+            issues['incompatible_archive_schema']+=1
+    if any(kind in ('trigger','view') for kind in objects.values()):
+        issues['unexpected_schema_objects']+=1
+    return issues
+
+def valid_review_state(data):
+    from review import Review
+    next_id=data.get('next_review')
+    if type(next_id) is not int or next_id<1:return False
+    seen=set()
+    for row in data['reviews']:
+        try:r=Review(**row)
+        except TypeError:return False
+        if (type(r.id) is not int or not 0<r.id<next_id or r.id in seen
+                or not isinstance(r.timestamp,str) or not isinstance(r.text,str)
+                or (r.category is not None and not isinstance(r.category,str))
+                or any(v is not None and (type(v) is not int or v<0)
+                       for v in (r.xp_counted,r.sp_counted))):
+            return False
+        seen.add(r.id)
+        if r.event_index is not None:
+            if type(r.event_index) is not int or not 0<=r.event_index<len(data['events']):return False
+            event=data['events'][r.event_index]
+            if tuple(event[:6])!=(r.timestamp,'xp','You','XP / SP',r.xp_counted,r.sp_counted):return False
+    return True
+
 def inspect_archive(path):
     issues=Counter();counts=Counter()
     with closing(read_only(path)) as db:
@@ -44,9 +92,13 @@ def inspect_archive(path):
         if any(row[0]!='ok' for row in db.execute('PRAGMA quick_check')):
             issues['sqlite_integrity']=1
             return dict(ok=False,counts=dict(counts),issues=dict(issues))
+        issues.update(schema_issues(db))
+        if issues:return dict(ok=False,counts=dict(counts),issues=dict(issues))
         sessions={};groups={}
-        for key,kind,raw in db.execute('SELECT id,kind,data FROM sessions'):
+        for key,name,kind,raw in db.execute('SELECT id,name,kind,data FROM sessions'):
             counts['sessions']+=1
+            if not isinstance(key,str) or not key.strip() or not isinstance(name,str) or not name.strip():
+                issues['invalid_session_identity']+=1
             sessions[key]=kind
             try:
                 data=json.loads(raw)
@@ -64,11 +116,22 @@ def inspect_archive(path):
                         or type(data.get('gaps')) is not int or data['gaps']<0
                         or type(data.get('complete')) is not bool):
                     issues['invalid_original_shape']+=1
-                elif any(not isinstance(e,(list,tuple)) or len(e)!=7 or not isinstance(e[2],str) or not isinstance(e[3],str)
+                elif any(not isinstance(e,(list,tuple)) or len(e)!=7
+                         or any(not isinstance(e[i],str) for i in (0,1,2,3,6))
                          or any(x is not None and type(x) is not int for x in e[4:6]) for e in data['events']):
                     issues['invalid_event_shape']+=1
+                elif not valid_review_state(data):
+                    issues['invalid_review_state']+=1
+                if isinstance(data.get('raw'),list) and any(
+                        not isinstance(row,list) or len(row)!=3 or any(not isinstance(v,str) for v in row)
+                        for row in data['raw']):
+                    issues['invalid_raw_shape']+=1
             else:issues['unknown_session_kind']+=1
-        folders=dict(db.execute('SELECT id,parent FROM folders'))
+        folders={}
+        for key,name,parent in db.execute('SELECT id,name,parent FROM folders'):
+            if not isinstance(key,str) or not key.strip() or not isinstance(name,str) or not name.strip() or not isinstance(parent,str):
+                issues['invalid_folder_identity']+=1
+            folders[key]=parent
         counts['folders']=len(folders)
         issues['id_collision']=len(sessions.keys()&folders.keys())
         issues['invalid_folder_parent']=sum(bool(p) and p not in folders for p in folders.values())
