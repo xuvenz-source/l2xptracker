@@ -23,6 +23,7 @@ from runtime_ocr import configure_ocr
 from version import VERSION,BUILD_CHANNEL
 from diagnostics import setup_diagnostics, diagnostic
 from performance_stats import performance
+from inbox_processing import drain_inbox
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
@@ -1756,8 +1757,11 @@ class App(DiagnosticActions):
                                 if shift:
                                     try:
                                         jobs.put_nowait((datetime.now().isoformat(timespec='microseconds'),row_rgb[-shift:].copy()));batches+=1;capture_state('SESSION ACTIVE')
+                                        performance.observe_queue(jobs.qsize())
                                         if getattr(self,'ocr_evidence',None) is not None:self.ocr_evidence.frame(rgb,alignment,pitch)
-                                    except queue.Full: self.inbox.put(('gap','OCR backlog full; some lines dropped.'))
+                                    except queue.Full:
+                                        performance.observe_queue(jobs.maxsize);performance.record_drop(int(shift))
+                                        self.inbox.put(('gap','OCR backlog full; some lines dropped.'))
                                 old=new;old_rgb=rgb.copy() if colours else None
                     halt.wait(max(0,.05-(time.monotonic()-tick)))
         except Exception as e:
@@ -1787,7 +1791,7 @@ class App(DiagnosticActions):
             try:
                 performance.observe_queue(jobs.qsize()+(deferred is not None))
                 colours=getattr(self,'session_colours',None)
-                batch=np.concatenate(group)
+                batch=group[0] if len(group)==1 else np.concatenate(group)
                 evidence=getattr(self,'ocr_evidence',None)
                 if colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
                 else:results=(configured_ocr_rows(batch,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
@@ -1820,7 +1824,8 @@ class App(DiagnosticActions):
     def append(self,s):
         self.log.config(state='normal'); self.log.insert('end',s+'\n',('accepted' if s.startswith('✓') else 'review' if 'REVIEW' in s or s.startswith('WARNING') else 'ignored',)); self.log.see('end'); self.log.config(state='disabled')
     def tick(self):
-        try:self.process_inbox()
+        try:
+            with performance.timed('ui_tick'):self.process_inbox()
         except Exception:
             diagnostic('UI processing exception',exc_info=True)
             self.status.set('Tracker UI error — see tracker-diagnostics.log in LocalAppData. Stop and restart the session if needed.')
@@ -1830,11 +1835,11 @@ class App(DiagnosticActions):
                 if self.root.winfo_exists():self.root.after(100,self.tick)
             except tk.TclError:pass
     def process_inbox(self):
-        changed=False; finished=False
+        changed=False; finished=False; reviews_changed=False
         self.record_monster_context()
-        while True:
-            try: kind,data=self.inbox.get_nowait()
-            except queue.Empty:break
+        performance.observe_inbox(self.inbox.qsize())
+        for kind,data in drain_inbox(self.inbox):
+            performance.record_ui_message()
             if kind=='hud_pause':
                 if self.running and data==self.run_id:self.toggle_pause()
             elif kind=='hud_reset':
@@ -1862,7 +1867,7 @@ class App(DiagnosticActions):
                 if self.running and not self.pause_gate.snapshot()[0] and not data.startswith('Manually paused'): self.status.set(data)
             elif kind=='gap':self.gaps+=1; self.append('WARNING: '+data); self.raw.append((datetime.now().isoformat(timespec='seconds'),'gap',data)); changed=True
             elif kind=='uncertain' or kind.startswith('uncertain:'):
-                ts,line=data; self.gaps+=1; r=self.reviews.add(ts,line,category=kind.partition(':')[2] or None); self.raw.append((ts,'uncertain',f'#{r.id}: {line}')); self.append(f'REVIEW #{r.id} (not counted): '+line); self.refresh_reviews(); changed=True
+                ts,line=data; self.gaps+=1; r=self.reviews.add(ts,line,category=kind.partition(':')[2] or None); self.raw.append((ts,'uncertain',f'#{r.id}: {line}')); self.append(f'REVIEW #{r.id} (not counted): '+line); reviews_changed=True; changed=True
             elif kind in ('xp_partial','sp_partial','xp_recovered'):
                 ts,line=data; event=parse_xp_resolution(kind,line)
                 self.raw.append((ts,kind,line))
@@ -1871,7 +1876,7 @@ class App(DiagnosticActions):
                     if q is not None: self.totals[(who,item)]+=q
                     if sp is not None: self.totals[(who,'SP')]+=sp
                     if q is None or sp is None:
-                        self.gaps+=1; r=self.reviews.add(ts,line,len(self.events)-1,q,sp); self.refresh_reviews()
+                        self.gaps+=1; r=self.reviews.add(ts,line,len(self.events)-1,q,sp); reviews_changed=True
                         label='XP counted; SP unknown' if sp is None else 'SP counted; XP unknown'
                         self.append(f'REVIEW #{r.id} ({label}): '+line)
                     else: self.append('✓ (SP majority): '+line)
@@ -1883,6 +1888,7 @@ class App(DiagnosticActions):
                     if typ!='consumable':self.totals[(who,item)]+=q
                     if typ=='xp':self.totals[(who,'SP')]+=sp
                     changed=True
+        if reviews_changed:self.refresh_reviews()
         if changed: self.refresh_totals()
         if finished and hasattr(self,'player'):self.player.tick(finished=True)
         if self.session_id and (finished or (self.running and time.monotonic()-self.last_archive_save>=15)):
