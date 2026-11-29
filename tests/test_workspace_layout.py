@@ -20,3 +20,11 @@ class WorkspaceLayoutTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_mode('dark',path,layout='unknown')
             self.assertFalse(path.exists())
+
+    def test_malformed_preferences(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'appearance.json'
+            for raw in ('{','[]','{"mode":[],"layout":"unknown"}'):
+                path.write_text(raw,encoding='utf-8')
+                self.assertEqual(load_mode(path),'dark')
+                self.assertEqual(load_layout(path),'prestige')
