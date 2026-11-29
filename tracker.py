@@ -14,7 +14,7 @@ import settings
 from hud import Hud, WIDTH, HEIGHT, safe_position, hud_position
 from globe_hud import GlobeHud
 from session_pause import PauseGate
-from review import ReviewQueue, candidates, review_fields, correction_message, effective_category, currency_message
+from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, count_kills, rate, consumables_for
 from live_statistics import LiveStatistics, live_periods
 from table_updates import sync_rows, row_id
@@ -2145,17 +2145,24 @@ class App(DiagnosticActions):
         self.status.set('Default consumable cost saved for future sessions. Edit a recorded row to change the current session.')
 
     def refresh_reviews(self):
-        self.review_count.set(f'Review ({len(self.reviews.pending)})')
-        if hasattr(self,'tabs'):self.tabs.tab(self.pages['review'],text=f'Reviews ({len(self.reviews.pending)})')
-        if hasattr(self,'nav_buttons'):self.nav_buttons['review'].configure(text=f'☷   Reviews ({len(self.reviews.pending)})')
+        label=f'Review ({len(self.reviews.pending)})'
+        if self.review_count.get()!=label:self.review_count.set(label)
+        label=f'Reviews ({len(self.reviews.pending)})'
+        if hasattr(self,'tabs') and self.tabs.tab(self.pages['review'],'text')!=label:self.tabs.tab(self.pages['review'],text=label)
+        if hasattr(self,'nav_buttons'):
+            button=self.nav_buttons['review'];label='☷   '+label
+            if button.cget('text')!=label:button.configure(text=label)
         if not self.review_win or not self.review_win.winfo_exists(): return
         # Preserve current selection and any unsaved manual edit as new OCR arrives.
         ids=set(self.review_tree.get_children())
         category=self.review_filter.get()
-        groups={i:review_fields(r,parse,xp_numeric_candidate)['kind'] for i,r in self.reviews.pending.items()}
+        if not hasattr(self,'review_groups'):self.review_groups=ReviewGroups()
+        groups=self.review_groups.groups(self.reviews,lambda r:review_fields(r,parse,xp_numeric_candidate)['kind'])
+        counts=Counter(groups.values())
         for key,button in self.review_filters.items():
-            count=sum(1 for c in groups.values() if key=='all' or c==key)
-            button.configure(text=f'{self.review_labels[key]} ({count})')
+            count=len(groups) if key=='all' else counts[key]
+            label=f'{self.review_labels[key]} ({count})'
+            if button.cget('text')!=label:button.configure(text=label)
         wanted={str(i) for i,c in groups.items() if category=='all' or c==category}
         for i in ids-wanted:self.review_tree.delete(i)
         for i,r in self.reviews.pending.items():
