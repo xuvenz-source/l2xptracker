@@ -1,0 +1,58 @@
+import tkinter as tk
+from tkinter import ttk
+import unittest
+from unittest.mock import Mock
+from monster_ui import MonsterLibraryWindow
+
+
+class MonsterLibraryLayoutTests(unittest.TestCase):
+    def setUp(self):
+        try:self.root=tk.Tk()
+        except tk.TclError:self.skipTest('Tk display unavailable')
+        self.addCleanup(self.root.destroy)
+        self.app=Mock()
+        self.app.root=self.root
+        self.app.monster_level.return_value=20
+        profiles={key:dict(id=key,name=name,level=level,xp=xp,sp=sp,
+                          drop=dict(monster=f'{name} Lv.{level}',selected=[],rows=[]))
+                  for key,name,level,xp,sp in [('pincher','Pincher',16,471,19),('eye','Monster Eye Searcher',22,1258,60)]}
+        self.app.monster_library=dict(profiles=profiles,active=['pincher','eye'],
+                                      default='pincher',full_solo=False,learned=[])
+        def persist(lib):self.app.monster_library=lib
+        self.app.set_monster_library.side_effect=persist
+        self.page=ttk.Frame(self.root)
+        self.page.pack(fill='both',expand=True)
+
+    def test_compact_page_actions_and_default_remain_accessible(self):
+        self.root.geometry('650x420')
+        library=MonsterLibraryWindow(self.app,self.page)
+        self.root.update()
+        for widget in (library.apply_button,library.default_choice,library.tree):
+            self.assertTrue(widget.winfo_ismapped())
+            self.assertGreater(widget.winfo_height(),5)
+            self.assertLessEqual(widget.winfo_rooty()+widget.winfo_height(),
+                                 self.page.winfo_rooty()+self.page.winfo_height())
+        library.tree.selection_set('eye')
+        library.default_choice.current(library.default_ids.index('eye'))
+        library.apply_button.invoke()
+        self.app.set_monster_library.assert_called_once()
+        self.assertEqual(self.app.monster_library['active'],['eye'])
+        self.assertEqual(self.app.monster_library['default'],'eye')
+        self.assertIn('Changes applied',library.status.get())
+        self.assertEqual(library.tree.item('eye','values')[-1],'Default')
+        self.assertEqual(library.tree.item('pincher','values')[-1],'Saved')
+
+    def test_default_is_included_in_active_roster(self):
+        self.root.geometry('880x650')
+        library=MonsterLibraryWindow(self.app,self.page)
+        self.root.update()
+        library.tree.selection_set('eye')
+        library.default_choice.current(library.default_ids.index('pincher'))
+        library.apply_button.invoke()
+        self.assertEqual(set(self.app.monster_library['active']),{'pincher','eye'})
+        self.assertEqual(self.app.monster_library['default'],'pincher')
+        library.default_choice.current(0)
+        library.tree.selection_set('eye')
+        library.apply_button.invoke()
+        self.assertEqual(self.app.monster_library['active'],['eye'])
+        self.assertIsNone(self.app.monster_library['default'])
