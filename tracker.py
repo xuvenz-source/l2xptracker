@@ -26,6 +26,7 @@ from performance_stats import performance
 from inbox_processing import drain_inbox
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode
+from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
 from party_setup_ui import PartySetup
 from update_ui import UpdateUI
@@ -759,12 +760,12 @@ class App(DiagnosticActions):
         brand=ttk.Frame(self.sidebar,style='Sidebar.TFrame');brand.pack(fill='x',pady=(3,18))
         PrestigeMark(brand,self.appearance).pack(side='left',padx=(3,7))
         identity=ttk.Frame(brand,style='Sidebar.TFrame');identity.pack(side='left')
-        ttk.Label(identity,text='LEGACY',style='SidebarBrand.TLabel').pack(anchor='w')
-        ttk.Label(identity,text='FARMING INTELLIGENCE',style='SidebarSub.TLabel').pack(anchor='w')
+        ttk.Label(identity,text='L2 Tool',style='SidebarBrand.TLabel').pack(anchor='w')
+        ttk.Label(identity,text='LINEAGE II TRACKER',style='SidebarSub.TLabel').pack(anchor='w')
         ttk.Label(self.sidebar,text='WORKSPACE',style='SidebarCaption.TLabel',padding=(8,4)).pack(anchor='w',pady=(0,6))
         self.tabs=ttk.Notebook(self.workspace,style='Workspace.TNotebook')
         self.pages={};self.nav_buttons={};self.nav_labels={}
-        for key,label in [('dashboard','Overview'),('progression','Progression'),('loot','Loot & Adena'),('monsters','Monster Library'),('party','Party'),('history','Session History'),('review','Reviews (0)'),('activity','Activity Log'),('settings','Settings'),('kill_review','Monster Reviews')]:
+        for key,label in [('dashboard','Dashboard'),('progression','Progression'),('loot','Loot & Adena'),('monsters','Monster Library'),('party','Party'),('history','Session History'),('review','Reviews (0)'),('activity','Activity Log'),('settings','Settings'),('kill_review','Monster Reviews')]:
             page=ttk.Frame(self.tabs,padding=(8,5,12,8));self.pages[key]=page;self.tabs.add(page,text=label)
             if key!='kill_review':
                 self.nav_labels[key]=label
@@ -775,20 +776,25 @@ class App(DiagnosticActions):
         self.session_state=tk.StringVar(value='Idle');self.session_clock=tk.StringVar(value='00:00:00')
         ttk.Label(self.sidebar,text='LOCAL TRACKING',style='SidebarSub.TLabel',padding=(8,7)).pack(side='bottom',anchor='w')
         ttk.Label(self.sidebar,textvariable=self.session_state,style='SidebarCaption.TLabel',padding=(8,7),wraplength=180).pack(side='bottom',anchor='w')
+        SidebarOrnament(self.sidebar,self.appearance).pack(side='bottom',fill='x',pady=(8,0))
         ttk.Button(self.sidebar,text='Search commands  Ctrl+K',style='Nav.TButton',command=self.open_command_search).pack(fill='x',pady=(12,0))
         root.bind('<Control-k>',lambda e:self.open_command_search())
         self.dashboard_scroll=ScrollPage(self.pages['dashboard']);self.dashboard_scroll.pack(fill='both',expand=True)
         overview=self.dashboard_scroll.content
         top=ttk.Frame(overview);top.pack(fill='x',pady=(0,14))
         intro=ttk.Frame(top);intro.pack(side='left')
-        ttk.Label(intro,text='Overview',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(intro,text='Your farming performance, in real time.',style='Muted.TLabel').pack(anchor='w')
-        ttk.Label(top,textvariable=self.session_clock,style='Clock.TLabel').pack(side='right')
-        self.dashboard=Dashboard(overview,with_eta=True);self.dashboard.pack(fill='x',pady=(0,10))
+        ttk.Label(intro,text='Dashboard',style='Title.TLabel').pack(anchor='w')
+        ttk.Label(intro,text='Live tracking, session progress and performance overview.',style='Muted.TLabel').pack(anchor='w')
+        ttk.Label(top,textvariable=self.session_state,style='Live.TLabel').pack(side='right')
+        self.dashboard=PrestigeCards(overview);self.dashboard.pack(fill='x',pady=(0,10))
         middle=ttk.Frame(overview);middle.pack(fill='x',pady=(0,10))
-        middle.columnconfigure(0,weight=3,uniform='middle');middle.columnconfigure(1,weight=2,uniform='middle')
-        self.trend=RateTrend(middle,self.appearance);self.trend.grid(row=0,column=0,sticky='nsew',padx=(0,5))
-        self.progress_ring=ProgressRing(middle,self.appearance);self.progress_ring.grid(row=0,column=1,sticky='nsew',padx=(5,0))
+        middle.columnconfigure(0,weight=3);middle.columnconfigure(1,weight=1,minsize=224)
+        main=ttk.Frame(middle);main.grid(row=0,column=0,sticky='nsew',padx=(0,8))
+        self.trend=PrestigeTrend(main,self.appearance);self.trend.pack(fill='x',pady=(0,8))
+        pair=ttk.Frame(main);pair.pack(fill='both',expand=True);pair.columnconfigure(0,weight=1,uniform='pair');pair.columnconfigure(1,weight=1,uniform='pair')
+        self.progress_ring=ProgressRing(pair,self.appearance);self.progress_ring.grid(row=0,column=0,sticky='nsew',padx=(0,4))
+        self.recent_loot=RecentLoot(pair,lambda:self.navigate('loot'));self.recent_loot.grid(row=0,column=1,sticky='nsew',padx=(4,0))
+        self.session_panel=SessionPanel(middle,self);self.session_panel.grid(row=0,column=1,sticky='nsew')
         lower=ttk.Frame(overview);lower.pack(fill='x',pady=(0,10));lower.columnconfigure(0,weight=1,uniform='lower');lower.columnconfigure(1,weight=1,uniform='lower')
         farm=ttk.Frame(lower,style='Card.TFrame',padding=12);farm.grid(row=0,column=0,sticky='nsew',padx=(0,5))
         ttk.Label(farm,text='CURRENT FARM',style='CardLabel.TLabel').pack(anchor='w')
@@ -1913,12 +1919,23 @@ class App(DiagnosticActions):
             if self.session_state.get()!=state:self.session_state.set(state)
             d=int(self.active_seconds);clock=f'{d//3600:02}:{d//60%60:02}:{d%60:02}'
             if self.session_clock.get()!=clock:self.session_clock.set(clock)
-        if hasattr(self,'trend'):self.trend.sample(self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills)
+        if hasattr(self,'session_panel'):self.session_panel.sync()
+        loot,loot_types=personal_loot(self.totals) if hasattr(self,'session_panel') else (0,0)
+        if hasattr(self,'recent_loot'):self.recent_loot.update_events(self.events)
+        if hasattr(self,'trend'):
+            if isinstance(self.trend,PrestigeTrend):self.trend.sample(self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills,self.totals['You','SP'],loot)
+            else:self.trend.sample(self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills)
         if self.started is not None:
             dur=self.active_seconds; h=max(1,dur)/3600; xp=self.totals[('You','XP / SP')]; sp=self.totals[('You','SP')]; ad=self.totals[('You','Adena')]
             widgets=getattr(getattr(self,'player',None),'widgets',{})
             eta=widgets.get('eta',('', '—'))[1];left=widgets.get('killsnext',('', '—'))[1]
-            if hasattr(self,'dashboard'):self.dashboard.update_metrics(dur,ad,xp,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'],eta,left)
+            if hasattr(self,'dashboard'):
+                args=(dur,ad,xp,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'],eta,left)
+                if isinstance(self.dashboard,PrestigeCards):self.dashboard.update_metrics(*args,sp=sp,loot=loot,types=loot_types)
+                else:self.dashboard.update_metrics(*args)
+            if hasattr(self,'session_panel'):self.session_panel.update_metrics(dur,xp,sp,ad,loot,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'])
+        elif hasattr(self,'session_panel'):self.session_panel.update_metrics(0,0,0,0,0,0)
+        if self.started is not None:
             if hasattr(self,'progress_ring'):self.progress_ring.update_metrics(widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
             if hasattr(self,'cost_status'):self.cost_status.set(cost_summary(self.consumable_report,ad,dur))
             if hasattr(self,'loot_status'):self.loot_status.set(loot_summary(self.loot_report,dur))

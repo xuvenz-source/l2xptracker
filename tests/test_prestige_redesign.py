@@ -1,0 +1,38 @@
+import unittest,tkinter as tk
+from collections import Counter
+from tkinter import ttk
+from unittest.mock import Mock,patch
+from appearance import Appearance
+from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,personal_loot,recent_loot,compact_number
+
+class PrestigeRedesignTests(unittest.TestCase):
+    def test_personal_loot_and_recent_rows(self):
+        self.assertEqual(personal_loot(Counter({('You','Adena'):100,('You','XP / SP'):200,('You','SP'):10,('You','Suede'):2,('Alpha','Suede'):5})),(2,1))
+        rows=[('t','item','You','Suede',2,0,''),('t','consumable','You','Shot',1,0,''),('t','adena','Alpha','Adena',55,0,'')]
+        self.assertEqual(recent_loot(rows),[('Alpha · Adena',55),('Suede',2)])
+        self.assertEqual(compact_number(24893560),'24.89 M')
+    def test_live_widgets_and_theme_switch(self):
+        try:root=tk.Tk()
+        except tk.TclError:self.skipTest('No display')
+        try:
+            root.geometry('1040x660')
+            with patch('appearance.load_mode',return_value='dark'):appearance=Appearance(root)
+            cards=PrestigeCards(root);cards.pack(fill='x')
+            trend=PrestigeTrend(root,appearance);trend.pack(fill='x')
+            app=Mock();app.session_clock=tk.StringVar(master=root,value='00:01:00')
+            for key in ('start_btn','pause_btn','stop_btn','reset_btn'):
+                setattr(app,key,ttk.Button(root,text=key,state='disabled' if key=='start_btn' else 'normal'))
+            session=SessionPanel(root,app);session.pack(fill='x')
+            recent=RecentLoot(root,Mock());recent.update_events([('t','item','You','Suede',2,0,'')])
+            cards.update_metrics(60,100,200,2,sp=12,loot=2,types=1)
+            self.assertEqual([v.get() for v in cards.values],['200','12','100','2'])
+            session.update_metrics(60,200,12,100,2,2,20,1)
+            self.assertEqual(session.values['net'].get(),'4,800*')
+            self.assertTrue(session.buttons['start_btn'].instate(['disabled']))
+            app.pause_btn.configure(text='Resume');session.sync();self.assertEqual(session.buttons['pause_btn'].cget('text'),'Resume')
+            trend.sample('a',1,1,True,2,3,4,5);trend.sample('a',31,10,True,20,30,40,50)
+            self.assertEqual(len(trend.points[-1]),6)
+            for i in range(5):trend.select(i)
+            for mode in ('light','dark'):appearance.apply(mode);root.update_idletasks()
+            self.assertEqual(recent.rows[0][0].get(),'Suede')
+        finally:root.destroy()

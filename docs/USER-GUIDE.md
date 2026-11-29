@@ -45,3 +45,6 @@ Update channels: Stable is the default. Settings → Updates → Experimental op
 
 
 Experimental v0.61.6: Settings → Advanced → Session archive offers an integrity check (read-only, no automatic repairs) and an export of the saved SQLite archive to a new file. Stop tracking before exporting. It includes saved game data and may contain names or chat; do not share blindly. Backups do not include application settings or calibration. Existing archives remain in the same format.
+
+
+Experimental v0.62 — Prestige dashboard, first implementation of the approved redesign: four headline XP/SP/Adena/loot cards, five chart series (including existing kills), a live current-session panel, recent loot, an ornate progression ring, a gold-accented sidebar without castle artwork, and retained farm/drop panels and global controls. Loot headline counts personal item quantities, not currency or consumable activations; recent loot shows recorded item/currency events in the latest 256 events. The chart shows actual session-average rates, never invented samples. Full totals remain in the session panel. Existing light mode, history, review, capture and update controls remain. The native widget implementation approximates the mockup; custom artwork, richer card borders, resource telemetry and final responsive polish are separate work. No database or recognition changes.

@@ -7,7 +7,7 @@ from settings import settings_path
 from history import rate
 
 PALETTES={
-    'dark':dict(bg='#101217',panel='#191C23',field='#12151B',text='#F0F1F4',muted='#A0A5B0',border='#2B3039',hover='#292D35',selected='#30291F',disabled='#77808D',gold='#D9B67A',green='#9BDFC0',blue='#B1C1EF',warn='#F1B578',red='#FFA5A5',primary='#D9B67A',primary_hover='#E8C990',primary_text='#171410'),
+    'dark':dict(bg='#0B1117',panel='#141C24',field='#10171E',text='#F3F0E9',muted='#AAB3BE',border='#65543B',hover='#29313A',selected='#44351F',disabled='#77808D',gold='#D9B67A',green='#9BDFC0',blue='#B1C1EF',warn='#F1B578',red='#FFA5A5',primary='#D9B67A',primary_hover='#E8C990',primary_text='#171410'),
     'light':dict(bg='#F2F5F9',panel='#FFFFFF',field='#FFFFFF',text='#202C3B',muted='#526377',border='#C7D1DE',hover='#DFE7F1',selected='#CEDFF5',disabled='#65758B',gold='#81520A',green='#176748',blue='#285D9E',warn='#92500E',red='#A62938',primary='#21664E',primary_hover='#17543F',primary_text='#FFFFFF')
 }
 
@@ -44,10 +44,10 @@ class Appearance:
         s.configure('.',background=p['bg'],foreground=p['text'],font=('Segoe UI',10),bordercolor=p['border'],lightcolor=p['border'],darkcolor=p['border'],focuscolor=p['blue'],troughcolor=p['bg'],selectbackground=p['selected'],selectforeground=p['text'])
         for style in ('TFrame','TLabel','TLabelframe','TLabelframe.Label','TCheckbutton','TRadiobutton'):
             s.configure(style,background=p['bg'],foreground=p['text'])
-        s.configure('Title.TLabel',font=('Segoe UI',20,'bold'))
+        s.configure('Title.TLabel',font=('Georgia',23,'bold'))
         s.configure('Brand.TLabel',font=('Segoe UI',15,'bold'),foreground=p['gold'])
         s.configure('Sidebar.TFrame',background=p['field'])
-        s.configure('SidebarBrand.TLabel',background=p['field'],foreground=p['gold'],font=('Segoe UI',18,'bold'))
+        s.configure('SidebarBrand.TLabel',background=p['field'],foreground=p['gold'],font=('Georgia',20,'bold'))
         s.configure('SidebarSub.TLabel',background=p['field'],foreground=p['muted'],font=('Segoe UI',8))
         s.configure('Eyebrow.TLabel',foreground=p['gold'],font=('Segoe UI',9,'bold'))
         s.configure('Clock.TLabel',foreground=p['text'],font=('Consolas',20,'bold'))
@@ -66,6 +66,14 @@ class Appearance:
         s.configure('Muted.TLabel',foreground=p['muted'],font=('Segoe UI',9))
         s.configure('Status.TLabel',foreground=p['muted'],font=('Segoe UI',10))
         s.configure('Card.TFrame',background=p['panel'],relief='solid',borderwidth=1)
+        s.configure('Prestige.Card.TFrame',background=p['panel'],borderwidth=1,relief='solid',bordercolor=p['border'])
+        s.configure('Prestige.Heading.TLabel',background=p['panel'],foreground=p['text'],font=('Georgia',15,'bold'))
+        s.configure('Prestige.Value.TLabel',background=p['panel'],foreground=p['text'],font=('Georgia',20,'bold'))
+        s.configure('Prestige.Clock.TLabel',background=p['panel'],foreground=p['text'],font=('Georgia',24,'bold'))
+        s.configure('Prestige.SessionValue.TLabel',background=p['panel'],foreground=p['text'],font=('Segoe UI',10,'bold'))
+        s.configure('Prestige.Rate.TLabel',background=p['panel'],foreground=p['green'],font=('Segoe UI',9,'bold'))
+        for style,colour in (('Gold','gold'),('Violet','blue'),('Blue','blue')):
+            s.configure(style+'.Sigil.TLabel',background=p['panel'],foreground=p[colour],font=('Georgia',15,'bold'))
         s.configure('CardLabel.TLabel',background=p['panel'],foreground=p['muted'],font=('Segoe UI',9,'bold'))
         s.configure('CardTotal.TLabel',background=p['panel'],foreground=p['muted'],font=('Segoe UI',10))
         for name,colour in [('Gold','gold'),('Green','green'),('Blue','blue')]:
@@ -124,7 +132,7 @@ class Appearance:
             widget.tag_configure('accepted',foreground=p['green'])
             widget.tag_configure('review',foreground=p['warn'])
             widget.tag_configure('ignored',foreground=p['muted'])
-        if isinstance(widget,(RateTrend,ProgressRing,PrestigeMark)):widget.redraw()
+        if isinstance(widget,(RateTrend,ProgressRing,PrestigeMark)) or widget.__class__.__name__=='SidebarOrnament':widget.redraw()
         for child in widget.winfo_children():self.restyle(child)
 
 class Dashboard(ttk.Frame):
@@ -160,9 +168,9 @@ class PrestigeMark(tk.Canvas):
         self.appearance=appearance;self.bind('<Configure>',lambda e:self.redraw());self.redraw()
     def redraw(self):
         p=self.appearance.palette;self.configure(background=p['field']);self.delete('all')
-        self.create_polygon(19,2,36,19,19,36,2,19,fill='',outline=p['gold'],width=1)
-        self.create_polygon(19,7,31,19,19,31,7,19,fill='',outline=p['border'])
-        self.create_line(14,11,14,26,25,26,fill=p['gold'],width=3)
+        for x in (12,26):
+            self.create_polygon(x-5,3,x,8,x+3,4,x+2,29,x+5,35,x,31,x-3,35,x-2,9,fill=p['gold'],outline='')
+        self.create_line(19,4,19,34,fill=p['border'])
 
 class ProgressRing(ttk.Frame):
     def __init__(self,parent,appearance):
@@ -184,11 +192,14 @@ class ProgressRing(ttk.Frame):
         if w<40 or h<40:return
         x,y=w/2,h/2;r=min(w,h)*.36;level,percent,_,_=self.data
         rect=(x-r,y-r,x+r,y+r)
+        cv.create_oval(x-r-6,y-r-6,x+r+6,y+r+6,outline=p['gold'],width=1)
         cv.create_oval(*rect,outline=p['border'],width=7)
+        for dy in (-r-6,r+6):
+            cv.create_polygon(x,y+dy-5,x+5,y+dy,x,y+dy+5,x-5,y+dy,fill=p['gold'],outline=p['panel'])
         try:f=max(0,min(100,float(percent.rstrip('*').rstrip('%'))))
         except ValueError:f=0
-        if f>=100:cv.create_oval(*rect,outline=p['gold'],width=7)
-        elif f>0:cv.create_arc(*rect,start=90,extent=-f*3.6,style='arc',outline=p['gold'],width=7)
+        if f>=100:cv.create_oval(*rect,outline=p['blue'],width=7)
+        elif f>0:cv.create_arc(*rect,start=90,extent=-f*3.6,style='arc',outline=p['blue'],width=7)
         cv.create_text(x,y-26,text='LEVEL',fill=p['muted'],font=('Segoe UI',9,'bold'))
         cv.create_text(x,y+1,text=level,fill=p['text'],font=('Segoe UI',30,'bold'))
         cv.create_text(x,y+34,text=percent+' XP' if percent!='—' else 'Not calibrated',fill=p['gold'],font=('Segoe UI',10))
@@ -198,13 +209,13 @@ def trend_values(seconds,xp,adena,kills):
 
 class RateTrend(ttk.Frame):
     """Three live session-average rate series, sampled in active time."""
-    def __init__(self,parent,appearance):
+    def __init__(self,parent,appearance,extended=False):
         super().__init__(parent,style='Card.TFrame',padding=12)
-        self.appearance=appearance;self.key=None;self.points=[];self.series=0
+        self.appearance=appearance;self.key=None;self.points=[];self.series=0;self.extended=extended
         header=ttk.Frame(self,style='Card.TFrame');header.pack(fill='x')
         ttk.Label(header,text='Performance',style='CardTitle.TLabel').pack(side='left')
         self.buttons=[]
-        for i,label in enumerate(('XP','Adena','Kills')):
+        for i,label in enumerate(('XP','SP','Adena','Loot','Kills') if extended else ('XP','Adena','Kills')):
             b=ttk.Button(header,text=label,style='Compact.TButton',command=lambda n=i:self.select(n));b.pack(side='right',padx=2);self.buttons.append(b)
         self.subtitle=tk.StringVar(master=self)
         ttk.Label(self,textvariable=self.subtitle,style='CardLabel.TLabel').pack(anchor='w',pady=(2,3))
@@ -213,13 +224,15 @@ class RateTrend(ttk.Frame):
     def select(self,i):
         self.series=i
         for j,b in enumerate(self.buttons):b.configure(style='Primary.TButton' if i==j else 'Compact.TButton')
-        self.subtitle.set(('Experience','Gross Adena','Estimated kills')[i]+' / hour · session average · last 60 active minutes')
+        labels=('Experience','Skill points','Gross Adena','Personal loot units','Estimated kills') if self.extended else ('Experience','Gross Adena','Estimated kills')
+        self.subtitle.set(labels[i]+' / hour · session average · last 60 active minutes')
         self.redraw()
-    def sample(self,key,seconds,xp,running,adena=0,kills=0):
+    def sample(self,key,seconds,xp,running,adena=0,kills=0,sp=0,loot=0):
         changed=key!=self.key or bool(self.points and seconds<self.points[-1][0])
         if changed:self.key=key;self.points=[]
         if running and seconds>=1 and (not self.points or seconds-self.points[-1][0]>=30):
-            self.points.append((seconds,*trend_values(seconds,xp,adena,kills)))
+            values=tuple(n*3600/seconds for n in (xp,sp,adena,loot,kills)) if self.extended else trend_values(seconds,xp,adena,kills)
+            self.points.append((seconds,*values))
             self.points=[p for p in self.points if p[0]>=seconds-3600];changed=True
         if changed:self.redraw()
     def redraw(self):
@@ -230,7 +243,7 @@ class RateTrend(ttk.Frame):
             cv.create_text(w/2,h/2,text='Live trend appears after 30 active seconds.',fill=p['muted'],font=('Segoe UI',10));return
         l,t,r,b=58,10,w-12,h-24
         series=[(row[0],row[self.series+1]) for row in self.points]
-        colour=p[('green','gold','blue')[self.series]]
+        colour=p[(('gold','blue','gold','green','blue') if self.extended else ('green','gold','blue'))[self.series]]
         max_y=max(1,max(v for _,v in series));lo=series[0][0];hi=series[-1][0]
         for i in range(5):
             y=b-(b-t)*i/4;value=max_y*i/4

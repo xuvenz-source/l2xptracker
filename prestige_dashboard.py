@@ -1,0 +1,122 @@
+"""Approved Prestige dashboard: live native widgets, no background artwork.
+
+The original dashboard APIs remain available for other callers. All displayed
+numbers derive from the tracker; no sample data is used in the application.
+"""
+import tkinter as tk
+from tkinter import ttk
+from history import rate
+from appearance import RateTrend
+
+def set_text(var,value):
+    if var.get()!=value:var.set(value)
+
+def compact_number(n):
+    # Full values are retained in the session panel.
+    for factor,suffix in ((10**12,'T'),(10**9,'B'),(10**6,'M'),(1000,'K')):
+        if abs(n)>=factor:return f'{n/factor:,.2f}'.rstrip('0').rstrip('.')+' '+suffix
+    return f'{n:,}'
+
+def personal_loot(totals):
+    rows=[q for (who,item),q in totals.items() if who=='You' and item not in ('XP / SP','SP','Adena') and q>0]
+    return sum(rows),len(rows)
+
+def recent_loot(events,limit=4):
+    out=[]
+    # Bounded lookback avoids repeatedly scanning an entire long session.
+    for _,kind,who,item,q,_,_ in reversed(events[-256:]):
+        if kind not in ('item','adena') or q is None or q<=0:continue
+        out.append((item if who=='You' else who+' · '+item,q))
+        if len(out)==limit:break
+    return out
+
+class PrestigeCards(ttk.Frame):
+    def __init__(self,parent):
+        super().__init__(parent);self.values=[];self.totals=[];self.labels=[]
+        for i,(name,icon,style) in enumerate((('XP gained','XP','Gold'),('SP gained','SP','Violet'),('Adena','◇','Gold'),('Items looted','□','Blue'))):
+            self.columnconfigure(i,weight=1,uniform='prestige')
+            card=ttk.Frame(self,style='Prestige.Card.TFrame',padding=(10,10))
+            card.grid(row=0,column=i,sticky='nsew',padx=(0 if i==0 else 4,0 if i==3 else 4))
+            ttk.Label(card,text=icon,style=style+'.Sigil.TLabel').pack(anchor='w')
+            label=tk.StringVar(master=self,value=name);value=tk.StringVar(master=self,value='0');detail=tk.StringVar(master=self,value='—')
+            self.labels.append(label);self.values.append(value);self.totals.append(detail)
+            ttk.Label(card,textvariable=label,style='CardLabel.TLabel').pack(anchor='w',pady=(3,0))
+            ttk.Label(card,textvariable=value,style='Prestige.Value.TLabel').pack(anchor='w',pady=(2,4))
+            ttk.Label(card,textvariable=detail,style='Prestige.Rate.TLabel').pack(anchor='w')
+    def update_metrics(self,seconds,adena,xp,kills,cost=None,unpriced=0,eta='—',kills_left='—',sp=0,loot=0,types=0):
+        # Existing callers can reset with the original four-argument API.
+        for i,n in enumerate((xp,sp,adena,loot)):
+            set_text(self.values[i],compact_number(n))
+        for i,n in enumerate((xp,sp,adena)):
+            set_text(self.totals[i],rate(n,seconds)+' / h' if seconds>0 else '— / h')
+        set_text(self.totals[3],f'{types:,} item types')
+
+class SessionPanel(ttk.Frame):
+    def __init__(self,parent,app):
+        super().__init__(parent,style='Prestige.Card.TFrame',padding=12)
+        self.app=app;self.values={}
+        ttk.Label(self,text='Current session',style='Prestige.Heading.TLabel').pack(anchor='w')
+        ttk.Label(self,textvariable=app.session_clock,style='Prestige.Clock.TLabel').pack(anchor='center',pady=(12,12))
+        ttk.Separator(self).pack(fill='x',pady=(0,9))
+        for key,label in (('xp','XP'),('sp','SP'),('adena','Adena'),('loot','Loot'),('xp_rate','XP / hour'),('sp_rate','SP / hour'),('adena_rate','Adena / hour'),('net','Net Adena / hour'),('kills','Kills / hour')):
+            row=ttk.Frame(self,style='Prestige.Card.TFrame');row.pack(fill='x',pady=3)
+            ttk.Label(row,text=label,style='CardLabel.TLabel').pack(side='left')
+            var=tk.StringVar(master=self,value='—');self.values[key]=var
+            ttk.Label(row,textvariable=var,style='Prestige.SessionValue.TLabel').pack(side='right')
+        ttk.Separator(self).pack(fill='x',pady=10)
+        self.buttons={}
+        for key,label,command,style in (('start_btn','Start session',app.start,'Primary.TButton'),('pause_btn','Pause',app.toggle_pause,'Primary.TButton'),('stop_btn','Stop',app.stop,'Danger.TButton'),('reset_btn','Reset session',app.reset_session,'TButton')):
+            btn=ttk.Button(self,text=label,command=command,style=style);btn.pack(fill='x',pady=3);self.buttons[key]=btn
+        self.sync()
+    def sync(self):
+        for key,button in self.buttons.items():
+            source=getattr(self.app,key)
+            state='disabled' if source.instate(['disabled']) else 'normal'
+            label=source.cget('text')
+            if button.cget('state')!=state:button.configure(state=state)
+            if button.cget('text')!=label:button.configure(text=label)
+    def update_metrics(self,seconds,xp,sp,adena,loot,kills,cost=0,unpriced=0):
+        data=dict(xp=f'{xp:,}',sp=f'{sp:,}',adena=f'{adena:,}',loot=f'{loot:,}',xp_rate=rate(xp,seconds),sp_rate=rate(sp,seconds),adena_rate=rate(adena,seconds),net=rate(adena-cost,seconds)+('*' if unpriced else ''),kills=rate(kills,seconds))
+        for k,v in data.items():set_text(self.values[k],v)
+
+class RecentLoot(ttk.Frame):
+    def __init__(self,parent,command):
+        super().__init__(parent,style='Prestige.Card.TFrame',padding=12)
+        ttk.Label(self,text='Recent loot',style='Prestige.Heading.TLabel').pack(anchor='w',pady=(0,9))
+        self.rows=[];self.last=None
+        for _ in range(4):
+            line=ttk.Frame(self,style='Prestige.Card.TFrame');line.pack(fill='x',pady=5)
+            name=tk.StringVar(master=self);amount=tk.StringVar(master=self)
+            ttk.Label(line,textvariable=amount,style='Prestige.SessionValue.TLabel').pack(side='right',padx=(6,0))
+            label=ttk.Label(line,textvariable=name,style='CardBody.TLabel',wraplength=160);label.pack(side='left',fill='x',expand=True)
+            label.bind('<Configure>',lambda e,w=label:w.configure(wraplength=max(55,e.width-4)))
+            self.rows.append((name,amount))
+        ttk.Button(self,text='Open loot & Adena →',command=command,style='Compact.TButton').pack(anchor='w',pady=(8,0))
+        self.update_events([])
+    def update_events(self,events):
+        # Same list and length implies no newly appended event. Include last
+        # event identity to detect a replaced final event or restored session.
+        key=(id(events),len(events),id(events[-1]) if events else None)
+        if key==self.last:return
+        self.last=key;rows=recent_loot(events)
+        for i,(name,amount) in enumerate(self.rows):
+            item,q=rows[i] if i<len(rows) else ('No recent loot' if i==0 else '',None)
+            set_text(name,item);set_text(amount,f'× {q:,}' if q is not None else '')
+
+class PrestigeTrend(RateTrend):
+    """Four approved session-average series, plus the existing kills series."""
+    LABELS=('XP','SP','Adena','Loot','Kills')
+    def __init__(self,parent,appearance):
+        # Use the same native canvas drawing and bounded active-time sampling.
+        super().__init__(parent,appearance,extended=True)
+
+class SidebarOrnament(tk.Canvas):
+    def __init__(self,parent,appearance):
+        super().__init__(parent,height=42,highlightthickness=0,borderwidth=0)
+        self.appearance=appearance;self.bind('<Configure>',lambda _:self.redraw())
+    def redraw(self):
+        p=self.appearance.palette;self.configure(background=p['field']);self.delete('all')
+        w=self.winfo_width();x=w/2;y=21
+        self.create_line(12,y,x-11,y,fill=p['gold']);self.create_line(x+11,y,w-12,y,fill=p['gold'])
+        self.create_polygon(x,y-9,x+7,y,x,y+9,x-7,y,outline=p['gold'],fill='')
+        self.create_polygon(x,y-4,x+3,y,x,y+4,x-3,y,fill=p['gold'],outline='')
