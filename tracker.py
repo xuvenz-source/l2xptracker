@@ -1187,6 +1187,7 @@ class App:
                         config,counts=select_profiles(Path(os.environ.get('WINDIR',r'C:\Windows'))/'Fonts')
                         saved=save_selected_profiles(path,config)
                         message=(f"Saved {len(config['profiles'])} of 6 profiles. Applies next session." if saved else 'No uniquely supported profiles found. Existing OCR remains active.')
+                        message+=f" Unmatched: {sum(n==0 for n in counts.values())}; ambiguous: {sum(n>1 for n in counts.values())}.")
                         diagnostic('Calibration candidate counts: %s',counts)
                     except Exception:
                         diagnostic('Experimental calibration failed',exc_info=True)
