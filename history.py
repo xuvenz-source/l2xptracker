@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from review import Review, ReviewQueue
 from settings import settings_path
+from archive_lock import archive_lock
 from party import report as party_report
 from consumable_costs import cost_report, clean_prices
 from loot_values import loot_report
@@ -66,10 +67,11 @@ class Archive:
             db.execute("CREATE TABLE IF NOT EXISTS history_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     @contextmanager
     def db(self):
-        db=sqlite3.connect(self.path)
-        try:
-            with db: yield db
-        finally: db.close()
+        with archive_lock(self.path):
+            db=sqlite3.connect(self.path)
+            try:
+                with db: yield db
+            finally: db.close()
     @staticmethod
     def _name(name):
         name=name.strip()
