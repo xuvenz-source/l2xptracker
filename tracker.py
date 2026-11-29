@@ -1997,7 +1997,9 @@ class App(DiagnosticActions):
                 elif not evidence_ok:self.status.set('Reset cancelled — export OCR evidence manually before restarting.')
         if self.closing and not self.pending:
             self.closing=False
-            if self.close():return
+            if evidence_ok:
+                if self.close():return
+            else:self.status.set('Close cancelled — export OCR evidence manually before closing.')
         if hasattr(self,'player'):self.player.tick()
         self.record_monster_context()
         self.present('Live overview',self.refresh_live_presentation)
