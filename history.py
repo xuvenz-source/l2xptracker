@@ -81,9 +81,11 @@ class Archive:
         # Updates never overwrite a name assigned in the history window.
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            exists=db.execute('SELECT 1 FROM sessions WHERE id=?',(id,)).fetchone()
-            db.execute('INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE sessions.kind=\'original\'',(id,self._name(name),'original',json.dumps(data)))
-            if not exists:
+            payload=json.dumps(data)
+            inserted=db.execute('INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING',(id,self._name(name),'original',payload)).rowcount
+            if not inserted:
+                db.execute("UPDATE sessions SET data=? WHERE id=? AND kind='original'",(payload,id))
+            if inserted:
                 folder=self._default_folder(db)
                 if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
     def records(self):
