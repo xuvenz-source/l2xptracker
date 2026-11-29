@@ -29,21 +29,26 @@ def load_prices(path=None):
 def save_prices(prices,path=None):
     write_preference('consumable_prices',clean_prices(prices),path)
 
+def accumulate_cost(rows,prices,events):
+    for _,typ,_,item,qty,_,_ in events:
+        if typ!='consumable' or qty is None or qty<=0:continue
+        k=key(item)
+        row=rows.setdefault(k,dict(item=item,uses=0,priced=0,unpriced=0,cost=Decimal(0),prices=set()))
+        row['uses']+=qty
+        if k in prices:
+            unit=Decimal(prices[k]);row['priced']+=qty;row['cost']+=unit*qty;row['prices'].add(unit)
+        else:row['unpriced']+=qty
+
+def summarize_cost(rows):
+    out=sorted((dict(r,prices=set(r['prices'])) for r in rows.values()),key=lambda r:r['item'].casefold())
+    return dict(rows=out,cost=sum((r['cost'] for r in out),Decimal(0)),unpriced=sum(r['unpriced'] for r in out))
+
 def cost_report(parts):
     """Price each original independently. Missing price is not a zero price."""
     rows={}
     for part in parts:
-        prices=clean_prices(part.get('consumable_prices',{}))
-        for _,typ,_,item,qty,_,_ in part.get('events',[]):
-            if typ!='consumable' or qty is None or qty<=0:continue
-            k=key(item)
-            row=rows.setdefault(k,dict(item=item,uses=0,priced=0,unpriced=0,cost=Decimal(0),prices=set()))
-            row['uses']+=qty
-            if k in prices:
-                unit=Decimal(prices[k]);row['priced']+=qty;row['cost']+=unit*qty;row['prices'].add(unit)
-            else:row['unpriced']+=qty
-    out=sorted(rows.values(),key=lambda r:r['item'].casefold())
-    return dict(rows=out,cost=sum((r['cost'] for r in out),Decimal(0)),unpriced=sum(r['unpriced'] for r in out))
+        accumulate_cost(rows,clean_prices(part.get('consumable_prices',{})),part.get('events',[]))
+    return summarize_cost(rows)
 
 def money(value):
     return format(value,',.4f').rstrip('0').rstrip('.') if isinstance(value,Decimal) else f'{value:,}'
