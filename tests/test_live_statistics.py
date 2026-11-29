@@ -1,0 +1,109 @@
+import unittest
+from unittest.mock import patch
+from decimal import Decimal
+from live_statistics import LiveStatistics
+from history import count_kills
+from party import report, PartyRewards
+from consumable_costs import cost_report
+from loot_values import loot_report
+
+
+def event(typ,who,item,q,sp=0,ts='2026-01-01T00:01:00'):
+    return (ts,typ,who,item,q,sp,'fixture')
+
+
+class LiveStatisticsTests(unittest.TestCase):
+    def setUp(self):
+        self.stats=LiveStatistics()
+        self.events=[]
+        self.costs={'shot':'0.125'}
+        self.prices={'ore':'3.75'}
+        self.periods=[dict(at='',seconds=0,members=['Alice'])]
+        self.seconds=60.5
+
+    def compare(self):
+        self.stats.update(self.events,self.costs,self.prices,self.periods)
+        part=dict(events=self.events,seconds=self.seconds,party_periods=self.periods,
+                  consumable_prices=self.costs,loot_prices=self.prices)
+        self.assertEqual(self.stats.kills,count_kills(self.events))
+        self.assertEqual(self.stats.cost,cost_report([part]))
+        self.assertEqual(self.stats.loot,loot_report([part]))
+        self.assertEqual(self.stats.party_report(self.periods,self.seconds),report([part]))
+
+    def test_append_and_unchanged_timer(self):
+        batch=[event('xp','You','XP / SP',None,9),
+               event('xp','You','XP / SP',10,None),
+               event('xp','Alice','XP / SP',20,10),
+               event('consumable','You','Shot',3),
+               event('consumable','You','shot',4),
+               event('consumable','You','Potion',2),
+               event('item','You','Ore',3),
+               event('item','Alice','Ore',2),
+               event('item','You','Unknown',1),
+               event('adena','You','Adena',120),
+               event('adena','alice','Adena',80),
+               event('item','You','Ore',0)]
+        self.compare()
+        for row in batch:
+            self.events.append(row)
+            self.compare()
+        self.assertEqual(self.stats.kills,2)
+        self.assertEqual(self.stats.cost['cost'],Decimal('0.875'))
+        self.assertEqual(self.stats.loot['value'],Decimal('11.25'))
+        self.assertEqual(self.stats.loot['party_value'],Decimal('7.50'))
+        self.assertEqual(self.stats.party_report(self.periods,self.seconds)['estimated_party'],240)
+        with patch.object(PartyRewards,'add',side_effect=AssertionError('timer rescanned party rewards')),patch('live_statistics.accumulate_cost',side_effect=AssertionError('timer rescanned costs')),patch('live_statistics.accumulate_loot',side_effect=AssertionError('timer rescanned loot')):
+            self.stats.update(self.events,self.costs,self.prices,self.periods)
+            result=self.stats.party_report(self.periods,120.25)
+        self.assertEqual(result['seconds'],120.25)
+
+    def test_late_reward_roster_change_and_repricing(self):
+        self.events.extend([event('adena','You','Adena',100),
+                            event('item','You','Ore',2),
+                            event('consumable','You','Shot',2)])
+        self.compare()
+        self.periods.append(dict(at='2026-01-01T00:02:00',seconds=80,members=['Bob','Carol']))
+        self.seconds=150.5
+        self.events.extend([event('adena','You','Adena',200,ts='2026-01-01T00:03:00'),
+                            event('adena','You','Adena',50,ts='2026-01-01T00:01:30')])
+        self.compare()
+        self.assertEqual(self.stats.party_report(self.periods,self.seconds)['estimated_party'],900)
+        old=self.stats.loot
+        self.prices['ore']='5'
+        self.costs.clear()
+        self.compare()
+        self.assertEqual(old['value'],Decimal('7.50'))
+        self.assertEqual(self.stats.loot['value'],Decimal('10'))
+        self.assertEqual(self.stats.cost['unpriced'],2)
+
+    def test_replacement_truncation_and_manual_correction(self):
+        self.events=[event('xp','You','XP / SP',None,3)]
+        self.compare()
+        self.events[0]=event('xp','You','XP / SP',5,3)
+        self.stats.invalidate()
+        self.compare()
+        self.events.append(event('adena','You','Adena',100))
+        self.compare()
+        self.events.pop()
+        self.compare()
+        self.events=[event('item','You','Ore',9)]
+        self.compare()
+        self.assertEqual(self.stats.kills,0)
+        self.assertEqual(self.stats.loot['value'],Decimal('33.75'))
+
+    def test_new_batch_does_not_rescan_prefix(self):
+        self.events=[event('adena','You','Adena',1)]*5000
+        self.compare()
+        self.events.append(event('xp','You','XP / SP',100,10))
+        with patch('live_statistics.count_kills',wraps=count_kills) as kills,patch.object(self.stats.party,'add',wraps=self.stats.party.add) as party:
+            self.stats.update(self.events,self.costs,self.prices,self.periods)
+            self.assertEqual(len(kills.call_args.args[0]),1)
+            self.assertEqual(len(party.call_args.args[0]),1)
+        self.compare()
+
+    def test_failed_accumulation_cannot_double_count_on_retry(self):
+        self.events=[event('xp','You','XP / SP',100,10)]
+        with patch('live_statistics.accumulate_loot',side_effect=RuntimeError('fault')):
+            with self.assertRaises(RuntimeError):self.stats.update(self.events,self.costs,self.prices,self.periods)
+        self.compare()
+        self.assertEqual(self.stats.kills,1)

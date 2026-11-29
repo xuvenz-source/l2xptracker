@@ -59,26 +59,40 @@ def periods_for(part):
     if not raw:return [dict(at='',seconds=0,members=roster(','.join(part.get('party_members',[]))))]
     return raw
 
-def report(parts):
-    """Account for roster membership at capture time, including late reviews."""
-    observed=Counter(); estimates=Counter(); coverage=Counter(); names={}
-    total_estimate=0; configured_seconds=0; configured_count=0
-    # Configured spelling wins over case variants in OCR, across all sessions.
-    for part in parts:
-        for period in periods_for(part):
-            for name in roster(','.join(period['members'])):names.setdefault(name.casefold(),name)
-    for part in parts:
-        periods=periods_for(part)
-        boundaries=[p['at'] for p in periods]
-        seconds=max(0,part['seconds']);own=Counter(); configured=False
-        for ts,typ,who,item,q,sp,raw in part['events']:
+class PartyRewards:
+    """Accumulate observed Adena using capture-time roster boundaries."""
+    def __init__(self,periods):
+        self.boundaries=[p['at'] for p in periods]
+        self.own=Counter()
+        self.observed=Counter()
+        self.names={}
+
+    def add(self,events):
+        for ts,typ,who,item,q,sp,raw in events:
             if typ!='adena' or q is None:continue
             key=who.casefold()
             if key=='you':
-                # Timestamp preserved from capture even if OCR/review completes later.
-                own[max(0,bisect_right(boundaries,ts)-1)]+=q
+                self.own[max(0,bisect_right(self.boundaries,ts)-1)]+=q
             else:
-                names.setdefault(key,who); observed[key]+=q
+                self.names.setdefault(key,who)
+                self.observed[key]+=q
+
+
+def summarize_rewards(parts):
+    """Compute coverage and estimates from accumulated rewards, not raw events.
+
+    Each part is (periods, elapsed seconds, PartyRewards). Configured spelling
+    takes precedence across all originals, as in the full archive report.
+    """
+    observed=Counter(); estimates=Counter(); coverage=Counter(); names={}
+    total_estimate=0; configured_seconds=0; configured_count=0
+    for periods,seconds,rewards in parts:
+        for period in periods:
+            for name in roster(','.join(period['members'])):names.setdefault(name.casefold(),name)
+    for periods,seconds,rewards in parts:
+        seconds=max(0,seconds);configured=False
+        for key,name in rewards.names.items():names.setdefault(key,name)
+        observed.update(rewards.observed)
         for i,period in enumerate(periods):
             members=roster(','.join(period['members']))
             if not members:continue
@@ -86,16 +100,27 @@ def report(parts):
             end=max(start,min(seconds,periods[i+1]['seconds'])) if i+1<len(periods) else seconds
             elapsed=end-start
             configured=True;configured_seconds+=elapsed
-            total_estimate+=own[i]*(1+len(members))
+            total_estimate+=rewards.own[i]*(1+len(members))
             for name in members:
                 key=name.casefold();names.setdefault(key,name)
-                estimates[key]+=own[i];coverage[key]+=elapsed
+                estimates[key]+=rewards.own[i];coverage[key]+=elapsed
         configured_count+=int(configured)
     rows=[dict(name=name,observed=observed[key],
                estimate=estimates[key] if key in estimates else None,
                seconds=coverage[key]) for key,name in sorted(names.items())]
     return dict(rows=rows,estimated_party=total_estimate if configured_count else None,
                 seconds=configured_seconds,configured_count=configured_count)
+
+
+def report(parts):
+    """Account for roster membership at capture time, including late reviews."""
+    prepared=[]
+    for part in parts:
+        periods=periods_for(part)
+        rewards=PartyRewards(periods)
+        rewards.add(part['events'])
+        prepared.append((periods,part['seconds'],rewards))
+    return summarize_rewards(prepared)
 
 def live_report(members,seconds,totals):
     # The UI already has aggregated counters: avoid scanning all events on every tick.

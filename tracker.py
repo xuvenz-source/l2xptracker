@@ -6,7 +6,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog, colorchooser
 import numpy as np
-from PIL import Image, ImageTk, ImageOps
+from PIL import Image, ImageTk
 import mss
 import pytesseract
 from window_focus import Windows, capture_region, BACKGROUND_WAIT
@@ -14,8 +14,10 @@ import settings
 from hud import Hud, WIDTH, HEIGHT, safe_position, hud_position
 from globe_hud import GlobeHud
 from session_pause import PauseGate
-from review import ReviewQueue, candidates, review_fields, correction_message, effective_category, currency_message
-from history import Archive, new_id, now, snapshot, totals_for, review_queue, count_kills, rate, consumables_for
+from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message
+from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
+from live_statistics import LiveStatistics, live_periods
+from table_updates import sync_rows, row_id
 from consumable_costs import key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
@@ -27,7 +29,7 @@ from inbox_processing import drain_inbox
 from presentation_guard import PresentationGuard
 from worker_lifecycle import signal_end
 from diagnostic_ui import DiagnosticActions
-from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode, save_appearance
+from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
 from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot
 from status_strip import StatusStrip
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
@@ -36,7 +38,7 @@ from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
 from chat_native import recognise as recognise_native_chat, recognise_small_shot
-from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active,report as tahoma_report
+from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
@@ -44,7 +46,7 @@ from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibra
 from leveling import save_status,binding_for
 from sp_forecast import clean_anchor
 from hud_pair import HudPair,load_loot_position,load_main_position,load_vitals_position,load_position
-from drop_targets import load as load_drop_targets, display as display_drops
+from drop_targets import load as load_drop_targets
 from drop_ui import DropEditor,CropWindow,OverlayCropWindow
 import monster_library as monsters
 from monster_ui import MonsterLibraryWindow,KillReviewWindow
@@ -54,8 +56,8 @@ from vital_globes import globe_rectangles
 from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
-from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, styled_rows, row_alignment, aligned_rows, bottom_clipped
-from party import roster, report as party_report, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
+from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_alignment, aligned_rows, bottom_clipped
+from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
 def parse(line):
@@ -1309,12 +1311,19 @@ class App(DiagnosticActions):
             self.party_status.set(self.party_label('Session party',members))
             self.refresh_totals();self.save_session(quiet=True)
         else:self.party_status.set(self.party_label('Next session',members))
+    def session_statistics(self,periods=None):
+        if not hasattr(self,'live_statistics'):self.live_statistics=LiveStatistics()
+        if periods is None:periods=live_periods(self)
+        self.live_statistics.update(self.events,getattr(self,'session_prices',{}),
+                                    getattr(self,'session_loot_prices',{}),periods)
+        return self.live_statistics
     def current_party_report(self):
-        periods=getattr(self,'party_periods',[])
-        key=(int(self.active_seconds),len(self.events),len(periods),tuple(getattr(self,'party_members',[])))
+        periods=live_periods(self)
+        key=(int(self.active_seconds),id(self.events),len(self.events),
+             tuple((p['at'],p['seconds'],tuple(p['members'])) for p in periods))
         cached=getattr(self,'party_cache',None)
         if cached is None or cached[0]!=key:
-            data=party_report([dict(party_members=getattr(self,'party_members',[]),party_periods=periods,seconds=self.active_seconds,events=self.events)])
+            data=self.session_statistics(periods).party_report(periods,self.active_seconds)
             self.party_cache=(key,data)
         return self.party_cache[1]
 
@@ -1890,7 +1899,15 @@ class App(DiagnosticActions):
                 except Exception:diagnostic('HUD cleanup failed',exc_info=True)
         if hasattr(self,'reset_btn'):self.reset_btn.config(state='disabled')
     def append(self,s):
-        self.log.config(state='normal'); self.log.insert('end',s+'\n',('accepted' if s.startswith('✓') else 'review' if 'REVIEW' in s or s.startswith('WARNING') else 'ignored',)); self.log.see('end'); self.log.config(state='disabled')
+        # Bound only the display; raw messages and recorded events are untouched.
+        follow=self.log.yview()[1]>=.999
+        self.log.config(state='normal')
+        try:
+            self.log.insert('end',s+'\n',('accepted' if s.startswith('✓') else 'review' if 'REVIEW' in s or s.startswith('WARNING') else 'ignored',))
+            lines=int(self.log.index('end-1c').split('.')[0])-1
+            if lines>5500:self.log.delete('1.0',f'{lines-5000+1}.0')
+            if follow:self.log.see('end')
+        finally:self.log.config(state='disabled')
     def tick(self):
         try:
             with performance.timed('ui_tick'):self.process_inbox()
@@ -2015,45 +2032,42 @@ class App(DiagnosticActions):
             if hasattr(self,'progress_ring'):self.progress_ring.update_metrics(widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
             if hasattr(self,'cost_status'):self.cost_status.set(cost_summary(self.consumable_report,ad,dur))
             if hasattr(self,'loot_status'):self.loot_status.set(loot_summary(self.loot_report,dur))
-            self.stats.set(f'{"PAUSED  |  " if self.running and self.pause_gate.snapshot()[0] else ""}Active {int(dur)//3600:02}:{int(dur)%3600//60:02}:{int(dur)%60:02}  |  SP {sp:,}  |  Capture/OCR warnings {self.gaps}  |  Pending review {len(self.reviews.pending)}')
+            status=f'{"PAUSED  |  " if self.running and self.pause_gate.snapshot()[0] else ""}Active {int(dur)//3600:02}:{int(dur)%3600//60:02}:{int(dur)%60:02}  |  SP {sp:,}  |  Capture/OCR warnings {self.gaps}  |  Pending review {len(self.reviews.pending)}'
             extra=party_summary(self.current_party_report())
-            if extra:self.stats.set(self.stats.get()+'\n'+extra)
+            if extra:status+='\n'+extra
+            if self.stats.get()!=status:self.stats.set(status)
     def refresh_totals(self):
         self.party_cache=None
         if hasattr(self,'player'):self.player.sp_cache=None;self.player.manual_xp_cache=None
-        self.kills=count_kills(self.events)
+        stats=self.session_statistics()
+        self.kills=stats.kills
         if hasattr(self,'monster_library'):
-            if self.monster_tracking:monsters.sync(self.events,self.monster_kills,self.monster_contexts)
-            self.monster_counts_cache=None
-        selected_loot=None
-        if hasattr(self,'loot_status'):
-            selected=self.tree.selection()
-            selected_loot=self.loot_rows.get(selected[0]) if selected else None
-            self.loot_report=loot_report([dict(events=self.events,loot_prices=self.session_loot_prices)])
-            self.loot_rows={}
-        self.tree.delete(*self.tree.get_children())
+            if not hasattr(self,'live_monsters'):self.live_monsters=monsters.LiveMonsterCounts()
+            self.monster_counts_cache=self.live_monsters.update(self.events,self.monster_kills,self.monster_contexts,self.monster_tracking)
+        if hasattr(self,'loot_status'):self.loot_report=stats.loot
         if hasattr(self,'consumable_tree'):
-            selected=self.consumable_tree.selection()
-            old=self.consumable_tree.item(selected[0],'values')[0] if selected else None
-            self.consumable_report=cost_report([dict(events=self.events,consumable_prices=self.session_prices)])
-            self.consumable_tree.delete(*self.consumable_tree.get_children())
+            self.consumable_report=stats.cost
+            rows=[]
             for r in self.consumable_report['rows']:
                 unit=money(next(iter(r['prices']))) if len(r['prices'])==1 else 'Not set'
-                iid=self.consumable_tree.insert('','end',values=(r['item'],f"{r['uses']:,}",unit,money(r['cost']) if r['priced'] else '—'))
-                if r['item']==old:self.consumable_tree.selection_set(iid)
+                rows.append((('cost',cost_key(r['item'])),(r['item'],f"{r['uses']:,}",unit,money(r['cost']) if r['priced'] else '—')))
+            sync_rows(self.consumable_tree,rows)
             self.cost_status.set(cost_summary(self.consumable_report,self.totals['You','Adena'],self.active_seconds))
         valued={(r['who'],r['item']):r for r in self.loot_report['rows']} if hasattr(self,'loot_status') else {}
+        rows=[];editable={}
         for (who,item),qty in sorted(self.totals.items()):
             if item in ('XP / SP','SP'):continue
+            key=('reward',who,item)
             r=valued.get((who,item))
-            if r is None:self.tree.insert('','end',values=(who,item,f'{qty:,}'));continue
-            iid=self.tree.insert('','end',values=(who,item,f'{qty:,}',unit_label(r),money(r['value']) if r['priced'] else '—'))
-            self.loot_rows[iid]=(who,item)
-            if selected_loot==(who,item):self.tree.selection_set(iid)
+            if r is None:rows.append((key,(who,item,f'{qty:,}')));continue
+            rows.append((key,(who,item,f'{qty:,}',unit_label(r),money(r['value']) if r['priced'] else '—')))
+            editable[row_id(key)]=(who,item)
         if hasattr(self,'loot_status'):self.loot_status.set(loot_summary(self.loot_report,self.active_seconds))
         for row in party_rows(self.current_party_report()):
-            # Rates use the live timer in the summary; row amounts refresh on events.
-            if row[1]!='Adena/hr (estimated)':self.tree.insert('','end',values=row)
+            # Keep observed and estimated rewards in separate, stable rows.
+            if row[1]!='Adena/hr (estimated)':rows.append((('estimate',row[0],row[1]),row))
+        sync_rows(self.tree,rows)
+        self.loot_rows=editable
     def edit_loot_value(self,event=None):
         if getattr(self,'update_busy',False) or getattr(self,'reset_request',None) is not None:return
         if event is not None and self.tree.identify_region(event.x,event.y)!='cell':return
@@ -2131,17 +2145,24 @@ class App(DiagnosticActions):
         self.status.set('Default consumable cost saved for future sessions. Edit a recorded row to change the current session.')
 
     def refresh_reviews(self):
-        self.review_count.set(f'Review ({len(self.reviews.pending)})')
-        if hasattr(self,'tabs'):self.tabs.tab(self.pages['review'],text=f'Reviews ({len(self.reviews.pending)})')
-        if hasattr(self,'nav_buttons'):self.nav_buttons['review'].configure(text=f'☷   Reviews ({len(self.reviews.pending)})')
+        label=f'Review ({len(self.reviews.pending)})'
+        if self.review_count.get()!=label:self.review_count.set(label)
+        label=f'Reviews ({len(self.reviews.pending)})'
+        if hasattr(self,'tabs') and self.tabs.tab(self.pages['review'],'text')!=label:self.tabs.tab(self.pages['review'],text=label)
+        if hasattr(self,'nav_buttons'):
+            button=self.nav_buttons['review'];label='☷   '+label
+            if button.cget('text')!=label:button.configure(text=label)
         if not self.review_win or not self.review_win.winfo_exists(): return
         # Preserve current selection and any unsaved manual edit as new OCR arrives.
         ids=set(self.review_tree.get_children())
         category=self.review_filter.get()
-        groups={i:review_fields(r,parse,xp_numeric_candidate)['kind'] for i,r in self.reviews.pending.items()}
+        if not hasattr(self,'review_groups'):self.review_groups=ReviewGroups()
+        groups=self.review_groups.groups(self.reviews,lambda r:review_fields(r,parse,xp_numeric_candidate)['kind'])
+        counts=Counter(groups.values())
         for key,button in self.review_filters.items():
-            count=sum(1 for c in groups.values() if key=='all' or c==key)
-            button.configure(text=f'{self.review_labels[key]} ({count})')
+            count=len(groups) if key=='all' else counts[key]
+            label=f'{self.review_labels[key]} ({count})'
+            if button.cget('text')!=label:button.configure(text=label)
         wanted={str(i) for i,c in groups.items() if category=='all' or c==category}
         for i in ids-wanted:self.review_tree.delete(i)
         for i,r in self.reviews.pending.items():
@@ -2251,6 +2272,10 @@ class App(DiagnosticActions):
         try:
             corrected=correction_message(r,self.review_kind.get(),self.review_xp.get(),self.review_sp.get(),self.review_adena.get(),self.review_who.get(),self.review_input.get())
             self.reviews.approve(r.id,corrected,parse,self.events,self.totals)
+            # Partial reviews can replace an existing event without changing length.
+            if hasattr(self,'live_statistics'):self.live_statistics.invalidate()
+            if hasattr(self,'live_monsters'):self.live_monsters.invalidate()
+            self.party_cache=None
         except ValueError as e:messagebox.showwarning('Review',str(e),parent=self.review_win); return
         self.raw.append((r.timestamp,'review_approved',f'#{r.id}: {corrected} | original: {r.text}'))
         self.append(f'✓ REVIEW #{r.id} approved: {corrected}'+(' (SP only added; XP already counted)' if r.xp_counted is not None else ' (XP only added; SP already counted)' if r.sp_counted is not None else ''))
@@ -2323,8 +2348,10 @@ class App(DiagnosticActions):
                 self.hud_enabled.set(False);self.append(f'HUD disabled: {e}')
                 try:hud.close()
                 except Exception:diagnostic('HUD close exception',exc_info=True)
-        self.move_btn.config(text='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game')
-        self.root.after(25,self.hud_tick)
+        label='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game'
+        if self.move_btn.cget('text')!=label:self.move_btn.config(text=label)
+        # Keep native input and position polling at full rate in active sessions.
+        self.root.after(25 if self.running and self.hud else 150,self.hud_tick)
     def export(self):
         if getattr(self,'update_busy',False):return
         if self.pending: messagebox.showinfo('Export','Stop tracking and allow the OCR queue to finish first.');return

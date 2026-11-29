@@ -1,5 +1,6 @@
 """Independent native overlays sharing one passive session."""
 from hud_layout import panel_config,main_config,clean
+from hud import HudFrame
 import time
 from preferences import read_preferences
 from diagnostics import diagnostic
@@ -81,6 +82,8 @@ class HudPair:
 
     def update(self,api,target,chat,running,*args,protected=(),**kwargs):
         geo=api.geometry(target.hwnd) if running and target else None
+        frame=HudFrame()
+        panels=self.panels()
         # Hide disabled panels first, so stale rectangles never block placement.
         active={self.primary:running and self.config['show_xp'],self.loot:running and self.config['show_loot']}
         if self.main:active[self.main]=running
@@ -88,16 +91,16 @@ class HudPair:
         if self.vitals:active[self.vitals]=running and self.config['show_vitals'] and not detached
         for kind,globe in self.globes.items():
             active[globe]=running and self.config['show_vitals'] and detached and kind in self.config['enabled']
-        for h in self.panels():
+        for h in panels:
             if not active[h]:
                 if h in self.globes.values():h.cancel_placement()
                 h.hide()
         # Main controls get first placement priority. Each later panel protects
         # the rectangles already placed (and existing visible peer positions).
-        for h in self.panels():
+        for h in panels:
             if active[h]:
-                others=tuple(r for other in self.panels() if other is not h for r in local_rect(other,geo))
-                if not self.panel_guard.run(self.panel_name(h),h.update,api,target,chat,True,*args,protected=(*protected,*others),**kwargs):
+                others=tuple(r for other in panels if other is not h for r in local_rect(other,geo))
+                if not self.panel_guard.run(self.panel_name(h),h.update,api,target,chat,True,*args,protected=(*protected,*others),frame=frame,**kwargs):
                     # A failed panel must not leave an overlay covering the game.
                     # If hiding fails, let the outer HUD handler fail closed.
                     h.hide()

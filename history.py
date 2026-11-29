@@ -81,11 +81,15 @@ class Archive:
         if not name or len(name)>150: raise ValueError('Enter a name between 1 and 150 characters.')
         return name
     def save(self,id,name,data):
+        # Prepare the compact payload before acquiring the write lock.
+        # Keep the existing JSON schema readable by earlier tracker versions.
+        name=self._name(name)
+        payload=json.dumps(data,separators=(',',':'))
         # Updates never overwrite a name assigned in the history window.
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             exists=db.execute('SELECT 1 FROM sessions WHERE id=?',(id,)).fetchone()
-            db.execute('INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE sessions.kind=\'original\'',(id,self._name(name),'original',json.dumps(data)))
+            db.execute('INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE sessions.kind=\'original\' AND sessions.data<>excluded.data',(id,name,'original',payload))
             if not exists:
                 folder=self._default_folder(db)
                 if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))

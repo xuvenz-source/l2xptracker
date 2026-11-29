@@ -60,6 +60,25 @@ def adena_metric(adena,seconds,consumable_cost=None,unpriced_uses=0):
     label='NET ADENA/H*' if unpriced_uses else 'NET ADENA/H'
     return label,rate_text(Decimal(str(adena))-Decimal(str(consumable_cost)),seconds)
 
+class HudFrame:
+    """One HUD tick's lazy shared data; never cache focus or geometry checks."""
+    def __init__(self):
+        self._metrics=None
+        self._desktop=None
+
+    def desktop(self,user32):
+        if self._desktop is None:
+            self._desktop=dict(zip(('left','top','width','height'),(user32.GetSystemMetrics(i) for i in (76,77,78,79))))
+        return self._desktop
+
+    def metrics(self,seconds,adena,xp,kills,consumable_cost,unpriced_uses,widgets):
+        if self._metrics is None:
+            label,adena_rate=adena_metric(adena,seconds,consumable_cost,unpriced_uses)
+            values=(adena_rate,rate_text(xp,seconds),rate_text(kills,seconds))
+            new_widgets=dict(widgets or {},ad=(label.replace(' / HR','/H'),adena_rate),xp=('EXP/H',values[1]),kills=('KILLS/H',values[2]))
+            self._metrics=(label,values,new_widgets)
+        return self._metrics
+
 
 class Hud:
     def __init__(self, preferred=None, on_move=None, on_pause=None, opacity=HUD_OPACITY_DEFAULT, on_reset=None, on_settings=None, name_suffix='', on_select_loot=None, on_panel_toggle=None):
@@ -476,14 +495,15 @@ class Hud:
             self.preferred=(candidate[0]-geo[0],candidate[1]-geo[1]); self.cancel_placement()
             if self.on_move:self.on_move(self.preferred)
         return candidate
-    def update(self,api,target,chat,running,seconds,adena,xp,kills=0,paused=False,consumable_cost=None,unpriced_uses=0,widgets=None,protected=(),capture_state='SESSION ACTIVE'):
+    def update(self,api,target,chat,running,seconds,adena,xp,kills=0,paused=False,consumable_cost=None,unpriced_uses=0,widgets=None,protected=(),capture_state='SESSION ACTIVE',frame=None):
         if not self.hwnd:return
         if not running or not target or not api.usable(target.hwnd) or api.pid(target.hwnd)!=target.pid or api.foreground()!=target.hwnd:
             if not running or (getattr(self,'placement',None) and self.placement['seen']):self.cancel_placement()
             self.hide();return
         geo=api.geometry(target.hwnd)
         if not geo or geo[2:]!=(target.width,target.height):self.cancel_placement();self.hide();return
-        desktop=dict(zip(('left','top','width','height'),(self.u.GetSystemMetrics(i) for i in (76,77,78,79))))
+        if frame is None:frame=HudFrame()
+        desktop=frame.desktop(self.u)
         shift=self.key_down(0x10)
         mouse_down=self.key_down(0x01)
         previous=getattr(self,'last_mouse_down',None)
@@ -517,21 +537,19 @@ class Hud:
                 elif not getattr(self,'native_drag',False):self.finish_drag()
             pos=hud_position(geo,chat,desktop,self.preferred,self.dimensions(),self.protected(),additional=bool(getattr(self,'standalone_globe',False)))
         if pos is None:self.hide();return
-        label,adena_rate=adena_metric(adena,seconds,consumable_cost,unpriced_uses)
-        values=(adena_rate,rate_text(xp,seconds),rate_text(kills,seconds))
-        new_widgets=dict(widgets or {},ad=(label.replace(' / HR','/H'),adena_rate),xp=('EXP/H',values[1]),kills=('KILLS/H',values[2]))
         layout=getattr(self,'layout',None)
         state_changed=capture_state!=getattr(self,'capture_state','SESSION ACTIVE') or paused!=getattr(self,'paused',False)
         self.capture_state=capture_state;self.paused=paused
         if layout:
             # Input and positioning still poll at 25 ms. Only rendered
             # metrics are sampled once a second, independently per panel.
-            keys=[k for k,*_ in layout['cells']]
-            if layout.get('orb_diameter'):keys += [k+'_fill' for k in keys if k in ('hp','mp')]
-            visible={k:new_widgets[k] for k in keys if k in new_widgets}
             now=time.monotonic()
             due=not self.shown or now>=getattr(self,'next_metric_paint',0)
             if due:
+                label,values,new_widgets=frame.metrics(seconds,adena,xp,kills,consumable_cost,unpriced_uses,widgets)
+                keys=[k for k,*_ in layout['cells']]
+                if layout.get('orb_diameter'):keys += [k+'_fill' for k in keys if k in ('hp','mp')]
+                visible={k:new_widgets[k] for k in keys if k in new_widgets}
                 self.next_metric_paint=now+(.25 if layout.get('title')=='HP / MP' or layout.get('standalone_globe') else 1)
                 changed=visible!=getattr(self,'widget_values',{})
                 self.widget_values=visible;self.values=values;self.adena_label=label
@@ -539,6 +557,7 @@ class Hud:
             if state_changed or changed:self.u.InvalidateRect(self.hwnd,None,False)
         else:
             # Compatibility layout used by older callers/tests.
+            label,values,_=frame.metrics(seconds,adena,xp,kills,consumable_cost,unpriced_uses,widgets)
             if state_changed or values!=self.values or label!=getattr(self,'adena_label','ADENA / HR'):
                 self.values=values;self.adena_label=label;self.u.InvalidateRect(self.hwnd,None,False)
         if not self.shown or pos!=self.position:
