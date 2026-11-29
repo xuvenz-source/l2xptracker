@@ -35,3 +35,12 @@ def backup_archive(source, directory, keep=7):
     finally:
         try: os.unlink(temporary)
         except FileNotFoundError: pass
+
+
+def daily_backup(source, directory, keep=7):
+    """Create at most one scheduled backup per UTC calendar day."""
+    directory=Path(directory)
+    today=datetime.now(timezone.utc).strftime('%Y%m%d')
+    if any(directory.glob(f'sessions-{today}T????????????Z.sqlite3')):
+        return None
+    return backup_archive(source,directory,keep)
