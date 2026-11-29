@@ -93,6 +93,7 @@ class KillReviewWindow:
         ttk.Checkbutton(row,text='Include identified kills (correct mistakes)',variable=self.all,command=self.refresh).pack(side='left')
         ttk.Button(row,text='Refresh',command=self.refresh).pack(side='left',padx=6)
         ttk.Button(row,text='Select matching rewards',command=self.matching).pack(side='left')
+        ttk.Button(row,text='Correct XP / SP…',command=self.correct_reward).pack(side='left',padx=5)
         panel=ttk.Frame(self.win,padding=8)
         self.tree=ttk.Treeview(panel,columns=('time','xp','sp','level','status','suggestions'),show='headings',selectmode='extended',height=6)
         for k,title,w in [('time','Captured',175),('xp','XP',75),('sp','SP',60),('level','Level',55),('status','Identification',170),('suggestions','Possible matches',210)]:
@@ -135,6 +136,39 @@ class KillReviewWindow:
         if not messagebox.askyesno('Assign unassigned kills',f"Assign {len(ids)} unassigned kills in this session to {p['drop']['monster']}? Only do this if these kills were of that monster.",parent=self.win):return
         records=deepcopy(a.monster_kills);assign(records,a.events,ids,p)
         a.monster_kills=records;a.monster_counts_cache=None;a.update_drop_targets();a.save_session(quiet=True);self.refresh()
+    def correct_reward(self):
+        if not self.valid():return
+        a=self.app
+        if getattr(a,'update_busy',False) or getattr(a,'reset_request',None) is not None:return
+        ids=self.tree.selection()
+        if len(ids)!=1:self.status.set('Select exactly one reward to correct.');return
+        index=int(ids[0])
+        if not 0<=index<len(a.events):return
+        old=tuple(a.events[index])
+        if old[4] is None or old[5] is None:
+            self.status.set('Resolve partial rewards in OCR reviews first.');return
+        from tkinter import simpledialog
+        from review import correct_counted_xp,numeric_field
+        from history import totals_for
+        value=simpledialog.askstring('Correct counted reward','Enter the verified XP / SP (for example 382 / 19). This replaces the recorded reward, not adds another kill.',initialvalue=f'{old[4]} / {old[5]}',parent=self.win)
+        if value is None or not self.valid() or getattr(a,'update_busy',False) or getattr(a,'reset_request',None) is not None:return
+        try:
+            fields=value.split('/')
+            if len(fields)!=2:raise ValueError('Enter XP / SP.')
+            xp=numeric_field(fields[0],'XP');sp=numeric_field(fields[1],'SP',True)
+            if not correct_counted_xp(a.events,a.reviews,a.monster_kills,index,old,xp,sp):return
+        except ValueError as e:
+            messagebox.showwarning('Reward correction',str(e),parent=self.win);return
+        a.totals=totals_for(a.events)
+        a.raw.append((old[0],'reward_corrected',f'Event {index}: {old[4]} XP / {old[5]} SP → {xp} XP / {sp} SP | original: {old[6]}'))
+        if hasattr(a,'live_statistics'):a.live_statistics.invalidate()
+        if hasattr(a,'live_monsters'):a.live_monsters.invalidate()
+        a.party_cache=None;a.monster_counts_cache=None
+        a.refresh_totals();a.update_drop_targets()
+        saved=a.save_session()
+        self.refresh()
+        self.status.set(f'Reward corrected: {xp:,} XP / {sp:,} SP.'+(' Saved.' if saved else ' Save failed; retry before closing.')+' Previously learned signatures are not changed.')
+
     def matching(self):
         ids=self.tree.selection()
         if not ids:return
