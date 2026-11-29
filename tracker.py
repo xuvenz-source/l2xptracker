@@ -1872,8 +1872,15 @@ class App(DiagnosticActions):
         self.stop()
         self.status.set('Resetting — saving this session and finishing buffered OCR…')
     def stop(self):
-        if self.hud: self.hud.cancel_placement(); self.hud.hide()
+        # Signal the producer before touching any native window or UI control.
         if self.running:self.halt.set(); self.running=False; self.ended=time.monotonic(); self.session_end=now(); self.stop_btn.config(state='disabled'); self.pause_btn.config(text='Pause',state='disabled'); self.status.set('Stopped capturing; processing buffered lines…')
+        if self.hud:
+            try:self.hud.cancel_placement();self.hud.hide()
+            except Exception:
+                diagnostic('HUD shutdown failed',exc_info=True)
+                hud,self.hud=self.hud,None
+                try:hud.close()
+                except Exception:diagnostic('HUD cleanup failed',exc_info=True)
         if hasattr(self,'reset_btn'):self.reset_btn.config(state='disabled')
     def append(self,s):
         self.log.config(state='normal'); self.log.insert('end',s+'\n',('accepted' if s.startswith('✓') else 'review' if 'REVIEW' in s or s.startswith('WARNING') else 'ignored',)); self.log.see('end'); self.log.config(state='disabled')
