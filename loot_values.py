@@ -10,25 +10,30 @@ def load_loot_prices(path=None):
 def save_loot_prices(prices,path=None):
     write_preference('loot_prices',clean_prices(prices),path)
 
-def loot_report(parts):
-    rows={}
-    for part in parts:
-        prices=clean_prices(part.get('loot_prices',{}))
-        for _,typ,who,item,qty,_,_ in part.get('events',[]):
-            if typ!='item' or qty is None or qty<=0:continue
-            r=rows.setdefault((who,item),dict(who=who,item=item,qty=0,priced=0,unpriced=0,value=Decimal(0),prices=set()))
-            r['qty']+=qty
-            k=key(item)
-            if k in prices:
-                unit=Decimal(prices[k]);r['priced']+=qty;r['value']+=unit*qty;r['prices'].add(unit)
-            else:r['unpriced']+=qty
-    out=sorted(rows.values(),key=lambda r:(r['who'].casefold(),r['item'].casefold()))
+def accumulate_loot(rows,prices,events):
+    for _,typ,who,item,qty,_,_ in events:
+        if typ!='item' or qty is None or qty<=0:continue
+        r=rows.setdefault((who,item),dict(who=who,item=item,qty=0,priced=0,unpriced=0,value=Decimal(0),prices=set()))
+        r['qty']+=qty
+        k=key(item)
+        if k in prices:
+            unit=Decimal(prices[k]);r['priced']+=qty;r['value']+=unit*qty;r['prices'].add(unit)
+        else:r['unpriced']+=qty
+
+def summarize_loot(rows):
+    out=sorted((dict(r,prices=set(r['prices'])) for r in rows.values()),key=lambda r:(r['who'].casefold(),r['item'].casefold()))
     personal=[r for r in out if r['who'].casefold()=='you']
     party=[r for r in out if r['who'].casefold()!='you']
     return dict(rows=out,value=sum((r['value'] for r in personal),Decimal(0)),
                 unpriced=sum(r['unpriced'] for r in personal),
                 party_value=sum((r['value'] for r in party),Decimal(0)),
                 party_unpriced=sum(r['unpriced'] for r in party))
+
+def loot_report(parts):
+    rows={}
+    for part in parts:
+        accumulate_loot(rows,clean_prices(part.get('loot_prices',{})),part.get('events',[]))
+    return summarize_loot(rows)
 
 def unit_label(row):
     if not row['prices']:return 'Not set'
