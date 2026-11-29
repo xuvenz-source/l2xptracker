@@ -187,6 +187,9 @@ def validate_install(root,version):
     diagnostics=root/'diagnostics'
     if diagnostics.exists() or diagnostics.is_symlink():
         if not diagnostics.is_dir() or not ordinary_tree(diagnostics):raise ValueError('Diagnostics must be a normal local directory')
+    legacy=root/HELPER_NAME
+    if (legacy.exists() or legacy.is_symlink()) and (not legacy.is_file() or not ordinary_tree(legacy)):
+        raise ValueError('Invalid legacy update helper')
     for name in (EXE_NAME,'_internal','ocr'):
         p=root/name
         if p.is_symlink() or not p.exists():raise ValueError('Incomplete installation')
