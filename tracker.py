@@ -2068,7 +2068,8 @@ class App:
     def process_inbox(self):
         changed=False; finished=False
         self.record_monster_context()
-        while True:
+        deadline=time.monotonic()+0.04
+        while time.monotonic()<deadline:
             try: kind,data=self.inbox.get_nowait()
             except queue.Empty:break
             if kind=='hud_pause':
