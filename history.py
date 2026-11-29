@@ -188,6 +188,29 @@ class Archive:
             for i,data in plan.items():
                 db.execute("UPDATE sessions SET data=? WHERE id=? AND kind='merged'",(json.dumps(data),i))
         return bool(plan)
+    def overview(self,id,records,originals):
+        """Lightweight table statistics from per-refresh original aggregates."""
+        record=records[id]
+        sources=self.sources([id],records)
+        parts=[originals[s] for s in sources]
+        totals=Counter()
+        for part in parts:totals.update(part['totals'])
+        return dict(**record,sources=sources,seconds=sum(p['seconds'] for p in parts),
+                    start=min(p['start'] for p in parts),totals=totals,
+                    kills=sum(p['kills'] for p in parts),pending=sum(p['pending'] for p in parts),
+                    complete=all(p['complete'] for p in parts))
+
+    @staticmethod
+    def original_overviews(records):
+        result={}
+        for identifier,record in records.items():
+            if record['kind']!='original':continue
+            p=record['data']
+            result[identifier]=dict(seconds=p['seconds'],start=p['start'],
+                totals=totals_for(p['events']),kills=count_kills(p['events']),
+                pending=len(p['reviews']),complete=p['complete'])
+        return result
+
     def summary(self,id,records=None):
         if records is None: records=self.records()
         r=records[id]; sources=self.sources([id],records)
