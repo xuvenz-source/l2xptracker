@@ -191,3 +191,32 @@ def correction_message(r,kind,xp='',sp='',adena='',who='',full=''):
         return f'{prefix} earned {n} Adena.'
     if kind in ('item','consumable'):return full.strip()
     raise ValueError('Select XP / SP, Adena, Item or Consumable.')
+
+
+def correct_counted_xp(events,reviews,records,index,expected,xp,sp):
+    """Replace one complete personal reward, preserving its capture identity.
+
+    The caller must recompute totals and invalidate derived statistics.
+    Never edit an event still linked to a pending partial review.
+    """
+    if type(index) is not int or not 0<=index<len(events):
+        raise ValueError('The selected reward no longer exists.')
+    old=events[index]
+    if tuple(old)!=tuple(expected) or tuple(old[1:4])!=('xp','You','XP / SP'):
+        raise ValueError('The selected reward changed. Refresh and select it again.')
+    if type(old[4]) is not int or type(old[5]) is not int or any(r.event_index==index for r in reviews.pending.values()):
+        raise ValueError('Resolve the pending OCR review before editing this reward.')
+    if type(xp) is not int or type(sp) is not int or not 0<xp<10**15 or not 0<=sp<10**15:
+        raise ValueError('Enter positive XP and non-negative SP.')
+    if (xp,sp)==tuple(old[4:6]):return False
+    message=f'You have acquired {xp} XP and {sp} SP.'
+    key=str(index)
+    record=records.get(key)
+    if record:
+        from monster_library import classify
+        if record.get('method') in ('manual','manual_unknown'):
+            records[key]=dict(record,xp=xp,sp=sp)
+        else:
+            records[key]=classify((*old[:4],xp,sp,message),record.get('context',{}))
+    events[index]=(*old[:4],xp,sp,message)
+    return True
