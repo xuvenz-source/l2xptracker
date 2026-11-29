@@ -1,0 +1,111 @@
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from history import Archive
+from instance_lock import InstanceLease
+from managed_backups import daily_backup, managed_files
+from test_v016 import data
+from update_ui import UpdateUI
+from diagnostic_ui import DiagnosticActions
+
+
+class ManagedBackupTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.archive=Archive(self.root/'sessions.sqlite3')
+        self.archive.save('a','A',data(100,20,30))
+        self.directory=self.root/'session-backups'
+
+    def rename_day(self,path,day):
+        return path.rename(path.with_name('sessions-'+day+path.name[17:]))
+
+    def test_daily_snapshot_and_no_duplicate(self):
+        snapshot=daily_backup(self.archive.path,self.directory)
+        self.assertTrue(snapshot.is_file())
+        self.assertTrue(Archive(snapshot).inspect()['ok'])
+        self.assertIsNone(daily_backup(self.archive.path,self.directory))
+        self.assertEqual(managed_files(self.directory),[snapshot])
+        self.archive.save('a','A',data(100,40,30))
+        self.assertEqual(Archive(snapshot).summary('a')['totals']['You','XP / SP'],20)
+
+    def test_retention_preserves_manual_and_damaged_copies(self):
+        first=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        second=self.rename_day(daily_backup(self.archive.path,self.directory),'20000102')
+        damaged=self.directory/('sessions-99991231T000000000000Z-'+'a'*32+'.sqlite3')
+        damaged.write_bytes(b'damaged')
+        manual=self.directory/'my-manual-backup.sqlite3'
+        manual.write_bytes(b'manual')
+        latest=daily_backup(self.archive.path,self.directory,keep=2)
+        self.assertFalse(first.exists())
+        for path in (second,latest,damaged,manual):self.assertTrue(path.exists())
+        self.assertEqual(damaged.read_bytes(),b'damaged')
+        self.assertEqual(manual.read_bytes(),b'manual')
+
+    def test_invalid_new_snapshot_never_prunes_existing_copy(self):
+        good=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        before=good.read_bytes()
+        self.archive.save('a','A',{})
+        with self.assertRaisesRegex(ValueError,'failed validation'):
+            daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertEqual(managed_files(self.directory),[good])
+        self.assertEqual(good.read_bytes(),before)
+        self.assertFalse(any(self.directory.glob('.stage-*')))
+
+    def test_failed_publication_leaves_old_backup(self):
+        good=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        with patch('managed_backups.os.replace',side_effect=OSError('disk failure')):
+            with self.assertRaises(OSError):
+                daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertEqual(managed_files(self.directory),[good])
+        self.assertFalse(any(self.directory.glob('.stage-*')))
+
+    def test_contended_maintenance_lease(self):
+        self.directory.mkdir()
+        lease=InstanceLease(self.directory/'managed.sqlite3')
+        self.assertTrue(lease.acquire())
+        try:self.assertIsNone(daily_backup(self.archive.path,self.directory))
+        finally:lease.release()
+        self.assertEqual(managed_files(self.directory),[])
+        self.assertIsNotNone(daily_backup(self.archive.path,self.directory))
+
+
+class BackupLifecycleTests(unittest.TestCase):
+    def test_updater_blocks_while_backup_active(self):
+        ui=UpdateUI.__new__(UpdateUI)
+        ui.app=SimpleNamespace(archive_backup_lock=threading.Lock(),running=False,
+            pending=False,selecting=False,closing=False,update_busy=False,root=Mock())
+        ui.app.root.grab_current.return_value=None
+        ui.app.root.winfo_children.return_value=[]
+        self.assertTrue(ui.idle())
+        with ui.app.archive_backup_lock:
+            self.assertFalse(ui.idle())
+
+    def test_scheduler_retries_without_starting_while_busy(self):
+        app=DiagnosticActions()
+        app.archive=Mock()
+        app.updates=Mock()
+        app.updates.idle.return_value=False
+        app.archive_backup_lock=threading.Lock()
+        app.root=Mock()
+        with patch('diagnostic_ui.threading.Thread') as thread:
+            app.schedule_archive_backup()
+            thread.assert_not_called()
+        app.root.after.assert_called_once_with(300000,app.schedule_archive_backup)
+
+    def test_thread_start_failure_releases_lock(self):
+        app=DiagnosticActions()
+        app.archive=SimpleNamespace(path=Path('sessions.sqlite3'))
+        app.updates=Mock()
+        app.updates.idle.return_value=True
+        app.archive_backup_lock=threading.Lock()
+        app.root=Mock()
+        with patch('diagnostic_ui.threading.Thread',side_effect=RuntimeError('startup failure')):
+            app.schedule_archive_backup()
+        self.assertFalse(app.archive_backup_lock.locked())
+        app.root.after.assert_called_once_with(300000,app.schedule_archive_backup)
