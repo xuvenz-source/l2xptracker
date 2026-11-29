@@ -72,7 +72,7 @@ def context(lib,level,solo):
             pairs.extend([x['xp'],x['sp']] for x in lib['learned'] if x['id']==k and x['level']==level)
         candidates.append(dict(id=k,name=p['drop']['monster'],pairs=pairs))
     default=next((dict(id=p['id'],name=p['name']) for p in candidates if p['id']==lib.get('default')),None)
-    return dict(level=level,normal=enabled,candidates=candidates,default=default)
+    return dict(level=level,normal=enabled,solo=bool(solo),candidates=candidates,default=default)
 
 def at_context(timeline,ts):
     i=bisect_right([c['at'] for c in timeline],ts)-1
@@ -139,15 +139,32 @@ def assign(records,events,indices,p):
         e=events[i];key=str(i);old=records.get(key,{})
         records[key]=dict(id=p['id'] if p else None,name=p['drop']['monster'] if p else None,method='manual' if p else 'manual_unknown',xp=e[4],sp=e[5],context=old.get('context',dict(level=None,normal=False,candidates=[])))
 
+def learning_signature(records,indices):
+    """Capture-time eligibility, independent of automatic matching opt-in."""
+    if not indices:raise ValueError('Select at least one kill to learn.')
+    entries=[records.get(str(i),{}) for i in indices]
+    keys=set()
+    for entry in entries:
+        ctx=entry.get('context',{})
+        # Old archives only prove solo when normal matching was enabled.
+        if ctx.get('solo',ctx.get('normal')) is not True:
+            raise ValueError('Cannot learn a normal solo signature from party kills or kills without confirmed solo context.')
+        level=ctx.get('level')
+        if type(level) is not int or not 1<=level<=75:
+            raise ValueError('Learning requires a known player level at capture time. Bind player status or set the level manually before farming.')
+        xp,sp=entry.get('xp'),entry.get('sp')
+        if type(xp) is not int or type(sp) is not int or xp<=0 or sp<0:
+            raise ValueError('Learning requires complete positive XP and non-negative SP. Resolve partial OCR reviews first.')
+        keys.add((level,xp,sp))
+    if len(keys)!=1:raise ValueError('Select kills with the same player level and XP/SP reward.')
+    return next(iter(keys))
+
+
 def learn(lib,records,indices,p):
-    # Explicit normal reward only, scoped to verified solo/full-stamina level.
-    entries=[records[str(i)] for i in indices]
-    keys={(e['context']['level'],e['xp'],e['sp']) for e in entries if e['context']['normal'] and type(e['xp']) is int and type(e['sp']) is int}
-    if len(keys)!=1 or not all(e['context']['normal'] and (e['context']['level'],e['xp'],e['sp']) in keys for e in entries):raise ValueError('Learning requires the same complete reward and verified solo/full-stamina level for every selected kill.')
-    level,xp,sp=next(iter(keys))
-    if xp<=0 or sp<0:raise ValueError('Invalid reward.')
+    level,xp,sp=learning_signature(records,indices)
     item=dict(id=p['id'],level=level,xp=xp,sp=sp)
     if item not in lib['learned']:lib['learned'].append(item)
+    return item
 
 def accumulate_counts(events,records,result,names,start=0):
     unknown=0
