@@ -12,6 +12,25 @@ class Review:
     sp_counted: int | None = None
     category: str | None = None
 
+class ReviewGroups:
+    """Cache classification by immutable review content, not reusable IDs."""
+    def __init__(self):
+        self.queue=None
+        self.entries={}
+
+    def groups(self,queue,classify):
+        if self.queue is not queue:
+            self.queue=queue
+            self.entries={}
+        pending=queue.pending
+        for key in self.entries.keys()-pending.keys():
+            del self.entries[key]
+        for key,review in pending.items():
+            old=self.entries.get(key)
+            if old is None or old[0]!=review:
+                self.entries[key]=(review,classify(review))
+        return {key:self.entries[key][1] for key in pending}
+
 class ReviewQueue:
     def __init__(self):
         self.pending = {}
