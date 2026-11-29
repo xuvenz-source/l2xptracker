@@ -59,3 +59,23 @@ def select_profiles(font_dir, sizes=range(8,25), coverage=(80,112,140,175,210,24
                                 sha256=digest,pixels=pixels,thresholds=[a,b]))
     return dict(schema=1,profiles=[rows[0] for rows in candidates.values() if len(rows)==1]), {
         f'{kind}:{size}':len(rows) for (kind,size),rows in candidates.items()}
+
+
+def save_selected_profiles(path, config):
+    """Atomically save a nonempty selection without replacing manual profiles."""
+    import json
+    import os
+    import tempfile
+    path = Path(path)
+    if not config.get('profiles'):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix='.calibration-', dir=path.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as stream:
+            json.dump(config,stream,indent=2)
+        # Windows and POSIX hard links fail if the destination already exists.
+        os.link(temporary,path)
+        return True
+    finally:
+        os.unlink(temporary)
