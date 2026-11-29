@@ -558,7 +558,7 @@ def recover_blue_diamond_recipe(reads):
     if normalized.count(good)==2 and normalized.count(bad)==1:return canonical
     return None
 
-def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
+def configured_ocr_rows(rows,colours,use_templates=False,evidence=None,experimental_readers=None):
     """Respect shared colours: classify by text where a hue is not unique."""
     for row in rows:
         group=row_group(row,colours)
@@ -599,6 +599,15 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     line=(f'You have acquired {native[0]} XP and {native[1]} SP.' if native_kind=='xp' else
                           f'You have obtained {native[0]} Adena.' if native_kind=='adena' else 'Use Soulshot: No Grade.')
                     yield report('template_line',line);continue
+        if use_templates and experimental_readers and native_kind in ('xp','adena'):
+            try:
+                from experimental_chat import recognise_experimental
+                started=time.monotonic()
+                values,source=recognise_experimental(row,native_kind,experimental_readers)
+                diagnostic('Experimental reward recognition: %s %s %.2f ms',native_kind,source,(time.monotonic()-started)*1000)
+                # Shadow mode: never replace the established OCR result.
+            except Exception:
+                diagnostic('Experimental shadow recognition failed; continuing OCR',exc_info=True)
         # Quest rewards share the cash hue in some clients. The words, not
         # the hue alone, distinguish an earned item from an Adena amount.
         allowed=set(group)
@@ -1634,6 +1643,14 @@ class App:
         self.record_monster_context(initial=True)
         self.session_pitch=pitch;self.capture_state='WAITING FOR CHAT'
         self.session_templates=load_numeric_templates()
+        self.session_experimental_readers={}
+        if self.session_templates and load_update_channel()=='experimental' and BUILD_CHANNEL=='experimental':
+            try:
+                from experimental_config import load_profiles
+                self.session_experimental_readers,errors=load_profiles(settings.settings_path().with_name('experimental_profiles.json'),Path(os.environ.get('WINDIR',r'C:\\Windows'))/'Fonts')
+                diagnostic('Experimental shadow profiles loaded: %d; rejected: %d',len(self.session_experimental_readers),len(errors))
+            except Exception:
+                diagnostic('Experimental profile loading failed; continuing standard recognition',exc_info=True)
         self.ocr_evidence=OcrEvidence() if hasattr(self,'ocr_evidence_var') and self.ocr_evidence_var.get() else None
         self.session_colours=rollover['colours'] if rollover is not None else (dict(self.chat_style['colours']) if hasattr(self,'chat_style') else None)
         threading.Thread(target=self.capture,args=(self.target,dict(self.region),pitch,self.halt,self.jobs,self.pause_gate),daemon=True).start(); threading.Thread(target=self.worker,args=(self.jobs,),daemon=True).start()
@@ -1774,8 +1791,8 @@ class App:
                 colours=getattr(self,'session_colours',None)
                 batch=np.concatenate(group)
                 evidence=getattr(self,'ocr_evidence',None)
-                if colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
-                else:results=(configured_ocr_rows(batch,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
+                if colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence,experimental_readers=getattr(self,'session_experimental_readers',None))
+                else:results=(configured_ocr_rows(batch,colours,use_templates=True,experimental_readers=getattr(self,'session_experimental_readers',None)) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
                 for kind,line in results:
                     if line.strip():self.inbox.put((kind,(ts,line)))
             except Exception as e:
