@@ -181,3 +181,28 @@ class BackupTests(unittest.TestCase):
                 restore_archive(source,candidate,root/'recovery')
             self.assertEqual(source.read_bytes(),before)
             self.assertFalse((root/'recovery').exists())
+
+    def test_invalid_session_payloads_preserve_current_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            source=root/'sessions.sqlite3'
+            candidate=root/'candidate.sqlite3'
+            with closing(sqlite3.connect(source)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT)')
+                db.execute("INSERT INTO sessions VALUES ('keep')")
+                db.commit()
+            with closing(sqlite3.connect(candidate)) as db:
+                db.execute('CREATE TABLE sessions (id TEXT, name TEXT, kind TEXT, data TEXT)')
+                db.execute('CREATE TABLE folders (id TEXT, name TEXT, parent TEXT)')
+                db.execute('CREATE TABLE folder_placements (id TEXT, folder TEXT)')
+                db.execute('CREATE TABLE history_preferences (key TEXT, value TEXT)')
+                before=source.read_bytes()
+                for kind,payload in [('unknown','{}'),('merged','{}'),('merged','{"sources":[1]}'),('merged','{"sources":"abc"}')]:
+                    with self.subTest(kind=kind,payload=payload):
+                        db.execute('DELETE FROM sessions')
+                        db.execute('INSERT INTO sessions VALUES (?,?,?,?)',('bad','Bad',kind,payload))
+                        db.commit()
+                        with self.assertRaises(ValueError):
+                            restore_archive(source,candidate,root/'recovery')
+                        self.assertEqual(source.read_bytes(),before)
+                        self.assertFalse((root/'recovery').exists())
