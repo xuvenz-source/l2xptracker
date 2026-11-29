@@ -13,13 +13,21 @@ class MonsterLibraryWindow:
         self.status=tk.StringVar()
         ttk.Label(self.win,text='BESTIARY',style='Eyebrow.TLabel',padding=(8,0)).pack(anchor='w')
         ttk.Label(self.win,text='Monster Library',style='Title.TLabel',padding=(8,3)).pack(anchor='w')
-        ttk.Label(self.win,text='Select monsters you are farming (Ctrl / Shift for multiple). Apply selection to change the active roster. Import once; reuse later.',wraplength=780,padding=8).pack(anchor='w')
-        panel=ttk.Frame(self.win,padding=8);panel.pack(fill='both',expand=True)
-        self.tree=ttk.Treeview(panel,columns=('name','base','expected','targets','state'),show='headings',selectmode='extended')
+        ttk.Label(self.win,text='Select monsters you are farming (Ctrl / Shift for multiple). Click Apply changes to save the active roster and default. Import once; reuse later.',wraplength=780,padding=8).pack(anchor='w')
+        # Allocate essential controls before the expanding table, which must
+        # yield space on short windows rather than clipping the action buttons.
+        row=ttk.Frame(self.win,padding=(8,4));row.pack(fill='x')
+        self.apply_button=ttk.Button(row,text='Apply changes',style='Primary.TButton',command=self.apply)
+        self.apply_button.pack(side='left')
+        ttk.Button(row,text='Import monster…',command=self.import_new).pack(side='left',padx=(8,4))
+        ttk.Button(row,text='Edit selected…',command=self.edit).pack(side='left',padx=4)
+        ttk.Button(row,text='Review kills…',command=app.open_monster_reviews).pack(side='left',padx=4)
+        panel=ttk.Frame(self.win,padding=8)
+        self.tree=ttk.Treeview(panel,columns=('name','base','expected','targets','state'),show='headings',selectmode='extended',height=6)
         for k,title,w in [('name','Monster',220),('base','Base XP / SP',135),('expected','Predicted reward',145),('targets','Drops',75),('state','Status',105)]:
             self.tree.heading(k,text=title);self.tree.column(k,width=w)
         table_scroll(panel,self.tree)
-        card=ttk.Frame(self.win,style='Card.TFrame',padding=10);card.pack(fill='x',padx=8,pady=(0,6))
+        card=ttk.Frame(self.win,style='Card.TFrame',padding=10);card.pack(side='bottom',fill='x',padx=8,pady=(0,6))
         self.detail_name=tk.StringVar(value='Select a monster');self.detail_stats=tk.StringVar(value='Saved profile details')
         ttk.Label(card,textvariable=self.detail_name,style='Gold.CardTitle.TLabel').pack(anchor='w')
         ttk.Label(card,textvariable=self.detail_stats,style='CardBody.TLabel',wraplength=700).pack(anchor='w',pady=(3,0))
@@ -29,12 +37,8 @@ class MonsterLibraryWindow:
         ttk.Label(default_row,text='Default monster for kills:').pack(side='left')
         self.default_choice=ttk.Combobox(default_row,state='readonly',width=36);self.default_choice.pack(side='left',padx=6)
         ttk.Label(self.win,text='Unmatched personal rewards use the default, including in parties. A unique exact match takes priority. The default is added to the active roster when applied. Choose No default for review-only identification.',wraplength=780,padding=8).pack(anchor='w')
-        row=ttk.Frame(self.win,padding=8);row.pack(fill='x')
-        ttk.Button(row,text='Import monster…',command=self.import_new).pack(side='left')
-        ttk.Button(row,text='Edit selected…',command=self.edit).pack(side='left',padx=5)
-        ttk.Button(row,text='Review kills…',command=app.open_monster_reviews).pack(side='left')
-        ttk.Button(row,text='Apply selection',style='Primary.TButton',command=self.apply).pack(side='right')
-        ttk.Label(self.win,textvariable=self.status,padding=8).pack(anchor='w')
+        ttk.Label(self.win,textvariable=self.status,padding=(8,4)).pack(side='bottom',anchor='w')
+        panel.pack(fill='both',expand=True)
         app.appearance.restyle(self.win);self.refresh()
     def refresh(self):
         lib=self.app.monster_library;level=self.app.monster_level()
@@ -62,6 +66,7 @@ class MonsterLibraryWindow:
         try:self.app.set_monster_library(lib)
         except OSError as e:messagebox.showerror('Monster Library',str(e),parent=self.win);return
         self.refresh()
+        self.status.set(self.status.get()+' · Changes applied')
     def import_new(self):
         if not self.embedded:self.win.destroy()
         self.app.capture_drop_window()
