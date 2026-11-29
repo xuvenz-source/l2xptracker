@@ -1,5 +1,5 @@
 """Version-independent chat calibration, with validated client-relative geometry."""
-import json, os
+import json, os, tempfile
 from pathlib import Path
 
 
@@ -37,7 +37,16 @@ def load(path=None):
 def save(data,path=None):
     path=Path(path) if path is not None else settings_path()
     data=validate(data); path.parent.mkdir(parents=True,exist_ok=True)
-    tmp=path.with_suffix('.tmp'); tmp.write_text(json.dumps(data,indent=2),encoding='utf-8'); os.replace(tmp,path)
+    fd,tmp=tempfile.mkstemp(prefix=path.name+'.',suffix='.tmp',dir=path.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as stream:
+            json.dump(data,stream,indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp,path)
+    finally:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
 
 
 def select_match(matches, foreground):
