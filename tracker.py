@@ -2523,9 +2523,28 @@ def portable_self_test(report):
         if game_result!=EXPECTED:raise RuntimeError(f'Game glyph OCR smoke test mismatch: {game_result!r}')
         root = tk.Tk(); root.withdraw(); root.update_idletasks(); root.destroy()
         with sqlite3.connect(':memory:') as db: db.execute('SELECT 1').fetchone()
+        # Exercise bundled maintenance modules against disposable data only.
+        import tempfile
+        from archive_backup import backup_archive
+        from instance_lock import InstanceLease
+        import archive_safety, archive_lock, experimental_config, experimental_selection, experimental_chat, experimental_metrics
+        with tempfile.TemporaryDirectory(prefix='L2Smoke-') as directory:
+            source=Path(directory)/'sessions.sqlite3'
+            from contextlib import closing
+            with closing(sqlite3.connect(source)) as db:
+                db.execute('CREATE TABLE sessions (id INTEGER PRIMARY KEY)')
+                db.execute('INSERT INTO sessions VALUES (1)');db.commit()
+            first,second=InstanceLease(source),InstanceLease(source)
+            try:
+                if not first.acquire() or second.acquire():raise RuntimeError('Archive ownership smoke test failed')
+                saved=backup_archive(source,source.parent/'backups')
+                with closing(sqlite3.connect(saved)) as db:
+                    if db.execute('SELECT id FROM sessions').fetchall()!=[(1,)]:raise RuntimeError('Archive backup smoke test failed')
+            finally:
+                second.release();first.release()
         with mss.mss() as capture:
             if not capture.monitors: raise RuntimeError('Screen capture unavailable')
-        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
+        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'app_version':VERSION,'channel':BUILD_CHANNEL,'archive_smoke':'passed'}, indent=2), encoding='utf-8')
         return 0
     except Exception as exc:
         output.write_text(json.dumps({'ok': False, 'error': repr(exc)}, indent=2), encoding='utf-8')
