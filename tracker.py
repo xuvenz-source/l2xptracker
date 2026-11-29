@@ -16,6 +16,7 @@ from globe_hud import GlobeHud
 from session_pause import PauseGate
 from review import ReviewQueue, candidates, review_fields, correction_message, effective_category, currency_message
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, count_kills, rate, consumables_for
+from live_statistics import LiveStatistics, live_periods
 from consumable_costs import key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
@@ -1309,12 +1310,19 @@ class App(DiagnosticActions):
             self.party_status.set(self.party_label('Session party',members))
             self.refresh_totals();self.save_session(quiet=True)
         else:self.party_status.set(self.party_label('Next session',members))
+    def session_statistics(self,periods=None):
+        if not hasattr(self,'live_statistics'):self.live_statistics=LiveStatistics()
+        if periods is None:periods=live_periods(self)
+        self.live_statistics.update(self.events,getattr(self,'session_prices',{}),
+                                    getattr(self,'session_loot_prices',{}),periods)
+        return self.live_statistics
     def current_party_report(self):
-        periods=getattr(self,'party_periods',[])
-        key=(int(self.active_seconds),len(self.events),len(periods),tuple(getattr(self,'party_members',[])))
+        periods=live_periods(self)
+        key=(int(self.active_seconds),id(self.events),len(self.events),
+             tuple((p['at'],p['seconds'],tuple(p['members'])) for p in periods))
         cached=getattr(self,'party_cache',None)
         if cached is None or cached[0]!=key:
-            data=party_report([dict(party_members=getattr(self,'party_members',[]),party_periods=periods,seconds=self.active_seconds,events=self.events)])
+            data=self.session_statistics(periods).party_report(periods,self.active_seconds)
             self.party_cache=(key,data)
         return self.party_cache[1]
 
@@ -2030,7 +2038,8 @@ class App(DiagnosticActions):
     def refresh_totals(self):
         self.party_cache=None
         if hasattr(self,'player'):self.player.sp_cache=None;self.player.manual_xp_cache=None
-        self.kills=count_kills(self.events)
+        stats=self.session_statistics()
+        self.kills=stats.kills
         if hasattr(self,'monster_library'):
             if self.monster_tracking:monsters.sync(self.events,self.monster_kills,self.monster_contexts)
             self.monster_counts_cache=None
@@ -2038,13 +2047,13 @@ class App(DiagnosticActions):
         if hasattr(self,'loot_status'):
             selected=self.tree.selection()
             selected_loot=self.loot_rows.get(selected[0]) if selected else None
-            self.loot_report=loot_report([dict(events=self.events,loot_prices=self.session_loot_prices)])
+            self.loot_report=stats.loot
             self.loot_rows={}
         self.tree.delete(*self.tree.get_children())
         if hasattr(self,'consumable_tree'):
             selected=self.consumable_tree.selection()
             old=self.consumable_tree.item(selected[0],'values')[0] if selected else None
-            self.consumable_report=cost_report([dict(events=self.events,consumable_prices=self.session_prices)])
+            self.consumable_report=stats.cost
             self.consumable_tree.delete(*self.consumable_tree.get_children())
             for r in self.consumable_report['rows']:
                 unit=money(next(iter(r['prices']))) if len(r['prices'])==1 else 'Not set'
@@ -2260,6 +2269,9 @@ class App(DiagnosticActions):
         try:
             corrected=correction_message(r,self.review_kind.get(),self.review_xp.get(),self.review_sp.get(),self.review_adena.get(),self.review_who.get(),self.review_input.get())
             self.reviews.approve(r.id,corrected,parse,self.events,self.totals)
+            # Partial reviews can replace an existing event without changing length.
+            if hasattr(self,'live_statistics'):self.live_statistics.invalidate()
+            self.party_cache=None
         except ValueError as e:messagebox.showwarning('Review',str(e),parent=self.review_win); return
         self.raw.append((r.timestamp,'review_approved',f'#{r.id}: {corrected} | original: {r.text}'))
         self.append(f'✓ REVIEW #{r.id} approved: {corrected}'+(' (SP only added; XP already counted)' if r.xp_counted is not None else ' (XP only added; SP already counted)' if r.sp_counted is not None else ''))
