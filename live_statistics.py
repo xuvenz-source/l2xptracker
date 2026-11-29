@@ -27,6 +27,13 @@ class LiveStatistics:
         self.loot=None
 
     def update(self,events,cost_prices,loot_prices,periods):
+        try:self._update(events,cost_prices,loot_prices,periods)
+        except Exception:
+            # Never reuse a partially updated accumulator after an error.
+            self.invalidate()
+            raise
+
+    def _update(self,events,cost_prices,loot_prices,periods):
         if self.source is not events or len(events)<self.offset:
             self.invalidate()
             self.source=events
@@ -41,7 +48,7 @@ class LiveStatistics:
             self.cost_prices=cost_prices
             accumulate_cost(self.cost_rows,cost_prices,events)
             self.cost=summarize_cost(self.cost_rows)
-        elif delta:
+        elif any(e[1]=='consumable' for e in delta):
             accumulate_cost(self.cost_rows,cost_prices,delta)
             self.cost=summarize_cost(self.cost_rows)
         if self.loot_prices!=loot_prices:
@@ -49,7 +56,7 @@ class LiveStatistics:
             self.loot_prices=loot_prices
             accumulate_loot(self.loot_rows,loot_prices,events)
             self.loot=summarize_loot(self.loot_rows)
-        elif delta:
+        elif any(e[1]=='item' for e in delta):
             accumulate_loot(self.loot_rows,loot_prices,delta)
             self.loot=summarize_loot(self.loot_rows)
         if self.party is None or self.party.boundaries!=boundaries:
