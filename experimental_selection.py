@@ -74,6 +74,8 @@ def save_selected_profiles(path, config):
     try:
         with os.fdopen(fd,'w',encoding='utf-8') as stream:
             json.dump(config,stream,indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
         # Windows and POSIX hard links fail if the destination already exists.
         os.link(temporary,path)
         return True
