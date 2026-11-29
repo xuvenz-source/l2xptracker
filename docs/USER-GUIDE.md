@@ -57,3 +57,6 @@ Experimental v0.62.2: headline metrics reflow to two columns when space is limit
 
 
 Experimental v0.62.3 adds native vector metric icons, layered chart shading in Prestige, and a chart hover readout for both desktop themes. Session and recent-loot rows use flat inner frames rather than nested card borders. No new dependencies, artwork files or tracking changes. The chart still reports session-average rates at actual recorded sample times.
+
+
+Experimental v0.62.4: the desktop status strip shows tracker-process CPU (100% equals one logical core), Windows working-set memory, current queued OCR batches and recent median OCR call latency. CPU and memory exclude child Tesseract processes; unavailable readings display a dash. Values refresh at most every two seconds, locally, and do not affect tracking decisions. Prestige cards gain layered metallic edge trim; Classic uses a minimal divider and sans-serif metric numbers. No new dependencies.

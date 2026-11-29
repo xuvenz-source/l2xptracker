@@ -27,6 +27,7 @@ from inbox_processing import drain_inbox
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, RateTrend, ProgressRing, PrestigeMark, save_mode, save_appearance
 from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot
+from status_strip import StatusStrip
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
 from party_setup_ui import PartySetup
 from update_ui import UpdateUI
@@ -878,6 +879,7 @@ class App(DiagnosticActions):
         self.log=tk.Text(log_frame,height=12,wrap='word',state='disabled')
         log_scroll=ttk.Scrollbar(log_frame,orient='vertical',command=self.log.yview);self.log.configure(yscrollcommand=log_scroll.set)
         log_scroll.pack(side='right',fill='y');self.log.pack(fill='both',expand=True)
+        self.telemetry=StatusStrip(root,self);self.telemetry.pack(side='bottom',fill='x')
         bottom=ttk.Frame(root,padding=(12,3,12,7));bottom.pack(side='bottom',fill='x')
         self.workspace.pack(fill='both',expand=True,padx=(12,8),pady=(0,4))
         self.tabs.pack(side='left',fill='both',expand=True)
@@ -1848,6 +1850,9 @@ class App(DiagnosticActions):
     def tick(self):
         try:
             with performance.timed('ui_tick'):self.process_inbox()
+            if hasattr(self,'telemetry'):
+                try:self.telemetry.refresh()
+                except Exception:diagnostic('Telemetry sample failed',exc_info=True)
         except Exception:
             diagnostic('UI processing exception',exc_info=True)
             self.status.set('Tracker UI error — see tracker-diagnostics.log in LocalAppData. Stop and restart the session if needed.')

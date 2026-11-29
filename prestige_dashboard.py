@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 from history import rate
 from appearance import RateTrend
-from prestige_art import MetricSigil
+from prestige_art import MetricSigil,CardTrim
 
 def set_text(var,value):
     if var.get()!=value:var.set(value)
@@ -38,6 +38,7 @@ class PrestigeCards(ttk.Frame):
             self.columnconfigure(i,weight=1,uniform='prestige')
             card=ttk.Frame(self,style='Prestige.Card.TFrame',padding=(10,10))
             card.grid(row=0,column=i,sticky='nsew',padx=4,pady=4);self.cards.append(card)
+            CardTrim(card).pack(fill='x',pady=(0,4))
             sigil=MetricSigil(card,('xp','sp','adena','loot')[i]);sigil.pack(anchor='w');self.sigils.append(sigil)
             label=tk.StringVar(master=self,value=name);value=tk.StringVar(master=self,value='0');detail=tk.StringVar(master=self,value='—')
             self.labels.append(label);self.values.append(value);self.totals.append(detail)
@@ -66,6 +67,7 @@ class SessionPanel(ttk.Frame):
     def __init__(self,parent,app):
         super().__init__(parent,style='Prestige.Card.TFrame',padding=12)
         self.app=app;self.values={}
+        CardTrim(self).pack(fill='x',pady=(0,5))
         ttk.Label(self,text='Current session',style='Prestige.Heading.TLabel').pack(anchor='w')
         ttk.Label(self,textvariable=app.session_clock,style='Prestige.Clock.TLabel').pack(anchor='center',pady=(12,12))
         ttk.Separator(self).pack(fill='x',pady=(0,9))
@@ -93,6 +95,7 @@ class SessionPanel(ttk.Frame):
 class RecentLoot(ttk.Frame):
     def __init__(self,parent,command):
         super().__init__(parent,style='Prestige.Card.TFrame',padding=12)
+        CardTrim(self).pack(fill='x',pady=(0,5))
         ttk.Label(self,text='Recent loot',style='Prestige.Heading.TLabel').pack(anchor='w',pady=(0,9))
         self.rows=[];self.last=None
         for _ in range(4):
@@ -105,8 +108,7 @@ class RecentLoot(ttk.Frame):
         ttk.Button(self,text='Open loot & Adena →',command=command,style='Compact.TButton').pack(anchor='w',pady=(8,0))
         self.update_events([])
     def update_events(self,events):
-        # Same list and length implies no newly appended event. Include last
-        # event identity to detect a replaced final event or restored session.
+        # Snapshot the bounded lookback so corrections also invalidate it.
         key=tuple(tuple(e) for e in events[-256:])
         if key==self.last:return
         self.last=key;rows=recent_loot(events)

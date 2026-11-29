@@ -1,0 +1,36 @@
+"""Low-frequency local process telemetry, no external dependencies or uploads."""
+import ctypes as c
+import os,time
+from ctypes import wintypes as w
+
+class ProcessMemoryCounters(c.Structure):
+    _fields_=[('cb',w.DWORD),('PageFaultCount',w.DWORD)]+[(name,c.c_size_t) for name in ('PeakWorkingSetSize','WorkingSetSize','QuotaPeakPagedPoolUsage','QuotaPagedPoolUsage','QuotaPeakNonPagedPoolUsage','QuotaNonPagedPoolUsage','PagefileUsage','PeakPagefileUsage')]
+
+def working_set():
+    if os.name!='nt':return None
+    try:
+        k=c.WinDLL('kernel32');p=c.WinDLL('psapi')
+        k.GetCurrentProcess.argtypes=[];k.GetCurrentProcess.restype=w.HANDLE
+        p.GetProcessMemoryInfo.argtypes=[w.HANDLE,c.POINTER(ProcessMemoryCounters),w.DWORD];p.GetProcessMemoryInfo.restype=w.BOOL
+        info=ProcessMemoryCounters();info.cb=c.sizeof(info)
+        if p.GetProcessMemoryInfo(k.GetCurrentProcess(),c.byref(info),info.cb):return info.WorkingSetSize
+    except (OSError,AttributeError):pass
+    return None
+
+class ProcessSampler:
+    """CPU percent of one logical core; includes tracker threads, excludes OCR subprocesses."""
+    def __init__(self):
+        self.previous=None
+    def sample(self,wall=None,cpu=None):
+        wall=time.monotonic() if wall is None else wall
+        cpu=time.process_time() if cpu is None else cpu
+        prior=self.previous;self.previous=(wall,cpu)
+        if prior is None or wall<=prior[0] or cpu<prior[1]:return None
+        return 100*(cpu-prior[1])/(wall-prior[0])
+
+def telemetry_values(cpu,memory,depth,ocr_ms):
+    return (
+        'CPU —' if cpu is None else f'CPU {cpu:.1f}%',
+        'RAM —' if memory is None else f'RAM {memory/1048576:.0f} MiB',
+        'Queue —' if depth is None else f'Queue {depth}',
+        'OCR —' if ocr_ms is None else f'OCR {ocr_ms:.0f} ms')

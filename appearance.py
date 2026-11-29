@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 from settings import settings_path
 from history import rate
-from prestige_art import mix,gradient_bands,MetricSigil
+from prestige_art import mix,gradient_bands,MetricSigil,CardTrim
 
 PALETTES={
     'dark':dict(bg='#0B1117',panel='#141C24',field='#10171E',text='#F3F0E9',muted='#AAB3BE',border='#65543B',hover='#29313A',selected='#44351F',disabled='#77808D',gold='#D9B67A',green='#9BDFC0',blue='#B1C1EF',warn='#F1B578',red='#FFA5A5',primary='#D9B67A',primary_hover='#E8C990',primary_text='#171410'),
@@ -92,7 +92,10 @@ class Appearance:
         s.configure('Prestige.Inner.TFrame',background=p['panel'],borderwidth=0,relief='flat')
         s.configure('Prestige.Card.TFrame',background=p['panel'],borderwidth=1,relief='solid',bordercolor=p['border'])
         s.configure('Prestige.Heading.TLabel',background=p['panel'],foreground=p['text'],font=(heading,15 if ornate else 12,'bold'))
-        s.configure('Prestige.Value.TLabel',background=p['panel'],foreground=p['text'],font=('Georgia',20,'bold'))
+        s.configure('Prestige.Value.TLabel',background=p['panel'],foreground=p['text'],font=(heading,20 if ornate else 18,'bold'))
+        s.configure('Telemetry.TFrame',background=p['field'])
+        s.configure('Telemetry.TLabel',background=p['field'],foreground=p['text'],font=('Segoe UI',9))
+        s.configure('Telemetry.Caption.TLabel',background=p['field'],foreground=p['muted'],font=('Segoe UI',8))
         s.configure('Prestige.Clock.TLabel',background=p['panel'],foreground=p['text'],font=(heading,24 if ornate else 22,'bold'))
         s.configure('Prestige.SessionValue.TLabel',background=p['panel'],foreground=p['text'],font=('Segoe UI',10,'bold'))
         s.configure('Prestige.Rate.TLabel',background=p['panel'],foreground=p['green'],font=('Segoe UI',9,'bold'))
@@ -158,6 +161,7 @@ class Appearance:
             widget.tag_configure('ignored',foreground=p['muted'])
         if isinstance(widget,(RateTrend,ProgressRing,PrestigeMark)) or widget.__class__.__name__=='SidebarOrnament':widget.redraw()
         if isinstance(widget,MetricSigil):widget.draw(p)
+        if isinstance(widget,CardTrim):widget.draw(p,self.theme)
         if getattr(widget,'theme_restyle',None):widget.theme_restyle(self.theme)
         for child in widget.winfo_children():self.restyle(child)
 
