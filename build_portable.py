@@ -86,13 +86,15 @@ def main():
         if p.returncode or not helper_report.is_file() or helper_report.read_text(encoding='utf-8')!='ok':raise RuntimeError('Update helper self-test failed')
         print('Frozen tracker and updater self-tests passed.',flush=True)
         shutil.copy2(report,app/'Build self-test.json')
+        (app/'diagnostics').mkdir(exist_ok=True)
         (app/MARKER).write_text(json.dumps(install_manifest(app,VERSION),indent=2),encoding='utf-8')
         output=ROOT/'Share with friends'; output.mkdir(exist_ok=True)
         final=output/ZIPNAME; partial=output/(ZIPNAME+'.tmp')
         try:
             with zipfile.ZipFile(partial,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
                 for f in sorted(app.rglob('*')):
-                    if f.is_file(): z.write(f,Path(NAME)/f.relative_to(app))
+                    if f==app/'diagnostics':z.write(f,Path(NAME)/'diagnostics')
+                    elif f.is_file() and 'diagnostics' not in f.relative_to(app).parts:z.write(f,Path(NAME)/f.relative_to(app))
             with zipfile.ZipFile(partial) as z:
                 if z.testzip() is not None: raise RuntimeError('ZIP integrity check failed')
             # Exercise the actual release archive with the same extraction and
