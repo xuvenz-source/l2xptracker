@@ -8,7 +8,7 @@ from decimal import Decimal
 import numpy as np
 
 # Public aliases retained for existing callers and regression fixtures.
-from font_library import TEMPLATES,VARIANTS,mask_string as signature,status_lookup
+from font_library import TEMPLATES,VARIANTS,mask_string as signature,status_lookup,EXTRA
 
 def recognise_mask(mask,kind,threshold,extra=None):
     # Reject clipped glyphs and extra UI details rather than cropping them away.
@@ -19,6 +19,12 @@ def recognise_mask(mask,kind,threshold,extra=None):
     if not 1<=len(groups)<=7:return None
     glyphs=[]
     lookup=status_lookup(kind,threshold)
+    # Digit 3 is independently verified in the shared fixed-status library.
+    # The XP grammar accepts digits, not the HP/MP slash separator.
+    if kind=='percent':
+        shape=EXTRA[threshold]['3']
+        if shape in lookup and lookup[shape]!='3':return None
+        lookup[shape]='3'
     if extra:
         for shape,char in extra.items():
             if shape in lookup and lookup[shape]!=char:return None
