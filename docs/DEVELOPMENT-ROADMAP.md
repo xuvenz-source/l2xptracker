@@ -28,3 +28,14 @@ Baseline: Experimental v0.63.5, commit 04265f3eb51a1be8fc62678bbc3bfcc3de569955;
 - Next: audit session start, stop, pause, reset, close and worker completion; inspect whether UI rendering can interrupt event accounting/checkpointing; verify remaining stability tests and obsolete code before changing behavior.
 
 Phase 1 remains in progress. Windows live-game validation remains pending.
+
+### Phase 1 — second pass, 30 November 2026
+
+- [x] Initial roadmap and reporting guard changes passed [Windows CI run 46278641201](https://github.com/xuvenz-source/l2xptracker/actions/runs/46278641201) for commit 8983fc556593b6d8168619c8510d34cad8e0ef95.
+- [x] Inspected worker startup, pause/resume, stop/reset, close and inbox completion paths.
+- [x] Fixed activity log failure path: normal/template reward and gap records are committed before optional display; partial/uncertain messages also use the presentation guard. A broken log cannot interrupt the remaining FIFO drain solely through an append failure. Display lines during cooldown may be absent from the live widget; raw session evidence is retained.
+- [x] Review display failure no longer interrupts checkpoint/finalisation; stale review lists retry without new OCR input.
+- [x] Guarded pause/resume activity notification and initial dashboard refresh.
+- [x] Added two regression tests for mixed reward/review/gap drain, final save, review recovery, and pause/resume despite a failed widget.
+- [ ] New commits need full Windows CI confirmation. No release or version bump.
+- [ ] Remaining audit: split mandatory statistics from optional table rendering in refresh_totals; verify startup failure before worker creation, completion markers, final save failure, shutdown and checkpoint-error reporting. Avoid masking persistence or accounting errors with presentation guards.
