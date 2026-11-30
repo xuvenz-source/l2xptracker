@@ -67,8 +67,15 @@ def fit_player_geometry(rgb):
     if tracks:return tracks[0]
     # Preserve compatibility with the established full-bar calibration
     # when the dim tracks are not visible.
-    return legacy[0] if len(legacy)==1 else None
-
+    if not legacy:return None
+    regions,bars=legacy[0]
+    # If dim pixels continue beyond the legacy fill-based endpoint, the
+    # full width is not verified (possibly clipped). Never bind a short bar.
+    for kind,mask in (('hp',red_track),('mp',blue_track)):
+        z=bars[kind];x,y,w,h=(z[k] for k in ('left','top','width','height'))
+        tail=mask[y:y+h,x+w:]
+        if np.count_nonzero(tail.sum(0)>=max(2,round(h*.5)))>=5:return None
+    return regions,bars
 
 
 def fit_player_frame(rgb):
@@ -76,15 +83,19 @@ def fit_player_frame(rgb):
     return result[0] if result is not None else None
 
 
-def verified_player_frame(image,reader,include_bars=False):
+def verified_player_frame(image,reader,include_bars=False,on_failure=None):
     """Confirm both candidate fields with the existing fixed-font/OCR reader."""
     geometry=fit_player_geometry(np.asarray(image.convert('RGB')))
-    if geometry is None:return None
+    if geometry is None:
+        if on_failure is not None:on_failure('geometry')
+        return None
     regions,bars=geometry
     values={}
     for kind,r in regions.items():
         x,y,w,h=(r[k] for k in ('left','top','width','height'))
         value=reader(image.crop((x,y,x+w,y+h)),kind)
-        if value is None:return None
+        if value is None:
+            if on_failure is not None:on_failure(kind)
+            return None
         values[kind]=value
     return (regions,values,bars) if include_bars else (regions,values)
