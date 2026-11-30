@@ -2,7 +2,7 @@
 import base64,json,zlib,unittest
 from unittest.mock import patch
 import numpy as np
-from chat_native import colour_mask,parts
+from chat_native import colour_mask,parts,signature
 from small_reward import recognise,recognise_small_adena_mask,adena_word_layouts,small_adena_library
 from tracker import configured_ocr_rows,parse
 from chat_style import CUSTOM_COLOURS,row_group
@@ -17,6 +17,17 @@ def rows():
             row[y:y+h,x:x+w][m]=(level,level,0)
         yield 138 if i==1 else 128,row
 
+def describe(mask,threshold):
+    lib=small_adena_library(threshold)
+    layouts=adena_word_layouts(mask)
+    out=[]
+    for words in layouts:
+        for i,(a,b) in enumerate(words):
+            segments=[(a+l,a+r) for l,r in parts(mask[:,a:b],1)] if i==3 else [(a,b)]
+            for l,r in segments:
+                sig=signature(mask[:,l:r]);out.append((i,sig,[k for k,v in lib.items() if sig in v]))
+    return (threshold,out)
+
 class AdenaSegmentationTests(unittest.TestCase):
     def test_real_disputed_amounts_at_original_heights(self):
         for value,row in rows():
@@ -25,7 +36,7 @@ class AdenaSegmentationTests(unittest.TestCase):
                     mask=colour_mask(row,'adena',threshold)
                     self.assertEqual(len(parts(mask,5)),4)
                     self.assertEqual(len(adena_word_layouts(mask)),1)
-                    self.assertEqual(recognise_small_adena_mask(mask,threshold),(value,))
+                    self.assertEqual(recognise_small_adena_mask(mask,threshold),(value,),describe(mask,threshold))
                 self.assertEqual(row_group(row,CUSTOM_COLOURS),('adena',))
                 self.assertEqual(recognise(row,'adena'),(value,))
                 with patch('tracker.single_ocr',side_effect=AssertionError('verified Adena must bypass OCR')):
@@ -45,7 +56,7 @@ class AdenaSegmentationTests(unittest.TestCase):
             for j,k in enumerate((0,2,1)):
                 chunk=chunks[k];changed[:,x:x+chunk.shape[1]]=chunk
                 x+=chunk.shape[1]+(gaps[j] if j<2 else 0)
-            self.assertEqual(recognise_small_adena_mask(changed,threshold),(183,))
+            self.assertEqual(recognise_small_adena_mask(changed,threshold),(183,),describe(changed,threshold))
             lib={k:set(v) for k,v in small_adena_library(threshold).items()}
             lib.setdefault('d:6',set()).update(lib['d:8'])
             with patch('small_reward.small_adena_library',return_value=lib):
