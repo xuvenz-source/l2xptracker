@@ -9,6 +9,7 @@ from review import ReviewQueue,review_fields
 from vital_monitor import VitalMonitor
 from vitals import vital_signature
 from leveling import binding_for
+from session_pause import PauseGate
 from test_v06 import TARGET
 
 def row(colour):
@@ -48,7 +49,7 @@ class RewardReliabilityTests(unittest.TestCase):
             self.assertEqual(events,before);self.assertIn(r.id,q.pending);self.assertEqual(totals['You','SP'],0)
     def test_quarantined_vital_signature_never_retried_or_displayed(self):
         m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
-        a.pause_gate.capture_policy.return_value=(False,0,False)
+        a.pause_gate=PauseGate()
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
         m.key=(1,0,1,TARGET.hwnd,TARGET.pid);m.capture_busy=True
         bar=np.zeros((12,246,3),np.uint8);sig=vital_signature(bar)
