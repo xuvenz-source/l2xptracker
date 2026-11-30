@@ -761,7 +761,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
                 if group==('item',) and colours['item'].upper()=='#00FF00':
-                    try:chain=recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)
+                    try:
+                        from item_words import recover_item_words
+                        with performance.timed('recognition_fallback'):
+                            chain=recover_item_words(row,reads) or recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)
                     except Exception:
                         diagnostic('Item pixel verification failed; using OCR',exc_info=True);chain=None
                     if chain is not None:
