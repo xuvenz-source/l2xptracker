@@ -121,3 +121,47 @@ class LivePresentationTests(unittest.TestCase):
         app.append.assert_called_once()
         app.presentation_guard.on_failure.assert_called_once()
 
+    def test_reward_table_failure_keeps_derived_statistics_and_retries(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        app=App.__new__(App)
+        app.events=[]; app.totals=Counter({('You','Adena'):333})
+        app.tree=Mock(); app.loot_status=Mock(); app.cost_status=Mock()
+        app.consumable_tree=Mock(); app.active_seconds=30
+        costs={'rows':[],'cost':Decimal('12.50'),'unpriced':0}
+        loot={'rows':[]}
+        app.session_statistics=Mock(return_value=SimpleNamespace(kills=7,cost=costs,loot=loot))
+        app.current_party_report=Mock(return_value={})
+        app.presentation_guard=PresentationGuard(Mock(),Mock(),clock=Mock(return_value=0))
+        with patch('tracker.sync_rows',side_effect=RuntimeError('native table fault')) as sync, \
+             patch('tracker.party_rows',return_value=[]), \
+             patch('tracker.cost_summary',return_value='cost'), \
+             patch('tracker.loot_summary',return_value='loot'):
+            app.refresh_totals()
+            self.assertEqual(app.kills,7)
+            self.assertIs(app.consumable_report,costs)
+            self.assertIs(app.loot_report,loot)
+            self.assertTrue(app._reward_table_dirty)
+            self.assertFalse(app.present('Reward tables',app.render_reward_tables))
+            sync.assert_called_once()
+            app.presentation_guard.clock.return_value=5
+            sync.side_effect=None
+            self.assertTrue(app.present('Reward tables',app.render_reward_tables))
+            self.assertFalse(app._reward_table_dirty)
+        app.session_statistics.assert_called_once()
+        app.presentation_guard.on_recovery.assert_called_once_with('Reward tables')
+
+    def test_checkpoint_failure_does_not_escape_broken_log(self):
+        from unittest.mock import patch
+        app=App.__new__(App)
+        app.session_id='session'; app.session_date='2026-11-30T12:00:00'
+        app.archive=Mock(); app.archive.save.side_effect=OSError('disk unavailable')
+        app.append=Mock(side_effect=RuntimeError('activity widget'))
+        app.presentation_guard=PresentationGuard(Mock(),Mock(),clock=Mock(return_value=0))
+        with patch('tracker.snapshot',return_value={'events':[]}),patch('tracker.diagnostic') as diagnostic:
+            self.assertFalse(app.save_session(quiet=True))
+            diagnostic.assert_called_once()
+        app.archive.save.assert_called_once()
+        app.append.assert_called_once()
+        self.assertEqual(app.session_id,'session')
+
