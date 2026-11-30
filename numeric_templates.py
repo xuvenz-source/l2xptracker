@@ -50,7 +50,7 @@ XP_PATTERN=('You','have','acquired',None,'XP','and',None,'SP.')
 AD_PATTERN=('You','have','earned',None,'Adena.')
 
 def match_mask(mask,kind,strict=False,fields=None):
-    if mask.ndim!=2 or mask.shape[0] not in (20,21,22,23):return None
+    if mask.ndim!=2 or not 14<=mask.shape[0]<=40:return None
     ys,xs=np.nonzero(mask)
     if not len(xs) or ys.min()==0 or ys.max()==len(mask)-1 or xs.min()==0 or xs.max()==mask.shape[1]-1:return None
     band=np.flatnonzero(mask.sum(axis=1)>=4)
@@ -76,12 +76,14 @@ def match_mask(mask,kind,strict=False,fields=None):
 
 def recognise(row,kind):
     """Two contrast thresholds must agree; unsupported layouts fall back."""
-    if kind not in ('xp','adena') or row.ndim!=3 or row.shape[2]!=3 or row.shape[0] not in (20,21,22,23):return None
+    if kind not in ('xp','adena') or row.ndim!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
     r,g,b=row.transpose(2,0,1)
     results=[]
     for threshold in (175,180):
         mask=(r>threshold)&((b>threshold)&(g<100) if kind=='xp' else (g>threshold)&(b<100))
-        result=match_mask(mask,kind)
+        # New padding heights use the existing stricter scoring profile.
+        # No resizing or synthetic pixels are introduced.
+        result=match_mask(mask,kind,strict=row.shape[0] not in (20,21,22,23))
         if result is None:return None
         results.append(result)
     return results[0] if results[0]==results[1] else None
@@ -89,7 +91,7 @@ def recognise(row,kind):
 
 def strict_reward(row,kind):
     """Verified full-line Large glyphs plus isolated numeric field masks."""
-    if kind not in ('xp','adena') or row.ndim!=3 or row.shape[2]!=3 or row.shape[0] not in (20,21,22,23):return None
+    if kind not in ('xp','adena') or row.ndim!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
     r,g,b=row.transpose(2,0,1)
     results=[];crops=[]
     for threshold in (175,180):
