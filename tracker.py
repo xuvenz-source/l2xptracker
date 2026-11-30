@@ -734,10 +734,14 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if len(valid)>=2 and len(set(valid))==1 and valid[0][0]!='xp' and not (valid[0][0]=='item' and any(currency_message(x) for x in reads)):
                 if valid[0][0]=='item':
                     from item_quantity import requires_verification,verified_quantity
-                    if requires_verification(reads) and not verified_quantity(reads,valid[0],row if group==('item',) and colours['item'].upper()=='#00FF00' else None):
+                    if requires_verification(reads):
+                        try:
+                            confirmed=verified_quantity(reads,valid[0],row if group==('item',) and colours['item'].upper()=='#00FF00' else None)
+                        except Exception:
+                            diagnostic('Item quantity verification failed; retaining review',exc_info=True);confirmed=False
                         # A provisional stack needs all three readings;
                         # malformed or conflicting quantities go to review.
-                        continue
+                        if not confirmed:continue
                 yield report('line',next(text for text in reads if parse(text)==valid[0]))
                 break
         else:
