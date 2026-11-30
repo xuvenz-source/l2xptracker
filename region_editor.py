@@ -159,17 +159,28 @@ class RegionEditor:
         self.player_fit_busy=True;self.info.set('Finding the level badge and verifying both status readings…')
         result=queue.Queue()
         def work():
-            try:result.put(verified_player_frame(shot,read_number,include_bars=True))
-            except Exception:result.put(None)
+            failures=[]
+            try:
+                fit=verified_player_frame(shot,read_number,include_bars=True,on_failure=failures.append)
+                result.put((fit,failures[0] if failures else None))
+            except Exception:
+                from diagnostics import diagnostic
+                diagnostic('Player frame verification failed',exc_info=True)
+                result.put((None,'error'))
         def poll():
-            try:fit=result.get_nowait()
+            try:fit,reason=result.get_nowait()
             except queue.Empty:
                 self.win.after(75,poll);return
             self.player_fit_busy=False
             if self.regions.get('frame')!=snapshot or any(self.regions.get(k)!=v for k,v in previous.items()):
                 self.info.set('Selection changed. Run Auto-fit player again.');return
             if fit is None:
-                self.info.set('Could not verify both player readings. Include the complete player frame with full HP or MP, including its margins, or clear the frame and bind level and XP separately.');return
+                messages={
+                    'geometry':'Could not locate matching HP/MP tracks. Include the complete player frame and margins; a full bar may help if the empty tracks are too faint.',
+                    'level':'Found the player frame but could not verify the level badge.',
+                    'percent':'Found the player frame but could not verify the XP percentage.',
+                    'error':'Player verification encountered an internal error. See the diagnostic log.'}
+                self.info.set(messages.get(reason,'Could not verify the player frame.')+' Clear the frame to bind level and XP separately. Existing bindings are unchanged.');return
             regions,values,bars=fit
             for k,z in regions.items():
                 self.regions[k]=dict(z,left=x+z['left'],top=y+z['top'])
