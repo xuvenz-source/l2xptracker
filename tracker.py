@@ -1736,13 +1736,26 @@ class App(DiagnosticActions):
             self.running=False; self.pending=0; self.started=None; self.session_id=None; self.start_btn.config(state='normal'); self.stop_btn.config(state='disabled'); self.pause_btn.config(state='disabled')
             if hasattr(self,'reset_btn'):self.reset_btn.config(state='disabled')
             return
-        self.record_monster_context(initial=True)
-        self.session_pitch=pitch;self.capture_state='WAITING FOR CHAT'
-        self.session_templates=load_numeric_templates()
-        self.ocr_evidence=OcrEvidence() if hasattr(self,'ocr_evidence_var') and self.ocr_evidence_var.get() else None
-        self.ocr_evidence_saved=None
-        self.session_colours=rollover['colours'] if rollover is not None else (dict(self.chat_style['colours']) if hasattr(self,'chat_style') else None)
+        self.start_session_workers(pitch,rollover)
+    def start_session_workers(self,pitch,rollover):
+        # Clear previous evidence before preparation so a failed new session
+        # cannot export another session's evidence under its own metadata.
+        self.ocr_evidence=None;self.ocr_evidence_saved=None
         self.ocr_exited=threading.Event()
+        try:
+            self.record_monster_context(initial=True)
+            self.session_pitch=pitch;self.capture_state='WAITING FOR CHAT'
+            self.session_templates=load_numeric_templates()
+            self.session_colours=rollover['colours'] if rollover is not None else (dict(self.chat_style['colours']) if hasattr(self,'chat_style') else None)
+            self.ocr_evidence=OcrEvidence() if hasattr(self,'ocr_evidence_var') and self.ocr_evidence_var.get() else None
+        except Exception:
+            diagnostic('Session worker preparation failed',exc_info=True)
+            self.ocr_exited.set()
+            self.inbox.put(('gap','Could not prepare capture and OCR workers.'))
+            self.inbox.put(('done','ocr'))
+            self.inbox.put(('done','capture'))
+            self.stop()
+            return
         try:
             threading.Thread(target=self.worker,args=(self.jobs,),daemon=True,name='ChatOCR').start()
         except Exception:
@@ -1936,9 +1949,18 @@ class App(DiagnosticActions):
         self.reset_request=dict(pitch=self.session_pitch, colours=dict(colours) if colours is not None else None, prices=dict(self.session_prices), loot_prices=dict(getattr(self,'session_loot_prices',{})), party=list(self.party_members), paused=self.pause_gate.snapshot()[0])
         self.stop()
         self.status.set('Resetting — saving this session and finishing buffered OCR…')
+    def lifecycle_ui(self,callback,*args,**kwargs):
+        # Lifecycle transitions are one-shot, so attempt each control update
+        # independently rather than letting a cooldown skip a later transition.
+        try:callback(*args,**kwargs)
+        except Exception:diagnostic('Session control display failed',exc_info=True)
     def stop(self):
         # Signal the producer before touching any native window or UI control.
-        if self.running:self.halt.set(); self.running=False; self.ended=time.monotonic(); self.session_end=now(); self.stop_btn.config(state='disabled'); self.pause_btn.config(text='Pause',state='disabled'); self.status.set('Stopped capturing; processing buffered lines…')
+        if self.running:
+            self.halt.set(); self.running=False; self.ended=time.monotonic(); self.session_end=now()
+            self.lifecycle_ui(self.stop_btn.config,state='disabled')
+            self.lifecycle_ui(self.pause_btn.config,text='Pause',state='disabled')
+            self.lifecycle_ui(self.status.set,'Stopped capturing; processing buffered lines…')
         if self.hud:
             try:self.hud.cancel_placement();self.hud.hide()
             except Exception:
@@ -1946,7 +1968,7 @@ class App(DiagnosticActions):
                 hud,self.hud=self.hud,None
                 try:hud.close()
                 except Exception:diagnostic('HUD cleanup failed',exc_info=True)
-        if hasattr(self,'reset_btn'):self.reset_btn.config(state='disabled')
+        if hasattr(self,'reset_btn'):self.lifecycle_ui(self.reset_btn.config,state='disabled')
     def append(self,s):
         # Bound only the display; raw messages and recorded events are untouched.
         follow=self.log.yview()[1]>=.999
@@ -1997,7 +2019,9 @@ class App(DiagnosticActions):
                 self.pending-=1
                 if data in ('capture','ocr') and self.running:self.stop()
                 if not self.pending:
-                    finished=True; self.start_btn.config(state='normal'); self.status.set('Session complete. Review OCR lines and warnings before relying on totals.')
+                    finished=True
+                    self.lifecycle_ui(self.start_btn.config,state='normal')
+                    self.lifecycle_ui(self.status.set,'Session complete. Review OCR lines and warnings before relying on totals.')
             elif kind=='capture_state':self.capture_state=data
             elif kind=='status':
                 if self.running and not self.pause_gate.snapshot()[0] and not data.startswith('Manually paused'): self.status.set(data)
@@ -2497,11 +2521,16 @@ class App(DiagnosticActions):
         if self.running or self.pending:
             if self.closing:return
             self.reset_request=None
-            self.closing=True;self.start_btn.config(state='disabled');self.stop();self.status.set('Saving session — finishing buffered OCR before closing…');return
+            self.closing=True
+            self.stop()
+            self.lifecycle_ui(self.start_btn.config,state='disabled')
+            self.lifecycle_ui(self.status.set,'Saving session — finishing buffered OCR before closing…');return
         if not self.save_session():
             if not messagebox.askyesno('Quit without saving','Session could not be saved. Close anyway? Unsaved changes will be lost.'):return False
         if getattr(self,'hud_opacity_save_job',None) is not None:self.flush_hud_opacity()
-        if self.hud:self.hud.close()
+        if self.hud:
+            try:self.hud.close()
+            except Exception:diagnostic('HUD close failed during application shutdown',exc_info=True)
         self.root.destroy();return True
 
 def portable_self_test(report):
