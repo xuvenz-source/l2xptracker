@@ -139,3 +139,17 @@ def capture_region(api, target, local, desktop, pause_on_blur=True):
     if not focused and not api.region_clear(h,region):
         return None, BACKGROUND_WAIT+' (covered). Time continues; rewards resume when chat is visible.'
     return region, None
+
+def capture_interruption(reason):
+    """Fixed diagnostic labels; do not retain game/window titles or geometry."""
+    if not reason:return 'geometry_changed_during_capture'
+    if '(minimised)' in reason:return 'minimised'
+    if '(covered)' in reason:return 'covered'
+    if reason.startswith('Waiting — game window unavailable'):return 'window_unavailable'
+    if reason.startswith('Paused — Lineage 2 is not focused'):return 'not_focused'
+    if reason.startswith('Paused — game window geometry unavailable'):return 'geometry_unavailable'
+    if reason.startswith('Paused — game size changed'):return 'size_changed'
+    if reason.startswith('Paused — selected chat is outside'):return 'region_outside_client'
+    if reason.startswith('Paused — chat is outside the visible desktop'):return 'region_outside_desktop'
+    return 'other'
+

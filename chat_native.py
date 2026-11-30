@@ -94,6 +94,9 @@ SMALL_SHOT_EVIDENCE_PAIRS=frozenset((
 # saturated blue cores were more consistent in the v0.63.8 archive.
 # No fuzzy tolerance and no combining independently learned masks.
 SHOT_SATURATED_PAIRS=frozenset((
+    ('45ba2e85f18d17d7a54b3f5cec0872878211f1edd80fdae2dc544e8d084fd4b5','54a5a20b1c6691dd8664cc6a09ddc2bfcb3858b11c70b599aadc43f9a6d5e17f'),
+    ('45ba2e85f18d17d7a54b3f5cec0872878211f1edd80fdae2dc544e8d084fd4b5','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
+    ('5b79e3196c23d7541768994ac9a704f11c35f2cb5f809be3a47758a44b96cc66','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
     ('6e1d8b14803da40eaf0d18ee263dadf6e150a1f78e7f0ce5fe528bd3dc58788a','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
     ('f35991ca45277a21d4c97c22b612b035cc8acb645d38535a9a5bdd3c80003722','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
     ('ec6f9bf2b9d0380a83eb5d1f203847a983443a538dcbc894765420e0b41abc30','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
@@ -146,6 +149,44 @@ def recognise_wisdom_chain(row):
     masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
     return complete_mask_pair(masks,(9,260)) in WISDOM_CHAIN_PAIRS
 
+# Paired exact word masks from five verified v0.63.12 No Grade lines.
+# Each word must match its observed pair, including the grade token.
+SHOT_WORD_PAIRS={
+'Use':[
+('9x19:840010800211c3424018482308e7e1028400403070e0','9x19:840010800211c3424018482108c7e1028000403060c0'),
+('9x19:840010800211c3424018482308e7e1028400407070e0','9x19:840010800211c3424018482108c7e1028000403060c0'),
+('9x19:840010800211c3424018482308e7e1028400407070e0','9x19:840010800211c3424018482108c7e1028400403060c0'),
+('9x19:840010800211c3424018482308e7e1028440403070e0','9x19:840010800211c3424018482108c7e1028000403060c0')],
+'Soulshot:':[
+('9x50:380004020008200001008002080622472c19e6004892088121310a248224280142891c890a0050a240a242800048902881217061a472218640','9x50:380004020008200001008002080622472c19e6000892088021310a2482242800428918890a0050a240a242800008902880217061a462218640'),
+('9x50:780004020008200001008002080622472c19e6004892088121310a248224280142891c890a0050a240a242800048902881217061a472218640','9x50:380004020008200001008002080622472c19e6000892088021310a2482242800428918890a0050a240a242800008902880217061a462218640')],
+'No':[
+('9x14:c4031008432902848652184863028430','9x14:84031008432900848652184863008430'),
+('9x14:c403100843290284865218c863028430','9x14:84031008432900848652184863008430')],
+'Grade.':[
+('9x35:1c0000800800001002014e1e184020204088e40489010484913e2091122402122244013c43468720','9x35:1c0000800800001000014e0a184020204088e40489010484913e2091122402122244011843468620'),
+('9x35:1c0000800800001002014e1e184020204088e40489110484913e2091122402122244013c43468720','9x35:180000800800001000014e0a184020204088e40489010484913e2091122402122244011843468620'),
+('9x35:1c0000800800001002014e1e184020204088e40489110484913e2091122402122244013c43468720','9x35:1c0000800800001000014e0a184020204088e40489010484913e2091122402122244011843468620')],
+}
+def shot_signature(value):
+    shape,bits=value.split(':')
+    return shape,int(bits,16)
+SHOT_WORD_LIBRARY={k:frozenset(tuple(shot_signature(v) for v in pair) for pair in pairs) for k,pairs in SHOT_WORD_PAIRS.items()}
+
+def recognise_shot_words(row):
+    if row.ndim!=3 or row.shape[2]!=3 or row.shape[0] not in (16,18):return False
+    masks=[colour_mask(row,'shot',t) for t in (230,255)]
+    groups=[parts(mask,5) for mask in masks]
+    if groups[0]!=groups[1] or len(groups[0])!=4:return False
+    words=groups[0]
+    if any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return False
+    if any(m[0].any() or m[-1].any() or m[:,0].any() or m[:,-1].any() for m in masks):return False
+    for mask in masks:
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or ys[-1]-ys[0]+1!=9:return False
+    return all(tuple(signature(m[:,a:b]) for m in masks) in SHOT_WORD_LIBRARY[label]
+               for label,(a,b) in zip(PATTERNS['shot'],words))
+
 def recognise_small_shot(row):
     """Exact complete-line match; no fuzzy word or grade substitution."""
     if row.ndim!=3 or row.shape[2]!=3 or not 12<=row.shape[0]<=26:return False
@@ -157,8 +198,10 @@ def recognise_small_shot(row):
         if not len(ys) or ys[-1]-ys[0]<0:return False
         top,bottom=int(ys.min()),int(ys.max())+1
         left,right=int(xs.min()),int(xs.max())+1
-        if (bottom-top,right-left)!=(9,135):return False
+        # Full-line width belongs to the legacy mask verifier only.
+        # The independent exact-word path validates its own spacing.
+        if (bottom-top,right-left)!=(9,135):return recognise_shot_words(row)
         bits=np.packbits(mask[top:bottom,left:right]).tobytes()
         packed.append(bits)
         if bits not in known:legacy=False
-    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (row.shape[0] in (16,18) and complete_mask_pair([colour_mask(row,'shot',t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS)
+    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (row.shape[0] in (16,18) and complete_mask_pair([colour_mask(row,'shot',t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS) or recognise_shot_words(row)

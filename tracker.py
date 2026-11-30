@@ -640,7 +640,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 try:passes.append((evidence_png(padded(im,nearest=nearest)),result,nearest))
                 except Exception:pass
             return result
-        def report(kind,text):
+        def report(kind,text,engine='ocr'):
+            if kind.startswith('uncertain'):engine='review'
+            elif kind in ('xp_partial','sp_partial'):engine='partial'
+            performance.record_recognition(engine)
             if tahoma_active():
                 native_kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
                 if native_kind:
@@ -658,23 +661,25 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             small_kind=('xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else
                         'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
             if small_kind:
-                try:small=recognise_small_reward(row,small_kind)
+                try:
+                    with performance.timed('recognition_small'):small=recognise_small_reward(row,small_kind)
                 except Exception:
                     diagnostic('Small reward verification failed; using established OCR path',exc_info=True);small=None
                 if small is not None:
                     line=f'You have acquired {small[0]} XP and {small[1]} SP.' if small_kind=='xp' else f'You have earned {small[0]} Adena.'
-                    yield report('template_line',line);continue
+                    yield report('template_line',line,'small');continue
         # Fast path is restricted to the exact calibrated reward colours and
         # verified word shapes. Any uncertainty uses the established OCR path.
         if use_templates:
             kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<= {'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
             if kind:
-                try:result=recognise_numeric(row,kind)
+                try:
+                    with performance.timed('recognition_numeric'):result=recognise_numeric(row,kind)
                 except Exception:
                     diagnostic('Numeric template recognition failed; using standard OCR',exc_info=True);result=None
                 if result is not None:
-                    if kind=='xp':yield report('template_line',f'You have acquired {result[0]} XP and {result[1]} SP.')
-                    else:yield report('template_line',f'You have earned {result[0]} Adena.')
+                    if kind=='xp':yield report('template_line',f'You have acquired {result[0]} XP and {result[1]} SP.','numeric')
+                    else:yield report('template_line',f'You have earned {result[0]} Adena.','numeric')
                     continue
         # Separate native-size libraries for obtained-Adena, XP and No Grade
         # Soulshots. Retain the older Large recogniser and all OCR fallbacks.
@@ -683,17 +688,19 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                          'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else
                          'shot' if group==('consumable',) and colours['consumable'].upper()=='#00AAFF' else None)
             if native_kind:
-                try:native=recognise_native_chat(row,native_kind)
+                try:
+                    with performance.timed('recognition_native'):native=recognise_native_chat(row,native_kind)
                 except Exception:
                     diagnostic('Native chat recognition failed; using OCR',exc_info=True);native=None
                 if native is not None:
                     line=(f'You have acquired {native[0]} XP and {native[1]} SP.' if native_kind=='xp' else
                           f'You have obtained {native[0]} Adena.' if native_kind=='adena' else 'Use Soulshot: No Grade.')
-                    yield report('template_line',line);continue
+                    yield report('template_line',line,'native');continue
         # Quest rewards share the cash hue in some clients. The words, not
         # the hue alone, distinguish an earned item from an Adena amount.
         allowed=set(group)
         if 'adena' in allowed:allowed.add('item')
+        performance.record_ocr_fallback()
         reads=[]
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
             m=pixel_masks(row,colours,tolerance).get(group)
@@ -725,14 +732,15 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                                 and not re.fullmatch(r'Use (?:Seulshot: Wo Grade|Soulshet: Noe? Grade)',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
                                 for text in reads if (e:=parse(text)) is not None)
                 if not conflicting:
-                    try:small_match=recognise_small_shot(row)
+                    try:
+                        with performance.timed('recognition_fallback'):small_match=recognise_small_shot(row)
                     except Exception:
                         diagnostic('Small Soulshot verification failed; using OCR',exc_info=True);small_match=False
                     if small_match:
-                        yield report('template_line','Use Soulshot: No Grade.');continue
+                        yield report('template_line','Use Soulshot: No Grade.','recovery');continue
                 recovered=recover_no_grade_soulshot(reads)
                 if recovered is not None:
-                    yield report('line',recovered)
+                    yield report('line',recovered,'recovery')
                     continue
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
@@ -741,10 +749,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     except Exception:
                         diagnostic('Wisdom Chain pixel verification failed; using OCR',exc_info=True);chain=None
                     if chain is not None:
-                        yield report('template_line',chain);continue
+                        yield report('template_line',chain,'recovery');continue
                 recipe=recover_blue_diamond_recipe(reads)
                 if recipe is not None:
-                    yield report('line',recipe)
+                    yield report('line',recipe,'recovery')
                     continue
             def read_number(crop,nearest):
                 # Use the same isolated digits and sixfold scaling as
@@ -761,14 +769,14 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
                 recovered=recover_adena_digits(row,reads,read_number)
                 if recovered is not None:
-                    yield report('template_line',f'You have earned {recovered} Adena.')
+                    yield report('template_line',f'You have earned {recovered} Adena.','recovery')
                     continue
             if 'xp' in group and (len(group)==1 or any(xp_like(x) for x in reads)):
                 resolved=configured_xp_resolution(row,reads,read=read if evidence is not None else None)
                 if (not resolved or resolved[0]!='line') and group==('xp',) and colours['xp'].upper()=='#FF00FF':
                     recovered=recover_xp_slash(row,reads,read_number)
                     if recovered is not None:
-                        yield report('template_line',f'You have acquired {recovered[0]} XP and {recovered[1]} SP.')
+                        yield report('template_line',f'You have acquired {recovered[0]} XP and {recovered[1]} SP.','recovery')
                         continue
                 if group==('xp',) and colours['xp'].upper()=='#FF00FF':resolved=check_xp_pixel_conflict(row,resolved,reads)
                 if resolved:yield report(*resolved);continue

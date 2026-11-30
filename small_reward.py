@@ -104,40 +104,44 @@ XP_SMALL_GLYPHS={
     235:{
         'w:You':('9x20:80000440000031128091108511085110851100911030d0','9x20:80000440000831128091108511085110851100911030d0'),
         'w:have':('9x25:8000004000002c3908d102001881248444807e24402112230088d00380','9x25:8000004000002c3908d102001881248444907e24402112230088d00380','9x25:8000004000002c3908d102001881248c44907e24402112230088d00380'),
-        'w:acquired':('12x46:000000100004000000000017063c8928c3c2001224808109044892204524112248f9189044892204620112248011686346920e340001000000000004000000000010000000',),
+        'w:acquired':('12x46:000000100004000000000017063c8928c3c2001224808109044892204524112248f9189044892204620112248011686346920e340001000000000004000000000010000000',
+                      '12x46:000000100004000000000017063c8928c3c2001224808109044892224524112248f9189044892204620112248011686346920e340001000000000004000000000010000000',
+                      '12x46:000000100004000000000017063c8928c3c2011224808109044892204524112248f9189044892204620112248011686346920e340001000000000004000000000010000000',),
         'd:2':('9x5:7042110000f8','9x5:7042111000f8'),
         'd:9':('9x6:30286184d00260','9x6:30286185d00260','9x6:32286184d00260'),
         'w:XP':('9x12:01c89051171121071c5108900100','9x12:81c89051171121071c5108900100'),
         'w:and':('9x19:0000200005c5878488109122922462448c48916911a0',),
-        'd:1':('9x3:592492e0',),
-        'w:SP.':('9x14:39c20408112044310017005000417104',),
+        'd:1':('9x3:592492e0','9x4:2e22222270'),
+        'w:SP.':('9x14:39c20408112044310017005000417104','9x14:79c20408112044310017005000417104'),
     },
     245:{
         'w:You':('9x20:80000440000031128011108511085110851100111030d0','9x20:80000440000031128011108511085110851100911030d0'),
         'w:have':('9x25:8000004000002c3900d102001881248444807e24402112230088d00300','9x25:8000004000002c3900d102001881248444807e24402112230088d00380'),
-        'w:acquired':('12x46:000000100004000000000017063c8928c1c2001224808109044892204524112248f9189044892204620112248011686346920c340001000000000004000000000010000000',),
+        'w:acquired':('12x46:000000100004000000000017063c8928c1c2001224808109044892204524112248f9189044892204620112248011686346920c340001000000000004000000000010000000',
+                      '12x46:000000100004000000000017063c8928c3c2001224808109044892204524112248f9189044892204620112248011686346920c340001000000000004000000000010000000',),
         'd:2':('9x5:7042110000f8',),
         'd:9':('9x6:30286184d00260',),
         'w:XP':('9x12:01c89051121121071c5108900100','9x12:01c89051161121071c5108900100','9x12:01c89051171121071c5108900100'),
         'w:and':('9x19:0000200005c5838488109122922462448c48916911a0','9x19:0000200005c5878488109122922462448c48916911a0'),
         'd:1':('9x3:592492e0',),
-        'w:SP.':('9x14:39c20408112044310007005000417104',),
+        'w:SP.':('9x14:39c20408112044310007005000417104','9x14:39c20408112044310017005000417104'),
     },
 }
 
-@lru_cache(maxsize=2)
-def small_xp_library(threshold):
+def merge_small_library(kind,threshold,verified):
     from chat_native import library as native_library
-    # Merge exact variants only. If any digit has multiple labels for the
-    # same shape, the parser below abstains instead of choosing a label.
     data={}
-    for source in (library().get(f'xp:{threshold}',{}),
-                   native_library().get(f'Small:xp:{threshold}',{})):
+    for source in (library().get(f'{kind}:{threshold}',{}),
+                   native_library().get(f'Small:{kind}:{threshold}',{})):
         for label,variants in source.items():
             data.setdefault(label,set()).update(variants)
-    for label,variants in XP_SMALL_GLYPHS[threshold].items():
+    for label,variants in verified[threshold].items():
         data.setdefault(label,set()).update((v.split(':')[0],int(v.split(':')[1],16)) for v in variants)
     return data
+
+@lru_cache(maxsize=2)
+def small_xp_library(threshold):
+    return merge_small_library('xp',threshold,XP_SMALL_GLYPHS)
 
 def small_reject(kind,reason):
     # Experimental aggregate diagnostics only; no text, amounts or images.
@@ -202,15 +206,7 @@ ADENA_SMALL_GLYPHS={
 
 @lru_cache(maxsize=2)
 def small_adena_library(threshold):
-    from chat_native import library as native_library
-    data={}
-    for source in (library().get(f'adena:{threshold}',{}),
-                   native_library().get(f'Small:adena:{threshold}',{})):
-        for label,variants in source.items():
-            data.setdefault(label,set()).update(variants)
-    for label,variants in ADENA_SMALL_GLYPHS[threshold].items():
-        data.setdefault(label,set()).update((v.split(':')[0],int(v.split(':')[1],16)) for v in variants)
-    return data
+    return merge_small_library('adena',threshold,ADENA_SMALL_GLYPHS)
 
 def recognise_small_adena_mask(mask,threshold):
     import numpy as np
@@ -243,22 +239,89 @@ def recognise_small_adena(row):
         if active():count('small_adena_threshold_conflict')
     return reads[0] if reads[0] is not None and reads[0]==reads[1] else None
 
-def recognise(row,kind):
+def paired_word_match(sigs,labels,libraries):
+    """Accept exact wording or a tiny same-size change anchored by the
+    other threshold's exact word. Never approximate a numerical glyph."""
+    def near(sig,variants):
+        if sig is None:return False
+        h,w=map(int,sig[0].split('x'))
+        # No tolerance for short tokens, including XP, SP and punctuation.
+        limit=2 if w>=25 else 1 if w>=19 else 0
+        return any(sig[0]==shape and (sig[1]^bits).bit_count()<=limit for shape,bits in variants)
+    candidates=[]
+    for label in labels:
+        key='w:'+label
+        exact=[sig in data.get(key,()) for sig,data in zip(sigs,libraries)]
+        if not any(exact):continue
+        if not all(near(sig,data.get(key,())) for sig,data in zip(sigs,libraries)):continue
+        # Reject a plausible competing word or any numeric label.
+        if any(near(sig,variants) for sig,data in zip(sigs,libraries)
+               for other,variants in data.items() if other!=key):continue
+        candidates.append(label)
+    return candidates[0] if len(candidates)==1 else None
+
+def paired_small_reward(row,kind):
+    """Cross-threshold word verification; exact, independent digit reads."""
+    import numpy as np
+    masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
+    groups=[parts(m,5) for m in masks]
+    pattern=PATTERNS['xp'] if kind=='xp' else ('You','have',('earned','obtained'),None,'Adena.')
+    if groups[0]!=groups[1] or len(groups[0])!=len(pattern):return None
+    words=groups[0]
+    if any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return None
+    for mask in masks:
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1!=(12 if kind=='xp' else 9):return None
+    library_for=small_xp_library if kind=='xp' else small_adena_library
+    libraries=[library_for(t) for t in THRESHOLDS[kind]]
+    values=[];adapted=False
+    for label,(a,b) in zip(pattern,words):
+        if label is not None:
+            labels=label if isinstance(label,tuple) else (label,)
+            sigs=[signature(m[:,a:b]) for m in masks]
+            matched=paired_word_match(sigs,labels,libraries)
+            if matched is None:return None
+            adapted|=not all(sig in data.get('w:'+matched,()) for sig,data in zip(sigs,libraries))
+            continue
+        digits=[parts(m[:,a:b],1) for m in masks]
+        if digits[0]!=digits[1] or not 1<=len(digits[0])<=7:return None
+        if any(not 1<=b2-c<=4 for (_,c),(b2,_) in zip(digits[0],digits[0][1:])):return None
+        text=''
+        for left,right in digits[0]:
+            sigs=[signature(m[:,a+left:a+right]) for m in masks]
+            if any(sig is None or not sig[0].startswith('9x') for sig in sigs):return None
+            choices=[[d for d in '0123456789' if sig in data.get('d:'+d,())] for sig,data in zip(sigs,libraries)]
+            if len(choices[0])!=1 or choices[0]!=choices[1]:return None
+            text+=choices[0][0]
+        if len(text)>1 and text.startswith('0'):return None
+        values.append(int(text))
+    if not adapted or not values or values[0]<=0:return None
+    return tuple(values)
+
+def recognise(row,kind,*,allow_paired=True):
     if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
+    if row.shape[0] not in (16,18):return None
     if row.shape[0]==16:
-        if kind=='adena':
-            exact=recognise_adena16(row)
-            return exact if exact is not None else recognise_small_adena(row)
-        exact=recognise_xp16(row)
-        return exact if exact is not None else recognise_small_xp(row)
-    if row.shape[0]!=18:return None
-    results=[recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
-    if results[0] is not None and results[0]==results[1]:return results[0]
-    if kind=='adena':
-        candidate=recognise_small_adena(row)
-        return candidate if candidate is not None and all(v is None or v==candidate for v in results) else None
-    if any(v is not None for v in results):
-        # Preserve a known disagreement; do not let a new parser overrule it.
-        candidate=recognise_small_xp(row)
-        return candidate if candidate is not None and all(v is None or v==candidate for v in results) else None
-    return recognise_small_xp(row)
+        exact=recognise_adena16(row) if kind=='adena' else recognise_xp16(row)
+        if exact is not None:return exact
+        results=[]
+    else:
+        results=[recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
+        if results[0] is not None and results[0]==results[1]:return results[0]
+        if len({v for v in results if v is not None})>1:return None
+    reader=recognise_small_xp_mask if kind=='xp' else recognise_small_adena_mask
+    strict=[reader(colour_mask(row,kind,t),t) for t in THRESHOLDS[kind]]
+    known=[v for v in results+strict if v is not None]
+    if len(set(known))>1:
+        from experimental_tahoma import active,count
+        if active():count('small_'+kind+'_threshold_conflict')
+        return None
+    if strict[0] is not None and strict[0]==strict[1]:return strict[0]
+    if not allow_paired:return None
+    candidate=paired_small_reward(row,kind)
+    if candidate is not None and all(v==candidate for v in known):
+        from experimental_tahoma import active,count
+        if active():count('small_'+kind+'_paired_word_recovery')
+        return candidate
+    return None

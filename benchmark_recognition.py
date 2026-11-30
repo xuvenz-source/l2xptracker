@@ -44,6 +44,23 @@ def replay(fixtures,baseline,experimental,iterations):
                 comparisons=dict(comparisons),
                 median_ms={k:round(float(np.median(v)),4) if v else None for k,v in timing.items()})
 
+def small_reward_replay(iterations):
+    """Training replays and one deliberately altered word; not held-out accuracy."""
+    from small_reward import recognise as small
+    from test_small_xp_spacing import rows as xp_rows
+    from test_small_reward_reliability import rows as reward_rows
+    from test_small_word_glyphs_06312 import rows as latest_rows
+    from test_paired_reward_words import variant
+    fixtures=[((row,'xp'),(292,11)) for _,row in xp_rows()]
+    fixtures.extend(((row,'xp'),(292,11)) for _,kind,row in latest_rows() if kind=='xp')
+    fixtures.extend(((row,'adena'),(value,)) for _,value,row in reward_rows() if value!='shot')
+    row,_=variant()
+    fixtures.append(((row,'xp'),(292,11)))
+    fixtures.extend([((np.zeros_like(row),'xp'),None),((row[:,26:],'xp'),None)])
+    out=replay(fixtures,lambda row,kind:small(row,kind,allow_paired=False),small,iterations)
+    out['scope']='Strict-only versus paired fixed-word path on identical labelled replay masks; CPU timing excludes OCR, capture and UI.'
+    return out
+
 def run(iterations=10):
     sys.path.insert(0,str(Path(__file__).parent/'tests'))
     from test_vital_digits import sample,SAMPLES
@@ -66,7 +83,7 @@ def run(iterations=10):
             chat.extend([((np.zeros_like(row),kind),None),((row[:,4:],kind),None)])
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()

@@ -146,3 +146,21 @@ class AutomaticPlayerForecastTests(unittest.TestCase):
         self.assertTrue(p.widgets['eta'][1].endswith('*'))
         self.assertIn('capture unavailable',p.source.set.call_args.args[0])
 
+    def test_capture_interruption_details_are_additional_and_generation_scoped(self):
+        from window_focus import capture_interruption
+        self.assertEqual(capture_interruption('Paused — Lineage 2 is not focused. Return to the game to resume.'),'not_focused')
+        self.assertEqual(capture_interruption('Chat hidden (covered). Time continues; rewards resume when chat is visible.'),'covered')
+        self.assertEqual(capture_interruption(None),'geometry_changed_during_capture')
+        self.assertEqual(capture_interruption('private unrecognised message'),'other')
+        regions=draft();p=self.make_player(regions)
+        p.seed_auto_calibration(verified_auto_reading(regions))
+        p.generation=1;p.next_read=time.monotonic()+100
+        p.results.put((1,None,None,'capture_unavailable','covered'))
+        p.results.put((0,None,None,'capture_unavailable','size_changed'))
+        p.results.put((1,None,None,'capture_invalidated','not_focused'))
+        with patch('player_ui.TAHOMA_EXPERIMENT',True),patch('player_ui.diagnostic_count') as count:
+            p.tick()
+        self.assertEqual([c.args[0] for c in count.call_args_list],[
+            'player_status_capture_unavailable','player_status_interruption_covered',
+            'player_status_capture_invalidated'])
+
