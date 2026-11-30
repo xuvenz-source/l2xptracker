@@ -58,3 +58,16 @@ class ChatEvidence0638Tests(unittest.TestCase):
         for bad in ('You have obtained Necklace of Magic Chain.','You have obtained 2 Necklace of Wisdom Chain.','You have obtained 129 Adena.'):
             self.assertIsNone(recover_wisdom_chain(row,[ITEM_READS[8][0],ITEM_READS[8][1],bad]))
         self.assertIsNone(recover_wisdom_chain(row,['You haye obtained Necklace of Yisdom Chain.']*3))
+
+    def test_verified_shot_never_overrides_other_valid_consumable(self):
+        row=next(row for i,kind,row in rows() if i==7)
+        for other in ('Use Soulshot: D Grade.','Use Spiritshot: No Grade.','Use Healing Potion.'):
+            with self.subTest(other=other),patch('tracker.single_ocr',side_effect=[SHOT_READS[7][0],other,SHOT_READS[7][2]]):
+                result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=False))
+                self.assertEqual(result[0][0],'uncertain:consumable')
+
+    def test_observed_misspelled_name_requires_verified_pixels(self):
+        row=next(row for i,kind,row in rows() if i==7)
+        with patch('tracker.recognise_small_shot',return_value=False),patch('tracker.single_ocr',side_effect=SHOT_READS[7]):
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=False))
+        self.assertEqual(result[0][0],'uncertain:consumable')
