@@ -153,6 +153,17 @@ def chat_candidate(row,kind):
 
 def compare_chat(row,kind,expected):
     if not active():return
+    # Shared native glyphs run alongside the established accepted amounts.
+    # They cannot change the event, even on disagreement or exception.
+    if kind in ('xp','adena') and getattr(row,'ndim',None)==3:
+        try:
+            from chat_glyphs import reward_candidate
+            shared=reward_candidate(row,kind)
+            outcome=('abstain' if shared is None else 'unconfirmed' if expected is None
+                     else 'agree' if shared==expected else 'disagree')
+            count('shared_glyph_'+kind+'_'+outcome)
+        except Exception:
+            count('shared_glyph_'+kind+'_error')
     value=chat_candidate(row,kind)
     if value is not None:
         # The baseline is only needed to classify a generated candidate.
