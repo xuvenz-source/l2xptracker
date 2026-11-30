@@ -35,12 +35,20 @@ def reject(reason):
     if active():count('item_words_'+reason)
     return None
 
-def character_word_pair(low,high,lookup):
+def character_word_pair(low,high,lookup,*,allow_shared=False):
     """Only accept a complete known word, uniquely decoded at both thresholds."""
-    from item_glyphs import decode_word_pair
+    from item_glyphs import candidate_spellings
     # Keep the full row baseline, not each letter's ink height.
-    label=decode_word_pair(low,high)
-    if label is None:return None
+    reads=[candidate_spellings(low,230),candidate_spellings(high,250)]
+    if any(len(r)>1 for r in reads):return None
+    if reads[0] and reads[1]:
+        if reads[0]!=reads[1]:return None
+        label=reads[0][0]
+    elif allow_shared:
+        from chat_glyphs import decode_word_pair
+        label=decode_word_pair(low,high)
+        if label is None or any(r and r[0]!=label for r in reads):return None
+    else:return None
     known=set().union(*lookup.values()) if lookup else set()
     if label not in known:return None
     # A word known at either individual threshold must not contradict
@@ -74,6 +82,8 @@ def recognise_item_words(row):
         return reject('spacing')
     if any(not 4<=b-a<=9 for words in layouts for (_,a),(b,_) in zip(words,words[1:])):
         return reject('spacing')
+    from experimental_tahoma import active
+    shared_enabled=active()
     labels=[];lookup=word_library();adapted=False
     glyph_masks=[]
     for mask in masks:
@@ -84,7 +94,7 @@ def recognise_item_words(row):
         choices=lookup.get(key,())
         if len(choices)>1:return reject('ambiguous_word')
         if choices:labels.append(next(iter(choices)));continue
-        label=character_word_pair(glyph_masks[0][:,a:b],glyph_masks[1][:,c:d],lookup)
+        label=character_word_pair(glyph_masks[0][:,a:b],glyph_masks[1][:,c:d],lookup,allow_shared=shared_enabled)
         if label is None:return reject('unknown_word')
         labels.append(label);adapted=True
     if tuple(labels[:3])!=PREFIX:return reject('prefix')
