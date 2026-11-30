@@ -61,7 +61,7 @@ def descender_index(threshold):
     return index
 
 def decode_word(mask,threshold):
-    """Return a uniquely segmented exact character sequence, else abstain.
+    """Return a unique exact character spelling, else abstain.
 
     Each path consumes every ink column. Only observed groups can bridge
     touching letters. Preserve the row baseline for punctuation and descenders.
@@ -86,7 +86,9 @@ def decode_word(mask,threshold):
             else:nxt=end
             for label in labels:
                 for tail in paths(nxt):
-                    found.append(label+tail)
+                    candidate=label+tail
+                    if candidate in found:continue
+                    found.append(candidate)
                     if len(found)>1:return tuple(found)
         return tuple(found)
     results=paths(0)
