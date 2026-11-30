@@ -2502,7 +2502,7 @@ class App(DiagnosticActions):
         self.sp_anchor=None;self.sp_live=False
         self.monster_kills={};self.monster_contexts=[];self.monster_counts_cache=None;self.monster_tracking=False
         self.kills=0;self.gaps=0;self.party_members=[];self.party_periods=[];self.party_cache=None;self.reviews=ReviewQueue()
-        self.log.config(state='normal');self.log.delete('1.0','end');self.log.config(state='disabled')
+        self.lifecycle_ui(self.clear_activity_log)
         self.refresh_totals();self.refresh_reviews()
         self.dashboard.update_metrics(0,0,0,0);self.stats.set('No session')
         if hasattr(self,'progress_ring'):self.progress_ring.update_metrics('—','—','—','—')
@@ -2527,10 +2527,10 @@ class App(DiagnosticActions):
         self.sp_anchor=clean_anchor(d.get('sp_anchor'));self.sp_live=False
         self.monster_kills=dict(d.get('monster_kills',{}));self.monster_contexts=list(d.get('monster_contexts',[]));self.monster_tracking=bool(d.get('monster_tracking',False));self.monster_counts_cache=None
         self.session_id=id;self.session_date=d['start'];self.session_end=d['end'];self.session_complete=d['complete'];self.active_seconds=d['seconds'];self.events=events;self.raw=raw;self.reviews=reviews;self.totals=totals;self.gaps=d['gaps'];self.started=time.monotonic();self.ended=self.started
-        self.log.config(state='normal');self.log.delete('1.0','end');self.log.config(state='disabled')
-        for ts,status,line in self.raw[-100:]:self.append(f'{status}: {line}')
-        if self.review_win and self.review_win.winfo_exists():
-            self.review_tree.delete(*self.review_tree.get_children());self.review_selected=None
+        self.lifecycle_ui(self.clear_activity_log)
+        for ts,status,line in self.raw[-100:]:self.present('Activity log',self.append,f'{status}: {line}')
+        self.review_selected=None
+        self.lifecycle_ui(self.clear_session_review_rows)
         self.refresh_totals();self.refresh_reviews();self.status.set(f"Opened saved session: {r['name']}. Reviews will update the archive and merged reports.")
         return True
     def close(self):
