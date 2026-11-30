@@ -1725,16 +1725,22 @@ class App(DiagnosticActions):
         if hasattr(self,'cost_status'):self.cost_status.set('No recorded consumable costs.')
         if hasattr(self,'loot_status'):self.loot_status.set('No recorded loot values.')
         self.gaps=0; self.active_seconds=0.0; self.started=time.monotonic(); self.ended=None; self.run_id+=1; self.running=True; self.pending=2
-        self.pause_gate=PauseGate(self.pause_on_blur); self.halt=threading.Event(); self.jobs=queue.Queue(maxsize=120); self.start_btn.config(state='disabled'); self.stop_btn.config(state='normal')
+        self.pause_gate=PauseGate(self.pause_on_blur); self.halt=threading.Event(); self.jobs=queue.Queue(maxsize=120)
+        self.lifecycle_ui(self.start_btn.config,state='disabled')
+        self.lifecycle_ui(self.stop_btn.config,state='normal')
         paused=bool(rollover and rollover['paused'])
         if paused:self.pause_gate.toggle()
-        self.pause_btn.config(text='Resume' if paused else 'Pause',state='normal')
-        if hasattr(self,'reset_btn'):self.reset_btn.config(state='normal')
-        self.log.config(state='normal'); self.log.delete('1.0','end'); self.log.config(state='disabled'); self.status.set('Fresh session paused — click Resume to continue.' if paused else 'Waiting for readable Lineage 2 chat. Existing messages will not be counted.')
+        self.lifecycle_ui(self.pause_btn.config,text='Resume' if paused else 'Pause',state='normal')
+        if hasattr(self,'reset_btn'):self.lifecycle_ui(self.reset_btn.config,state='normal')
+        self.lifecycle_ui(self.clear_activity_log)
+        self.lifecycle_ui(self.status.set,'Fresh session paused — click Resume to continue.' if paused else 'Waiting for readable Lineage 2 chat. Existing messages will not be counted.')
         if hasattr(self,'dashboard'):self.present('Dashboard cards',self.dashboard.update_metrics,0,0,0,0)
         if not self.save_session():
-            self.running=False; self.pending=0; self.started=None; self.session_id=None; self.start_btn.config(state='normal'); self.stop_btn.config(state='disabled'); self.pause_btn.config(state='disabled')
-            if hasattr(self,'reset_btn'):self.reset_btn.config(state='disabled')
+            self.running=False; self.pending=0; self.started=None; self.session_id=None
+            self.lifecycle_ui(self.start_btn.config,state='normal')
+            self.lifecycle_ui(self.stop_btn.config,state='disabled')
+            self.lifecycle_ui(self.pause_btn.config,state='disabled')
+            if hasattr(self,'reset_btn'):self.lifecycle_ui(self.reset_btn.config,state='disabled')
             return
         self.start_session_workers(pitch,rollover)
     def start_session_workers(self,pitch,rollover):
@@ -1969,6 +1975,10 @@ class App(DiagnosticActions):
                 try:hud.close()
                 except Exception:diagnostic('HUD cleanup failed',exc_info=True)
         if hasattr(self,'reset_btn'):self.lifecycle_ui(self.reset_btn.config,state='disabled')
+    def clear_activity_log(self):
+        self.log.config(state='normal')
+        try:self.log.delete('1.0','end')
+        finally:self.log.config(state='disabled')
     def append(self,s):
         # Bound only the display; raw messages and recorded events are untouched.
         follow=self.log.yview()[1]>=.999
@@ -2059,7 +2069,7 @@ class App(DiagnosticActions):
             if self.present('Review list',self.refresh_reviews):self._inbox_reviews_dirty=False
         if changed: self.refresh_totals()
         elif getattr(self,'_reward_table_dirty',False):self.present('Reward tables',self.render_reward_tables)
-        if finished and hasattr(self,'player'):self.player.tick(finished=True)
+        if finished and hasattr(self,'player'):self.lifecycle_ui(self.player.tick,finished=True)
         evidence_ok=self.finalize_ocr_evidence() if finished else True
         if self.session_id and (finished or (self.running and time.monotonic()-self.last_archive_save>=15)):
             saved=self.save_session(quiet=not finished)
@@ -2080,7 +2090,7 @@ class App(DiagnosticActions):
             if evidence_ok:
                 if self.close():return
             else:self.status.set('Close cancelled — export OCR evidence manually before closing.')
-        if hasattr(self,'player'):self.player.tick()
+        if hasattr(self,'player'):self.present('Player status',self.player.tick)
         self.record_monster_context()
         self.present('Live overview',self.refresh_live_presentation)
     def present(self,name,callback,*args,**kwargs):
