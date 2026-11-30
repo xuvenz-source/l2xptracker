@@ -5,6 +5,7 @@ import experimental_tahoma as tahoma
 from benchmark_recognition import classify,replay,UNLABELLED
 from vital_monitor import VitalMonitor
 from leveling import binding_for
+from session_pause import PauseGate
 from test_v06 import TARGET
 from test_vital_digits import sample
 
@@ -27,7 +28,7 @@ class ExperimentalDiagnosticsTests(unittest.TestCase):
         self.assertEqual(r['outcomes']['combined'],{'correct':1,'new_candidate':2,'false_accept':1})
     def test_native_reuse_and_invalidate(self):
         m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
-        a.pause_gate.capture_policy.return_value=(False,0,False)
+        a.pause_gate=PauseGate()
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10),'mp':dict(left=0,top=14,width=246,height=10)}}}
         key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.next_capture=20
         frame=np.zeros((25,246,3),np.uint8);frame[:12,73:173]=sample(2)[2];frame[13:25,73:173]=sample(3)[2]
