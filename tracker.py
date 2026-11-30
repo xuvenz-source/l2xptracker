@@ -43,7 +43,7 @@ from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initia
 from ocr_evidence import OcrEvidence, png as evidence_png
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
-from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data
+from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data,verified_auto_reading
 from leveling import save_status,binding_for
 from sp_forecast import clean_anchor
 from hud_pair import HudPair,load_loot_position,load_main_position,load_vitals_position,load_position
@@ -1674,9 +1674,11 @@ class App(DiagnosticActions):
         if self.running:self.pause_gate.replace_binding(target,data['region'])
         self.target=target;self.region=dict(data['region']);self.saved=data
         changed=status!=old
+        verified=verified_auto_reading(regions)
         player.config=status;player.generation+=1;player.next_read=0
         player.calibration_preview={};player.last_binding=binding_for(target);player.last_status_attempt=None
-        if changed and status['mode']=='auto':player.progress.clear()
+        if verified is not None:player.seed_auto_calibration(verified)
+        elif changed and status['mode']=='auto':player.progress.clear()
         if hasattr(player,'regions'):player.region_labels()
         self.capture_state='WAITING FOR CHAT'
         if self.running:self.append('SESSION: Bound areas updated while paused; chat will establish a fresh baseline.')
