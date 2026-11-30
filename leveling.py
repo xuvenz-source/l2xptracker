@@ -118,7 +118,7 @@ def read_number_ocr(image,kind):
         for threshold in (140,160,175):
             foreground=neutral&(pixels>=threshold)
             if not foreground.any() or foreground[0].any() or foreground[-1].any() or foreground[:,0].any() or foreground[:,-1].any():continue
-            binary=Image.fromarray(np.where(foreground,0,255).astype(np.uint8)).resize(scaled.size,Image.Resampling.NEAREST)
+            binary=Image.fromarray(np.where(foreground,0,255).astype(np.uint8)).resize(scaled.size,Image.Resampling.LANCZOS if threshold==160 else Image.Resampling.NEAREST)
             read(ImageOps.expand(binary,border=12,fill=255),7,strict=True)
         value=agreed()
         return value if value is not None and all(v==value for v in original) else None
