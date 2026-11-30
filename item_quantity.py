@@ -41,11 +41,21 @@ def suspicious(item):
 def requires_verification(reads):
     return any(claim(text)[0] in ('explicit','invalid') for text in reads)
 
-def verified_quantity(reads,event):
+def verified_quantity(reads,event,row=None):
     """Require all three strict claims to match the already parsed event."""
     if len(reads)!=3:return False
     claims=[claim(text) for text in reads]
     expected=(event[1],event[2],event[3])
     ok=all(status=='explicit' and value==expected for status,value in claims)
     if active():count('item_quantity_text_consensus' if ok else 'item_quantity_text_conflict')
-    return ok
+    if not ok:return False
+    if row is not None:
+        # A complete verified singular pixel line cannot also contain a
+        # stack token. Never let three agreeing OCR passes invent one.
+        from item_words import recognise_item_words
+        from chat_native import recognise_wisdom_necklace,recognise_wisdom_chain,recognise_blue_diamond_recipe
+        if (recognise_item_words(row) is not None or recognise_wisdom_necklace(row)
+                or recognise_wisdom_chain(row) or recognise_blue_diamond_recipe(row)):
+            if active():count('item_quantity_pixel_conflict')
+            return False
+    return True
