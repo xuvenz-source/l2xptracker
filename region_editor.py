@@ -112,7 +112,7 @@ class RegionEditor:
     def draw(self):
         cv=self.canvas;cv.delete('area')
         for k,r in self.regions.items():
-            if k=='vitals':continue
+            if k not in LABELS:continue
             l,t,w,h=(r[x]*self.scale for x in ('left','top','width','height'))
             cv.create_rectangle(l,t,l+w,t+h,outline=COLOURS[k],width=3 if self.selected.get()==k else 1,tags='area')
             cv.create_text(l,max(0,t-2),text=LABELS[k],fill=COLOURS[k],anchor='sw' if t>15 else 'nw',tags='area')
