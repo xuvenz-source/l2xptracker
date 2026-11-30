@@ -40,6 +40,7 @@ class AutomaticPlayerForecastTests(unittest.TestCase):
         _,p.config=calibration_data(TARGET,regions,18,dict(mode='manual',cap=60,interval=2))
         p.app=Mock()
         p.app.target=TARGET;p.app.running=True;p.app.pending=2;p.app.active_seconds=60
+        p.app.selecting=False;p.app.pause_gate.snapshot.return_value=(False,0)
         p.app.totals=Counter({('You','XP / SP'):321})
         p.app.events=[('t','xp','You','XP / SP',321,12,'fixture')]
         p.app.sp_anchor=None;p.app.sp_live=True
