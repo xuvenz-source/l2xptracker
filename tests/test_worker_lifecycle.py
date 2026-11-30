@@ -103,3 +103,31 @@ class WorkerLifecycleTests(unittest.TestCase):
         app.save_session.assert_called_once()
         app.root.destroy.assert_called_once()
 
+    def test_final_player_display_failure_cannot_skip_session_save(self):
+        from collections import Counter
+        from review import ReviewQueue
+        from presentation_guard import PresentationGuard
+        app=App.__new__(App)
+        app.running=False;app.pending=2;app.closing=False
+        app.inbox=queue.Queue();app.events=[];app.raw=[]
+        app.reviews=ReviewQueue();app.totals=Counter();app.gaps=0
+        app.session_id='session';app.started=None
+        app.record_monster_context=Mock();app.update_drop_targets=Mock()
+        app.start_btn=Mock();app.status=Mock()
+        app.player=Mock();app.player.tick.side_effect=RuntimeError('status display fault')
+        app.finalize_ocr_evidence=Mock(return_value=True)
+        app.save_session=Mock(return_value=True)
+        app.presentation_guard=PresentationGuard(Mock(),Mock(),clock=Mock(return_value=0))
+        app.inbox.put(('done','capture'));app.inbox.put(('done','ocr'))
+        app.process_inbox()
+        self.assertEqual(app.pending,0)
+        app.finalize_ocr_evidence.assert_called_once()
+        app.save_session.assert_called_once_with(quiet=False)
+        self.assertEqual(app.player.tick.call_args_list[0].kwargs,{'finished':True})
+
+    def test_clear_activity_log_restores_read_only_state_after_failure(self):
+        app=App.__new__(App)
+        app.log=Mock();app.log.delete.side_effect=RuntimeError('log fault')
+        with self.assertRaises(RuntimeError):app.clear_activity_log()
+        self.assertEqual(app.log.config.call_args_list[-1].kwargs,{'state':'disabled'})
+
