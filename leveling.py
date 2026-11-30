@@ -102,6 +102,20 @@ def read_number_ocr(image,kind):
     def agreed():return reads[0] if len(reads)>=2 and len(set(reads))==1 else None
     def mask(source,threshold):
         return ImageOps.expand(source.point(lambda p:255 if p<threshold else 0),border=12,fill=255)
+    # The full-width XP crop can contain a bright lavender fill behind
+    # white digits. Low thresholds merge that fill into the text. Detect
+    # this broad mid-tone background before trying the usual masks.
+    if kind=='percent' and gray.width>=65:
+        import numpy as np
+        pixels=np.asarray(gray)
+        broad=((pixels>=100).sum(1)>=gray.width*.35)&((pixels>=165).sum(1)<=gray.width*.22)
+        if np.count_nonzero(broad)>=3:
+            for threshold in (165,175,185):
+                native=gray.point(lambda p:255 if p<threshold else 0).resize(scaled.size,Image.Resampling.NEAREST)
+                read(ImageOps.expand(native,border=12,fill=255),7)
+            # Never fall back to masks known to merge the bright bar into
+            # the glyphs, and never accept a conflicting high-mask reading.
+            return agreed()
     # Preserve the existing fast path for clean, tightly calibrated fields.
     for threshold in (100,125):read(mask(scaled,threshold),7)
     if len(set(reads))>1:return None
