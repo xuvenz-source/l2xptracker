@@ -94,14 +94,34 @@ def read_number_ocr(image,kind):
     scaled=gray.resize((gray.width*6,gray.height*6),Image.Resampling.LANCZOS)
     whitelist='0123456789' if kind=='level' else '0123456789.%'
     reads=[]
-    def read(mask,psm):
+    def read(mask,psm,strict=False):
         try:
-            value=parse_number(pytesseract.image_to_string(mask,config=f'--psm {psm} -c tessedit_char_whitelist={whitelist}',timeout=3),kind)
+            text=pytesseract.image_to_string(mask,config=f'--psm {psm} -c tessedit_char_whitelist={whitelist}',timeout=3)
+            value=None if strict and not re.fullmatch(r'[0-9]{1,3}\s*\.\s*[0-9]{2}\s*%',text.strip()) else parse_number(text,kind)
         except RuntimeError:value=None
         if value is not None:reads.append(value)
     def agreed():return reads[0] if len(reads)>=2 and len(set(reads))==1 else None
     def mask(source,threshold):
         return ImageOps.expand(source.point(lambda p:255 if p<threshold else 0),border=12,fill=255)
+    def colour_fallback():
+        # Generalise the white-on-lavender pixel path to OCR for glyphs
+        # that are not yet in our native library. Never override conflict.
+        if kind!='percent' or image.mode!='RGB' or len(set(reads))>1:return None
+        import numpy as np
+        rgb=np.asarray(image,dtype=np.int16)
+        r,g,b=rgb.transpose(2,0,1)
+        lavender=(r>=80)&(b-r>=10)&(b-g>=10)
+        if np.count_nonzero(lavender.sum(1)>=gray.width*.35)<3:return None
+        neutral=rgb.max(2)-rgb.min(2)<=8
+        pixels=np.asarray(gray)
+        original=list(reads);reads.clear()
+        for threshold in (140,160,175):
+            foreground=neutral&(pixels>=threshold)
+            if not foreground.any() or foreground[0].any() or foreground[-1].any() or foreground[:,0].any() or foreground[:,-1].any():continue
+            binary=Image.fromarray(np.where(foreground,0,255).astype(np.uint8)).resize(scaled.size,Image.Resampling.NEAREST)
+            read(ImageOps.expand(binary,border=12,fill=255),7,strict=True)
+        value=agreed()
+        return value if value is not None and all(v==value for v in original) else None
     # The full-width XP crop can contain a bright lavender fill behind
     # white digits. Low thresholds merge that fill into the text. Detect
     # this broad mid-tone background before trying the usual masks.
@@ -115,7 +135,7 @@ def read_number_ocr(image,kind):
                 read(ImageOps.expand(native,border=12,fill=255),7)
             # Never fall back to masks known to merge the bright bar into
             # the glyphs, and never accept a conflicting high-mask reading.
-            return agreed()
+            return agreed() if agreed() is not None else colour_fallback()
     # Preserve the existing fast path for clean, tightly calibrated fields.
     for threshold in (100,125):read(mask(scaled,threshold),7)
     if len(set(reads))>1:return None
@@ -134,7 +154,7 @@ def read_number_ocr(image,kind):
     # strokes that may disappear during a LANCZOS threshold pass.
     native=gray.point(lambda p:255 if p<125 else 0).resize(scaled.size,Image.Resampling.NEAREST)
     read(ImageOps.expand(native,border=12,fill=255),8 if kind=='level' else 7)
-    return agreed()
+    return agreed() if agreed() is not None else colour_fallback()
 
 class Progress:
     def __init__(self):
