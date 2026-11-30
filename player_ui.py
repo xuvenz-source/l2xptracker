@@ -21,7 +21,7 @@ class PlayerStatus:
         self.source=tk.StringVar(value='Calibrate player status or enter manually.')
         self.summary=tk.StringVar(value='Player progress: not calibrated')
         self.last_run=None;self.last_xp=0;self.last_binding=None;self.manual_anchor=None;self.manual_xp_cache=None
-        self.calibration_results=queue.Queue();self.calibration_preview={};self.last_status_attempt=None
+        self.calibration_results=queue.Queue();self.calibration_preview={};self.last_status_attempt=None;self.last_capture_issue=None
         self.percent_var=tk.DoubleVar(value=0)
         self.vital_summary=tk.StringVar(value='HP —  •  MP —')
         self.details=tk.StringVar(value='')
@@ -149,7 +149,7 @@ class PlayerStatus:
     def change(self,*_):
         mode=self.mode.get()
         if mode!=self.config['mode']:
-            self.progress.clear();self.generation+=1;self.manual_anchor=None;self.manual_xp_cache=None;self.next_read=0
+            self.progress.clear();self.generation+=1;self.manual_anchor=None;self.manual_xp_cache=None;self.next_read=0;self.last_capture_issue=None
         self.config.update(mode=mode,cap=int(self.cap.get()),interval=int(self.interval.get()));self.save()
     def apply_manual_values(self,level,percent):
         a=self.app
@@ -178,6 +178,7 @@ class PlayerStatus:
         self.progress.clear();self.manual_anchor=None;self.manual_xp_cache=None
         self.next_read=0
         values=seed['values']
+        self.last_capture_issue=None
         self.last_status_attempt=(values['level'],values['percent'])
         if hasattr(self,'mode'):self.mode.set('auto')
         try:lv,pct=manual_values(values['level'],values['percent'],self.config['cap'])
@@ -238,7 +239,7 @@ class PlayerStatus:
         a=self.app;p=self.progress;now=time.monotonic();xp=a.totals['You','XP / SP'] if a.running or a.pending or finished else self.last_xp
         binding=binding_for(a.target) if a.target else None
         if self.config['mode']=='auto' and binding!=self.last_binding:
-            p.clear();self.generation+=1;self.last_binding=binding;self.last_status_attempt=None
+            p.clear();self.generation+=1;self.last_binding=binding;self.last_status_attempt=None;self.last_capture_issue=None
         try:
             while True:
                 binding,kind,region,value=self.calibration_results.get_nowait()
