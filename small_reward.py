@@ -97,9 +97,93 @@ def recognise_xp16(row):
     if pair in XP16_292_PAIRS:return (292,11)
     return None
 
+# Exact word and individual digit variants extracted from five visually
+# confirmed Small-font XP lines at measured 18-pixel pitch (v0.63.11).
+# Padding/row pitch is independent of glyph geometry.
+XP_SMALL_GLYPHS={
+    235:{
+        'w:You':('9x20:80000440000031128091108511085110851100911030d0','9x20:80000440000831128091108511085110851100911030d0'),
+        'w:have':('9x25:8000004000002c3908d102001881248444807e24402112230088d00380','9x25:8000004000002c3908d102001881248444907e24402112230088d00380','9x25:8000004000002c3908d102001881248c44907e24402112230088d00380'),
+        'w:acquired':('12x46:000000100004000000000017063c8928c3c2001224808109044892204524112248f9189044892204620112248011686346920e340001000000000004000000000010000000',),
+        'd:2':('9x5:7042110000f8','9x5:7042111000f8'),
+        'd:9':('9x6:30286184d00260','9x6:30286185d00260','9x6:32286184d00260'),
+        'w:XP':('9x12:01c89051171121071c5108900100','9x12:81c89051171121071c5108900100'),
+        'w:and':('9x19:0000200005c5878488109122922462448c48916911a0',),
+        'd:1':('9x3:592492e0',),
+        'w:SP.':('9x14:39c20408112044310017005000417104',),
+    },
+    245:{
+        'w:You':('9x20:80000440000031128011108511085110851100111030d0','9x20:80000440000031128011108511085110851100911030d0'),
+        'w:have':('9x25:8000004000002c3900d102001881248444807e24402112230088d00300','9x25:8000004000002c3900d102001881248444807e24402112230088d00380'),
+        'w:acquired':('12x46:000000100004000000000017063c8928c1c2001224808109044892204524112248f9189044892204620112248011686346920c340001000000000004000000000010000000',),
+        'd:2':('9x5:7042110000f8',),
+        'd:9':('9x6:30286184d00260',),
+        'w:XP':('9x12:01c89051121121071c5108900100','9x12:01c89051161121071c5108900100','9x12:01c89051171121071c5108900100'),
+        'w:and':('9x19:0000200005c5838488109122922462448c48916911a0','9x19:0000200005c5878488109122922462448c48916911a0'),
+        'd:1':('9x3:592492e0',),
+        'w:SP.':('9x14:39c20408112044310007005000417104',),
+    },
+}
+
+@lru_cache(maxsize=2)
+def small_xp_library(threshold):
+    from chat_native import library as native_library
+    # Merge exact variants only. If any digit has multiple labels for the
+    # same shape, the parser below abstains instead of choosing a label.
+    data={}
+    for source in (library().get(f'xp:{threshold}',{}),
+                   native_library().get(f'Small:xp:{threshold}',{})):
+        for label,variants in source.items():
+            data.setdefault(label,set()).update(variants)
+    for label,variants in XP_SMALL_GLYPHS[threshold].items():
+        data.setdefault(label,set()).update((v.split(':')[0],int(v.split(':')[1],16)) for v in variants)
+    return data
+
+def recognise_small_xp_mask(mask,threshold):
+    import numpy as np
+    if mask.ndim!=2 or mask.shape[0] not in (16,18) or mask.shape[1]<30:return None
+    if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
+    ys=np.flatnonzero(mask.any(1))
+    if not len(ys) or int(ys[-1]-ys[0])+1!=12:return None
+    # A four-pixel inter-digit gap (notably "11") must stay inside
+    # its numeric word. A genuine word boundary has at least five blanks.
+    words=parts(mask,5)
+    if len(words)!=8 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return None
+    data=small_xp_library(threshold);values=[]
+    for label,(a,b) in zip(PATTERNS['xp'],words):
+        word=mask[:,a:b]
+        if label is not None:
+            if signature(word) not in data.get('w:'+label,()):return None
+        else:
+            digits=parts(word,1)
+            if not 1<=len(digits)<=7 or any(not 1<=b-c<=4 for (_,c),(b,_) in zip(digits,digits[1:])):return None
+            text=''
+            for left,right in digits:
+                sig=signature(word[:,left:right])
+                if sig is None or not sig[0].startswith('9x'):return None
+                choices=[d for d in '0123456789' if sig in data.get('d:'+d,())]
+                if len(choices)!=1:return None
+                text+=choices[0]
+            if len(text)>1 and text.startswith('0'):return None
+            values.append(int(text))
+    return tuple(values) if values[0]>0 else None
+
+def recognise_small_xp(row):
+    reads=[recognise_small_xp_mask(colour_mask(row,'xp',t),t) for t in THRESHOLDS['xp']]
+    return reads[0] if reads[0] is not None and reads[0]==reads[1] else None
+
 def recognise(row,kind):
     if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
-    if row.shape[0]==16:return recognise_xp16(row) if kind=='xp' else recognise_adena16(row)
+    if row.shape[0]==16:
+        if kind=='adena':return recognise_adena16(row)
+        exact=recognise_xp16(row)
+        return exact if exact is not None else recognise_small_xp(row)
     if row.shape[0]!=18:return None
     results=[recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
-    return results[0] if results[0] is not None and results[0]==results[1] else None
+    if results[0] is not None and results[0]==results[1]:return results[0]
+    if kind!='xp':return None
+    if any(v is not None for v in results):
+        # Preserve a known disagreement; do not let a new parser overrule it.
+        candidate=recognise_small_xp(row)
+        return candidate if candidate is not None and all(v is None or v==candidate for v in results) else None
+    return recognise_small_xp(row)
