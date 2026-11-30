@@ -54,3 +54,12 @@ Phase 1 remains in progress. Windows live-game validation remains pending.
 ### Return-to-PC validation
 
 Follow docs/RELEASING.md: obtain server permission, back up settings/history, close other tracker instances, extract a verified candidate full ZIP into a separate writable folder, disable automatic updates for the test. Separate installation still shares the local archive. Validate both themes and HUDs, session start/pause/resume/tab-out/reset/stop/reopen, match visible XP/SP/Adena against counted rewards (including repeated identical rewards), inspect review corrections, confirm optional automatic evidence ZIP in diagnostics, then verify upgrade/rollback on a disposable installation. Capture diagnostics privately if a discrepancy occurs. Do not call the eight phases complete before their individual exit criteria are met.
+
+### Fourth pass — session lifecycle and maintenance
+
+- Prior exact-head CI [46347638396](https://github.com/xuvenz-source/l2xptracker/actions/runs/46347638396) passed unittest, benchmarks and portable build. The test job's verbose output reports 627 tests, 627 distinct test IDs, zero duplicate discoveries and one skip (626 passed). This verifies that the prior duplicate-discovery defect has not recurred at that baseline.
+- Worker setup now clears old evidence before preparing new session metadata; if preparation fails before either thread starts, it signals both completion markers and stops capture, allowing ordinary finalization rather than leaving the app indefinitely waiting.
+- One-shot startup/stop/close control updates are attempted independently; widget failures cannot suppress the next control update or HUD cleanup through those paths. Log clearing restores read-only state in a finally block.
+- Final player-status failure no longer prevents the session checkpoint; ongoing optional player status updates use presentation fault isolation. Shutdown after successful saving tolerates native HUD close failure.
+- Six regression tests added: worker preparation failure, independent stop controls, close despite a broken start button, final HUD cleanup fault, final save despite player-status failure, and log-clear state restoration.
+- New exact-head Windows CI remains required; no version change or release. Duplicate test discovery audit completed, broader dead-code audit and startup/finalization edge cases remain open. Live gameplay verification is still needed before declaring the candidate gameplay-verified.
