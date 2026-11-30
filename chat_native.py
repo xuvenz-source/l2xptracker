@@ -103,6 +103,7 @@ SHOT_SATURATED_PAIRS=frozenset((
 ))
 
 WISDOM_CHAIN_PAIRS=frozenset((
+    ('6dfb49e87eaee1308be71d81efab37d27eb904357a384c369cd83f37e6d2618c','761f44bd546c747bc7b6e9b5c33c901a92ae8496bde994298e2a1b33bf7c5bd5'),
     ('0579bab2334a7c24cb4d8b4984b2cf8446ddb49605901fa61b6b0f6915f991e9','3923237cc4fd9625a0503104aa19e359eea9c74511a4a5b41bad8e38890ff159'),
     ('7bd29c0166b176de862644af70c7952353975eef38c8d7500a5bb276a01c9dbe','ceaa0d6d479305306962e0ca3ad2185fc31e2a39d06a746ec1db490d5160794b'),
 ))
@@ -122,6 +123,17 @@ def complete_mask_pair(masks,shape):
         bounds=current
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
     return tuple(pair)
+
+WISDOM_NECKLACE_PAIRS=frozenset((
+    ('7604a18975ce63071598a46914314469b53af2512fdb70be53a867ec4312cf45','45612f2581cfaca72e28cb1358402edeb42247529c26a41b33e9bbd42de35e03'),
+))
+
+def recognise_wisdom_necklace(row):
+    """Verify the necklace itself, not its crafting material."""
+    if getattr(row,'ndim',None)!=3 or row.shape[0]!=16 or row.shape[2]!=3:return False
+    r,g,b=row.astype(np.int16).transpose(2,0,1)
+    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    return complete_mask_pair(masks,(9,224)) in WISDOM_NECKLACE_PAIRS
 
 def recognise_wisdom_chain(row):
     """Verify the complete one-item green message; no fuzzy item matching."""
