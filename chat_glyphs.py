@@ -46,20 +46,37 @@ def decode_word(mask, *, exclude_profile=None):
     mask = np.asarray(mask, dtype=bool)
     if mask.ndim != 2 or mask.shape[0] not in (9, 12) or not 1 <= mask.shape[1] <= 128:
         return None
+    height, width = mask.shape
+    return _decode_packed(height, width, np.packbits(mask).tobytes(), exclude_profile)
+
+
+@lru_cache(maxsize=2048)
+def _decode_packed(height, width, bits, exclude_profile):
+    # The corpus is immutable for the life of the process. Cache only exact
+    # packed foreground masks and candidates (including abstentions), never
+    # complete RGB rows or session events. Shape and source exclusion are
+    # part of the key. Nothing is persisted or exported.
+    mask = np.unpackbits(np.frombuffer(bits, np.uint8), count=height*width).reshape(height,width).astype(bool)
     ink = mask.any(0)
     end = len(ink)
     if not ink[0] or not ink[-1]:
         return None
-    index = glyph_index(mask.shape[0], exclude_profile)
+    index = glyph_index(height, exclude_profile)
+    # Precompute possible end columns once per word; paths must still
+    # consume all ink and reject competing distinct spellings.
+    ends = np.flatnonzero(ink & ~np.r_[ink[1:], False]) + 1
 
     @lru_cache(maxsize=None)
     def paths(start):
         if start == end:
             return ('',)
         found = []
-        for width, shapes in index.items():
-            stop = start + width
-            if stop > end or not ink[stop-1] or (stop < end and ink[stop]):
+        for stop in ends:
+            stop = int(stop)
+            if stop <= start:
+                continue
+            shapes = index.get(stop-start)
+            if not shapes:
                 continue
             labels = shapes.get(np.packbits(mask[:, start:stop]).tobytes(), ())
             if not labels:
@@ -85,8 +102,10 @@ def decode_word(mask, *, exclude_profile=None):
 
 def decode_word_pair(low, high, *, exclude_profile=None):
     a = decode_word(low, exclude_profile=exclude_profile)
+    if a is None:
+        return None
     b = decode_word(high, exclude_profile=exclude_profile)
-    return a if a is not None and a == b else None
+    return a if a == b else None
 
 
 def reward_candidate(row, kind):
