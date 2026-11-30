@@ -1712,18 +1712,20 @@ class App(DiagnosticActions):
         self.session_loot_prices=dict(rollover.get('loot_prices',self.default_loot_prices) if rollover is not None else self.default_loot_prices);self.loot_report=loot_report([]);self.loot_rows={}
         self.party_members=list(rollover['party'] if rollover is not None else self.next_party_members)
         self.party_periods=[dict(at='',seconds=0,members=list(self.party_members))];self.party_cache=None
-        self.party_status.set(self.party_label('Session party',self.party_members))
+        self.lifecycle_ui(self.party_status.set,self.party_label('Session party',self.party_members))
         self.session_id=new_id(); self.session_date=now(); self.session_end=None; self.session_complete=None; self.last_archive_save=0
-        if self.review_win and self.review_win.winfo_exists():
-            self.review_tree.delete(*self.review_tree.get_children());self.review_selected=None
-        self.reviews=ReviewQueue(); self.refresh_reviews()
-        self.events=[]; self.raw=[]; self.kills=0; self.totals.clear(); self.tree.delete(*self.tree.get_children());
-        if hasattr(self,'player'):self.player.begin_sp_session()
+        self.reviews=ReviewQueue(); self.review_selected=None
+        self.lifecycle_ui(self.clear_session_review_rows)
+        self._inbox_reviews_dirty=True
+        if self.present('Review list',self.refresh_reviews):self._inbox_reviews_dirty=False
+        self.events=[]; self.raw=[]; self.kills=0; self.totals.clear()
+        self.lifecycle_ui(self.clear_table_rows,self.tree)
+        if hasattr(self,'player'):self.lifecycle_ui(self.player.begin_sp_session)
         if hasattr(self,'monster_library'):
             self.monster_kills={};self.monster_contexts=[];self.monster_counts_cache=None;self.monster_tracking=bool(self.monster_library['profiles'])
-        if hasattr(self,'consumable_tree'):self.consumable_tree.delete(*self.consumable_tree.get_children())
-        if hasattr(self,'cost_status'):self.cost_status.set('No recorded consumable costs.')
-        if hasattr(self,'loot_status'):self.loot_status.set('No recorded loot values.')
+        if hasattr(self,'consumable_tree'):self.lifecycle_ui(self.clear_table_rows,self.consumable_tree)
+        if hasattr(self,'cost_status'):self.lifecycle_ui(self.cost_status.set,'No recorded consumable costs.')
+        if hasattr(self,'loot_status'):self.lifecycle_ui(self.loot_status.set,'No recorded loot values.')
         self.gaps=0; self.active_seconds=0.0; self.started=time.monotonic(); self.ended=None; self.run_id+=1; self.running=True; self.pending=2
         self.pause_gate=PauseGate(self.pause_on_blur); self.halt=threading.Event(); self.jobs=queue.Queue(maxsize=120)
         self.lifecycle_ui(self.start_btn.config,state='disabled')
@@ -1975,6 +1977,11 @@ class App(DiagnosticActions):
                 try:hud.close()
                 except Exception:diagnostic('HUD cleanup failed',exc_info=True)
         if hasattr(self,'reset_btn'):self.lifecycle_ui(self.reset_btn.config,state='disabled')
+    @staticmethod
+    def clear_table_rows(tree):
+        tree.delete(*tree.get_children())
+    def clear_session_review_rows(self):
+        if self.review_win and self.review_win.winfo_exists():self.clear_table_rows(self.review_tree)
     def clear_activity_log(self):
         self.log.config(state='normal')
         try:self.log.delete('1.0','end')
@@ -2070,12 +2077,17 @@ class App(DiagnosticActions):
         if changed: self.refresh_totals()
         elif getattr(self,'_reward_table_dirty',False):self.present('Reward tables',self.render_reward_tables)
         if finished and hasattr(self,'player'):self.lifecycle_ui(self.player.tick,finished=True)
-        evidence_ok=self.finalize_ocr_evidence() if finished else True
+        evidence_ok=True
+        if finished:
+            try:evidence_ok=self.finalize_ocr_evidence()
+            except Exception:
+                diagnostic('OCR evidence finalization failed',exc_info=True)
+                evidence_ok=False
         if self.session_id and (finished or (self.running and time.monotonic()-self.last_archive_save>=15)):
             saved=self.save_session(quiet=not finished)
             if saved and finished:
-                self.status.set('Session saved. OCR evidence saved in diagnostics.' if getattr(self,'ocr_evidence_saved',None) else 'Session saved. Open Session history to rename or merge it.')
-                if not evidence_ok:self.status.set('Session saved. OCR evidence export failed — export manually in Advanced settings.')
+                self.lifecycle_ui(self.status.set,'Session saved. OCR evidence saved in diagnostics.' if getattr(self,'ocr_evidence_saved',None) else 'Session saved. Open Session history to rename or merge it.')
+                if not evidence_ok:self.lifecycle_ui(self.status.set,'Session saved. OCR evidence export failed — export manually in Advanced settings.')
             if finished and getattr(self,'reset_request',None) is not None:
                 request=self.reset_request;self.reset_request=None
                 if saved and evidence_ok and not self.closing:
@@ -2083,13 +2095,13 @@ class App(DiagnosticActions):
                     # Start with a fresh capture baseline and never replay old rows.
                     self.start(rollover=request)
                     if self.running and getattr(self,'history_window',None):self.history_window.refresh()
-                elif not saved:self.status.set('Reset cancelled — previous session could not be saved. Retry saving before starting another session.')
-                elif not evidence_ok:self.status.set('Reset cancelled — export OCR evidence manually before restarting.')
+                elif not saved:self.lifecycle_ui(self.status.set,'Reset cancelled — previous session could not be saved. Retry saving before starting another session.')
+                elif not evidence_ok:self.lifecycle_ui(self.status.set,'Reset cancelled — export OCR evidence manually before restarting.')
         if self.closing and not self.pending:
             self.closing=False
             if evidence_ok:
                 if self.close():return
-            else:self.status.set('Close cancelled — export OCR evidence manually before closing.')
+            else:self.lifecycle_ui(self.status.set,'Close cancelled — export OCR evidence manually before closing.')
         if hasattr(self,'player'):self.present('Player status',self.player.tick)
         self.record_monster_context()
         self.present('Live overview',self.refresh_live_presentation)
@@ -2481,7 +2493,7 @@ class App(DiagnosticActions):
             if quiet:
                 diagnostic('Session checkpoint failed',exc_info=True)
                 self.present('Activity log',self.append,f'WARNING: Session checkpoint failed: {e}')
-            else:messagebox.showerror('Session save failed',f'{e}\nYour current session remains in memory. Retry or export CSV before closing.')
+            else:self.lifecycle_ui(messagebox.showerror,'Session save failed',f'{e}\nYour current session remains in memory. Retry or export CSV before closing.')
             return False
     def clear_deleted_session(self):
         # The stopped session can no longer be checkpointed or resurrected.
