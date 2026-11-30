@@ -709,7 +709,13 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # Even when experimental templates are disabled, a failed
                 # OCR row may use the exact Small full-line verifier. Never
                 # override an independently parsed different consumable.
-                conflicting=any(e!=('consumable','You','Soulshot: No Grade',1,0) for text in reads if (e:=parse(text)) is not None)
+                # One observed malformed name (Seulshot: Wo Grade) is
+                # parsed as a generic consumable. It is not a genuine grade
+                # or independent item name. Ignore only this exact alias,
+                # and only when the complete two-mask verifier succeeds.
+                conflicting=any(e!=('consumable','You','Soulshot: No Grade',1,0)
+                                and not re.fullmatch(r'Use Seulshot: Wo Grade',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
+                                for text in reads if (e:=parse(text)) is not None)
                 if not conflicting:
                     try:small_match=recognise_small_shot(row)
                     except Exception:
