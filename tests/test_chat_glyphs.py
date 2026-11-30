@@ -74,6 +74,28 @@ class SharedChatGlyphsTests(unittest.TestCase):
                   for threshold in profile.values() for label in threshold}
         self.assertTrue(set(".,:;!?+-/()[]%'\"&@#$=") <= labels)
 
+    def test_packed_cache_reuses_exact_masks_and_isolates_profiles(self):
+        from chat_glyphs import _decode_packed
+        _decode_packed.cache_clear()
+        try:
+            profile, label, h, w, lo, hi = FIXTURES[0]
+            low = mask(lo, h, w)
+            self.assertEqual(decode_word(low), label)
+            first = _decode_packed.cache_info()
+            self.assertEqual(first.misses, 1)
+            self.assertEqual(decode_word(low.copy()), label)
+            self.assertEqual(_decode_packed.cache_info().hits, first.hits+1)
+            decode_word(low, exclude_profile=profile)
+            self.assertEqual(_decode_packed.cache_info().misses, first.misses+1)
+            damaged = low.copy()
+            damaged[:, 0] = False
+            self.assertIsNone(decode_word(damaged))
+            self.assertIsNone(decode_word(damaged.copy()))
+            self.assertEqual(_decode_packed.cache_info().maxsize, 2048)
+            self.assertEqual(decode_word(low), label)
+        finally:
+            _decode_packed.cache_clear()
+
     def test_abstains_on_unsupported_or_disagreeing_masks(self):
         self.assertIsNone(decode_word(np.zeros((8, 10), dtype=bool)))
         self.assertIsNone(decode_word(np.zeros((9, 10), dtype=bool)))
