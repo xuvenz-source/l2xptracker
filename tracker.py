@@ -37,7 +37,7 @@ from party_setup_ui import PartySetup
 from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
-from chat_native import recognise as recognise_native_chat, recognise_small_shot
+from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain
 from small_reward import recognise as recognise_small_reward
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png
@@ -594,6 +594,19 @@ def recover_no_grade_soulshot(reads):
             return None
     return 'Use Soulshot: No Grade.' if votes>=2 and non_ao>=1 else None
 
+def recover_wisdom_chain(row,reads):
+    """Require a verified full green pixel line and corroborating text.
+
+    Only the observed spelling variations are permitted, and at least
+    one read must contain the exact item name. Never infer quantity.
+    """
+    normalized=[re.sub(r'\s+',' ',r).strip(' .,;:|').casefold() for r in reads]
+    pattern=r'you (?:have|haye|heave) obtained (?:necklace of (?:wisdom|yisdom)|hercklace of yisdom) chain'
+    if len(normalized)!=3 or not all(re.fullmatch(pattern,r) for r in normalized):return None
+    if not any(re.fullmatch(r'you (?:have|haye|heave) obtained necklace of wisdom chain',r) for r in normalized):return None
+    if recognise_wisdom_chain(row):return 'You have obtained Necklace of Wisdom Chain.'
+    return None
+
 def recover_blue_diamond_recipe(reads):
     """Resolve the observed C/D disagreement without general item-name guessing."""
     canonical='You have obtained Recipe: Blue Diamond Necklace.'
@@ -709,6 +722,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     continue
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
+                if group==('item',) and colours['item'].upper()=='#00FF00':
+                    try:chain=recover_wisdom_chain(row,reads)
+                    except Exception:
+                        diagnostic('Wisdom Chain pixel verification failed; using OCR',exc_info=True);chain=None
+                    if chain is not None:
+                        yield report('template_line',chain);continue
                 recipe=recover_blue_diamond_recipe(reads)
                 if recipe is not None:
                     yield report('line',recipe)
