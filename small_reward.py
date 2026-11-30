@@ -59,6 +59,23 @@ XP16_PAIRS=frozenset((
     ('839a5609a0adf25eb2a151d90676de2153d5486a9bff605e2d4adf95cd50ee74','3fbcd2c42f7996be418221995a88b3e0b46a20e2e848520889942c6f3cfe1067'),
 ))
 
+# Distinct complete pairs from visually verified v0.63.10 reward rows.
+XP16_292_PAIRS=frozenset((
+    ('424334e58ad7d3e01016fe97cca86e16faac6529e2b46d5350e4e174eb4caf7a','40f393fac96d79e62134f275beb4580ec77d054b17d77936b31fcc5c696c6959'),
+    ('8321da7fbea05e881af2e3a9612feebbc9bf38606169c108b1840adfe2193686','203404d3602e722ae24225d9e24a1631f7f2c2972cbdfd8d21d1cc9fa3d816d7'),
+    ('bf70f496de4e90b990becd8ff3c16bf42400b49e8eb29121a46b66f4a6610220','cf5d0265ae645f71a1b5b20db0d4e4efefaa7f4d35cff223f321d17adf3cee2e'),
+    ('f4475fcc471d38c73393d017363519533a39cfd934aa930bf8f85dcd1b359d60','89fa6f0e6ed1564369fba6476dba1c43131f3327d9fd5295f646678f5c05649c'),
+))
+ADENA16_PAIRS={
+    ('e90bb9eca1e7f9dacdf6f07d346cc5c16860b8770628586e9ba31b4014aaddeb','b91f9498f94245a0ce6bbc37666c467157d72c7b2e98050aa2988c8912eb1cca'):(133,),
+    ('db4d10da65efd13fef54badf798feb4d3b2caefb5cc7874decdc55a26aa1f04e','d997b205ce000c48d2a08162f24cca27a9a86121c18e667e7c2d65bd958746c1'):(139,),
+}
+
+def recognise_adena16(row):
+    from chat_native import complete_mask_pair
+    pair=complete_mask_pair([colour_mask(row,'adena',t) for t in THRESHOLDS['adena']],(9,170))
+    return ADENA16_PAIRS.get(pair)
+
 def recognise_xp16(row):
     import hashlib
     import numpy as np
@@ -75,11 +92,14 @@ def recognise_xp16(row):
         # The exact full-mask match below also requires that pixel.
         if bottom==16 and np.flatnonzero(mask[-1]).tolist()!=[left+74]:return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
-    return (321,12) if tuple(pair) in XP16_PAIRS else None
+    pair=tuple(pair)
+    if pair in XP16_PAIRS:return (321,12)
+    if pair in XP16_292_PAIRS:return (292,11)
+    return None
 
 def recognise(row,kind):
     if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
-    if row.shape[0]==16 and kind=='xp':return recognise_xp16(row)
+    if row.shape[0]==16:return recognise_xp16(row) if kind=='xp' else recognise_adena16(row)
     if row.shape[0]!=18:return None
     results=[recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
     return results[0] if results[0] is not None and results[0]==results[1] else None
