@@ -90,6 +90,46 @@ SMALL_SHOT_EVIDENCE_PAIRS=frozenset((
     ('ec6f9bf2b9d0380a83eb5d1f203847a983443a538dcbc894765420e0b41abc30','50c73a9606aeb2a9055046e1ac3c3c93f8a08d5bac0d11b845e5f8991fdb2e36'),
 ))
 
+# Additional exact pairs at 230/255 (rather than 230/250). The
+# saturated blue cores were more consistent in the v0.63.8 archive.
+# No fuzzy tolerance and no combining independently learned masks.
+SHOT_SATURATED_PAIRS=frozenset((
+    ('1d0583407bc24d627df585f4c7d093e1293ce1b5b169edb12a33bb175bb8fcee','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
+    ('4cdbe52e5e0aee9692b259d64d33c949bbec46898b5af40b1054373332bd7978','54a5a20b1c6691dd8664cc6a09ddc2bfcb3858b11c70b599aadc43f9a6d5e17f'),
+    ('6a58f03a000b01f3c052037bd95537db65a5710282270716f7d1885c8b785c99','20e512892beb1683335784611a6a262962b2982f4e64aad863a8e0953a717b8b'),
+    ('6a58f03a000b01f3c052037bd95537db65a5710282270716f7d1885c8b785c99','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
+    ('6a58f03a000b01f3c052037bd95537db65a5710282270716f7d1885c8b785c99','54a5a20b1c6691dd8664cc6a09ddc2bfcb3858b11c70b599aadc43f9a6d5e17f'),
+    ('6a58f03a000b01f3c052037bd95537db65a5710282270716f7d1885c8b785c99','e1338bd90be96ead0c9e02029f93bb942719096ad8ed33f203cff344e000e452'),
+))
+
+WISDOM_CHAIN_PAIRS=frozenset((
+    ('0579bab2334a7c24cb4d8b4984b2cf8446ddb49605901fa61b6b0f6915f991e9','3923237cc4fd9625a0503104aa19e359eea9c74511a4a5b41bad8e38890ff159'),
+    ('7bd29c0166b176de862644af70c7952353975eef38c8d7500a5bb276a01c9dbe','ceaa0d6d479305306962e0ca3ad2185fc31e2a39d06a746ec1db490d5160794b'),
+))
+
+def complete_mask_pair(masks,shape):
+    pair=[]
+    bounds=None
+    for mask in masks:
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
+        ys,xs=np.where(mask)
+        if not len(ys):return None
+        top,bottom=int(ys.min()),int(ys.max())+1
+        left,right=int(xs.min()),int(xs.max())+1
+        if (bottom-top,right-left)!=shape:return None
+        current=(top,bottom,left,right)
+        if bounds is not None and current!=bounds:return None
+        bounds=current
+        pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
+    return tuple(pair)
+
+def recognise_wisdom_chain(row):
+    """Verify the complete one-item green message; no fuzzy item matching."""
+    if getattr(row,'ndim',None)!=3 or row.shape[0]!=16 or row.shape[2]!=3:return False
+    r,g,b=row.astype(np.int16).transpose(2,0,1)
+    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    return complete_mask_pair(masks,(9,260)) in WISDOM_CHAIN_PAIRS
+
 def recognise_small_shot(row):
     """Exact complete-line match; no fuzzy word or grade substitution."""
     if row.ndim!=3 or row.shape[2]!=3 or not 12<=row.shape[0]<=26:return False
@@ -105,4 +145,4 @@ def recognise_small_shot(row):
         bits=np.packbits(mask[top:bottom,left:right]).tobytes()
         packed.append(bits)
         if bits not in known:legacy=False
-    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS
+    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (row.shape[0]==16 and complete_mask_pair([colour_mask(row,'shot',t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS)
