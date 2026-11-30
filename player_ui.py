@@ -11,6 +11,8 @@ from vitals import display_value
 from leveling import Progress,load_status,save_status,binding_for,read_number,eta,XP,manual_values,xp_after
 from hud_layout import WIDGETS,PRESETS,SIZES,clean,load,save,geometry
 from hud import rate_text
+from diagnostics import diagnostic
+from experimental_tahoma import ENABLED as TAHOMA_EXPERIMENT,count as diagnostic_count
 
 class PlayerStatus:
     def __init__(self,app):
@@ -257,7 +259,14 @@ class PlayerStatus:
                 gen,level,percent=self.results.get_nowait();self.busy=False
                 if gen==self.generation and self.config['mode']=='auto':
                     self.last_status_attempt=(level,percent)
-                    p.observe(level,percent,self.config['cap'])
+                    accepted=p.observe(level,percent,self.config['cap'])
+                    if TAHOMA_EXPERIMENT:
+                        if level is None and percent is None:reason='both_unreadable'
+                        elif level is None:reason='level_unreadable'
+                        elif percent is None:reason='percent_unreadable'
+                        elif level>self.config['cap']:reason='outside_cap'
+                        else:reason='confirmed' if accepted else 'awaiting_confirmation'
+                        diagnostic_count('player_status_'+reason)
         except queue.Empty:pass
         if self.config['mode']=='auto' and a.running and not a.pause_gate.snapshot()[0] and not a.selecting and not self.busy and now>=self.next_read and len(self.protected())==2:
             self.busy=True;self.next_read=now+self.config['interval'];target=a.target;regions=dict(self.config['regions']);gen=self.generation
@@ -278,11 +287,18 @@ class PlayerStatus:
                             images[k]=Image.frombytes('RGB',(rect['width'],rect['height']),shot.rgb)
                         if len(images)==2:
                             level=read_number(images['level'],'level');percent=read_number(images['percent'],'percent')
-                except Exception:pass
+                        elif TAHOMA_EXPERIMENT:diagnostic_count('player_status_capture_unavailable')
+                except Exception:
+                    if TAHOMA_EXPERIMENT:diagnostic_count('player_status_capture_error')
+                    diagnostic('Player status capture failed',exc_info=True)
                 with gate.lock:
                     if not gate.accepts(revision):level=percent=None
                 self.results.put((gen,level,percent))
-            threading.Thread(target=work,daemon=True).start()
+            try:threading.Thread(target=work,daemon=True).start()
+            except Exception:
+                self.busy=False
+                if TAHOMA_EXPERIMENT:diagnostic_count('player_status_worker_start_error')
+                diagnostic('Player status worker startup failed',exc_info=True)
         stale=self.config['mode']=='auto' and (p.seen is None or now-p.seen>max(15,self.config['interval']*4))
         label,remaining=eta(p.level,p.percent,a.totals['You','XP / SP'],a.active_seconds,self.config['cap']) if p.level is not None else ('—',None)
         flag='*' if stale and p.level is not None else ''
