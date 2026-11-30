@@ -35,7 +35,12 @@ class ChatNativeTests(unittest.TestCase):
             if expected is None:continue
             line='Use Soulshot: No Grade.' if kind=='shot' else ('You have obtained '+text+' Adena.' if kind=='adena' else f'You have acquired {expected[0]} XP and {expected[1]} SP.')
             with patch('tracker.recognise_numeric',return_value=None),patch('tracker.single_ocr',side_effect=AssertionError('native match should bypass OCR')):
-                self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('template_line',line)])
+                result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+                self.assertEqual(len(result),1)
+                self.assertEqual(result[0][0],'template_line')
+                # Small and native readers may canonicalise the verb differently.
+                from tracker import parse
+                self.assertEqual(parse(result[0][1]),parse(line))
             with patch('tracker.recognise_native_chat',side_effect=AssertionError('disabled')),patch('tracker.single_ocr',return_value=line):
                 self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS)),[('line',line)])
     def test_unmatched_falls_back(self):

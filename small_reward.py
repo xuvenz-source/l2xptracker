@@ -22,7 +22,11 @@ def library():
                  for label,masks in words.items()} for key,words in raw.items()}
 
 def recognise_mask(mask,kind,threshold):
-    if mask.ndim!=2 or mask.shape[0]!=18 or mask.shape[1]<30:return None
+    if mask.ndim!=2 or not (14 if kind=='xp' else 11)<=mask.shape[0]<=40 or mask.shape[1]<30:return None
+    if mask.shape[0]!=18:
+        import numpy as np
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1!=(12 if kind=='xp' else 9):return None
     if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     pattern=PATTERNS[kind]
     words=parts(mask,4)
@@ -90,7 +94,7 @@ def recognise_xp16(row):
         if (bottom-top,right-left)!=(12,208):return None
         # Only the observed isolated descender may meet the lower edge.
         # The exact full-mask match below also requires that pixel.
-        if bottom==16 and np.flatnonzero(mask[-1]).tolist()!=[left+74]:return None
+        if bottom==row.shape[0] and (row.shape[0]!=16 or np.flatnonzero(mask[-1]).tolist()!=[left+74]):return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
     pair=tuple(pair)
     if pair in XP16_PAIRS:return (321,12)
@@ -152,7 +156,7 @@ def small_reject(kind,reason):
 
 def recognise_small_xp_mask(mask,threshold):
     import numpy as np
-    if mask.ndim!=2 or mask.shape[0] not in (16,18) or mask.shape[1]<30:return small_reject('xp','unsupported_geometry')
+    if mask.ndim!=2 or not 14<=mask.shape[0]<=40 or mask.shape[1]<30:return small_reject('xp','unsupported_geometry')
     if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return small_reject('xp','edge_pixels')
     ys=np.flatnonzero(mask.any(1))
     if not len(ys) or int(ys[-1]-ys[0])+1!=12:return small_reject('xp','glyph_height')
@@ -204,18 +208,52 @@ ADENA_SMALL_GLYPHS={
 'w:Adena.':('9x37:1008000001c04000000a1e38b0e051132440844891220c3e44f913211224089110513044898278f22348','9x37:1008000001c04000000a1e38b0e051932440844891220c3e44f913211224089100513044898278f22348'),
 }}
 
+# The final v0.63.13 Adena evidence has a four-column gap before
+# Adena. Keep both observed boundary layouts, but require full grammar.
+ADENA_06313={
+180:{
+'w:You':('9x20:86000440006871128c9110851108511085110c911070d0',),
+'w:have':('9x25:8000004000002c3909d102499883248c4e927e24462112631888f18780','9x25:8000004000002c3909d102499883248c4c927e24462112631888d18780'),
+'w:obtained':('9x46:0104008000040410000000179ef38961c3f24d01244c9985140c91224614519244f9185144491204724d11244c1179e734911e3c','9x46:01040080000404100000001716f38961c3f24d01244c9185140c91224614519244f9185144491204724911244c1171e334911e3c','9x46:01040080000404100000001716f38961c3f24d01244c9185140491224614519244f9185144491204724911244c1171e334911e3c'),
+'d:2':('9x5:7042111198f8',),'d:8':('9x5:7463a7463370','9x5:746387463170'),
+'w:Adena.':('9x37:1008000001c04000000a1e38f0e051932440844891220c3e44f913211224089110513044898278f223c8','9x37:1008000001c04000000a1e38b0e051132440844891220c3e44f913211224089100513044898278f22348'),
+},
+195:{
+'w:You':('9x20:86000440006871128c9110851108511085110c911070d0','9x20:8000044000487112889110851108511085110c911070d0'),
+'w:have':('9x25:8000004000002c3909d102491881248c4c927e24462112231088d18780','9x25:8000004000002c3909d102499883248c4c927e24462112231088d18780'),
+'w:obtained':('9x46:01040080000404100000001716f38961c3f24d01244c9185140491224614519244f9185144491204724911244c1171e334911e3c','9x46:01040080000404100000001716f38961c3e2450124489185140491224614519244f918514449120472491124481171e334911e34'),
+'d:3':('9x5:7042608422f0',),'d:2':('9x5:7042111190f8',),'d:8':('9x5:746387463170',),
+'w:Adena.':('9x37:1008000001c04000000a1e38b0e051132440804891220c3e44f913211224089110512044898278f22348','9x37:1008000000c04000000a1e38b0e04112244080489122043e44f913211224089100512044898268f22348'),
+}}
+for threshold,labels in ADENA_06313.items():
+    for label,variants in labels.items():
+        ADENA_SMALL_GLYPHS[threshold][label]=ADENA_SMALL_GLYPHS[threshold].get(label,())+variants
+
+def adena_word_layouts(mask):
+    """Try both observed word boundaries; never split by guessed amounts."""
+    layouts=[]
+    for gap in (5,4):
+        words=parts(mask,gap)
+        if len(words)==5 and all(4<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])) and words not in layouts:
+            layouts.append(words)
+    return layouts
+
 @lru_cache(maxsize=2)
 def small_adena_library(threshold):
     return merge_small_library('adena',threshold,ADENA_SMALL_GLYPHS)
 
 def recognise_small_adena_mask(mask,threshold):
     import numpy as np
-    if mask.ndim!=2 or mask.shape[0] not in (16,18) or mask.shape[1]<30:return small_reject('adena','unsupported_geometry')
+    if mask.ndim!=2 or not 11<=mask.shape[0]<=40 or mask.shape[1]<30:return small_reject('adena','unsupported_geometry')
     if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return small_reject('adena','edge_pixels')
     ys=np.flatnonzero(mask.any(1))
     if not len(ys) or int(ys[-1]-ys[0])+1!=9:return small_reject('adena','glyph_height')
-    words=parts(mask,5)
-    if len(words)!=5 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return small_reject('adena','word_spacing')
+    layouts=adena_word_layouts(mask)
+    if not layouts:return small_reject('adena','word_spacing')
+    # Distinct layouts with five words are impossible for these nested
+    # gap thresholds, but do not select one if this changes.
+    if len(layouts)!=1:return small_reject('adena','word_spacing')
+    words=layouts[0]
     data=small_adena_library(threshold)
     for label,(a,b) in zip(('You','have',None,None,'Adena.'),words):
         if label and signature(mask[:,a:b]) not in data.get('w:'+label,()):return small_reject('adena','unknown_word')
@@ -263,12 +301,17 @@ def paired_word_match(sigs,labels,libraries):
 def paired_small_reward(row,kind):
     """Cross-threshold word verification; exact, independent digit reads."""
     import numpy as np
+    if not (14 if kind=='xp' else 11)<=row.shape[0]<=40:return None
     masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
-    groups=[parts(m,5) for m in masks]
+    if kind=='adena':
+        layouts=[adena_word_layouts(m) for m in masks]
+        if any(len(x)!=1 for x in layouts):return None
+        groups=[x[0] for x in layouts]
+    else:groups=[parts(m,5) for m in masks]
     pattern=PATTERNS['xp'] if kind=='xp' else ('You','have',('earned','obtained'),None,'Adena.')
     if groups[0]!=groups[1] or len(groups[0])!=len(pattern):return None
     words=groups[0]
-    if any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return None
+    if any(not (4 if kind=='adena' else 5)<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return None
     for mask in masks:
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
         ys=np.flatnonzero(mask.any(1))
@@ -301,15 +344,17 @@ def paired_small_reward(row,kind):
 
 def recognise(row,kind,*,allow_paired=True):
     if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
-    if row.shape[0] not in (16,18):return None
-    if row.shape[0]==16:
-        exact=recognise_adena16(row) if kind=='adena' else recognise_xp16(row)
-        if exact is not None:return exact
-        results=[]
-    else:
-        results=[recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
-        if results[0] is not None and results[0]==results[1]:return results[0]
-        if len({v for v in results if v is not None})>1:return None
+    # Alignment pitch is padding, not glyph size. Keep the established
+    # 16/18-pixel legacy readers; the strict glyph paths validate complete
+    # text height, edges, spacing and exact digits independently.
+    if not 11<=row.shape[0]<=40:return None
+    exact=recognise_adena16(row) if kind=='adena' else recognise_xp16(row)
+    if exact is not None:return exact
+    # Keep the original priority at 16px, but use the exact legacy word
+    # library at other complete heights instead of discarding it.
+    results=[] if row.shape[0]==16 else [recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
+    if results and results[0] is not None and results[0]==results[1]:return results[0]
+    if len({v for v in results if v is not None})>1:return None
     reader=recognise_small_xp_mask if kind=='xp' else recognise_small_adena_mask
     strict=[reader(colour_mask(row,kind,t),t) for t in THRESHOLDS[kind]]
     known=[v for v in results+strict if v is not None]

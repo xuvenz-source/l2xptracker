@@ -58,7 +58,7 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
     return tuple(values)
 
 def recognise(row,kind,generated=None):
-    if kind not in THRESHOLDS or row.ndim!=3 or row.shape[2]!=3 or not 12<=row.shape[0]<=26:return None
+    if kind not in THRESHOLDS or row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return None
     masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
     results=[]
     for size in HEIGHT:
@@ -137,14 +137,14 @@ WISDOM_NECKLACE_PAIRS=frozenset((
 
 def recognise_wisdom_necklace(row):
     """Verify the necklace itself, not its crafting material."""
-    if getattr(row,'ndim',None)!=3 or row.shape[0]!=16 or row.shape[2]!=3:return False
+    if getattr(row,'ndim',None)!=3 or not 11<=row.shape[0]<=40 or row.shape[2]!=3:return False
     r,g,b=row.astype(np.int16).transpose(2,0,1)
     masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
     return complete_mask_pair(masks,(9,224)) in WISDOM_NECKLACE_PAIRS
 
 def recognise_wisdom_chain(row):
     """Verify the complete one-item green message; no fuzzy item matching."""
-    if getattr(row,'ndim',None)!=3 or row.shape[0]!=16 or row.shape[2]!=3:return False
+    if getattr(row,'ndim',None)!=3 or not 11<=row.shape[0]<=40 or row.shape[2]!=3:return False
     r,g,b=row.astype(np.int16).transpose(2,0,1)
     masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
     return complete_mask_pair(masks,(9,260)) in WISDOM_CHAIN_PAIRS
@@ -174,7 +174,7 @@ def shot_signature(value):
 SHOT_WORD_LIBRARY={k:frozenset(tuple(shot_signature(v) for v in pair) for pair in pairs) for k,pairs in SHOT_WORD_PAIRS.items()}
 
 def recognise_shot_words(row):
-    if row.ndim!=3 or row.shape[2]!=3 or row.shape[0] not in (16,18):return False
+    if row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return False
     masks=[colour_mask(row,'shot',t) for t in (230,255)]
     groups=[parts(mask,5) for mask in masks]
     if groups[0]!=groups[1] or len(groups[0])!=4:return False
@@ -189,7 +189,7 @@ def recognise_shot_words(row):
 
 def recognise_small_shot(row):
     """Exact complete-line match; no fuzzy word or grade substitution."""
-    if row.ndim!=3 or row.shape[2]!=3 or not 12<=row.shape[0]<=26:return False
+    if row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return False
     packed=[];legacy=True
     for threshold,known in SMALL_SHOT_MASKS.items():
         mask=colour_mask(row,'shot',threshold)
@@ -204,4 +204,4 @@ def recognise_small_shot(row):
         bits=np.packbits(mask[top:bottom,left:right]).tobytes()
         packed.append(bits)
         if bits not in known:legacy=False
-    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (row.shape[0] in (16,18) and complete_mask_pair([colour_mask(row,'shot',t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS) or recognise_shot_words(row)
+    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (11<=row.shape[0]<=40 and complete_mask_pair([colour_mask(row,'shot',t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS) or recognise_shot_words(row)
