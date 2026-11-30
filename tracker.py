@@ -718,6 +718,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         if 'adena' in allowed:allowed.add('item')
         performance.record_ocr_fallback()
         reads=[]
+        shared_item=None
+        shared_item_enabled=(use_templates and tahoma_active() and group==('item',)
+                             and colours['item'].upper()=='#00FF00')
+        if shared_item_enabled:
+            try:
+                from shared_item import item_candidate
+                with performance.timed('recognition_fallback'):
+                    shared_item=item_candidate(row)
+            except Exception:
+                diagnostic('Shared item candidate failed; using established OCR',exc_info=True)
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
             m=pixel_masks(row,colours,tolerance).get(group)
             if m is None:break
@@ -733,6 +743,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             valid=[x for text in reads if (x:=parse(text)) and x[0] in allowed and x[3]>0]
             if len(valid)>=2 and len(set(valid))==1 and valid[0][0]!='xp' and not (valid[0][0]=='item' and any(currency_message(x) for x in reads)):
                 if valid[0][0]=='item':
+                    if shared_item is not None:
+                        from shared_item import agrees
+                        if not agrees(shared_item,valid[0]):continue
                     from item_quantity import requires_verification,verified_quantity
                     if requires_verification(reads):
                         try:
@@ -777,12 +790,21 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                             chain=recover_item_words(row,reads) or recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)
                     except Exception:
                         diagnostic('Item pixel verification failed; using OCR',exc_info=True);chain=None
+                    if shared_item is not None:
+                        from shared_item import agrees,corroborated
+                        if chain is not None and not agrees(shared_item,parse(chain)):
+                            chain=None
+                        if chain is None:
+                            candidate=corroborated(shared_item,reads)
+                            if candidate is not None and agrees(shared_item,parse(candidate)):
+                                chain=candidate
                     if chain is not None:
                         yield report('template_line',chain,'recovery');continue
                 recipe=recover_blue_diamond_recipe(reads)
                 if recipe is not None:
-                    yield report('line',recipe,'recovery')
-                    continue
+                    if shared_item is None or agrees(shared_item,parse(recipe)):
+                        yield report('line',recipe,'recovery')
+                        continue
             def read_number(crop,nearest):
                 # Use the same isolated digits and sixfold scaling as
                 # the screenshot benchmark; no replacement of / with 7.
