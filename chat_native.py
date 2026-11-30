@@ -198,7 +198,9 @@ def recognise_small_shot(row):
         if not len(ys) or ys[-1]-ys[0]<0:return False
         top,bottom=int(ys.min()),int(ys.max())+1
         left,right=int(xs.min()),int(xs.max())+1
-        if (bottom-top,right-left)!=(9,135):return False
+        # Full-line width belongs to the legacy mask verifier only.
+        # The independent exact-word path validates its own spacing.
+        if (bottom-top,right-left)!=(9,135):return recognise_shot_words(row)
         bits=np.packbits(mask[top:bottom,left:right]).tobytes()
         packed.append(bits)
         if bits not in known:legacy=False
