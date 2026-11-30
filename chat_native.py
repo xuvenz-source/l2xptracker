@@ -1,4 +1,5 @@
 """Conservative native reward recognition. No runtime font synthesis or learning."""
+import hashlib
 import numpy as np
 from font_library import CHAT_DATA as DATA,CHAT_HEIGHT as HEIGHT,chat_library as library
 THRESHOLDS={'xp':(235,245),'shot':(235,245),'adena':(180,195)}
@@ -73,9 +74,26 @@ SMALL_SHOT_MASKS={
     250: frozenset(bytes.fromhex(s) for s in ("8400001c000201000400420001c000080108000080000402000800c400080000100211c30100c448e5833c8108600014e0a18424010200089208802102900040202040884820018851241121400424208e404890108c7c0010a2462242800948410484913e21028000a144814485001090820911224000040000008902880210230002122244013060c03830d23110c32042180184346862","8400001c000201000400420001c000080108000080000402000800c400080000100211c30100c448e5833c8108600014e0e18424010200089208802102900040202040884820018851241121400424208e404890108c7c0010a2462242800948410484913e21028000a144814485001090820911224000040000008902880210230002122244013060c03830d23110c32042180184346862",)),
 }
 
+# Paired complete-line signatures from visually verified v0.63.6 chat
+# rows (16-pixel pitch). Only thresholded glyph masks are retained.
+SMALL_SHOT_EVIDENCE_PAIRS=frozenset((
+    ('6a58f03a000b01f3c052037bd95537db65a5710282270716f7d1885c8b785c99','50c73a9606aeb2a9055046e1ac3c3c93f8a08d5bac0d11b845e5f8991fdb2e36'),
+    ('ec6f9bf2b9d0380a83eb5d1f203847a983443a538dcbc894765420e0b41abc30','a9e91073da4e998da4b25964ccce010a348d6ddc8b542c572df8d7415bc09788'),
+    ('ec6f9bf2b9d0380a83eb5d1f203847a983443a538dcbc894765420e0b41abc30','936234426c13526c6af09c7e1051f27c363aeaa584a72b6750981276cfaea01b'),
+    ('6a58f03a000b01f3c052037bd95537db65a5710282270716f7d1885c8b785c99','936234426c13526c6af09c7e1051f27c363aeaa584a72b6750981276cfaea01b'),
+    ('780279a6617f97bd977b5b195d6032efd9a4fff63eb255ad3eae64913d6c2432','936234426c13526c6af09c7e1051f27c363aeaa584a72b6750981276cfaea01b'),
+    ('faff47f51b72f1aaeeb92930efd58f4e98176b33cc80748b3f86534b10f3c435','50c73a9606aeb2a9055046e1ac3c3c93f8a08d5bac0d11b845e5f8991fdb2e36'),
+    ('dbb5d4364efe9a033e1f57fa45aa88eabf205814ba66eb1a07d67904f191334e','1e0192b20c5e35f768c350af2bb0ee2bc066cd92e39337da0563ab547906460b'),
+    ('6a58f03a000b01f3c052037bd95537db65a5710282270716f7d1885c8b785c99','76546300d69b081eb7ecdea1fba5e530eddb42222e55b737e1ae35d682d4ffd9'),
+    ('6a58f03a000b01f3c052037bd95537db65a5710282270716f7d1885c8b785c99','ee2770bef1b06c4a37aa6ab7bcd207e44f4f6098401af093df5e8682a5ef988c'),
+    ('45ba2e85f18d17d7a54b3f5cec0872878211f1edd80fdae2dc544e8d084fd4b5','50c73a9606aeb2a9055046e1ac3c3c93f8a08d5bac0d11b845e5f8991fdb2e36'),
+    ('ec6f9bf2b9d0380a83eb5d1f203847a983443a538dcbc894765420e0b41abc30','50c73a9606aeb2a9055046e1ac3c3c93f8a08d5bac0d11b845e5f8991fdb2e36'),
+))
+
 def recognise_small_shot(row):
     """Exact complete-line match; no fuzzy word or grade substitution."""
     if row.ndim!=3 or row.shape[2]!=3 or not 12<=row.shape[0]<=26:return False
+    packed=[];legacy=True
     for threshold,known in SMALL_SHOT_MASKS.items():
         mask=colour_mask(row,'shot',threshold)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return False
@@ -84,5 +102,7 @@ def recognise_small_shot(row):
         top,bottom=int(ys.min()),int(ys.max())+1
         left,right=int(xs.min()),int(xs.max())+1
         if (bottom-top,right-left)!=(9,135):return False
-        if np.packbits(mask[top:bottom,left:right]).tobytes() not in known:return False
-    return True
+        bits=np.packbits(mask[top:bottom,left:right]).tobytes()
+        packed.append(bits)
+        if bits not in known:legacy=False
+    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS

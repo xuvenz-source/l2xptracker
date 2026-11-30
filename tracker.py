@@ -43,7 +43,7 @@ from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initia
 from ocr_evidence import OcrEvidence, png as evidence_png
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
-from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data
+from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data,verified_auto_reading
 from leveling import save_status,binding_for
 from sp_forecast import clean_anchor
 from hud_pair import HudPair,load_loot_position,load_main_position,load_vitals_position,load_position
@@ -51,7 +51,7 @@ from drop_targets import load as load_drop_targets
 from drop_ui import DropEditor,CropWindow,OverlayCropWindow
 import monster_library as monsters
 from monster_ui import MonsterLibraryWindow,KillReviewWindow
-from preferences import write_preference
+from preferences import write_preference,load_ocr_evidence
 from vitals import DISPLAY_MODES,display_value
 from vital_globes import globe_rectangles
 from ornate_globe import render_globe
@@ -1077,9 +1077,9 @@ class App(DiagnosticActions):
         ttk.Label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
         ttk.Label(updatepage,text='Preferences are saved automatically.',style='Muted.TLabel').pack(anchor='w',pady=(10,0))
         ttk.Label(advancedpage,text='OCR troubleshooting',style='Section.TLabel').pack(anchor='w')
-        self.ocr_evidence_var=tk.BooleanVar(value=False)
-        ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var).pack(anchor='w')
-        ttk.Label(advancedpage,text='Optional: retains up to 12 failed and 4 successful chat rows and the latest chat crop. When checked at session start and stop, saves a local ZIP in the application diagnostics folder after buffered OCR finishes. Chat may contain player names. Nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+        self.ocr_evidence_var=tk.BooleanVar(value=load_ocr_evidence())
+        ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var,command=self.change_ocr_evidence_preference).pack(anchor='w')
+        ttk.Label(advancedpage,text='Optional, saved preference: retains up to 12 failed and 4 successful chat rows and the latest chat crop. When checked at session start and stop, saves a local ZIP in the application diagnostics folder after buffered OCR finishes. Chat may contain player names. Nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
         ttk.Button(advancedpage,text='Open OCR diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
         if TAHOMA_EXPERIMENT:
@@ -1674,9 +1674,11 @@ class App(DiagnosticActions):
         if self.running:self.pause_gate.replace_binding(target,data['region'])
         self.target=target;self.region=dict(data['region']);self.saved=data
         changed=status!=old
+        verified=verified_auto_reading(regions)
         player.config=status;player.generation+=1;player.next_read=0
         player.calibration_preview={};player.last_binding=binding_for(target);player.last_status_attempt=None
-        if changed and status['mode']=='auto':player.progress.clear()
+        if verified is not None:player.seed_auto_calibration(verified)
+        elif changed and status['mode']=='auto':player.progress.clear()
         if hasattr(player,'regions'):player.region_labels()
         self.capture_state='WAITING FOR CHAT'
         if self.running:self.append('SESSION: Bound areas updated while paused; chat will establish a fresh baseline.')
@@ -1748,7 +1750,7 @@ class App(DiagnosticActions):
     def start_session_workers(self,pitch,rollover):
         # Clear previous evidence before preparation so a failed new session
         # cannot export another session's evidence under its own metadata.
-        self.ocr_evidence=None;self.ocr_evidence_saved=None
+        self.ocr_evidence=None;self.ocr_evidence_saved=None;self.ocr_evidence_note=None
         self.ocr_exited=threading.Event()
         try:
             self.record_monster_context(initial=True)
@@ -2088,6 +2090,7 @@ class App(DiagnosticActions):
             if saved and finished:
                 self.lifecycle_ui(self.status.set,'Session saved. OCR evidence saved in diagnostics.' if getattr(self,'ocr_evidence_saved',None) else 'Session saved. Open Session history to rename or merge it.')
                 if not evidence_ok:self.lifecycle_ui(self.status.set,'Session saved. OCR evidence export failed — export manually in Advanced settings.')
+                elif getattr(self,'ocr_evidence_note',None):self.lifecycle_ui(self.status.set,'Session saved. '+self.ocr_evidence_note)
             if finished and getattr(self,'reset_request',None) is not None:
                 request=self.reset_request;self.reset_request=None
                 if saved and evidence_ok and not self.closing:

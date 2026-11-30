@@ -10,6 +10,7 @@ from performance_stats import performance
 from diagnostics import diagnostic
 from managed_backups import daily_backup
 from ocr_evidence import evidence_directory
+from preferences import save_ocr_evidence
 
 class DiagnosticActions:
     def export_tahoma_report(self):
@@ -27,13 +28,28 @@ class DiagnosticActions:
         except Exception:metadata['tesseract']='unavailable'
         return metadata
 
+    def change_ocr_evidence_preference(self):
+        try:save_ocr_evidence(self.ocr_evidence_var.get())
+        except OSError:
+            diagnostic('OCR evidence preference save failed',exc_info=True)
+            messagebox.showwarning('OCR evidence','The choice applies to this launch, but could not be saved. Check the setting again after restarting.',parent=self.root)
+
     def finalize_ocr_evidence(self):
         """Called on the UI thread only after both session workers drain."""
         if getattr(self,'running',False) or getattr(self,'pending',0):return True
+        self.ocr_evidence_note=None
         data=getattr(self,'ocr_evidence',None)
-        if data is None or getattr(self,'ocr_evidence_saved',None) or not any(data.count()):return True
+        if getattr(self,'ocr_evidence_saved',None):return True
         choice=getattr(self,'ocr_evidence_var',None)
-        if choice is None or not choice.get():return True
+        enabled=choice is not None and choice.get()
+        if data is None:
+            if enabled:self.ocr_evidence_note='OCR evidence was not started for this session; enable it before starting.'
+        elif not enabled:self.ocr_evidence_note='Automatic OCR evidence export disabled at stop.'
+        elif not any(data.count()):self.ocr_evidence_note='No eligible OCR evidence samples were collected.'
+        if self.ocr_evidence_note:
+            diagnostic('%s',self.ocr_evidence_note)
+            return True
+        if data is None:return True
         try:
             self.ocr_evidence_saved=data.export_automatic(evidence_directory(),self.ocr_evidence_metadata())
         except Exception:
