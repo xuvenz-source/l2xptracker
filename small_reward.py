@@ -139,37 +139,47 @@ def small_xp_library(threshold):
         data.setdefault(label,set()).update((v.split(':')[0],int(v.split(':')[1],16)) for v in variants)
     return data
 
+def small_reject(kind,reason):
+    # Experimental aggregate diagnostics only; no text, amounts or images.
+    # Each observation is a threshold-level attempt, not a unique reward.
+    from experimental_tahoma import active,count
+    if active():count('small_'+kind+'_mask_'+reason)
+    return None
+
 def recognise_small_xp_mask(mask,threshold):
     import numpy as np
-    if mask.ndim!=2 or mask.shape[0] not in (16,18) or mask.shape[1]<30:return None
-    if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
+    if mask.ndim!=2 or mask.shape[0] not in (16,18) or mask.shape[1]<30:return small_reject('xp','unsupported_geometry')
+    if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return small_reject('xp','edge_pixels')
     ys=np.flatnonzero(mask.any(1))
-    if not len(ys) or int(ys[-1]-ys[0])+1!=12:return None
+    if not len(ys) or int(ys[-1]-ys[0])+1!=12:return small_reject('xp','glyph_height')
     # A four-pixel inter-digit gap (notably "11") must stay inside
     # its numeric word. A genuine word boundary has at least five blanks.
     words=parts(mask,5)
-    if len(words)!=8 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return None
+    if len(words)!=8 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return small_reject('xp','word_spacing')
     data=small_xp_library(threshold);values=[]
     for label,(a,b) in zip(PATTERNS['xp'],words):
         word=mask[:,a:b]
         if label is not None:
-            if signature(word) not in data.get('w:'+label,()):return None
+            if signature(word) not in data.get('w:'+label,()):return small_reject('xp','unknown_word')
         else:
             digits=parts(word,1)
-            if not 1<=len(digits)<=7 or any(not 1<=b-c<=4 for (_,c),(b,_) in zip(digits,digits[1:])):return None
+            if not 1<=len(digits)<=7 or any(not 1<=b-c<=4 for (_,c),(b,_) in zip(digits,digits[1:])):return small_reject('xp','digit_spacing')
             text=''
             for left,right in digits:
                 sig=signature(word[:,left:right])
-                if sig is None or not sig[0].startswith('9x'):return None
+                if sig is None or not sig[0].startswith('9x'):return small_reject('xp','digit_height')
                 choices=[d for d in '0123456789' if sig in data.get('d:'+d,())]
-                if len(choices)!=1:return None
+                if len(choices)!=1:return small_reject('xp','unknown_digit' if not choices else 'ambiguous_digit')
                 text+=choices[0]
-            if len(text)>1 and text.startswith('0'):return None
+            if len(text)>1 and text.startswith('0'):return small_reject('xp','leading_zero')
             values.append(int(text))
     return tuple(values) if values[0]>0 else None
 
 def recognise_small_xp(row):
     reads=[recognise_small_xp_mask(colour_mask(row,'xp',t),t) for t in THRESHOLDS['xp']]
+    if reads[0] is not None and reads[1] is not None and reads[0]!=reads[1]:
+        from experimental_tahoma import active,count
+        if active():count('small_xp_threshold_conflict')
     return reads[0] if reads[0] is not None and reads[0]==reads[1] else None
 
 # Verified Small-font obtained-Adena glyphs from the 143 and 135 Adena
@@ -204,30 +214,33 @@ def small_adena_library(threshold):
 
 def recognise_small_adena_mask(mask,threshold):
     import numpy as np
-    if mask.ndim!=2 or mask.shape[0] not in (16,18) or mask.shape[1]<30:return None
-    if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
+    if mask.ndim!=2 or mask.shape[0] not in (16,18) or mask.shape[1]<30:return small_reject('adena','unsupported_geometry')
+    if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return small_reject('adena','edge_pixels')
     ys=np.flatnonzero(mask.any(1))
-    if not len(ys) or int(ys[-1]-ys[0])+1!=9:return None
+    if not len(ys) or int(ys[-1]-ys[0])+1!=9:return small_reject('adena','glyph_height')
     words=parts(mask,5)
-    if len(words)!=5 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return None
+    if len(words)!=5 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return small_reject('adena','word_spacing')
     data=small_adena_library(threshold)
     for label,(a,b) in zip(('You','have',None,None,'Adena.'),words):
-        if label and signature(mask[:,a:b]) not in data.get('w:'+label,()):return None
+        if label and signature(mask[:,a:b]) not in data.get('w:'+label,()):return small_reject('adena','unknown_word')
     a,b=words[2];sig=signature(mask[:,a:b])
-    if not any(sig in data.get('w:'+label,()) for label in ('earned','obtained')):return None
+    if not any(sig in data.get('w:'+label,()) for label in ('earned','obtained')):return small_reject('adena','unknown_word')
     a,b=words[3];word=mask[:,a:b];digits=parts(word,1)
-    if not 1<=len(digits)<=7 or any(not 1<=b-c<=4 for (_,c),(b,_) in zip(digits,digits[1:])):return None
+    if not 1<=len(digits)<=7 or any(not 1<=b-c<=4 for (_,c),(b,_) in zip(digits,digits[1:])):return small_reject('adena','digit_spacing')
     text=''
     for left,right in digits:
         sig=signature(word[:,left:right])
-        if sig is None or not sig[0].startswith('9x'):return None
+        if sig is None or not sig[0].startswith('9x'):return small_reject('adena','digit_height')
         choices=[d for d in '0123456789' if sig in data.get('d:'+d,())]
-        if len(choices)!=1:return None
+        if len(choices)!=1:return small_reject('adena','unknown_digit' if not choices else 'ambiguous_digit')
         text+=choices[0]
     return (int(text),) if text and text[0]!='0' else None
 
 def recognise_small_adena(row):
     reads=[recognise_small_adena_mask(colour_mask(row,'adena',t),t) for t in THRESHOLDS['adena']]
+    if reads[0] is not None and reads[1] is not None and reads[0]!=reads[1]:
+        from experimental_tahoma import active,count
+        if active():count('small_adena_threshold_conflict')
     return reads[0] if reads[0] is not None and reads[0]==reads[1] else None
 
 def recognise(row,kind):
