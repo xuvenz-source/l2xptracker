@@ -60,6 +60,20 @@ class SharedChatGlyphsTests(unittest.TestCase):
         self.assertIsNone(decode_word_pair(low, high, exclude_profile="white"))
         self.assertIsNone(decode_word_pair(low[:, 1:], high[:, 1:]))
 
+    def test_native_white_punctuation_and_quote_ambiguity(self):
+        # Native PNG row 8:20, columns 56:181. Both complete masks are
+        # ambiguous because a double quote is also two apostrophes.
+        low = mask("00009c0000848739c4128e07c050400000043000044620492094986304860000222084006611024a04a446fcfe7c0001110c200220c812d0253c2ca14287f00008c1001102409d3001e9450a1c000000447f388812040a4009ca281078000002204008409020d200465b4fc14ff01100020042048104b003337c280a00988888100210640867000ecc0141e0008040000030c220400000003e000200040600000102310200000000000010006020000008090e700000000000008000", 12, 125)
+        high = mask("00009c0000848738c4128e07c050400000043000044620492094886304820000222084006211024a04a446f87e7c0001110c200220c81250253428a14287f00008c1001102408d3000e9450a1c000000447f388812040a4009ca2810700000022040084090209200465b4fc14ff010000200420481049003336c200a00988888100210640823000e4c0141e00080400000204220400000001e000200040400000102310200000000000010002020000000090e700000000000008000", 12, 125)
+        self.assertTrue(np.all(~high | low))
+        self.assertEqual(decode_word_pair(low[:, :76], high[:, :76]), ".,:;!?+-/()[]%'")
+        self.assertEqual(decode_word_pair(low[:, 83:], high[:, 83:]), "&@#$=")
+        self.assertIsNone(decode_word_pair(low[:, 78:81], high[:, 78:81]))
+        self.assertIsNone(decode_word_pair(low, high))
+        labels = {label for profile in inventory().values()
+                  for threshold in profile.values() for label in threshold}
+        self.assertTrue(set(".,:;!?+-/()[]%'\"&@#$=") <= labels)
+
     def test_abstains_on_unsupported_or_disagreeing_masks(self):
         self.assertIsNone(decode_word(np.zeros((8, 10), dtype=bool)))
         self.assertIsNone(decode_word(np.zeros((9, 10), dtype=bool)))
