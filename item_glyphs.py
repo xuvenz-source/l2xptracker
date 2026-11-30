@@ -25,6 +25,19 @@ for threshold,labels in RECIPE_GLYPHS.items():
     for label,variants in labels.items():
         GLYPHS[threshold].setdefault(label,[]).extend(variants)
 
+# Historical archive replay: v0.63.3 Charcoal/Healing Potion, v0.63.13
+# and v0.63.15 Thread, v0.63.16 Suede, plus additional verified
+# necklace/recipe variants. No player names or original backgrounds stored.
+# The joined 'ot' spans are kept intact; an isolated t is not inferred.
+HISTORICAL_GLYPHS={"230":{"N":[[6,"c71a698658e384"]],"o":[[6,"00032286186230"],[6,"00032286186270"]],"r":[[3,"02c92480"]],"c":[[4,"0038888870"]],"H":[[6,"861861fe186184"]],"P":[[5,"e42318721080"]],"ot":[[10,"0100433c24852148502430c0"]],"v":[[6,"00085049000c00"],[6,"00085049020c00"],[6,"00085049020c20"],[6,"00085049220c00"],[6,"00085249220c00"]],"k":[[5,"842548729288"]],"B":[[6,"f228a0f20861f0"]],"T":[[7,"fe20408102040810"]],"S":[[6,"7a082038304070"]]},"250":{"s":[[5,"001d08302160"]],"r":[[3,"02c92480"]],"H":[[6,"861861fe186184"]],"P":[[5,"e42318721080"]],"ot":[[10,"0100433c04852148500430c0"]],"T":[[7,"fe20408102040810"]],"S":[[6,"3a082030104070"]]}}
+HISTORICAL_DESCENDERS={"230":{"g":[[5,"001e18c6316840c0"],[5,"001e18c6316840e0"],[5,"001f18c6316840e0"]],"p":[[5,"002d08c632f42100"]]},"250":{"g":[[5,"000e18c6316840c0"]]}}
+for _threshold,_labels in HISTORICAL_GLYPHS.items():
+    for _label,_variants in _labels.items():
+        GLYPHS[int(_threshold)].setdefault(_label,[]).extend(_variants)
+for _threshold,_labels in HISTORICAL_DESCENDERS.items():
+    for _label,_variants in _labels.items():
+        DESCENDER_GLYPHS[int(_threshold)].setdefault(_label,[]).extend(_variants)
+
 @lru_cache(maxsize=2)
 def glyph_index(threshold):
     index={}
