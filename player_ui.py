@@ -262,7 +262,10 @@ class PlayerStatus:
                     self.last_capture_issue=outcome[0] if outcome else None
                     if self.last_capture_issue:
                         # An unavailable or invalidated capture is not an OCR failure.
-                        if TAHOMA_EXPERIMENT:diagnostic_count('player_status_'+self.last_capture_issue)
+                        if TAHOMA_EXPERIMENT:
+                            diagnostic_count('player_status_'+self.last_capture_issue)
+                            if self.last_capture_issue=='capture_unavailable' and len(outcome)>1 and outcome[1]:
+                                diagnostic_count('player_status_interruption_'+outcome[1])
                         continue
                     self.last_status_attempt=(level,percent)
                     accepted=p.observe(level,percent,self.config['cap'])
@@ -278,18 +281,19 @@ class PlayerStatus:
             self.busy=True;self.next_read=now+self.config['interval'];target=a.target;regions=dict(self.config['regions']);gen=self.generation
             gate=a.pause_gate;_,revision,focus_only=gate.capture_policy()
             def work():
-                level=percent=None;outcome=None
+                level=percent=None;outcome=None;detail=None
                 try:
                     import mss
-                    from window_focus import Windows,capture_region
+                    from window_focus import Windows,capture_region,capture_interruption
                     api=Windows()
                     with mss.mss() as screen:
                         images={}
                         for k,r in regions.items():
-                            rect,_=capture_region(api,target,r,screen.monitors[0],pause_on_blur=focus_only)
-                            if not rect:break
+                            rect,reason=capture_region(api,target,r,screen.monitors[0],pause_on_blur=focus_only)
+                            if not rect:detail=capture_interruption(reason);break
                             shot=screen.grab(rect)
-                            if capture_region(api,target,r,screen.monitors[0],pause_on_blur=focus_only)[0]!=rect:break
+                            after,reason=capture_region(api,target,r,screen.monitors[0],pause_on_blur=focus_only)
+                            if after!=rect:detail=capture_interruption(reason);break
                             images[k]=Image.frombytes('RGB',(rect['width'],rect['height']),shot.rgb)
                         if len(images)==2:
                             level=read_number(images['level'],'level');percent=read_number(images['percent'],'percent')
@@ -299,7 +303,7 @@ class PlayerStatus:
                     diagnostic('Player status capture failed',exc_info=True)
                 with gate.lock:
                     if not gate.accepts(revision):level=percent=None;outcome='capture_invalidated'
-                self.results.put((gen,level,percent,outcome))
+                self.results.put((gen,level,percent,outcome,detail))
             try:threading.Thread(target=work,daemon=True).start()
             except Exception:
                 self.busy=False
