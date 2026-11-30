@@ -22,7 +22,11 @@ def library():
                  for label,masks in words.items()} for key,words in raw.items()}
 
 def recognise_mask(mask,kind,threshold):
-    if mask.ndim!=2 or mask.shape[0]!=18 or mask.shape[1]<30:return None
+    if mask.ndim!=2 or not (14 if kind=='xp' else 11)<=mask.shape[0]<=40 or mask.shape[1]<30:return None
+    if mask.shape[0]!=18:
+        import numpy as np
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1!=(12 if kind=='xp' else 9):return None
     if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     pattern=PATTERNS[kind]
     words=parts(mask,4)
@@ -90,7 +94,7 @@ def recognise_xp16(row):
         if (bottom-top,right-left)!=(12,208):return None
         # Only the observed isolated descender may meet the lower edge.
         # The exact full-mask match below also requires that pixel.
-        if bottom==16 and np.flatnonzero(mask[-1]).tolist()!=[left+74]:return None
+        if bottom==row.shape[0] and (row.shape[0]!=16 or np.flatnonzero(mask[-1]).tolist()!=[left+74]):return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
     pair=tuple(pair)
     if pair in XP16_PAIRS:return (321,12)
@@ -344,15 +348,13 @@ def recognise(row,kind,*,allow_paired=True):
     # 16/18-pixel legacy readers; the strict glyph paths validate complete
     # text height, edges, spacing and exact digits independently.
     if not 11<=row.shape[0]<=40:return None
-    if row.shape[0]==16:
-        exact=recognise_adena16(row) if kind=='adena' else recognise_xp16(row)
-        if exact is not None:return exact
-        results=[]
-    elif row.shape[0]==18:
-        results=[recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
-        if results[0] is not None and results[0]==results[1]:return results[0]
-        if len({v for v in results if v is not None})>1:return None
-    else:results=[]
+    exact=recognise_adena16(row) if kind=='adena' else recognise_xp16(row)
+    if exact is not None:return exact
+    # Keep the original priority at 16px, but use the exact legacy word
+    # library at other complete heights instead of discarding it.
+    results=[] if row.shape[0]==16 else [recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
+    if results and results[0] is not None and results[0]==results[1]:return results[0]
+    if len({v for v in results if v is not None})>1:return None
     reader=recognise_small_xp_mask if kind=='xp' else recognise_small_adena_mask
     strict=[reader(colour_mask(row,kind,t),t) for t in THRESHOLDS[kind]]
     known=[v for v in results+strict if v is not None]
