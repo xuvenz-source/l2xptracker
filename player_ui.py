@@ -167,6 +167,21 @@ class PlayerStatus:
     def manual(self):
         try:self.apply_manual_values(self.level.get(),self.percent.get())
         except (ValueError,InvalidOperation) as e:messagebox.showwarning('Player status',str(e),parent=self.app.root)
+    def seed_auto_calibration(self,seed):
+        """Use the verified saved crop, not a manual chat-XP anchor.
+
+        Keep the capture's original age so an old editor screenshot is
+        displayed as stale until live observations replace it.
+        """
+        self.progress.clear();self.manual_anchor=None;self.manual_xp_cache=None
+        self.next_read=0
+        values=seed['values']
+        self.last_status_attempt=(values['level'],values['percent'])
+        if hasattr(self,'mode'):self.mode.set('auto')
+        try:lv,pct=manual_values(values['level'],values['percent'],self.config['cap'])
+        except (ValueError,InvalidOperation):return False
+        self.progress.level=lv;self.progress.percent=pct;self.progress.seen=seed['seen']
+        return True
     def enable_auto(self):
         if self.config['mode']=='auto':return
         self.mode.set('auto');self.change()
