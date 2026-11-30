@@ -61,3 +61,9 @@ class ItemQuantityTests(unittest.TestCase):
         with patch('tracker.single_ocr',return_value=single) as ocr:
             self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('line',single)])
             self.assertEqual(ocr.call_count,2)
+
+    def test_native_verification_exception_does_not_accept_stack(self):
+        _,row=next(rows())
+        with patch('tracker.single_ocr',return_value='You have obtained 2 Iron Ore.'),patch('item_words.recognise_item_words',side_effect=RuntimeError('bad verification')),patch('tracker.diagnostic'):
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        self.assertEqual(result[0][0],'uncertain:item')
