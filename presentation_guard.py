@@ -10,6 +10,15 @@ class PresentationGuard:
         self.retry_seconds=retry_seconds
         self.retry_at={}
 
+    @staticmethod
+    def _report(callback, *args):
+        # Reporting is best-effort: a broken log sink or UI notification
+        # must not turn an optional presentation outage into a tracking fault.
+        try:
+            callback(*args)
+        except Exception:
+            pass
+
     def run(self, name, callback, *args, **kwargs):
         """Return False on failure/cooldown; report once per uninterrupted outage."""
         if name in self.retry_at and self.clock()<self.retry_at[name]:
@@ -20,9 +29,9 @@ class PresentationGuard:
             first=name not in self.retry_at
             self.retry_at[name]=self.clock()+self.retry_seconds
             if first:
-                self.on_failure(name, exc)
+                self._report(self.on_failure, name, exc)
             return False
         if name in self.retry_at:
             del self.retry_at[name]
-            self.on_recovery(name)
+            self._report(self.on_recovery, name)
         return True
