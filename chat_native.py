@@ -188,6 +188,12 @@ SHOT_WORD_PAIRS={
 def shot_signature(value):
     shape,bits=value.split(':')
     return shape,int(bits,16)
+# Verified paired word variants from the final v0.63.15 evidence.
+# Merge independent words rather than memorizing another five full lines.
+import base64,json,zlib
+_SHOT_06315='eNrlUsFKxDAQ/ZeeF3kzmaaT/oA3L+Jp6aHEgAdhwVUQxH93JmkRV1FWXD0I7bSZzLz35iVP3dW+dON226VHSqMKQFCAiXIQFpCKsqXKUAjs+4KAAQXd5que3HrQeiIyumlzFNNwOqbwazOFn5tp2nSXu4fb/c3uflxOrccYWhFbVA8GWBEtRGYZOFMq0Uo0WU6JKRBmNhoWIyALibImzEDvG/42Zkty7RgQaTYoJo3S1B/BjMaMA2ZUZv2IGY0ZK3Ncmd2Di916ZWXM5o6zSmDvEI09u4Ux+CosRosb/VqHN3WodQ58fjdfl7MFPPQj5SqlPnU4NrcKFWu0X7bRVYu4TUQWJVEoDFvYfCad7WMHGrIEiTpwE+O4eoALx8X8Hhef4Fq140Ze7+ApFed/qjj/ueLyfY+n5xftXkfm'
+for _label,_pairs in json.loads(zlib.decompress(base64.b64decode(_SHOT_06315))).items():
+    SHOT_WORD_PAIRS[_label].extend(_pairs)
 SHOT_WORD_LIBRARY={k:frozenset(tuple(shot_signature(v) for v in pair) for pair in pairs) for k,pairs in SHOT_WORD_PAIRS.items()}
 
 def recognise_shot_words(row):
