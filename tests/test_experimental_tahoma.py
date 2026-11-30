@@ -27,3 +27,10 @@ class ExperimentalTahomaTests(unittest.TestCase):
         a=np.zeros((10,10),np.uint8);a[2:8,3:7]=255
         b=sample(a,11,11,'Nearest',(0,0))
         self.assertEqual(np.count_nonzero(b),24)
+
+    def test_abstention_skips_redundant_baseline_scan(self):
+        with patch('experimental_tahoma.ENABLED',True),patch('experimental_tahoma.chat_candidate',return_value=None),patch('chat_native.recognise') as baseline,patch('experimental_tahoma.count') as counter:
+            self.assertIsNone(compare_chat(None,'xp',(292,11)))
+            baseline.assert_not_called()
+            counter.assert_not_called()
+
