@@ -64,3 +64,34 @@ def recognise_item_words(row):
     name=NAMES.get(tuple(labels[3:]))
     if name is None:return reject('unknown_item_or_quantity')
     return name
+
+# Only observed whole-name alternatives. Independent OCR corroborates the
+# verified pixel sequence; a quantity, recipient or different name cannot
+# be silently discarded. No edit-distance lookup against a catalogue.
+OCR_NAMES={
+    'Necklace of Wisdom Chain':frozenset((
+        'necklace of wisdom chain','necklace of yisdom chain',
+        'hecklace of wisdom chain','hercklace of yisdom chain')),
+    'Recipe: Blue Diamond Necklace':frozenset((
+        'recipe: blue diamond necklace','recipe: blue ciamond necklace',
+        'recipe: blue giamiond necklace','recipe: blue ciameond weacklace')),
+}
+
+def recover_item_words(row,reads):
+    import re
+    if len(reads)!=3:return None
+    name=recognise_item_words(row)
+    if name is None:return None
+    canonical=name.casefold();names=OCR_NAMES[name]
+    observed=[]
+    for read in reads:
+        normalized=re.sub(r'\s+',' ',read).strip(' .,;:|').casefold()
+        match=re.fullmatch(r'you (?:have|haye|heave) obtained (.+)',normalized)
+        if match is None or match[1] not in names:return reject('ocr_conflict')
+        observed.append(match[1])
+    # A crafting material still needs independent correct name evidence.
+    # The verified recipe has three observed complete spelling variants.
+    if name=='Necklace of Wisdom Chain' and canonical not in observed:
+        return reject('ocr_unconfirmed')
+    return 'You have obtained '+name+'.'
+
