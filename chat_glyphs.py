@@ -40,7 +40,7 @@ def glyph_index(height, exclude_profile=None):
 
 
 def decode_word(mask, *, exclude_profile=None):
-    """Decode a complete word only when exactly one segmentation exists."""
+    """Decode a complete word only when exactly one distinct spelling exists."""
     mask = np.asarray(mask, dtype=bool)
     if mask.ndim != 2 or mask.shape[0] not in (9, 12) or not 1 <= mask.shape[1] <= 128:
         return None
@@ -69,7 +69,10 @@ def decode_word(mask, *, exclude_profile=None):
                 continue
             for label in labels:
                 for tail in paths(nxt):
-                    found.append(label+tail)
+                    candidate = label+tail
+                    if candidate in found:
+                        continue
+                    found.append(candidate)
                     if len(found) > 1:
                         return tuple(found)
         return tuple(found)
