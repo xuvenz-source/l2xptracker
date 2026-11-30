@@ -1,6 +1,6 @@
 """Exact, colour-independent candidate glyph decoder.
 
-Native shapes from five colour profiles. Colour isolation is upstream; no
+Native shapes from five system colour profiles and white chat calibration. Colour isolation is upstream; no
 resizing or automatic reward authorization. A nine-row body can be padded
 below for a twelve-row line, preserving the baseline.
 """
@@ -11,12 +11,14 @@ from functools import lru_cache
 
 import numpy as np
 
-from chat_glyph_data import DATA
+from chat_glyph_data import DATA, WHITE_CALIBRATION
 
 
 @lru_cache(maxsize=1)
 def inventory():
-    return json.loads(zlib.decompress(base64.b64decode(DATA)))
+    data = json.loads(zlib.decompress(base64.b64decode(DATA)))
+    data['white'] = WHITE_CALIBRATION
+    return data
 
 
 @lru_cache(maxsize=12)
