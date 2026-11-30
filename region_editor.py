@@ -5,7 +5,7 @@ from PIL import Image,ImageTk
 from leveling import binding_for,read_number
 from player_frame import verified_player_frame
 from vitals import clean_vitals
-import threading,queue
+import threading,queue,time
 from settings import validate
 from copy import deepcopy
 import numpy as np
@@ -38,6 +38,13 @@ def rect_from_points(a,b,w,h):
 def move_region(r,dx,dy,w,h):
     return dict(r,left=max(0,min(w-r['width'],r['left']+dx)),top=max(0,min(h-r['height'],r['top']+dy)))
 
+def verified_auto_reading(regions):
+    """Draft-only verified pair; never reuse after the digit crops change."""
+    seed=regions.get('_verified_player')
+    if not isinstance(seed,dict):return None
+    if any(k not in regions or seed['regions'].get(k)!=regions[k] for k in ('level','percent')):return None
+    return seed
+
 def calibration_data(target,regions,pitch,old_status,hud_position=None):
     data=dict(schema=1,title=target.title,window_class=target.window_class,width=target.width,height=target.height,pitch=pitch,region=dict(regions.get('chat',{})))
     if hud_position is not None:data['hud_position']=list(hud_position)
@@ -45,6 +52,7 @@ def calibration_data(target,regions,pitch,old_status,hud_position=None):
     for key in ('level','percent'):
         if key in regions and not inside(regions[key],target.width,target.height):raise ValueError(f'{LABELS[key]} must be inside the game and at least 3 × 3 pixels.')
     status=dict(old_status,binding=binding_for(target),regions={k:dict(regions[k]) for k in ('level','percent') if k in regions})
+    if verified_auto_reading(regions) is not None:status['mode']='auto'
     status.pop('vitals',None)
     vitals=clean_vitals(regions.get('vitals'),target.width,target.height)
     if vitals is not None:status['vitals']=vitals
@@ -53,7 +61,7 @@ def calibration_data(target,regions,pitch,old_status,hud_position=None):
 class RegionEditor:
     def __init__(self,app,target,shot,regions,kind,commit,close):
         self.app=app;self.target=target;self.shot=shot;self.regions=deepcopy(regions)
-        self.commit=commit;self.on_close=close;self.drag=None
+        self.commit=commit;self.on_close=close;self.drag=None;self.shot_time=time.monotonic()
         win=self.win=tk.Toplevel(app.root);win.title(f'Bound areas — {target.title}');win.attributes('-topmost',True)
         self.selected=tk.StringVar(master=win,value=kind);self.mode=tk.StringVar(master=win,value='move');self.zoom=tk.StringVar(master=win,value='Fit')
         self.info=tk.StringVar(master=win)
@@ -184,11 +192,12 @@ class RegionEditor:
             regions,values,bars=fit
             for k,z in regions.items():
                 self.regions[k]=dict(z,left=x+z['left'],top=y+z['top'])
+            self.regions['_verified_player']=dict(regions={k:deepcopy(self.regions[k]) for k in ('level','percent')},values=dict(values),seen=self.shot_time)
             layout=clean_vitals(dict(frame=snapshot,bars=bars),self.shot.width,self.shot.height)
             if layout is not None:self.regions['vitals']=layout
             else:self.regions.pop('vitals',None)
             self.regions.pop('frame',None);self.selected.set('level');self.draw()
-            self.info.set(f"Auto-fit verified level {values['level']} and {values['percent']}% XP. "+('HP/MP frame also bound. ' if layout is not None else 'HP/MP frame unavailable. ' )+'Check outlines and save.')
+            self.info.set(f"Auto-fit verified level {values['level']} and {values['percent']}% XP. "+('HP/MP frame also bound. ' if layout is not None else 'HP/MP frame unavailable. ' )+'Save to enable automatic progression.')
         threading.Thread(target=work,daemon=True).start();self.win.after(75,poll)
     def clear(self):
         key=self.selected.get();self.regions.pop(key,None)
@@ -210,7 +219,7 @@ class OverlayRegionEditor(RegionEditor):
     def __init__(self,app,target,shot,regions,kind,commit,close,rect):
         from selection_overlay import SelectionSurface
         self.app=app;self.target=target;self.shot=shot;self.regions=deepcopy(regions)
-        self.commit=commit;self.on_close=close;self.drag=None;self.scale=1
+        self.commit=commit;self.on_close=close;self.drag=None;self.scale=1;self.shot_time=time.monotonic()
         surface=self.surface=SelectionSurface(app.root,shot,rect)
         win=self.win=surface.win;self.canvas=surface.canvas
         try:
