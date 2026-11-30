@@ -1731,7 +1731,7 @@ class App(DiagnosticActions):
         self.pause_btn.config(text='Resume' if paused else 'Pause',state='normal')
         if hasattr(self,'reset_btn'):self.reset_btn.config(state='normal')
         self.log.config(state='normal'); self.log.delete('1.0','end'); self.log.config(state='disabled'); self.status.set('Fresh session paused — click Resume to continue.' if paused else 'Waiting for readable Lineage 2 chat. Existing messages will not be counted.')
-        if hasattr(self,'dashboard'):self.dashboard.update_metrics(0,0,0,0)
+        if hasattr(self,'dashboard'):self.present('Dashboard cards',self.dashboard.update_metrics,0,0,0,0)
         if not self.save_session():
             self.running=False; self.pending=0; self.started=None; self.session_id=None; self.start_btn.config(state='normal'); self.stop_btn.config(state='disabled'); self.pause_btn.config(state='disabled')
             if hasattr(self,'reset_btn'):self.reset_btn.config(state='disabled')
@@ -1928,7 +1928,7 @@ class App(DiagnosticActions):
         diagnostic('manual pause: %s',paused)
         self.pause_btn.config(text='Resume' if paused else 'Pause')
         self.status.set('Manually paused — click Resume to continue. Buffered lines may still finish.' if paused else 'Resuming — keep Lineage 2 chat visible. Chat will resynchronise.')
-        self.append('SESSION: Manually paused.' if paused else 'SESSION: Resumed; skipped messages will not be recovered.')
+        self.present('Activity log',self.append,'SESSION: Manually paused.' if paused else 'SESSION: Resumed; skipped messages will not be recovered.')
     def reset_session(self):
         if not self.running or self.closing or getattr(self,'selecting',False) or getattr(self,'update_busy',False) or getattr(self,'reset_request',None) is not None:return
         # Keep the active configuration, not unapplied edits in Settings.
@@ -2001,9 +2001,12 @@ class App(DiagnosticActions):
             elif kind=='capture_state':self.capture_state=data
             elif kind=='status':
                 if self.running and not self.pause_gate.snapshot()[0] and not data.startswith('Manually paused'): self.status.set(data)
-            elif kind=='gap':self.gaps+=1; self.append('WARNING: '+data); self.raw.append((datetime.now().isoformat(timespec='seconds'),'gap',data)); changed=True
+            elif kind=='gap':
+                self.gaps+=1; self.raw.append((datetime.now().isoformat(timespec='seconds'),'gap',data)); changed=True
+                self.present('Activity log',self.append,'WARNING: '+data)
             elif kind=='uncertain' or kind.startswith('uncertain:'):
-                ts,line=data; self.gaps+=1; r=self.reviews.add(ts,line,category=kind.partition(':')[2] or None); self.raw.append((ts,'uncertain',f'#{r.id}: {line}')); self.append(f'REVIEW #{r.id} (not counted): '+line); reviews_changed=True; changed=True
+                ts,line=data; self.gaps+=1; r=self.reviews.add(ts,line,category=kind.partition(':')[2] or None); self.raw.append((ts,'uncertain',f'#{r.id}: {line}')); reviews_changed=True; changed=True
+                self.present('Activity log',self.append,f'REVIEW #{r.id} (not counted): '+line)
             elif kind in ('xp_partial','sp_partial','xp_recovered'):
                 ts,line=data; event=parse_xp_resolution(kind,line)
                 self.raw.append((ts,kind,line))
@@ -2014,17 +2017,19 @@ class App(DiagnosticActions):
                     if q is None or sp is None:
                         self.gaps+=1; r=self.reviews.add(ts,line,len(self.events)-1,q,sp); reviews_changed=True
                         label='XP counted; SP unknown' if sp is None else 'SP counted; XP unknown'
-                        self.append(f'REVIEW #{r.id} ({label}): '+line)
-                    else: self.append('✓ (SP majority): '+line)
+                        self.present('Activity log',self.append,f'REVIEW #{r.id} ({label}): '+line)
+                    else: self.present('Activity log',self.append,'✓ (SP majority): '+line)
                     changed=True
             elif kind in ('line','template_line'):
-                ts,line=data; event=parse(line); self.raw.append((ts,('template' if kind=='template_line' else 'parsed') if event else 'ignored',line)); self.append(('✓ [digit template] ' if kind=='template_line' and event else '✓ ' if event else '  ')+line)
+                ts,line=data; event=parse(line); self.raw.append((ts,('template' if kind=='template_line' else 'parsed') if event else 'ignored',line))
                 if event:
                     typ,who,item,q,sp=event; self.events.append((ts,typ,who,item,q,sp,line))
                     if typ!='consumable':self.totals[(who,item)]+=q
                     if typ=='xp':self.totals[(who,'SP')]+=sp
                     changed=True
-        if reviews_changed:self.refresh_reviews()
+                # The activity display is optional; accounting and raw evidence are not.
+                self.present('Activity log',self.append,('✓ [digit template] ' if kind=='template_line' and event else '✓ ' if event else '  ')+line)
+        if reviews_changed:self.present('Review list',self.refresh_reviews)
         if changed: self.refresh_totals()
         if finished and hasattr(self,'player'):self.player.tick(finished=True)
         evidence_ok=self.finalize_ocr_evidence() if finished else True
