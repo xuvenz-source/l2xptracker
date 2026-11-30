@@ -128,19 +128,20 @@ XP_SMALL_GLYPHS={
     },
 }
 
-@lru_cache(maxsize=2)
-def small_xp_library(threshold):
+def merge_small_library(kind,threshold,verified):
     from chat_native import library as native_library
-    # Merge exact variants only. If any digit has multiple labels for the
-    # same shape, the parser below abstains instead of choosing a label.
     data={}
-    for source in (library().get(f'xp:{threshold}',{}),
-                   native_library().get(f'Small:xp:{threshold}',{})):
+    for source in (library().get(f'{kind}:{threshold}',{}),
+                   native_library().get(f'Small:{kind}:{threshold}',{})):
         for label,variants in source.items():
             data.setdefault(label,set()).update(variants)
-    for label,variants in XP_SMALL_GLYPHS[threshold].items():
+    for label,variants in verified[threshold].items():
         data.setdefault(label,set()).update((v.split(':')[0],int(v.split(':')[1],16)) for v in variants)
     return data
+
+@lru_cache(maxsize=2)
+def small_xp_library(threshold):
+    return merge_small_library('xp',threshold,XP_SMALL_GLYPHS)
 
 def small_reject(kind,reason):
     # Experimental aggregate diagnostics only; no text, amounts or images.
@@ -205,15 +206,7 @@ ADENA_SMALL_GLYPHS={
 
 @lru_cache(maxsize=2)
 def small_adena_library(threshold):
-    from chat_native import library as native_library
-    data={}
-    for source in (library().get(f'adena:{threshold}',{}),
-                   native_library().get(f'Small:adena:{threshold}',{})):
-        for label,variants in source.items():
-            data.setdefault(label,set()).update(variants)
-    for label,variants in ADENA_SMALL_GLYPHS[threshold].items():
-        data.setdefault(label,set()).update((v.split(':')[0],int(v.split(':')[1],16)) for v in variants)
-    return data
+    return merge_small_library('adena',threshold,ADENA_SMALL_GLYPHS)
 
 def recognise_small_adena_mask(mask,threshold):
     import numpy as np
@@ -306,7 +299,7 @@ def paired_small_reward(row,kind):
     if not adapted or not values or values[0]<=0:return None
     return tuple(values)
 
-def recognise(row,kind):
+def recognise(row,kind,*,allow_paired=True):
     if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
     if row.shape[0] not in (16,18):return None
     if row.shape[0]==16:
@@ -325,6 +318,7 @@ def recognise(row,kind):
         if active():count('small_'+kind+'_threshold_conflict')
         return None
     if strict[0] is not None and strict[0]==strict[1]:return strict[0]
+    if not allow_paired:return None
     candidate=paired_small_reward(row,kind)
     if candidate is not None and all(v==candidate for v in known):
         from experimental_tahoma import active,count
