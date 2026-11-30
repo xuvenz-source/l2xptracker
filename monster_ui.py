@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk,messagebox
 from copy import deepcopy
-from monster_library import expected,counts,assign,learn,learning_signature,save,reward,suggestions
+from monster_library import expected,counts,assign,learn,learning_signature,activate_learned_signature,save,reward,suggestions
 from scroll_ui import table_scroll
 
 class MonsterLibraryWindow:
@@ -104,8 +104,8 @@ class KillReviewWindow:
         ttk.Button(row,text='Assign selected',style='Primary.TButton',command=self.apply).pack(side='left')
         ttk.Button(row,text='Mark unknown',command=lambda:self.apply(True)).pack(side='left',padx=5)
         ttk.Button(self.win,text='Assign all unassigned to current default…',command=self.apply_default).pack(anchor='w',padx=8)
-        ttk.Checkbutton(self.win,text='Remember reward signature (solo or recorded party; not shared damage)',variable=self.learn).pack(anchor='w',padx=8)
-        ttk.Label(self.win,text='Learning requires a known capture-time level and identical complete XP/SP. Party signatures are separate and require the same recorded roster. Enable matching in Monster Library.',wraplength=600,padding=(8,3)).pack(anchor='w')
+        ttk.Checkbutton(self.win,text='Remember and use reward signature (normal solo or recorded party)',variable=self.learn).pack(anchor='w',padx=8)
+        ttk.Label(self.win,text='Requires a known capture-time level and identical complete XP/SP. Confirming enables matching for future kills and adds the monster to the active roster. Not for shared damage.',wraplength=600,padding=(8,3)).pack(anchor='w')
         ttk.Label(self.win,textvariable=self.status,padding=8,wraplength=600).pack(anchor='w')
         panel.pack(fill='both',expand=True)
         app.appearance.restyle(self.win);self.refresh()
@@ -205,8 +205,11 @@ class KillReviewWindow:
                 signature=learning_signature(records,ids,party)
                 level,xp,sp=signature[:3]
                 scope='party reward with '+', '.join(signature[3]) if party else 'normal full-stamina solo reward'
-                if not messagebox.askyesno('Learn signature',f'Confirm {xp:,} XP / {sp:,} SP at player level {level} is a repeatable {scope}, not shared damage or another modifier. Party rewards may change as member levels and proximity change.',parent=self.win):return
-                learned=learn(lib,records,ids,p,party);a.set_monster_library(lib)
+                matching='learned party matching' if party else 'exact solo matching (including predicted normal rewards)'
+                if not messagebox.askyesno('Remember and use signature',f'Confirm {xp:,} XP / {sp:,} SP at player level {level} is a repeatable {scope}, not shared damage or another modifier. Party rewards may change as member levels and proximity change.\n\nYes saves the signature, adds {p["drop"]["monster"]} to the active roster and enables {matching} across sessions. Use Monster Library to change these settings.',parent=self.win):return
+                learned=learn(lib,records,ids,p,party)
+                activate_learned_signature(lib,learned)
+                a.set_monster_library(lib)
         except (ValueError,OSError) as e:
             self.status.set(str(e));messagebox.showwarning('Monster identification',str(e),parent=self.win);return
         a.monster_kills=records;a.monster_counts_cache=None;a.update_drop_targets()
@@ -215,8 +218,8 @@ class KillReviewWindow:
         note=f'Assigned {len(ids)} kills.'
         if learned:
             note+=f" Learned Lv.{learned['level']}: {learned['xp']:,} XP / {learned['sp']:,} SP."
-            if learned.get('party') and not lib.get('party_matching'):note+=' Enable learned party signatures in Monster Library to use it.'
-            elif not learned.get('party') and not lib['full_solo']:note+=' Enable exact reward matching in Monster Library to use it.'
-            elif p['id'] not in lib['active']:note+=' Add this monster to the active roster to use it.'
+            note+=' Saved and active for matching future rewards at this level.'
+            if learned.get('party'):note+=' Same recorded party roster required.'
+            note+=' Ambiguous matches still need review.'
         if not saved:note+=' Session save failed; retry saving.'
         self.status.set(note)
