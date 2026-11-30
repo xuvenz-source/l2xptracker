@@ -745,7 +745,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # Ignore only these exact verified aliases,
                 # and only when the complete two-mask verifier succeeds.
                 conflicting=any(e!=('consumable','You','Soulshot: No Grade',1,0)
-                                and not re.fullmatch(r'Use (?:Seulshot: Wo Grade|Soulshet: Noe? Grade)',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
+                                and not re.fullmatch(r'Use (?:Seulshot: Wo Grade|Soulshet: (?:Noe?|Wo) Grade)',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
                                 for text in reads if (e:=parse(text)) is not None)
                 if not conflicting:
                     try:
