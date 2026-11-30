@@ -1,4 +1,4 @@
-"""Exact, colour-independent candidate glyph decoder (research only).
+"""Exact, colour-independent candidate glyph decoder.
 
 Native shapes from five colour profiles. Colour isolation is upstream; no
 resizing or automatic reward authorization. A nine-row body can be padded
@@ -85,3 +85,44 @@ def decode_word_pair(low, high, *, exclude_profile=None):
     a = decode_word(low, exclude_profile=exclude_profile)
     b = decode_word(high, exclude_profile=exclude_profile)
     return a if a is not None and a == b else None
+
+
+def reward_candidate(row, kind):
+    """Comparison-only XP/Adena candidate. Never records a reward."""
+    import re
+    from chat_native import colour_mask, parts
+
+    if kind not in ('xp', 'adena') or getattr(row, 'ndim', None) != 3:
+        return None
+    if row.shape[2] != 3 or not 11 <= row.shape[0] <= 40:
+        return None
+    thresholds = (235, 245) if kind == 'xp' else (180, 195)
+    pattern = (r'You have acquired ([1-9][0-9]{0,6}) XP and (0|[1-9][0-9]{0,6}) SP\.'
+               if kind == 'xp' else
+               r'You have (?:earned|obtained) ([1-9][0-9]{0,6}) Adena\.')
+    reads = []
+    for threshold in thresholds:
+        mask = colour_mask(row, kind, threshold)
+        if mask[0].any() or mask[-1].any() or mask[:, 0].any() or mask[:, -1].any():
+            return None
+        ys = np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1 != (12 if kind == 'xp' else 9):
+            return None
+        mask = mask[ys[0]:ys[-1]+1]
+        layouts = []
+        for gap in (4, 5):
+            spans = parts(mask, gap)
+            if len(spans) == (8 if kind == 'xp' else 5) and spans not in layouts:
+                if all(4 <= b-c <= 9 for (_, c), (b, _) in zip(spans, spans[1:])):
+                    layouts.append(spans)
+        if len(layouts) != 1:
+            return None
+        words = [decode_word(mask[:, a:b]) for a, b in layouts[0]]
+        if any(word is None for word in words):
+            return None
+        line = ' '.join(words)
+        match = re.fullmatch(pattern, line)
+        if not match:
+            return None
+        reads.append((line, tuple(map(int, match.groups()))))
+    return reads[0][1] if reads[0] == reads[1] else None
