@@ -65,6 +65,16 @@ XP16_PAIRS=frozenset((
 
 # Distinct complete pairs from visually verified v0.63.10 reward rows.
 XP16_292_PAIRS=frozenset((
+    # Verified complete 292 XP/11 SP pairs from nine 17px rows in v0.63.16.
+    ('473d6f881f31e2b058e7dcea4d596df85d0ef1fdab571eedf26506786aa7ba52','cf5d0265ae645f71a1b5b20db0d4e4efefaa7f4d35cff223f321d17adf3cee2e'),
+    ('560a14c51fbfdc7e9cd0dcd28855ad7c6b62a1a4275241deca16c9b86646b399','6cd242038cd1355539f84cf489a4f10a2d527a2ab934b809d3277ad348fa5282'),
+    ('5ae2729f550deda1a09f246d25289bc8168fcbadd21b8667d01dd2da4fbdfcde','133c6b8edbd4c630c9e3e9910b0290dfbabb2d8320ee52eb8e81d6d946db2364'),
+    ('76d4750cc3ca3253c3ae3c47755f0498acf792066269210d15c90b65da1b516d','133c6b8edbd4c630c9e3e9910b0290dfbabb2d8320ee52eb8e81d6d946db2364'),
+    ('76d4750cc3ca3253c3ae3c47755f0498acf792066269210d15c90b65da1b516d','422446f1810dae9c7c796851994be0ed08bf0fd4cacded904c42ebd430ec0657'),
+    ('8321da7fbea05e881af2e3a9612feebbc9bf38606169c108b1840adfe2193686','ab8a58088941625a457dbeed3dbe6644c0503f4e416348d163bb3cfa144c2be6'),
+    ('a10ffb439481ddfaaf79ffd0fcdc3a94caf9f4707a388b7a561069d9206c360c','422446f1810dae9c7c796851994be0ed08bf0fd4cacded904c42ebd430ec0657'),
+    ('a10ffb439481ddfaaf79ffd0fcdc3a94caf9f4707a388b7a561069d9206c360c','cf5d0265ae645f71a1b5b20db0d4e4efefaa7f4d35cff223f321d17adf3cee2e'),
+    ('b8bfa54f9cc162b0a42fd43cfaf8da3c3d9a00cca909d3b40f332d47fcd68217','cf5d0265ae645f71a1b5b20db0d4e4efefaa7f4d35cff223f321d17adf3cee2e'),
     ('424334e58ad7d3e01016fe97cca86e16faac6529e2b46d5350e4e174eb4caf7a','40f393fac96d79e62134f275beb4580ec77d054b17d77936b31fcc5c696c6959'),
     ('8321da7fbea05e881af2e3a9612feebbc9bf38606169c108b1840adfe2193686','203404d3602e722ae24225d9e24a1631f7f2c2972cbdfd8d21d1cc9fa3d816d7'),
     ('bf70f496de4e90b990becd8ff3c16bf42400b49e8eb29121a46b66f4a6610220','cf5d0265ae645f71a1b5b20db0d4e4efefaa7f4d35cff223f321d17adf3cee2e'),
@@ -94,7 +104,7 @@ def recognise_xp16(row):
         if (bottom-top,right-left)!=(12,208):return None
         # Only the observed isolated descender may meet the lower edge.
         # The exact full-mask match below also requires that pixel.
-        if bottom==row.shape[0] and (row.shape[0]!=16 or np.flatnonzero(mask[-1]).tolist()!=[left+74]):return None
+        if bottom==row.shape[0] and (row.shape[0] not in (16,17) or np.flatnonzero(mask[-1]).tolist()!=[left+74]):return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
     pair=tuple(pair)
     if pair in XP16_PAIRS:return (321,12)
@@ -253,6 +263,13 @@ for threshold,labels in ADENA_06314.items():
 # Exact word/digit variants from the four final v0.63.15 Adena rows.
 _ADENA_06315='eNrFlUtu3DAMhu/i9aDgyxKlXY9RFFk4kox2k2zapkCQu5fyI0imnoztmWm10EIUf0oi9fG5QYUmPjdP8cvjzyZ+bcJvgqgOAERscuoDkqaACNq+m1JgBK8ZmsN2r/5DL97hlRe88ux1d7Abfut+lemKbVSoQ4aZEgcIGYEkBFUm0SQpkC8k4giRiFFVM6rX6Qj7FPoLFNwZBV5SKCcVhid5vP/RfX8oeXwWcRGwqumoKgjjQI+uZw0OE/ckGdAkk0VpUSw3djtxKC0GW+4D1mURWwbxdhgcdiP6UJhrTRROwwU+iBfKleLJzeNZ4b3G8zvux6fj5fXxLJ054pTHSIWGMZZ+jjQa2uhBrBLQQvU6mvTVJI67OrGfquNzLg/dp9HOPuJ0EcA0lRx0FlvvoYC9TT0VqIjW80PiMpydh+I3Q2VBa3+0blCyX2lfQnR4p5top+tpa8tVO2zQ7i/RHvISxnd30TOps329QcJP+fSzsU/GOsKaVZXJyHNGe1s2T2GudfByaDC0C7CnGaWiHk9i2yYPb2BPbwC83svd0GtuR+thbzjERVTDBtjjjdoFXKPh5Ith3w5w0pFCIKvgqwYnXA/fxebyf+Kl1fHCP4x33My2wR5PwF7rhOdgD0vQrIc2fsEENvkbbGC7aBfsj7TTsva+RoJ8Thsv1d7aAI9gT5fCnkbYv/wB0r2p6g=='
 for _threshold,_labels in json.loads(zlib.decompress(base64.b64decode(_ADENA_06315))).items():
+    for _label,_variants in _labels.items():
+        _group=ADENA_SMALL_GLYPHS[int(_threshold)]
+        _group[_label]=tuple(dict.fromkeys((*_group.get(_label,()),*_variants)))
+
+# Verified v0.63.16 128/118/138 Adena at native 18px pitch.
+_ADENA_06316='eNrFVMtuHCEQ/Jc5r6J+DTTc8hlW5MMYGCUX++LEliz/exoYa3flWe/sOpE5cGigin5UvQyoMMSX4SnePPwe4o8hPBNEdQAgYptTH5A0BUTQ8WhLgRG8zjDsTr/i069ud8b6c/pTFtoxKtQlbafEAUJGIAlBlUk0SQrkC4k4QiRiVNUZ1evyhUsR3DUI5SRCS+jh7nH6dV9yT0pcBKxo2lEFoS/0ocyswWHimSQDGmQylhHFamTZiUMZMVh4DljDIhYG8XYbud7GCuK59qZwagn8Dz42Plzhs3RzxCXPSIXa6o3NkfrBGGdIVik0qln7kb4deXE8eSnMvte/hso+1Ar6PZf76Vt/wj7ikhtgWroEk31H76CAfb8WBlREa0qQuLR0uM2LHdQxHm0o6wUlG0OboqSN+19ga8cOF2DP+AnsVk7eV1rIoQpxbcLrbsAwrmib3lQq6vGktm3zkNe1ff7VRdrGVW2Dav6Etrs75GuUiW5FKU0SIGeUGZpS1JRivWXZpswP+NImvq7MzXzBXe08e77D/DY6gbf5/NgJzE4PnGAJnXUCWFNrzeNAUfJeUWC36MgJZKMT4Je6DKxhHzuBP3aC17994cyW'
+for _threshold,_labels in json.loads(zlib.decompress(base64.b64decode(_ADENA_06316))).items():
     for _label,_variants in _labels.items():
         _group=ADENA_SMALL_GLYPHS[int(_threshold)]
         _group[_label]=tuple(dict.fromkeys((*_group.get(_label,()),*_variants)))
