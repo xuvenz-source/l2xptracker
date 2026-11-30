@@ -152,7 +152,7 @@ def small_reject(kind,reason):
 
 def recognise_small_xp_mask(mask,threshold):
     import numpy as np
-    if mask.ndim!=2 or mask.shape[0] not in (16,18) or mask.shape[1]<30:return small_reject('xp','unsupported_geometry')
+    if mask.ndim!=2 or not 14<=mask.shape[0]<=40 or mask.shape[1]<30:return small_reject('xp','unsupported_geometry')
     if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return small_reject('xp','edge_pixels')
     ys=np.flatnonzero(mask.any(1))
     if not len(ys) or int(ys[-1]-ys[0])+1!=12:return small_reject('xp','glyph_height')
@@ -210,7 +210,7 @@ def small_adena_library(threshold):
 
 def recognise_small_adena_mask(mask,threshold):
     import numpy as np
-    if mask.ndim!=2 or mask.shape[0] not in (16,18) or mask.shape[1]<30:return small_reject('adena','unsupported_geometry')
+    if mask.ndim!=2 or not 11<=mask.shape[0]<=40 or mask.shape[1]<30:return small_reject('adena','unsupported_geometry')
     if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return small_reject('adena','edge_pixels')
     ys=np.flatnonzero(mask.any(1))
     if not len(ys) or int(ys[-1]-ys[0])+1!=9:return small_reject('adena','glyph_height')
@@ -263,6 +263,7 @@ def paired_word_match(sigs,labels,libraries):
 def paired_small_reward(row,kind):
     """Cross-threshold word verification; exact, independent digit reads."""
     import numpy as np
+    if not (14 if kind=='xp' else 11)<=row.shape[0]<=40:return None
     masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
     groups=[parts(m,5) for m in masks]
     pattern=PATTERNS['xp'] if kind=='xp' else ('You','have',('earned','obtained'),None,'Adena.')
@@ -301,15 +302,19 @@ def paired_small_reward(row,kind):
 
 def recognise(row,kind,*,allow_paired=True):
     if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
-    if row.shape[0] not in (16,18):return None
+    # Alignment pitch is padding, not glyph size. Keep the established
+    # 16/18-pixel legacy readers; the strict glyph paths validate complete
+    # text height, edges, spacing and exact digits independently.
+    if not 11<=row.shape[0]<=40:return None
     if row.shape[0]==16:
         exact=recognise_adena16(row) if kind=='adena' else recognise_xp16(row)
         if exact is not None:return exact
         results=[]
-    else:
+    elif row.shape[0]==18:
         results=[recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
         if results[0] is not None and results[0]==results[1]:return results[0]
         if len({v for v in results if v is not None})>1:return None
+    else:results=[]
     reader=recognise_small_xp_mask if kind=='xp' else recognise_small_adena_mask
     strict=[reader(colour_mask(row,kind,t),t) for t in THRESHOLDS[kind]]
     known=[v for v in results+strict if v is not None]
