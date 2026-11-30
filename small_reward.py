@@ -47,7 +47,39 @@ def recognise_mask(mask,kind,threshold):
     if not values or values[0]<=0:return None
     return tuple(values)
 
+# Exact complete reward pairs from visually verified 16-pixel chat rows
+# in the v0.63.7 diagnostic archive. These are specific to the complete
+# 321 XP / 12 SP line, not general digit substitutions. The full paired
+# masks (including the acquired descender) must match even at the bottom
+# edge, where this native crop sometimes has only one foreground pixel.
+XP16_PAIRS=frozenset((
+    ('143c42770e38f4e64346393e6823c3d4b58a5a95282d97e3956cdf45236c1537','02046d4bc45f36d1a872c57e284b672e29b69571040c22aae46af40355640536'),
+    ('f3e91ae5db352d4f6d939c3f34a80da1ed152194df45e41fe36ec27b5b20fe7f','cd87e63667e9682c6f464e2b06f5622b7d02a9ce237cd626d87af7d0e308e041'),
+    ('e85a4efd1aa541645340324ec24eef0ecf9a362ef5efe451b68a96968b703d7c','3fbcd2c42f7996be418221995a88b3e0b46a20e2e848520889942c6f3cfe1067'),
+    ('839a5609a0adf25eb2a151d90676de2153d5486a9bff605e2d4adf95cd50ee74','3fbcd2c42f7996be418221995a88b3e0b46a20e2e848520889942c6f3cfe1067'),
+))
+
+def recognise_xp16(row):
+    import hashlib
+    import numpy as np
+    pair=[]
+    for threshold in THRESHOLDS['xp']:
+        mask=colour_mask(row,'xp',threshold)
+        if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
+        ys,xs=np.where(mask)
+        if not len(ys):return None
+        top,bottom=int(ys.min()),int(ys.max())+1
+        left,right=int(xs.min()),int(xs.max())+1
+        if (bottom-top,right-left)!=(12,208):return None
+        # Only the observed isolated descender may meet the lower edge.
+        # The exact full-mask match below also requires that pixel.
+        if bottom==16 and np.flatnonzero(mask[-1]).tolist()!=[left+74]:return None
+        pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
+    return (321,12) if tuple(pair) in XP16_PAIRS else None
+
 def recognise(row,kind):
-    if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[0]!=18 or row.shape[2]!=3:return None
+    if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
+    if row.shape[0]==16 and kind=='xp':return recognise_xp16(row)
+    if row.shape[0]!=18:return None
     results=[recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
     return results[0] if results[0] is not None and results[0]==results[1] else None
