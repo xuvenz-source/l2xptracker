@@ -2034,6 +2034,7 @@ class App(DiagnosticActions):
         if getattr(self,'_inbox_reviews_dirty',False):
             if self.present('Review list',self.refresh_reviews):self._inbox_reviews_dirty=False
         if changed: self.refresh_totals()
+        elif getattr(self,'_reward_table_dirty',False):self.present('Reward tables',self.render_reward_tables)
         if finished and hasattr(self,'player'):self.player.tick(finished=True)
         evidence_ok=self.finalize_ocr_evidence() if finished else True
         if self.session_id and (finished or (self.running and time.monotonic()-self.last_archive_save>=15)):
@@ -2108,8 +2109,12 @@ class App(DiagnosticActions):
             if not hasattr(self,'live_monsters'):self.live_monsters=monsters.LiveMonsterCounts()
             self.monster_counts_cache=self.live_monsters.update(self.events,self.monster_kills,self.monster_contexts,self.monster_tracking)
         if hasattr(self,'loot_status'):self.loot_report=stats.loot
+        if hasattr(self,'consumable_tree'):self.consumable_report=stats.cost
+        self._reward_table_dirty=True
+        self.present('Reward tables',self.render_reward_tables)
+    def render_reward_tables(self):
+        # Derived reports above are mandatory; native widgets are not.
         if hasattr(self,'consumable_tree'):
-            self.consumable_report=stats.cost
             rows=[]
             for r in self.consumable_report['rows']:
                 unit=money(next(iter(r['prices']))) if len(r['prices'])==1 else 'Not set'
@@ -2131,6 +2136,7 @@ class App(DiagnosticActions):
             if row[1]!='Adena/hr (estimated)':rows.append((('estimate',row[0],row[1]),row))
         sync_rows(self.tree,rows)
         self.loot_rows=editable
+        self._reward_table_dirty=False
     def edit_loot_value(self,event=None):
         if getattr(self,'update_busy',False) or getattr(self,'reset_request',None) is not None:return
         if event is not None and self.tree.identify_region(event.x,event.y)!='cell':return
@@ -2438,7 +2444,9 @@ class App(DiagnosticActions):
             self.archive.save(self.session_id,'Session '+self.session_date.replace('T',' '),snapshot(self))
             return True
         except Exception as e:
-            if quiet:self.append(f'WARNING: Session checkpoint failed: {e}')
+            if quiet:
+                diagnostic('Session checkpoint failed',exc_info=True)
+                self.present('Activity log',self.append,f'WARNING: Session checkpoint failed: {e}')
             else:messagebox.showerror('Session save failed',f'{e}\nYour current session remains in memory. Retry or export CSV before closing.')
             return False
     def clear_deleted_session(self):
