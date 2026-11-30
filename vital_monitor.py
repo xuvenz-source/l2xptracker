@@ -21,8 +21,9 @@ class VitalMonitor:
     def tick(self,a,config,generation,now):
         layout=config.get('vitals');target=a.target
         gate=a.pause_gate
-        paused,revision,focus_only=gate.capture_policy()
-        active=bool(layout and target and config['binding']==binding_for(target) and a.running and not paused and not a.selecting)
+        revision,focus_only=gate.vital_policy()
+        # Manual pause freezes farming statistics, not the live HP/MP feed.
+        active=bool(layout and target and config['binding']==binding_for(target) and a.running and not a.selecting)
         key=(generation,revision,a.run_id,target.hwnd,target.pid) if active else None
         if key!=self.key:
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
@@ -100,7 +101,7 @@ class VitalMonitor:
                             if capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)[0]==rect:
                                 rgb=np.asarray(shot)[:,:,:3][:,:,::-1].copy()
                     with gate.lock:
-                        if not gate.accepts(revision):rgb=None
+                        if not gate.accepts_vital(revision):rgb=None
                 except Exception:rgb=None
                 finally:self.frames.put((token,stamp,rgb))
             threading.Thread(target=capture,daemon=True).start()

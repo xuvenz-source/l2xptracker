@@ -45,7 +45,7 @@ class NativeVitalTests(unittest.TestCase):
         self.assertIsNone(recognise_vital_pair(broken,fraction))
     def test_native_read_bypasses_busy_ocr(self):
         m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
-        a.pause_gate.capture_policy.return_value=(False,0,False)
+        a.pause_gate.vital_policy.return_value=(0,False)
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10),'mp':dict(left=0,top=14,width=246,height=10)}}}
         key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.ocr_busy={'hp','mp'}
         frame=np.zeros((25,246,3),np.uint8)
