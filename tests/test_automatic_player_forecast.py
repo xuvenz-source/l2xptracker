@@ -5,7 +5,7 @@ import unittest
 from collections import Counter
 from copy import deepcopy
 from decimal import Decimal
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 from leveling import Progress,binding_for,eta
 from player_ui import PlayerStatus
 from region_editor import calibration_data,verified_auto_reading
@@ -84,3 +84,36 @@ class AutomaticPlayerForecastTests(unittest.TestCase):
         self.assertFalse(p.seed_auto_calibration(verified_auto_reading(regions)))
         self.assertIsNone(p.progress.level)
         self.assertIsNone(p.progress.manual_total)
+
+    def test_status_diagnostic_distinguishes_rejected_and_confirmed_pairs(self):
+        regions=draft();p=self.make_player(regions)
+        p.seed_auto_calibration(verified_auto_reading(regions))
+        p.generation=1
+        p.next_read=time.monotonic()+100
+        for level,percent in ((None,None),(None,Decimal('54.40')),(20,None),(61,Decimal('54.40')),(21,Decimal('1.00')),(20,Decimal('54.55'))):
+            p.results.put((1,level,percent))
+        p.results.put((0,19,Decimal('50.00')))  # obsolete generation
+        with patch('player_ui.TAHOMA_EXPERIMENT',True),patch('player_ui.diagnostic_count') as count:
+            p.tick()
+        self.assertEqual([c.args[0] for c in count.call_args_list],[
+            'player_status_both_unreadable','player_status_level_unreadable',
+            'player_status_percent_unreadable','player_status_outside_cap',
+            'player_status_awaiting_confirmation','player_status_confirmed'])
+        self.assertEqual(p.progress.level,20)
+        self.assertEqual(p.progress.percent,Decimal('54.55'))
+
+    def test_status_thread_start_failure_does_not_leave_monitor_busy(self):
+        regions=draft();p=self.make_player(regions)
+        p.seed_auto_calibration(verified_auto_reading(regions))
+        p.generation=1;p.busy=False
+        p.app.pause_gate.capture_policy.return_value=(False,0,False)
+        with patch('player_ui.threading.Thread',side_effect=RuntimeError('thread unavailable')),patch('player_ui.TAHOMA_EXPERIMENT',True),patch('player_ui.diagnostic_count') as count:
+            p.tick()
+        self.assertFalse(p.busy)
+        self.assertGreater(p.next_read,0)
+        count.assert_called_once_with('player_status_worker_start_error')
+        p.next_read=0
+        with patch('player_ui.threading.Thread') as thread:
+            p.tick()
+        thread.return_value.start.assert_called_once()
+        self.assertTrue(p.busy)
