@@ -58,7 +58,7 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
     return tuple(values)
 
 def recognise(row,kind,generated=None):
-    if kind not in THRESHOLDS or row.ndim!=3 or row.shape[2]!=3 or not 12<=row.shape[0]<=26:return None
+    if kind not in THRESHOLDS or row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return None
     masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
     results=[]
     for size in HEIGHT:
@@ -190,7 +190,6 @@ def recognise_shot_words(row):
 def recognise_small_shot(row):
     """Exact complete-line match; no fuzzy word or grade substitution."""
     if row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return False
-    if not 12<=row.shape[0]<=26:return recognise_shot_words(row)
     packed=[];legacy=True
     for threshold,known in SMALL_SHOT_MASKS.items():
         mask=colour_mask(row,'shot',threshold)
