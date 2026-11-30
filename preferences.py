@@ -97,3 +97,12 @@ def load_update_channel(path=None):
 def save_update_channel(value,path=None):
     if value not in UPDATE_CHANNELS:raise ValueError('Invalid update channel')
     write_preference('update_channel',value,path)
+
+
+def load_ocr_evidence(path=None):
+    # Existing installations and malformed values remain opted out.
+    return read_bool('ocr_evidence_opt_in',False,path)
+
+def save_ocr_evidence(value,path=None):
+    if type(value) is not bool:raise ValueError('Expected a boolean')
+    write_preference('ocr_evidence_opt_in',value,path)
