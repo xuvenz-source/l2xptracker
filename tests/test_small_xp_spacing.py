@@ -60,3 +60,24 @@ class SmallXPSpacingTests(unittest.TestCase):
         _,row=next(rows())
         with patch('small_reward.recognise_small_xp_mask',side_effect=[(292,11),(202,11)]),patch('small_reward.recognise_mask',return_value=None):
             self.assertIsNone(recognise(row,'xp'))
+
+    def test_rejection_diagnostics_identify_actual_failure_without_reward(self):
+        _,row=next(rows());mask=colour_mask(row,'xp',235)
+        clipped=mask.copy();clipped[0,23]=True
+        data={k:set(v) for k,v in small_xp_library(235).items()}
+        missing={k:v for k,v in data.items() if not k.startswith('d:')}
+        data.setdefault('d:0',set()).update(data['d:9'])
+        with patch('experimental_tahoma.active',return_value=True),patch('experimental_tahoma.count') as count:
+            self.assertIsNone(recognise_small_xp_mask(clipped,235))
+            self.assertIsNone(recognise_small_xp_mask(np.zeros_like(mask),235))
+            with patch('small_reward.small_xp_library',return_value=missing):
+                self.assertIsNone(recognise_small_xp_mask(mask,235))
+            with patch('small_reward.small_xp_library',return_value=data):
+                self.assertIsNone(recognise_small_xp_mask(mask,235))
+            self.assertEqual([c.args[0] for c in count.call_args_list],[
+                'small_xp_mask_edge_pixels','small_xp_mask_glyph_height',
+                'small_xp_mask_unknown_digit','small_xp_mask_ambiguous_digit'])
+        with patch('experimental_tahoma.active',return_value=False),patch('experimental_tahoma.count') as count:
+            self.assertIsNone(recognise_small_xp_mask(clipped,235))
+            count.assert_not_called()
+
