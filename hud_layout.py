@@ -2,6 +2,9 @@
 from preferences import read_preferences,write_preference
 from vitals import DISPLAY_MODES
 WIDGETS={'ad':('Adena/hr','ADENA/H',(228,193,139)),'xp':('Experience/hr','EXP/H',(155,223,192)),'kills':('Kills/hr','KILLS/H',(214,224,245)),'eta':('Time to next level','NEXT LVL',(177,193,239)),'level':('Current level','LEVEL',(177,193,239)),'progress':('Experience percentage','EXP %',(177,193,239)),'loot':('Estimated loot value/hr','LOOT/H',(194,169,228)),'cost':('Consumable costs/hr','COST/H',(255,165,165)),'sp':('Session SP gained','SP GAINED',(177,193,239)),'spnext':('Estimated SP at next level','SP NEXT',(177,193,239)),'killsnext':('Kills until next level','KILLS LEFT',(177,193,239)),'hp':('Health (HP)','HP',(241,134,134)),'mp':('Mana (MP)','MP',(135,175,241))}
+# Compact totals are exclusive to the main control HUD.
+MAIN_TOTALS=('session_kills','session_adena','session_xp')
+WIDGETS.update(session_kills=('Session Kills','Session Kills:',(214,224,245)),session_adena=('Session Adena','Session Adena:',(228,193,139)),session_xp=('Session XP','Session XP:',(155,223,192)))
 PRESETS={'Classic':['ad','xp','kills'],'Minimal':['ad','eta'],'Leveling':['xp','eta','level','progress','killsnext'],'Farming':['ad','loot','cost','kills']}
 SIZES={'compact':(91,48,11,17),'standard':(103,54,14,19),'large':(120,63,16,22)}
 TAIL_WIDTHS={'killsnext':54,'kills':62,'level':54,'progress':68,'eta':76,'spnext':80}
@@ -47,20 +50,25 @@ def panel_config(config,kind):
     return c
 
 def main_config(config):
-    c=clean(config);c['enabled']=[];c['status']=False;return c
+    c=clean(config);c['enabled']=[k for k in c['enabled'] if k in MAIN_TOTALS];c['status']=False;return c
 
 def geometry(config,title=None,details=0,select_loot=False,main_controls=False):
     c=clean(config);ids=c['enabled'];cell,rh,small,large=SIZES[c['size']]
     if main_controls:
-        # Single control strip: no title, status or visibility buttons.
+        # Keep the control strip at the top; optional compact totals below.
         # Keep the lock and gear accessible even if Pause/Reset are disabled.
         x=6
         pause=(x,3,x+68,25) if c['pause'] else None
         if pause:x+=72
         reset=(x,3,x+54,25) if c['reset'] else None
         if reset:x+=60
-        width=max(64,x+48)
-        return dict(toggles={},width=width,height=28,small=small,large=large,cells=[],title=None,detail_y=28,details=0,select_loot=None,lock=(width-44,0,width-22,28),settings=(width-22,0,width,28),reset=reset,pause=pause,status=False,footer=bool(pause or reset),toolbar=0)
+        totals=[k for k in ids if k in MAIN_TOTALS]
+        label_width=round(99*small/11)
+        line_height=max(18,small+7)
+        width=max(64,x+48,round(218*small/11) if totals else 0)
+        height=28+(len(totals)*line_height+6 if totals else 0)
+        cells=[(k,8,31+i*line_height,width-16,line_height) for i,k in enumerate(totals)]
+        return dict(toggles={},width=width,height=height,small=small,large=large,cells=cells,title=None,detail_y=height,details=0,select_loot=None,lock=(width-44,0,width-22,28),settings=(width-22,0,width,28),reset=reset,pause=pause,status=False,footer=bool(pause or reset),toolbar=0,main_controls=True,session_label_width=label_width)
     if title in ('HP GLOBE','MP GLOBE'):
         kind=title[:2].lower();d=c['globe_sizes'][kind]
         return dict(width=d,height=d,small=max(10,d//11),large=max(12,d//8),cells=[(kind,0,0,d,d)],title=title,orb_diameter=d,standalone_globe=True,toolbar=0,toggles={},lock=None,settings=None,pause=None,reset=None,select_loot=None,footer=False,status=False,details=0,detail_y=d)

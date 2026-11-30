@@ -55,7 +55,7 @@ from preferences import write_preference,load_ocr_evidence
 from vitals import DISPLAY_MODES,display_value
 from vital_globes import globe_rectangles
 from ornate_globe import render_globe
-from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
+from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, MAIN_TOTALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
 from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_alignment, aligned_rows, bottom_clipped
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
@@ -718,6 +718,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         if 'adena' in allowed:allowed.add('item')
         performance.record_ocr_fallback()
         reads=[]
+        shared_item=None
+        shared_item_enabled=(use_templates and tahoma_active() and group==('item',)
+                             and colours['item'].upper()=='#00FF00')
+        if shared_item_enabled:
+            try:
+                from shared_item import item_candidate
+                with performance.timed('recognition_shared_item'):
+                    shared_item=item_candidate(row)
+            except Exception:
+                diagnostic('Shared item candidate failed; using established OCR',exc_info=True)
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
             m=pixel_masks(row,colours,tolerance).get(group)
             if m is None:break
@@ -733,6 +743,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             valid=[x for text in reads if (x:=parse(text)) and x[0] in allowed and x[3]>0]
             if len(valid)>=2 and len(set(valid))==1 and valid[0][0]!='xp' and not (valid[0][0]=='item' and any(currency_message(x) for x in reads)):
                 if valid[0][0]=='item':
+                    if shared_item is not None:
+                        from shared_item import agrees
+                        if not agrees(shared_item,valid[0]):continue
                     from item_quantity import requires_verification,verified_quantity
                     if requires_verification(reads):
                         try:
@@ -777,12 +790,21 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                             chain=recover_item_words(row,reads) or recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)
                     except Exception:
                         diagnostic('Item pixel verification failed; using OCR',exc_info=True);chain=None
+                    if shared_item is not None:
+                        from shared_item import agrees,corroborated
+                        if chain is not None and not agrees(shared_item,parse(chain)):
+                            chain=None
+                        if chain is None:
+                            candidate=corroborated(shared_item,reads)
+                            if candidate is not None and agrees(shared_item,parse(candidate)):
+                                chain=candidate
                     if chain is not None:
                         yield report('template_line',chain,'recovery');continue
                 recipe=recover_blue_diamond_recipe(reads)
                 if recipe is not None:
-                    yield report('line',recipe,'recovery')
-                    continue
+                    if shared_item is None or agrees(shared_item,parse(recipe)):
+                        yield report('line',recipe,'recovery')
+                        continue
             def read_number(crop,nearest):
                 # Use the same isolated digits and sixfold scaling as
                 # the screenshot benchmark; no replacement of / with 7.
@@ -1225,13 +1247,13 @@ class App(DiagnosticActions):
         self.hud_order=PRESETS[name]+[k for k in WIDGETS if k not in PRESETS[name]]
         self.draw_hud_list()
         for k,v in self.hud_vars.items():
-            if k not in VITALS:v.set(k in PRESETS[name])
+            if k not in (*VITALS,*MAIN_TOTALS):v.set(k in PRESETS[name])
         self.apply_hud_config()
     def hud_defaults(self):
         self.hud_order=list(WIDGETS);self.hud_size.set('compact');self.hud_rows.set(ROW_OPTIONS[0])
         self.hud_enabled.set(True)
         for k,v in self.hud_show.items():v.set(k!='show_vitals')
-        for k in VITALS:self.hud_vars[k].set(False)
+        for k in (*VITALS,*MAIN_TOTALS):self.hud_vars[k].set(False)
         self.vital_style.set('Numbers');self.globe_sizes={k:120 for k in VITALS}
         for v in self.vital_modes.values():v.set('Both')
         for v in self.hud_panel_rows.values():v.set('Shared default')
@@ -1268,7 +1290,7 @@ class App(DiagnosticActions):
         scale=min(1,max(1,cv.winfo_width()-8)/max(g['width'] for g in panels)) if cv.winfo_width()>10 else 1
         height=round(sum(g['height']+6 for g in panels)*scale)+6
         if int(cv.cget('height'))!=height:cv.configure(height=height)
-        sample={'ad':'12,500','xp':'35,000','kills':'120','eta':'3h 48m','level':'19','progress':'16.91%','loot':'4,500','cost':'3,200','sp':'2,500','spnext':'8,400','killsnext':'~367','hp':'449/505','mp':'58/187'}
+        sample={'ad':'12,500','xp':'35,000','kills':'120','eta':'3h 48m','level':'19','progress':'16.91%','loot':'4,500','cost':'3,200','sp':'2,500','spnext':'8,400','killsnext':'~367','hp':'449/505','mp':'58/187','session_kills':'127','session_adena':'18,450','session_xp':'36,820'}
         sample.update({k:display_value(p[0]/p[1],p,c['vital_modes'][k]) for k,p in (('hp',(449,505)),('mp',(58,187)))})
         def blend(colour):
             foreground=tuple(int(colour[i:i+2],16) for i in (1,3,5));background=(69,79,53);a=self.hud_opacity/100
@@ -1291,7 +1313,12 @@ class App(DiagnosticActions):
             if g['title']:text(8,4,g['title'],'#A0A5B0')
             if g.get('toolbar'):rect(4,g['toolbar']-1,g['width']-4,g['toolbar'],'#30291F')
             text(g['width']-33,12,'▣',anchor='center');text(g['width']-11,12,'⚙',anchor='center')
+            if g.get('main_controls') and g['cells']:rect(8,27,g['width']-8,28,'#30291F')
             for k,x,y,w,rh in g['cells']:
+                if g.get('main_controls'):
+                    text(x,y+rh//2,WIDGETS[k][1],'#A0A5B0',anchor='w')
+                    text(x+g['session_label_width'],y+rh//2,sample[k],'#%02x%02x%02x'%WIDGETS[k][2],anchor='w')
+                    continue
                 if k in VITALS and g.get('orb_diameter'):
                     d=g['orb_diameter'];left=x+(w-d)//2
                     for l,t,r,b,col in globe_rectangles(k,d,449/505 if k=='hp' else 58/187):
@@ -1482,6 +1509,10 @@ class App(DiagnosticActions):
                 menu.add_checkbutton(label='Show Adena/Loot',variable=self.hud_show['show_loot'],command=self.apply_hud_config)
                 menu.add_checkbutton(label='Show HP/MP',variable=self.hud_show['show_vitals'],command=self.apply_hud_config)
                 menu.add_command(label='HP/MP and globe settings…',command=lambda:self.show_hud_settings('vitals'))
+                totals=tk.Menu(menu,tearoff=False)
+                for k in MAIN_TOTALS:
+                    totals.add_checkbutton(label=WIDGETS[k][0],variable=self.hud_vars[k],command=self.apply_hud_config)
+                menu.add_cascade(label='Session totals',menu=totals)
                 menu.add_separator()
                 menu.add_checkbutton(label='Pause when Lineage 2 loses focus',variable=self.focus_pause_var,command=self.change_focus_policy)
                 font=tk.Menu(menu,tearoff=False)

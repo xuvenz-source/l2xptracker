@@ -33,3 +33,15 @@ class RecognitionMetricsTests(unittest.TestCase):
         self.assertEqual(report['operations']['recognition_native']['recent_samples'],256)
         self.assertEqual(report['operations']['recognition_native']['calls'],300)
         self.assertNotIn('arbitrary OCR text',report['recognition']['outcomes'])
+
+    def test_shared_recognition_timings_are_separate_and_bounded(self):
+        stats=PerformanceStats()
+        for name in ('recognition_shared_item','recognition_shared_shadow'):
+            for _ in range(300):
+                stats.record(name,.002)
+        report=stats.report()['operations']
+        for name in ('recognition_shared_item','recognition_shared_shadow'):
+            self.assertEqual(report[name]['calls'],300)
+            self.assertEqual(report[name]['recent_samples'],256)
+            self.assertEqual(report[name]['p95_ms'],2.0)
+        self.assertEqual(report['recognition_fallback']['calls'],0)

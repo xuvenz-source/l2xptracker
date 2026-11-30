@@ -42,7 +42,9 @@ def set_active(value):
     _active=value
 
 def report():
-    return dict(schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
+    from chat_glyphs import _decode_packed
+    cache=_decode_packed.cache_info()
+    return dict(shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
 
 def count(label):
     with _lock:
@@ -153,6 +155,19 @@ def chat_candidate(row,kind):
 
 def compare_chat(row,kind,expected):
     if not active():return
+    # Shared native glyphs run alongside the established accepted amounts.
+    # They cannot change the event, even on disagreement or exception.
+    if kind in ('xp','adena') and getattr(row,'ndim',None)==3:
+        try:
+            from chat_glyphs import reward_candidate
+            from performance_stats import performance
+            with performance.timed('recognition_shared_shadow'):
+                shared=reward_candidate(row,kind)
+            outcome=('abstain' if shared is None else 'unconfirmed' if expected is None
+                     else 'agree' if shared==expected else 'disagree')
+            count('shared_glyph_'+kind+'_'+outcome)
+        except Exception:
+            count('shared_glyph_'+kind+'_error')
     value=chat_candidate(row,kind)
     if value is not None:
         # The baseline is only needed to classify a generated candidate.

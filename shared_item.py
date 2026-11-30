@@ -1,0 +1,85 @@
+"""Conservative complete green-loot decoding using shared native glyphs.
+
+No catalogue or fuzzy item-name matching. The caller must verify the native
+colour, opt-in and independent OCR evidence before recording anything.
+"""
+import re
+
+import numpy as np
+
+from chat_glyphs import decode_word
+from chat_native import parts
+from item_quantity import claim
+
+# A deliberately narrow initial grammar. Unrecognised punctuation and
+# wrapped or truncated rows remain on the existing OCR/review path.
+PREFIX = re.compile(r"(?:You have|[A-Za-z][A-Za-z0-9-]{0,31} has) obtained (.+)\.")
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9 '():.%+\-]{0,119}")
+
+
+def item_candidate(row):
+    """Return (canonical line, strict claim) only for complete two-mask loot."""
+    if getattr(row, 'ndim', None) != 3 or row.shape[2] != 3:
+        return None
+    if not 11 <= row.shape[0] <= 40 or not 30 <= row.shape[1] <= 2048:
+        return None
+    r,g,b = row.astype(np.int16).transpose(2,0,1)
+    readings = []
+    for t in (230,250):
+        mask = (g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120)
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
+            return None
+        ys = np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):
+            return None
+        body = mask[ys[0]:ys[-1]+1]
+        spans = parts(body,4)
+        if not 4 <= len(spans) <= 20:
+            return None
+        if any(not 4<=b2-c<=9 for (_,c),(b2,_) in zip(spans,spans[1:])):
+            return None
+        words = [decode_word(body[:,a:b2]) for a,b2 in spans]
+        if any(word is None for word in words):
+            return None
+        readings.append((' '.join(words), spans, int(ys[0])))
+    (low,lo,y1),(high,hi,y2) = readings
+    if low != high or len(lo)!=len(hi) or y1!=y2:
+        return None
+    if any(abs(a-c)>1 or abs(b-d)>1 for (a,b),(c,d) in zip(lo,hi)):
+        return None
+    if not PREFIX.fullmatch(low):
+        return None
+    status, value = claim(low)
+    if status not in ('implicit','explicit') or not value:
+        return None
+    if not NAME.fullmatch(value[1]) or re.search(r'\bAdena\b',value[1],re.I):
+        return None
+    if value[1].endswith(('.',':','-','+')):
+        return None
+    return low, (status,value)
+
+
+def agrees(candidate,event):
+    """Compare recipient, exact name and quantity; never infer a stack."""
+    return bool(candidate and event and event[0]=='item'
+                and candidate[1][1]==tuple(event[1:4]))
+
+
+def corroborated(candidate,reads):
+    """Recover a personal singular item with one exact OCR claim and blanks.
+
+    All nonblank OCR passes must agree; explicit quantities still require
+    all three full claims. Never override another recipient or malformed
+    quantity. This path cannot record another player's loot by itself.
+    """
+    if candidate is None or len(reads)!=3:
+        return None
+    line,(status,value)=candidate
+    if value[0]!='You':
+        return None
+    observed=[claim(text) for text in reads if text.strip()]
+    if not observed or any(c!=(status,value) for c in observed):
+        return None
+    if status=='explicit' and len(observed)!=3:
+        return None
+    return line

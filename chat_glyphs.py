@@ -1,0 +1,149 @@
+"""Exact, colour-independent candidate glyph decoder.
+
+Native shapes from five system colour profiles and white chat calibration. Colour isolation is upstream; no
+resizing or automatic reward authorization. A nine-row body can be padded
+below for a twelve-row line, preserving the baseline.
+"""
+import base64
+import json
+import zlib
+from functools import lru_cache
+
+import numpy as np
+
+from chat_glyph_data import DATA, WHITE_CALIBRATION
+
+
+@lru_cache(maxsize=1)
+def inventory():
+    data = json.loads(zlib.decompress(base64.b64decode(DATA)))
+    data['white'] = WHITE_CALIBRATION
+    return data
+
+
+@lru_cache(maxsize=12)
+def glyph_index(height, exclude_profile=None):
+    index = {}
+    for profile, thresholds in inventory().items():
+        if profile == exclude_profile:
+            continue
+        for labels in thresholds.values():
+            for label, variants in labels.items():
+                for h, width, bits in variants:
+                    if h > height:
+                        continue
+                    mask = np.unpackbits(np.frombuffer(bytes.fromhex(bits), np.uint8),
+                                         count=h*width).reshape(h, width)
+                    if h < height:
+                        mask = np.pad(mask, ((0, height-h), (0, 0)))
+                    key = np.packbits(mask).tobytes()
+                    index.setdefault(width, {}).setdefault(key, set()).add(label)
+    return index
+
+
+def decode_word(mask, *, exclude_profile=None):
+    """Decode a complete word only when exactly one distinct spelling exists."""
+    mask = np.asarray(mask, dtype=bool)
+    if mask.ndim != 2 or mask.shape[0] not in (9, 12) or not 1 <= mask.shape[1] <= 128:
+        return None
+    height, width = mask.shape
+    return _decode_packed(height, width, np.packbits(mask).tobytes(), exclude_profile)
+
+
+@lru_cache(maxsize=2048)
+def _decode_packed(height, width, bits, exclude_profile):
+    # The corpus is immutable for the life of the process. Cache only exact
+    # packed foreground masks and candidates (including abstentions), never
+    # complete RGB rows or session events. Shape and source exclusion are
+    # part of the key. Nothing is persisted or exported.
+    mask = np.unpackbits(np.frombuffer(bits, np.uint8), count=height*width).reshape(height,width).astype(bool)
+    ink = mask.any(0)
+    end = len(ink)
+    if not ink[0] or not ink[-1]:
+        return None
+    index = glyph_index(height, exclude_profile)
+    # Precompute possible end columns once per word; paths must still
+    # consume all ink and reject competing distinct spellings.
+    ends = np.flatnonzero(ink & ~np.r_[ink[1:], False]) + 1
+
+    @lru_cache(maxsize=None)
+    def paths(start):
+        if start == end:
+            return ('',)
+        found = []
+        for stop in ends:
+            stop = int(stop)
+            if stop <= start:
+                continue
+            shapes = index.get(stop-start)
+            if not shapes:
+                continue
+            labels = shapes.get(np.packbits(mask[:, start:stop]).tobytes(), ())
+            if not labels:
+                continue
+            nxt = stop
+            while nxt < end and not ink[nxt]:
+                nxt += 1
+            if stop < end and not 1 <= nxt-stop <= 3:
+                continue
+            for label in labels:
+                for tail in paths(nxt):
+                    candidate = label+tail
+                    if candidate in found:
+                        continue
+                    found.append(candidate)
+                    if len(found) > 1:
+                        return tuple(found)
+        return tuple(found)
+
+    result = paths(0)
+    return result[0] if len(result) == 1 else None
+
+
+def decode_word_pair(low, high, *, exclude_profile=None):
+    a = decode_word(low, exclude_profile=exclude_profile)
+    if a is None:
+        return None
+    b = decode_word(high, exclude_profile=exclude_profile)
+    return a if a == b else None
+
+
+def reward_candidate(row, kind):
+    """Comparison-only XP/Adena candidate. Never records a reward."""
+    import re
+    from chat_native import colour_mask, parts
+
+    if kind not in ('xp', 'adena') or getattr(row, 'ndim', None) != 3:
+        return None
+    if row.shape[2] != 3 or not 11 <= row.shape[0] <= 40:
+        return None
+    thresholds = (235, 245) if kind == 'xp' else (180, 195)
+    pattern = (r'You have acquired ([1-9][0-9]{0,6}) XP and (0|[1-9][0-9]{0,6}) SP\.'
+               if kind == 'xp' else
+               r'You have (?:earned|obtained) ([1-9][0-9]{0,6}) Adena\.')
+    reads = []
+    for threshold in thresholds:
+        mask = colour_mask(row, kind, threshold)
+        if mask[0].any() or mask[-1].any() or mask[:, 0].any() or mask[:, -1].any():
+            return None
+        ys = np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1 != (12 if kind == 'xp' else 9):
+            return None
+        mask = mask[ys[0]:ys[-1]+1]
+        layouts = []
+        for gap in (4, 5):
+            spans = parts(mask, gap)
+            if len(spans) == (8 if kind == 'xp' else 5) and spans not in layouts:
+                if all(4 <= b-c <= 9 for (_, c), (b, _) in zip(spans, spans[1:])):
+                    layouts.append(spans)
+        if len(layouts) != 1:
+            return None
+        words = [decode_word(mask[:, a:b]) for a, b in layouts[0]]
+        if any(word is None for word in words):
+            return None
+        line = ' '.join(words)
+        match = re.fullmatch(pattern, line)
+        if not match:
+            return None
+        reads.append((line, tuple(map(int, match.groups()))))
+    return reads[0][1] if reads[0] == reads[1] else None

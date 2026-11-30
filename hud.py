@@ -75,7 +75,10 @@ class HudFrame:
         if self._metrics is None:
             label,adena_rate=adena_metric(adena,seconds,consumable_cost,unpriced_uses)
             values=(adena_rate,rate_text(xp,seconds),rate_text(kills,seconds))
-            new_widgets=dict(widgets or {},ad=(label.replace(' / HR','/H'),adena_rate),xp=('EXP/H',values[1]),kills=('KILLS/H',values[2]))
+            new_widgets=dict(widgets or {},ad=(label.replace(' / HR','/H'),adena_rate),xp=('EXP/H',values[1]),kills=('KILLS/H',values[2]),
+                             session_kills=(WIDGETS['session_kills'][1],f'{int(kills):,}'),
+                             session_adena=(WIDGETS['session_adena'][1],f'{int(adena):,}'),
+                             session_xp=(WIDGETS['session_xp'][1],f'{int(xp):,}'))
             self._metrics=(label,values,new_widgets)
         return self._metrics
 
@@ -400,9 +403,15 @@ class Hud:
         if g.get('title'):self.text(dc,g['title'],(8,2,width-48,22),self.small,(217,182,122))
         if g.get('toolbar'):fill((4,g['toolbar']-1,width-4,g['toolbar']),self.divider)
         values=getattr(self,'widget_values',{})
+        if g.get('main_controls') and g['cells']:fill((8,27,width-8,28),self.divider)
         for k,x,y,cw,rh in g['cells']:
             _,label,colour=WIDGETS[k]
             label,value=values.get(k,(label,'—'))
+            if g.get('main_controls'):
+                split=x+g['session_label_width']
+                self.fitted_text(dc,label,(x,y,split-3,y+rh),self.small,(180,190,205),g['small'],400)
+                self.fitted_text(dc,value,(split,y,x+cw,y+rh),self.small,colour,g['small'],400)
+                continue
             if k in ('hp','mp') and g.get('orb_diameter'):
                 d=g['orb_diameter'];left=x+(cw-d)//2;top=y
                 brushes={}
@@ -447,7 +456,7 @@ class Hud:
             fill(action,self.control)
             self.text(dc,'  Select loot table…',action,self.small,(235,240,248))
         if g['footer']:
-            if height>=32:fill((8,height-31,width-8,height-30),self.divider)
+            if height>=32 and not g.get('main_controls'):fill((8,height-31,width-8,height-30),self.divider)
             if g['status']:self.text(dc,'PAUSED' if self.paused else getattr(self,'capture_state','SESSION ACTIVE'),(8,height-28,122,height-4),self.small,(247,202,102) if self.paused or getattr(self,'capture_state','SESSION ACTIVE')!='SESSION ACTIVE' else (134,224,183))
             for k,label in [('pause','  Resume' if self.paused else '  Pause'),('reset','  Reset')]:
                 if g[k]:fill(g[k],self.control);self.text(dc,label,g[k],self.small,(235,240,248))
