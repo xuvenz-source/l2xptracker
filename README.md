@@ -9,7 +9,7 @@ Independent Windows farming analytics for Lineage II C1. Reads visible system-ch
 1. Download the Windows x64 **Portable.zip** from Releases (not Source code or a Delta.zip).
 2. Extract the entire archive to a dedicated writable folder. Keep the executable, `_internal` and `ocr` directories together.
 3. Run `L2 Legacy Tracker.exe`, open the game in windowed/borderless mode, and bind the visible system-message panel with Auto-fit chat, or adjust the text region manually.
-4. Start a session. Configure the floating HUD and, if desired, select a default farming monster.
+4. Start a session. Configure the floating HUD and, if desired, select a default farming monster. The main HUD gear → Session totals enables optional Session Kills, Session Adena (gross earned) and Session XP text readouts.
 
 Python and Tesseract are bundled in the portable release. The application is unsigned. Obtain server staff approval before using it in game.
 

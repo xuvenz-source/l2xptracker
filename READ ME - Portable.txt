@@ -21,7 +21,9 @@ Reviews: correct OCR or monster identification. Activity Log: capture messages.
 Settings: Tracking, HUD, Player status, Appearance, Updates and Advanced.
 
 HUD
-Main controls include Pause/Resume, Reset, lock and settings. Tracker visibility
+Main controls include Pause/Resume, Reset, lock and settings. Use the main HUD
+gear → Session totals to toggle Session Kills, Session Adena (gross earned)
+and Session XP. These optional text readouts start disabled. Tracker visibility
 is in the main gear menu. XP/SP, Adena/Loot and optional HP/MP have their own
 toolbar and gear.
 Double-click a padlock to unlock, drag the panel, click to lock. Keep overlays
