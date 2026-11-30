@@ -45,3 +45,61 @@ class WorkerLifecycleTests(unittest.TestCase):
         self.assertTrue(app.ocr_exited.is_set())
         self.assertEqual(app.inbox.get_nowait(),('done','ocr'))
         self.assertTrue(app.inbox.empty())
+
+    def test_preparation_failure_completes_both_unstarted_workers(self):
+        from unittest.mock import patch
+        app=App.__new__(App)
+        app.running=True;app.pending=2;app.halt=threading.Event()
+        app.inbox=queue.Queue();app.jobs=queue.Queue()
+        app.record_monster_context=Mock()
+        app.ocr_evidence=Mock();app.ocr_evidence_saved='old evidence'
+        app.stop_btn=Mock();app.pause_btn=Mock();app.reset_btn=Mock()
+        app.status=Mock();app.hud=None
+        with patch('tracker.load_numeric_templates',side_effect=OSError('preferences unavailable')), \
+             patch('tracker.threading.Thread') as thread:
+            app.start_session_workers(18,None)
+        thread.assert_not_called()
+        self.assertTrue(app.halt.is_set())
+        self.assertFalse(app.running)
+        self.assertTrue(app.ocr_exited.is_set())
+        self.assertIsNone(app.ocr_evidence)
+        self.assertIsNone(app.ocr_evidence_saved)
+        self.assertEqual(app.inbox.get_nowait()[0],'gap')
+        self.assertEqual(app.inbox.get_nowait(),('done','ocr'))
+        self.assertEqual(app.inbox.get_nowait(),('done','capture'))
+        self.assertTrue(app.inbox.empty())
+
+    def test_stop_controls_fail_independently(self):
+        app=App.__new__(App)
+        app.running=True;app.halt=threading.Event()
+        app.stop_btn=Mock();app.stop_btn.config.side_effect=RuntimeError('widget fault')
+        app.pause_btn=Mock();app.reset_btn=Mock();app.status=Mock();app.hud=Mock()
+        app.stop()
+        self.assertTrue(app.halt.is_set())
+        self.assertFalse(app.running)
+        self.assertIsNotNone(app.session_end)
+        app.pause_btn.config.assert_called_once_with(text='Pause',state='disabled')
+        app.status.set.assert_called_once()
+        app.hud.hide.assert_called_once()
+        app.reset_btn.config.assert_called_once_with(state='disabled')
+
+    def test_close_signals_stop_even_if_start_button_is_broken(self):
+        app=App.__new__(App)
+        app.running=True;app.pending=2;app.closing=False
+        app.start_btn=Mock();app.start_btn.config.side_effect=RuntimeError('widget fault')
+        app.stop=Mock();app.status=Mock()
+        app.close()
+        self.assertTrue(app.closing)
+        app.stop.assert_called_once()
+        app.status.set.assert_called_once()
+
+    def test_final_close_survives_hud_cleanup_failure(self):
+        app=App.__new__(App)
+        app.running=False;app.pending=0
+        app.save_session=Mock(return_value=True)
+        app.root=Mock();app.hud=Mock()
+        app.hud.close.side_effect=RuntimeError('native window fault')
+        self.assertTrue(app.close())
+        app.save_session.assert_called_once()
+        app.root.destroy.assert_called_once()
+
