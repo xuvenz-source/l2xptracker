@@ -61,5 +61,5 @@ class PaddingIndependentTests(unittest.TestCase):
         mask=colour_mask(row,'xp',235)
         mask[-1,23]=True
         self.assertIsNone(recognise_small_xp_mask(mask,235))
-        with patch('small_reward.recognise_small_xp_mask',side_effect=[(292,11),(202,11)]):
+        with patch('small_reward.recognise_xp16',return_value=None),patch('small_reward.recognise_mask',return_value=None),patch('small_reward.recognise_small_xp_mask',side_effect=[(292,11),(202,11)]):
             self.assertIsNone(recognise(row,'xp'))
