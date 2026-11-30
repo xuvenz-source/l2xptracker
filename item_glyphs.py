@@ -60,15 +60,15 @@ def descender_index(threshold):
             index.setdefault(width,{}).setdefault(bytes.fromhex(bits),set()).add(label)
     return index
 
-def decode_word(mask,threshold):
-    """Return a unique exact character spelling, else abstain.
+def candidate_spellings(mask,threshold):
+    """Return up to two distinct spellings; distinguish no match from conflict.
 
     Each path consumes every ink column. Only observed groups can bridge
     touching letters. Preserve the row baseline for punctuation and descenders.
     """
-    if mask.ndim!=2 or mask.shape[0] not in (9,12) or not 1<=mask.shape[1]<=128:return None
+    if mask.ndim!=2 or mask.shape[0] not in (9,12) or not 1<=mask.shape[1]<=128:return ()
     ink=mask.any(0);end=len(ink)
-    if not ink[0] or not ink[-1]:return None
+    if not ink[0] or not ink[-1]:return ()
     index=glyph_index(threshold) if mask.shape[0]==9 else descender_index(threshold)
     @lru_cache(maxsize=None)
     def paths(start):
@@ -91,7 +91,11 @@ def decode_word(mask,threshold):
                     found.append(candidate)
                     if len(found)>1:return tuple(found)
         return tuple(found)
-    results=paths(0)
+    return paths(0)
+
+
+def decode_word(mask,threshold):
+    results=candidate_spellings(mask,threshold)
     return results[0] if len(results)==1 else None
 
 
