@@ -54,3 +54,62 @@ class LivePresentationTests(unittest.TestCase):
             panel.values={k:Mock() for k in ('xp','sp','adena','loot','xp_rate','sp_rate','adena_rate','net','kills')}
             panel.update_metrics(30.0,100,5,20,2,1,Decimal('12.50'),1)
             update.assert_any_call(panel.values['net'],'900*')
+
+    def test_activity_and_review_display_failures_preserve_rewards_and_final_save(self):
+        app=App.__new__(App)
+        app.inbox=queue.Queue(); app.reviews=ReviewQueue()
+        app.events=[]; app.raw=[]; app.totals=Counter()
+        app.gaps=0; app.pending=2; app.running=True; app.closing=False
+        app.session_id='session'; app.started=None; app.last_archive_save=0
+        app.record_monster_context=Mock(); app.update_drop_targets=Mock()
+        app.refresh_totals=Mock(); app.refresh_reviews=Mock(side_effect=RuntimeError('review widget'))
+        app.append=Mock(side_effect=RuntimeError('activity widget'))
+        app.save_session=Mock(return_value=True); app.finalize_ocr_evidence=Mock(return_value=True)
+        app.start_btn=Mock(); app.status=Mock(); app.root=Mock()
+        app.stop=Mock(side_effect=lambda: setattr(app,'running',False))
+        app.presentation_guard=PresentationGuard(Mock(),Mock(),clock=Mock(return_value=0))
+        for entry in (
+            ('line',('t1','You have obtained 111 Adena.')),
+            ('gap','capture gap'),
+            ('uncertain:adena',('t2','uncertain amount')),
+            ('xp_partial',('t3','You have acquired 382 XP; SP unknown. [SP conflict: 19 / 18]')),
+            ('template_line',('t4','You have obtained 222 Adena.')),
+            ('done','capture'),('done','ocr'),
+        ):
+            app.inbox.put(entry)
+        app.tick()
+        self.assertEqual(app.totals['You','Adena'],333)
+        self.assertEqual(app.totals['You','XP / SP'],382)
+        self.assertEqual(app.totals['You','SP'],0)
+        self.assertEqual(len(app.events),3)
+        self.assertEqual(len(app.raw),5)
+        self.assertEqual([r[1] for r in app.raw],['parsed','gap','uncertain','xp_partial','template'])
+        self.assertEqual(app.gaps,3)
+        self.assertEqual(len(app.reviews.pending),2)
+        self.assertEqual(app.pending,0)
+        self.assertTrue(app.inbox.empty())
+        app.stop.assert_called_once()  # normal worker completion, not widget failure
+        app.refresh_totals.assert_called_once()
+        app.finalize_ocr_evidence.assert_called_once()
+        app.save_session.assert_called_once_with(quiet=False)
+        app.append.assert_called_once()
+        app.refresh_reviews.assert_called_once()
+        self.assertEqual([c.args[0] for c in app.presentation_guard.on_failure.call_args_list],
+                         ['Activity log','Review list'])
+
+    def test_pause_and_resume_survive_broken_activity_widget(self):
+        from session_pause import PauseGate
+        app=App.__new__(App)
+        app.running=True; app.pause_gate=PauseGate()
+        app.pause_btn=Mock(); app.status=Mock()
+        app.append=Mock(side_effect=RuntimeError('activity widget'))
+        app.presentation_guard=PresentationGuard(Mock(),Mock(),clock=Mock(return_value=0))
+        app.toggle_pause()
+        self.assertEqual(app.pause_gate.snapshot(),(True,1))
+        app.pause_btn.config.assert_called_with(text='Resume')
+        app.toggle_pause()
+        self.assertEqual(app.pause_gate.snapshot(),(False,2))
+        app.pause_btn.config.assert_called_with(text='Pause')
+        app.append.assert_called_once()
+        app.presentation_guard.on_failure.assert_called_once()
+
