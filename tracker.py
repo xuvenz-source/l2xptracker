@@ -37,7 +37,7 @@ from party_setup_ui import PartySetup
 from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
-from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain
+from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain, recognise_wisdom_necklace
 from small_reward import recognise as recognise_small_reward
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png
@@ -594,6 +594,15 @@ def recover_no_grade_soulshot(reads):
             return None
     return 'Use Soulshot: No Grade.' if votes>=2 and non_ao>=1 else None
 
+def recover_wisdom_necklace(row,reads):
+    """Recognise the complete necklace, never its Chain crafting material."""
+    normalized=[re.sub(r'\s+',' ',r).strip(' .,;:|').casefold() for r in reads]
+    pattern=r'you (?:have|haye|heave) obtained (?:necklace|hecklace) of wisdom'
+    if len(normalized)!=3 or not all(re.fullmatch(pattern,r) for r in normalized):return None
+    if not any(re.fullmatch(r'you (?:have|haye|heave) obtained necklace of wisdom',r) for r in normalized):return None
+    if recognise_wisdom_necklace(row):return 'You have obtained Necklace of Wisdom.'
+    return None
+
 def recover_wisdom_chain(row,reads):
     """Require a verified full green pixel line and corroborating text.
 
@@ -709,12 +718,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # Even when experimental templates are disabled, a failed
                 # OCR row may use the exact Small full-line verifier. Never
                 # override an independently parsed different consumable.
-                # One observed malformed name (Seulshot: Wo Grade) is
-                # parsed as a generic consumable. It is not a genuine grade
-                # or independent item name. Ignore only this exact alias,
+                # Observed malformed names can parse as generic consumables.
+                # Ignore only these exact verified aliases,
                 # and only when the complete two-mask verifier succeeds.
                 conflicting=any(e!=('consumable','You','Soulshot: No Grade',1,0)
-                                and not re.fullmatch(r'Use Seulshot: Wo Grade',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
+                                and not re.fullmatch(r'Use (?:Seulshot: Wo Grade|Soulshet: No Grade)',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
                                 for text in reads if (e:=parse(text)) is not None)
                 if not conflicting:
                     try:small_match=recognise_small_shot(row)
@@ -729,7 +737,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
                 if group==('item',) and colours['item'].upper()=='#00FF00':
-                    try:chain=recover_wisdom_chain(row,reads)
+                    try:chain=recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads)
                     except Exception:
                         diagnostic('Wisdom Chain pixel verification failed; using OCR',exc_info=True);chain=None
                     if chain is not None:
