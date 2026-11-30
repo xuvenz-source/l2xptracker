@@ -4,7 +4,7 @@ from collections import Counter
 from decimal import Decimal
 import re
 from preferences import read_preferences,write_preference
-from drop_targets import clean as clean_drop,display as display_drop,combined_wait
+from drop_targets import clean as clean_drop,display as display_drop,combined_wait,display_kills,kill_label,any_selected_probability
 
 from monster_header import split_name,labelled_rewards as header
 
@@ -258,4 +258,15 @@ def forecasts(lib,c,seconds):
         p=lib['profiles'][k];rate,drops=display_drop(p['drop'],c[k],seconds)
         for name,value in drops:rows.append((p['drop']['monster']+' · '+name,value))
         if len(drops)>1:rows.append((p['drop']['monster']+' · Any selected',combined_wait(p['drop'],rate)))
+    return rows
+
+def hud_forecasts(lib):
+    """Compact name-only monster labels; preserve profile identity and levels."""
+    rows=[]
+    for k in lib['active']:
+        p=lib['profiles'][k]
+        label=p['name']
+        drops=display_kills(p['drop'])
+        for name,value in drops:rows.append((label+' · '+name,value))
+        if len(drops)>1:rows.append((label+' · Any selected',kill_label(any_selected_probability(p['drop']))))
     return rows

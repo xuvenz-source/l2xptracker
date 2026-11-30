@@ -9,6 +9,9 @@ import numpy as np
 from chat_native import parts,signature
 
 DATA='eNrdV01v1DAQ/S97rtCM7STjHIEzBy4IVT1knURd0XaRoKgS4r/zxnayWZpdJRVQyqrduv6YN288Hj9/33zc32/qy8uNfzBUC+HjnH6LZTZCnpmkOPqKfZZa2lw8WkVpFc+s4mHV1cVfQBtXXV1dbK6bb91AskgGKBkwwXqSlsnAQRE2ToJznqrOAMLAvLHwTlpgSXZhxgIdWXDOyawFGsmf8sL9G17IxAsTbZTJBqsNPuuFLPcCW7Pffm12d12bt8eVNbFaS7tMjil92HLZW/ElBRsMullNws+CMcvDsivZFeTR3fvY7bQbmYLZHGczjARr0U2ddZHAEjwONINHJ/FoBi8ALwV9EcNuZOiXMfQRUZ7IcD6itCqikSE29F0XPt00YThvTuqgyZFhp21xlkosDSxlA2QqcuI48TpHUTygqVQw7tHPmGPUVwlqxxuT7EjpCm5YqkRZalmK6UZMzpi0EJMyZjls7B9m6v5LpuEIlV8k0249U8lM+bmZVqkK9/m4MtWAJGe1JEhhGF8wi7qfCv5knMZxSuMpZCssPBpXVz7svrT726F62BoViXLx0nudYiQMSlDFHcvWugYXJWmhRBhQnRD9BiRx06BWoWQVWpEbLBDZ6p0UayrrdRZKKQ2mpqifQgJWRUdIKjcmSHQGSacCSQaknFX/B6vwNFbuZbFyehplUDhRd8YmpI10NuASLSeb5Qwpw6RBRbrUBL5CaNMeeKmYwi1tFfiZebnTvOC28mpW8fLLefFTeankOeKF4vHmGmLyVS4e1tZWRGHwkwWqSlRIHlYvUH4wHGWqijaVujEZVeXAXy2b4mFBWpVWicrvtqlOv+/C7nNXR6/ZPFipe8rBitU6lX6BTgMI/gBX3wkIHALlWeVYFcS4osd/FLsoXqL6i4NWYSFErJsI9WEHxi6QWwc94MxB0whdRmg5D60xeH1zP77QTN1zdEBHBQHkBlkp3EcJjKbvcW8gF7SXesY1FtJr5OxKM7tSIvzbXXO7v2sPmrVPuRq9ldFxtHFkTQClLfVisM0m2uLcRn56bfuxTf7QH0V8dINhv0WbNROGW38BZjVg0kpM+hVzKtWHA1PwkdphTXSSlAcGCp+91iEkQqG5j6MYz/RU8LDxvaGgWY43jL4VtDx4fXaUMSv0/aDsDpon13RgywpsGrFH4bMAO0X2oPJi1fjxExpzrdc='
+# Exact word pairs from the visually verified 0.63.17 recipe row.
+# The descender in Recipe makes the full line 12 pixels high.
+DATA_06317='eNqVlEFv2zAMhf9LzsVAUrRN+TjsvMNuQ5GDK0tYsK7ZYR0KDPvve5Qce8a6oMnBphnxfaT07F+Hz+fnw3h/f4gvQqMRfqp+tcAsRpGZrNtdai7QTIe7f6qoVfG1quPx7vBl+pkv2K4JUBOQFCLZzCRqbMa4JdVIQxZVFchLgKTNYNnSwisK5ApEiwIqrSlQU6BFgVo754cf0+kpz0tL2o/ErtYmI2VqPw7cl2CxpxSSIM0uGRkTYlWEsvasHUWkS0urp7E7gntdzRDJIeCRctA6wFt4vPFs49F/eRDZeKnxEng+7qecTt/zWKdleQk2lnrkvnmyoLFBoMaecUNL4kIZipjWhxmSiXYFT1RTtRApnL3pgEI0rH8dig9zCWoKg9+GvnBeR/sqR/cVbdfRvgfvH59XB8pYuDbg/1oU4YkUzin1QBHGYh1C8ZAK88SpOe9qpewrrVVaxX84Td/OT6vhfBts7dbWxhGTZUkY6YGKCdwsVYuXWMWix3GNKW55bTHaYOjPiPFC2NxM9ybmcGHSbUzfjT3Tp/6Y09fHKeV3y9wdj9Uli+Gx0Lex+UDgV4axB4IROnEjoIXqDj8F9S+EWzwWoQS4hSwBy1jr33gz1A3pb4NPFyxr59s/SPtqgG03sGll88KmPZt37OrIyG1nA/Ub+3j8/Qcq3jM+'
 NAMES={
     ('Necklace','of','Wisdom','Chain.'):'Necklace of Wisdom Chain',
     ('Recipe:','Blue','Diamond','Necklace.'):'Recipe: Blue Diamond Necklace',
@@ -18,6 +21,8 @@ PREFIX=('You','have','obtained')
 @lru_cache(maxsize=1)
 def word_library():
     raw=json.loads(zlib.decompress(base64.b64decode(DATA)))
+    for label,pairs in json.loads(zlib.decompress(base64.b64decode(DATA_06317))).items():
+        raw.setdefault(label,[]).extend(pairs)
     lookup={}
     for label,pairs in raw.items():
         for pair in pairs:
@@ -102,7 +107,8 @@ OCR_NAMES={
         'hecklace of wisdom chain','hercklace of yisdom chain')),
     'Recipe: Blue Diamond Necklace':frozenset((
         'recipe: blue diamond necklace','recipe: blue ciamond necklace',
-        'recipe: blue giamiond necklace','recipe: blue ciameond weacklace')),
+        'recipe: blue giamiond necklace','recipe: blue ciameond weacklace',
+        'recipe: blue ciamiond necklace')),
 }
 
 def recover_item_words(row,reads):

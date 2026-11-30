@@ -274,6 +274,16 @@ for _threshold,_labels in json.loads(zlib.decompress(base64.b64decode(_ADENA_063
         _group=ADENA_SMALL_GLYPHS[int(_threshold)]
         _group[_label]=tuple(dict.fromkeys((*_group.get(_label,()),*_variants)))
 
+# Native v0.63.17 evidence: three 97 observations and corroborated 139/108.
+# Exact threshold-specific words and individual digits; never infer a value
+# from a whole-line OCR alias. Existing ambiguity checks remain unchanged.
+_ADENA_06317='eNrFlM1u2zAMx9/F52DglyVKtz1GUezgyDa2S3vpPoCi7z5KdoKlsOeoiVEfdCClP0mT/L02qNDE1+Z3fHj+2cTHJvwhiOoAQMQOpz4gaQqIoO3FkQIjeB2hOay/4vVX3w4W9Xv3a5jDtlEhf1JOShwg9AgkIagyiSZJgfxAIo4QiRhVdUT1OqdQq+A2FLhOoRT0fHzpfjwN/VSUuAiY1XRSFYTpQx+GkTU4TDyS9IAmmSxKi2L/yKoTh9JiMPMYMJtFzAziLRkstzGLeM69GTiVAvaIx9Ij7xWvX6rv1nhcWV/4YDz/wf6d6uOLeDY+fQzT3Ljoj6Qm3o42yH6azn+Nko3lhT+9GJOtGNmGEarM0/i1H566L9MN9hHnQgDTPOLQWWw9wgCWa84KVERz/pB4KLlzWTZzZAa0ttGSt4Fsh20Fk5bU7qGt9drjntp4wz8pncGZAZEGKt84t4wnRxtzH511i/jkgpPLu87YkhyfG61nlzju8sHZ9XZoMLQbDMdVhtvhoV9mOP6X/PlVFcNxjeH9DQy/UKgjMLoFQmEFgdWIYaOSAXINMW6Olz4hXqiIt058qarvWgLfu3/vCEwZtvqOwHxhXCawTAQ+3AfLOCEIthGkZwTJlVjGTbyB3aIdtffKG5fyvgOWZRvLWLD89hd3KpNA'
+for _threshold,_labels in json.loads(zlib.decompress(base64.b64decode(_ADENA_06317))).items():
+    for _label,_variants in _labels.items():
+        _group=ADENA_SMALL_GLYPHS[int(_threshold)]
+        _group[_label]=_group.get(_label,())+tuple(_variants)
+
+
 def adena_word_layouts(mask):
     """Try both observed word boundaries; never split by guessed amounts."""
     layouts=[]

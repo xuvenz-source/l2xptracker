@@ -1667,7 +1667,7 @@ class App(DiagnosticActions):
                 drop_name,drop_wait=rows[i] if i<len(rows) else ('No targets selected' if i==0 else '','')
                 if name.get()!=drop_name:name.set(drop_name)
                 if wait.get()!=drop_wait:wait.set(drop_wait)
-        if isinstance(self.hud,HudPair):self.hud.set_targets('Monster targets',rows[:12])
+        if isinstance(self.hud,HudPair):self.hud.set_targets('Monster targets',monsters.hud_forecasts(self.monster_library)[:12])
         if hasattr(self,'drop_summary'):
             rates=' • '.join(f"{monster_names[k]}: {v:,} killed ({v*3600/max(1,self.active_seconds):,.0f}/h)" for k,v in counts_by_monster.items())
             summary=f'Monster kills: {rates or "none identified"} | Unidentified: {unknown:,}' + ('\nDesired drops (average waits): '+' • '.join(name+': '+value for name,value in rows) if rows else '')+('\nHUD shows first 12 targets; all listed here.' if len(rows)>12 else '')
