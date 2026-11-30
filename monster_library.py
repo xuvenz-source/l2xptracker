@@ -189,6 +189,20 @@ def learn(lib,records,indices,p,party=False):
     if item not in bucket:bucket.append(item)
     return item
 
+def activate_learned_signature(lib,item):
+    """Apply the matching/roster choices explicitly confirmed in the review dialog.
+
+    Learning alone remains independent of activation for other callers.
+    Existing defaults and the other reward mode are left unchanged.
+    """
+    key=item['id']
+    if key not in lib['profiles']:raise ValueError('Monster profile no longer exists.')
+    party=bool(item.get('party'))
+    bucket=lib.get('party_learned',[]) if party else lib['learned']
+    if item not in bucket:raise ValueError('Learn the signature before activating it.')
+    if key not in lib['active']:lib['active'].append(key)
+    lib['party_matching' if party else 'full_solo']=True
+
 def accumulate_counts(events,records,result,names,start=0):
     unknown=0
     for i in range(start,len(events)):
