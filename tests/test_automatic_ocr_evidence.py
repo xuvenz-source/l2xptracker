@@ -64,6 +64,40 @@ class AutomaticEvidenceTests(unittest.TestCase):
         self.assertIsNone(getattr(self.app,'ocr_evidence_saved',None))
 
 
+    def test_opt_in_persists_and_preserves_other_preferences(self):
+        from preferences import load_ocr_evidence,save_ocr_evidence,write_preference,read_preferences
+        path=Path(self.tmp.name)/'preferences.json'
+        self.assertFalse(load_ocr_evidence(path))
+        write_preference('update_channel','experimental',path)
+        save_ocr_evidence(True,path)
+        self.assertTrue(load_ocr_evidence(path))
+        self.assertEqual(read_preferences(path)['update_channel'],'experimental')
+        save_ocr_evidence(False,path)
+        self.assertFalse(load_ocr_evidence(path))
+        write_preference('ocr_evidence_opt_in','true',path)
+        self.assertFalse(load_ocr_evidence(path))
+        with self.assertRaises(ValueError):save_ocr_evidence(1,path)
+
+    def test_skipped_export_reason_distinguishes_late_enable_and_empty_collection(self):
+        self.app.ocr_evidence=None
+        with patch('diagnostic_ui.evidence_directory') as directory:
+            self.assertTrue(self.app.finalize_ocr_evidence())
+            self.assertIn('before starting',self.app.ocr_evidence_note)
+            self.app.ocr_evidence=OcrEvidence()
+            self.assertTrue(self.app.finalize_ocr_evidence())
+            self.assertIn('No eligible',self.app.ocr_evidence_note)
+            self.app.ocr_evidence_var.get.return_value=False
+            self.assertTrue(self.app.finalize_ocr_evidence())
+            self.assertIn('disabled at stop',self.app.ocr_evidence_note)
+            directory.assert_not_called()
+
+    def test_preference_write_failure_reports_setting_not_persisted(self):
+        with patch('diagnostic_ui.save_ocr_evidence',side_effect=OSError('disk failure')) as save,patch('diagnostic_ui.messagebox.showwarning') as warning:
+            self.app.change_ocr_evidence_preference()
+            save.assert_called_once_with(True)
+            warning.assert_called_once()
+
+
 class DiagnosticsUpdateTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
