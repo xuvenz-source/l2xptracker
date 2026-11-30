@@ -94,6 +94,8 @@ SMALL_SHOT_EVIDENCE_PAIRS=frozenset((
 # saturated blue cores were more consistent in the v0.63.8 archive.
 # No fuzzy tolerance and no combining independently learned masks.
 SHOT_SATURATED_PAIRS=frozenset((
+    ('6e1d8b14803da40eaf0d18ee263dadf6e150a1f78e7f0ce5fe528bd3dc58788a','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
+    ('f35991ca45277a21d4c97c22b612b035cc8acb645d38535a9a5bdd3c80003722','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
     ('ec6f9bf2b9d0380a83eb5d1f203847a983443a538dcbc894765420e0b41abc30','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
     ('7db5a7a43471b84410e6d0aaf054379c20575f2e1cd20ac426c96bbb1aeeb899','509b778697bce2cfdee22f7ec77117c31097d101abd63a5699c006117a9b01bc'),
     ('1d0583407bc24d627df585f4c7d093e1293ce1b5b169edb12a33bb175bb8fcee','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
@@ -159,4 +161,4 @@ def recognise_small_shot(row):
         bits=np.packbits(mask[top:bottom,left:right]).tobytes()
         packed.append(bits)
         if bits not in known:legacy=False
-    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (row.shape[0]==16 and complete_mask_pair([colour_mask(row,'shot',t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS)
+    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (row.shape[0] in (16,18) and complete_mask_pair([colour_mask(row,'shot',t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS)

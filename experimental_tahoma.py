@@ -153,10 +153,12 @@ def chat_candidate(row,kind):
 
 def compare_chat(row,kind,expected):
     if not active():return
-    from chat_native import recognise
-    try:baseline=recognise(row,kind)
-    except Exception:baseline=None
     value=chat_candidate(row,kind)
     if value is not None:
+        # The baseline is only needed to classify a generated candidate.
+        # Most observations abstain; avoid a redundant full native scan.
+        from chat_native import recognise
+        try:baseline=recognise(row,kind)
+        except Exception:baseline=None
         prefix='chat_existing_' if baseline is not None else 'chat_new_'
         count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))

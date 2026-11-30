@@ -21,7 +21,7 @@ class PlayerStatus:
         self.source=tk.StringVar(value='Calibrate player status or enter manually.')
         self.summary=tk.StringVar(value='Player progress: not calibrated')
         self.last_run=None;self.last_xp=0;self.last_binding=None;self.manual_anchor=None;self.manual_xp_cache=None
-        self.calibration_results=queue.Queue();self.calibration_preview={};self.last_status_attempt=None
+        self.calibration_results=queue.Queue();self.calibration_preview={};self.last_status_attempt=None;self.last_capture_issue=None
         self.percent_var=tk.DoubleVar(value=0)
         self.vital_summary=tk.StringVar(value='HP —  •  MP —')
         self.details=tk.StringVar(value='')
@@ -149,7 +149,7 @@ class PlayerStatus:
     def change(self,*_):
         mode=self.mode.get()
         if mode!=self.config['mode']:
-            self.progress.clear();self.generation+=1;self.manual_anchor=None;self.manual_xp_cache=None;self.next_read=0
+            self.progress.clear();self.generation+=1;self.manual_anchor=None;self.manual_xp_cache=None;self.next_read=0;self.last_capture_issue=None
         self.config.update(mode=mode,cap=int(self.cap.get()),interval=int(self.interval.get()));self.save()
     def apply_manual_values(self,level,percent):
         a=self.app
@@ -178,6 +178,7 @@ class PlayerStatus:
         self.progress.clear();self.manual_anchor=None;self.manual_xp_cache=None
         self.next_read=0
         values=seed['values']
+        self.last_capture_issue=None
         self.last_status_attempt=(values['level'],values['percent'])
         if hasattr(self,'mode'):self.mode.set('auto')
         try:lv,pct=manual_values(values['level'],values['percent'],self.config['cap'])
@@ -238,7 +239,7 @@ class PlayerStatus:
         a=self.app;p=self.progress;now=time.monotonic();xp=a.totals['You','XP / SP'] if a.running or a.pending or finished else self.last_xp
         binding=binding_for(a.target) if a.target else None
         if self.config['mode']=='auto' and binding!=self.last_binding:
-            p.clear();self.generation+=1;self.last_binding=binding;self.last_status_attempt=None
+            p.clear();self.generation+=1;self.last_binding=binding;self.last_status_attempt=None;self.last_capture_issue=None
         try:
             while True:
                 binding,kind,region,value=self.calibration_results.get_nowait()
@@ -256,8 +257,13 @@ class PlayerStatus:
                 p.advance(xp,self.config['cap']);self.last_xp=xp
         try:
             while True:
-                gen,level,percent=self.results.get_nowait();self.busy=False
+                gen,level,percent,*outcome=self.results.get_nowait();self.busy=False
                 if gen==self.generation and self.config['mode']=='auto':
+                    self.last_capture_issue=outcome[0] if outcome else None
+                    if self.last_capture_issue:
+                        # An unavailable or invalidated capture is not an OCR failure.
+                        if TAHOMA_EXPERIMENT:diagnostic_count('player_status_'+self.last_capture_issue)
+                        continue
                     self.last_status_attempt=(level,percent)
                     accepted=p.observe(level,percent,self.config['cap'])
                     if TAHOMA_EXPERIMENT:
@@ -272,7 +278,7 @@ class PlayerStatus:
             self.busy=True;self.next_read=now+self.config['interval'];target=a.target;regions=dict(self.config['regions']);gen=self.generation
             gate=a.pause_gate;_,revision,focus_only=gate.capture_policy()
             def work():
-                level=percent=None
+                level=percent=None;outcome=None
                 try:
                     import mss
                     from window_focus import Windows,capture_region
@@ -287,13 +293,13 @@ class PlayerStatus:
                             images[k]=Image.frombytes('RGB',(rect['width'],rect['height']),shot.rgb)
                         if len(images)==2:
                             level=read_number(images['level'],'level');percent=read_number(images['percent'],'percent')
-                        elif TAHOMA_EXPERIMENT:diagnostic_count('player_status_capture_unavailable')
+                        else:outcome='capture_unavailable'
                 except Exception:
-                    if TAHOMA_EXPERIMENT:diagnostic_count('player_status_capture_error')
+                    outcome='capture_error'
                     diagnostic('Player status capture failed',exc_info=True)
                 with gate.lock:
-                    if not gate.accepts(revision):level=percent=None
-                self.results.put((gen,level,percent))
+                    if not gate.accepts(revision):level=percent=None;outcome='capture_invalidated'
+                self.results.put((gen,level,percent,outcome))
             try:threading.Thread(target=work,daemon=True).start()
             except Exception:
                 self.busy=False
@@ -305,6 +311,7 @@ class PlayerStatus:
         self.widgets={'eta':('NEXT LVL',label+flag),'level':('LEVEL',str(p.level)+flag if p.level is not None else '—'),'progress':('EXP %',f'{p.percent:.2f}%'+flag if p.percent is not None else '—')}
         if self.config['mode']=='manual':source='Manual: chat XP estimate; recalibrate after death or character change.'
         elif len(self.protected())!=2:source='Automatic: select both level and XP regions for this game window.'
+        elif stale and getattr(self,'last_capture_issue',None):source='Automatic: capture unavailable or interrupted; waiting for a fresh reading.'
         elif self.last_status_attempt is None:source='Automatic: waiting for a live status reading.'
         elif stale:
             lv,pct=self.last_status_attempt

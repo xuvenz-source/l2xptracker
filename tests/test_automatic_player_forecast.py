@@ -117,3 +117,32 @@ class AutomaticPlayerForecastTests(unittest.TestCase):
             p.tick()
         thread.return_value.start.assert_called_once()
         self.assertTrue(p.busy)
+
+    def test_capture_outcomes_are_not_counted_as_unreadable_digits(self):
+        regions=draft();p=self.make_player(regions)
+        p.seed_auto_calibration(verified_auto_reading(regions))
+        p.generation=1;p.next_read=time.monotonic()+100
+        old_seen=p.progress.seen
+        for reason in ('capture_unavailable','capture_error','capture_invalidated'):
+            p.results.put((1,None,None,reason))
+        p.results.put((0,None,None,'capture_unavailable'))
+        p.results.put((1,None,None,None))
+        with patch('player_ui.TAHOMA_EXPERIMENT',True),patch('player_ui.diagnostic_count') as count:
+            p.tick()
+        self.assertEqual([c.args[0] for c in count.call_args_list],[
+            'player_status_capture_unavailable','player_status_capture_error',
+            'player_status_capture_invalidated','player_status_both_unreadable'])
+        self.assertEqual(p.progress.seen,old_seen)
+        self.assertEqual(p.progress.percent,Decimal('54.40'))
+        self.assertIsNone(p.last_capture_issue)
+
+    def test_stale_capture_issue_retains_last_verified_progress(self):
+        regions=draft();regions['_verified_player']['seen']-=60
+        p=self.make_player(regions);p.seed_auto_calibration(verified_auto_reading(regions))
+        p.generation=1;p.next_read=time.monotonic()+100
+        p.results.put((1,None,None,'capture_unavailable'))
+        p.tick()
+        self.assertEqual(p.progress.percent,Decimal('54.40'))
+        self.assertTrue(p.widgets['eta'][1].endswith('*'))
+        self.assertIn('capture unavailable',p.source.set.call_args.args[0])
+
