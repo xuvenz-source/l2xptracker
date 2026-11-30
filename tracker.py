@@ -732,6 +732,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 break
             valid=[x for text in reads if (x:=parse(text)) and x[0] in allowed and x[3]>0]
             if len(valid)>=2 and len(set(valid))==1 and valid[0][0]!='xp' and not (valid[0][0]=='item' and any(currency_message(x) for x in reads)):
+                if valid[0][0]=='item':
+                    from item_quantity import requires_verification,verified_quantity
+                    if requires_verification(reads):
+                        try:
+                            confirmed=verified_quantity(reads,valid[0],row if group==('item',) and colours['item'].upper()=='#00FF00' else None)
+                        except Exception:
+                            diagnostic('Item quantity verification failed; retaining review',exc_info=True);confirmed=False
+                        # A provisional stack needs all three readings;
+                        # malformed or conflicting quantities go to review.
+                        if not confirmed:continue
                 yield report('line',next(text for text in reads if parse(text)==valid[0]))
                 break
         else:
@@ -745,7 +755,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # Ignore only these exact verified aliases,
                 # and only when the complete two-mask verifier succeeds.
                 conflicting=any(e!=('consumable','You','Soulshot: No Grade',1,0)
-                                and not re.fullmatch(r'Use (?:Seulshot: Wo Grade|Soulshet: Noe? Grade)',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
+                                and not re.fullmatch(r'Use (?:Seulshot: Wo Grade|Soulshet: (?:Noe?|Wo) Grade)',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
                                 for text in reads if (e:=parse(text)) is not None)
                 if not conflicting:
                     try:
@@ -761,7 +771,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
                 if group==('item',) and colours['item'].upper()=='#00FF00':
-                    try:chain=recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)
+                    try:
+                        from item_words import recover_item_words
+                        with performance.timed('recognition_fallback'):
+                            chain=recover_item_words(row,reads) or recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)
                     except Exception:
                         diagnostic('Item pixel verification failed; using OCR',exc_info=True);chain=None
                     if chain is not None:
