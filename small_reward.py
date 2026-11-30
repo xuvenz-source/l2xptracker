@@ -250,6 +250,13 @@ for threshold,labels in ADENA_06314.items():
     for label,variants in labels.items():
         ADENA_SMALL_GLYPHS[threshold][label]=ADENA_SMALL_GLYPHS[threshold].get(label,())+variants
 
+# Exact word/digit variants from the four final v0.63.15 Adena rows.
+_ADENA_06315='eNrFlUtu3DAMhu/i9aDgyxKlXY9RFFk4kox2k2zapkCQu5fyI0imnoztmWm10EIUf0oi9fG5QYUmPjdP8cvjzyZ+bcJvgqgOAERscuoDkqaACNq+m1JgBK8ZmsN2r/5DL97hlRe88ux1d7Abfut+lemKbVSoQ4aZEgcIGYEkBFUm0SQpkC8k4giRiFFVM6rX6Qj7FPoLFNwZBV5SKCcVhid5vP/RfX8oeXwWcRGwqumoKgjjQI+uZw0OE/ckGdAkk0VpUSw3djtxKC0GW+4D1mURWwbxdhgcdiP6UJhrTRROwwU+iBfKleLJzeNZ4b3G8zvux6fj5fXxLJ054pTHSIWGMZZ+jjQa2uhBrBLQQvU6mvTVJI67OrGfquNzLg/dp9HOPuJ0EcA0lRx0FlvvoYC9TT0VqIjW80PiMpydh+I3Q2VBa3+0blCyX2lfQnR4p5top+tpa8tVO2zQ7i/RHvISxnd30TOps329QcJP+fSzsU/GOsKaVZXJyHNGe1s2T2GudfByaDC0C7CnGaWiHk9i2yYPb2BPbwC83svd0GtuR+thbzjERVTDBtjjjdoFXKPh5Ith3w5w0pFCIKvgqwYnXA/fxebyf+Kl1fHCP4x33My2wR5PwF7rhOdgD0vQrIc2fsEENvkbbGC7aBfsj7TTsva+RoJ8Thsv1d7aAI9gT5fCnkbYv/wB0r2p6g=='
+for _threshold,_labels in json.loads(zlib.decompress(base64.b64decode(_ADENA_06315))).items():
+    for _label,_variants in _labels.items():
+        _group=ADENA_SMALL_GLYPHS[int(_threshold)]
+        _group[_label]=tuple(dict.fromkeys((*_group.get(_label,()),*_variants)))
+
 def adena_word_layouts(mask):
     """Try both observed word boundaries; never split by guessed amounts."""
     layouts=[]
