@@ -10,7 +10,7 @@ import numpy as np
 # Public aliases retained for existing callers and regression fixtures.
 from font_library import TEMPLATES,VARIANTS,mask_string as signature,status_lookup
 
-def recognise_mask(mask,kind,threshold):
+def recognise_mask(mask,kind,threshold,extra=None):
     # Reject clipped glyphs and extra UI details rather than cropping them away.
     if mask.ndim!=2 or min(mask.shape)<3 or mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     xs=np.flatnonzero(mask.any(axis=0))
@@ -19,6 +19,10 @@ def recognise_mask(mask,kind,threshold):
     if not 1<=len(groups)<=7:return None
     glyphs=[]
     lookup=status_lookup(kind,threshold)
+    if extra:
+        for shape,char in extra.items():
+            if shape in lookup and lookup[shape]!=char:return None
+            lookup[shape]=char
     for group in groups:
         left,right=int(group[0]),int(group[-1])+1
         part=mask[:,left:right];ys=np.flatnonzero(part.any(axis=1))
@@ -41,12 +45,33 @@ def recognise_mask(mask,kind,threshold):
         if not 1<=gap<=(10 if kind=='percent' else 5):return None
     return text
 
+# Near-neutral foreground variants from the 76.15% XP screenshot.
+# Keep them isolated from the shared HP/MP and grayscale lookup tables.
+FILLED_XP_VARIANTS={
+    140:{'0110010/1010100/1010100/0101000/0001010/0010101/0010101/0100011':'%'},
+    175:{'11111/10001/00001/00010/00010/00100/00100/00100':'7'},
+}
+
+def filled_xp_reads(image,gray):
+    # Bright lavender bar pixels can join the white glyphs in grayscale.
+    # Only try neutral foreground on a crop with a broad coloured fill.
+    r,g,b=np.asarray(image.convert('RGB'),dtype=np.int16).transpose(2,0,1)
+    lavender=(r>=80)&(b-r>=10)&(b-g>=10)
+    if np.count_nonzero(lavender.sum(1)>=gray.shape[1]*.35)<3:return None
+    neutral=(np.maximum(np.maximum(r,g),b)-np.minimum(np.minimum(r,g),b))<=8
+    return [recognise_mask((gray>=t)&neutral,'percent',t,FILLED_XP_VARIANTS[t]) for t in TEMPLATES['percent']]
+
 def recognise_status(image,kind):
     """Return a value only if two native-resolution masks agree exactly."""
     if kind not in TEMPLATES:return None
     gray=np.asarray(image.convert('L'))
     if not (9<=gray.shape[0]<=40 and 3<=gray.shape[1]<=100):return None
     reads=[recognise_mask(gray>=t,kind,t) for t in TEMPLATES[kind]]
-    if reads[0] is None or reads[0]!=reads[1]:return None
+    if reads[0] is None or reads[0]!=reads[1]:
+        if kind!='percent' or len(set(v for v in reads if v is not None))>1:return None
+        neutral=filled_xp_reads(image,gray)
+        if neutral is None or neutral[0] is None or neutral[0]!=neutral[1]:return None
+        if any(v is not None and v!=neutral[0] for v in reads):return None
+        reads=neutral
     if kind=='level':return int(reads[0])
     value=Decimal(reads[0][:-1]);return value if 0<=value<=100 else None
