@@ -28,13 +28,20 @@ def measure(fn,args,iterations):
 
 def replay(fixtures,baseline,experimental,iterations):
     counts={k:Counter() for k in ('baseline','candidate','combined')};timing={k:[] for k in ('baseline','candidate')}
+    comparisons=Counter()
     for args,expected in fixtures:
         a,ms=measure(baseline,args,iterations);timing['baseline'].append(ms)
         b,ms=measure(experimental,args,iterations);timing['candidate'].append(ms)
         for k,v in (('baseline',a),('candidate',b),('combined',a if a is not None else b)):
             counts[k][classify(v,expected)]+=1
         if a is None and b is not None:counts['combined']['new_candidate']+=1
+        if a is None and b is None:comparisons['both_abstain']+=1
+        elif a is None:comparisons['candidate_only']+=1
+        elif b is None:comparisons['baseline_only']+=1
+        elif a==b:comparisons['agree']+=1
+        else:comparisons['conflict']+=1
     return dict(cases=len(fixtures),outcomes={k:dict(v) for k,v in counts.items()},
+                comparisons=dict(comparisons),
                 median_ms={k:round(float(np.median(v)),4) if v else None for k,v in timing.items()})
 
 def run(iterations=10):
