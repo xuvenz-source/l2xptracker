@@ -4,6 +4,7 @@ import numpy as np
 from vitals import vital_signature,read_vital_pair
 from vital_monitor import VitalMonitor,CACHE_LIMIT
 from leveling import binding_for
+from session_pause import PauseGate
 from test_v06 import TARGET
 
 def digits():
@@ -40,7 +41,7 @@ class VitalResponsivenessTests(unittest.TestCase):
         m.clear_evidence();self.assertFalse(m.cache['hp'])
     def test_old_worker_does_not_display_different_pixels(self):
         m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
-        a.pause_gate.capture_policy.return_value=(False,0,False)
+        a.pause_gate=PauseGate()
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
         key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
         m.sample=(10,{'hp':.92,'mp':None})
@@ -52,6 +53,11 @@ class VitalResponsivenessTests(unittest.TestCase):
         worker.assert_called_once()
         m.latest={'hp':(10,digits(),.92,sig)}
         self.assertEqual(m.tick(a,config,1,10.1)['hp'],('HP','90/100 - 90%'))
-        a.pause_gate.capture_policy.return_value=(True,1,False)
-        self.assertEqual(m.tick(a,config,1,10.2)['hp'],('HP','— - —'))
+        a.pause_gate.toggle()
+        self.assertEqual(m.tick(a,config,1,10.2)['hp'],('HP','90/100 - 90%'))
+        self.assertTrue(m.cache['hp'])
+        self.assertEqual(m.key,key)
+        # Changing the actual capture policy still invalidates old results.
+        a.pause_gate.set_focus_policy(True)
+        self.assertEqual(m.tick(a,config,1,10.3)['hp'],('HP','— - —'))
         self.assertFalse(m.cache['hp'])
