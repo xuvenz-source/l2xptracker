@@ -30,6 +30,25 @@ def reject(reason):
     if active():count('item_words_'+reason)
     return None
 
+def character_word_pair(low,high,lookup):
+    """Only accept a complete known word, uniquely decoded at both thresholds."""
+    from item_glyphs import decode_word
+    reads=[]
+    for mask,threshold in ((low,230),(high,250)):
+        # Use the full row baseline, not the individual letter's ink height.
+        reads.append(decode_word(mask,threshold))
+    if reads[0] is None or reads[0]!=reads[1]:return None
+    label=reads[0]
+    known=set().union(*lookup.values()) if lookup else set()
+    if label not in known:return None
+    # A word known at either individual threshold must not contradict
+    # the character reading, even if the complete pair was unseen.
+    sigs=(signature(low),signature(high))
+    for i,sig in enumerate(sigs):
+        alternatives=set().union(*(labels for key,labels in lookup.items() if key[i]==sig))
+        if alternatives and alternatives!={label}:return None
+    return label
+
 def recognise_item_words(row):
     """Decode complete exact words, then validate the entire item sequence.
 
@@ -53,16 +72,25 @@ def recognise_item_words(row):
         return reject('spacing')
     if any(not 4<=b-a<=9 for words in layouts for (_,a),(b,_) in zip(words,words[1:])):
         return reject('spacing')
-    labels=[];lookup=word_library()
+    labels=[];lookup=word_library();adapted=False
+    glyph_masks=[]
+    for mask in masks:
+        ys=np.flatnonzero(mask.any(1));glyph_masks.append(mask[ys[0]:ys[-1]+1])
     for (a,b),(c,d) in zip(*layouts):
         if abs(a-c)>1 or abs(b-d)>1:return reject('spacing')
         key=(signature(masks[0][:,a:b]),signature(masks[1][:,c:d]))
         choices=lookup.get(key,())
-        if len(choices)!=1:return reject('ambiguous_word' if choices else 'unknown_word')
-        labels.append(next(iter(choices)))
+        if len(choices)>1:return reject('ambiguous_word')
+        if choices:labels.append(next(iter(choices)));continue
+        label=character_word_pair(glyph_masks[0][:,a:b],glyph_masks[1][:,c:d],lookup)
+        if label is None:return reject('unknown_word')
+        labels.append(label);adapted=True
     if tuple(labels[:3])!=PREFIX:return reject('prefix')
     name=NAMES.get(tuple(labels[3:]))
     if name is None:return reject('unknown_item_or_quantity')
+    if adapted:
+        from experimental_tahoma import active,count
+        if active():count('item_words_character_recovery')
     return name
 
 # Only observed whole-name alternatives. Independent OCR corroborates the
