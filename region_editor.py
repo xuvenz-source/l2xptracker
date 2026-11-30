@@ -1,9 +1,9 @@
 """Passive game screenshot editor. All draft geometry is client-relative."""
 import tkinter as tk
-from tkinter import ttk,messagebox
+from tkinter import ttk,messagebox,filedialog
 from PIL import Image,ImageTk
 from leveling import binding_for,read_number
-from player_frame import verified_player_frame
+from player_frame import verified_player_frame,fit_player_geometry
 from vitals import clean_vitals
 import threading,queue,time
 from settings import validate
@@ -81,6 +81,7 @@ class RegionEditor:
         ttk.Button(row,text='Clear selected',command=self.clear).pack(side='left')
         ttk.Button(row,text='Auto-fit chat',command=self.auto_fit_chat).pack(side='left',padx=5)
         ttk.Button(row,text='Auto-fit player',command=self.auto_fit_player).pack(side='left',padx=5)
+        ttk.Button(row,text='Export XP crop…',command=self.export_xp_crop).pack(side='left',padx=3)
         ttk.Button(row,text='Cancel',command=self.cancel).pack(side='right')
         ttk.Button(row,text='Save areas',style='Primary.TButton',command=lambda:self.save(False)).pack(side='right',padx=5)
         if app.running:ttk.Button(row,text='Save & resume',style='Primary.TButton',command=lambda:self.save(True)).pack(side='right',padx=5)
@@ -155,6 +156,27 @@ class RegionEditor:
         local,actual,count=fit
         self.regions['chat']=dict(left=x+local['left'],top=y+local['top'],width=local['width'],height=local['height'])
         self.draw();self.info.set(f'Auto-fit: {count} message bands, {actual}px spacing. Removed {h-local["height"]}px bottom margin. Check the outline includes the last message, then save.')
+    def export_xp_crop(self):
+        """Export the exact native crop passed to OCR, without editor overlays."""
+        if getattr(self,'player_fit_busy',False):return
+        r=self.regions.get('frame')
+        if r:
+            x,y,w,h=(r[k] for k in ('left','top','width','height'))
+            geometry=fit_player_geometry(np.asarray(self.shot.crop((x,y,x+w,y+h)).convert('RGB')))
+            if geometry is None:
+                self.info.set('Cannot locate XP crop. Select the complete player frame first.');return
+            local=geometry[0]['percent']
+            r=dict(local,left=x+local['left'],top=y+local['top'])
+        else:r=self.regions.get('percent')
+        if not inside(r,self.shot.width,self.shot.height):
+            self.info.set('Select the XP percentage region before exporting.');return
+        path=filedialog.asksaveasfilename(parent=self.win,title='Save native XP crop for diagnostics',initialfile='l2-xp-crop.png',defaultextension='.png',filetypes=[('PNG image','*.png')])
+        if not path:return
+        x,y,w,h=(r[k] for k in ('left','top','width','height'))
+        try:
+            self.shot.crop((x,y,x+w,y+h)).save(path,format='PNG')
+            self.info.set('Native XP crop saved. Review the image before sharing.')
+        except OSError as e:messagebox.showerror('XP crop export',str(e),parent=self.win)
     def auto_fit_player(self):
         if getattr(self,'player_fit_busy',False):return
         r=self.regions.get('frame')
@@ -186,7 +208,7 @@ class RegionEditor:
                 messages={
                     'geometry':'Could not locate matching HP/MP tracks. Include the complete player frame and margins; a full bar may help if the empty tracks are too faint.',
                     'level':'Found the player frame but could not verify the level badge.',
-                    'percent':'Found the player frame but could not verify the XP percentage.',
+                    'percent':'Found the player frame but could not verify the XP percentage. Export XP crop for diagnostics.',
                     'error':'Player verification encountered an internal error. See the diagnostic log.'}
                 self.info.set(messages.get(reason,'Could not verify the player frame.')+' Clear the frame to bind level and XP separately. Existing bindings are unchanged.');return
             regions,values,bars=fit
@@ -233,6 +255,7 @@ class OverlayRegionEditor(RegionEditor):
             ttk.Button(row,text='Clear',command=self.clear).pack(side='right')
             ttk.Button(row,text='Auto-fit chat',command=self.auto_fit_chat).pack(side='right',padx=3)
             ttk.Button(row,text='Auto-fit player',command=self.auto_fit_player).pack(side='right',padx=3)
+            ttk.Button(row,text='Export XP crop…',command=self.export_xp_crop).pack(side='left',padx=3)
             ttk.Label(bar,textvariable=self.info,wraplength=440).pack(anchor='w',pady=3)
             ttk.Label(bar,text='Draw around the system-message panel or compact player frame, then use its Auto-fit button.',wraplength=440).pack(anchor='w')
             ttk.Label(bar,text='1/2/3/4 select · M/R move/redraw · arrows nudge · Tab hides toolbar').pack(anchor='w')
