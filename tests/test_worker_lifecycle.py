@@ -131,3 +131,56 @@ class WorkerLifecycleTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):app.clear_activity_log()
         self.assertEqual(app.log.config.call_args_list[-1].kwargs,{'state':'disabled'})
 
+    def make_finishing_app(self):
+        from collections import Counter
+        from review import ReviewQueue
+        app=App.__new__(App)
+        app.running=False;app.pending=2;app.closing=False
+        app.inbox=queue.Queue();app.events=[];app.raw=[]
+        app.reviews=ReviewQueue();app.totals=Counter();app.gaps=0
+        app.session_id='session';app.started=None
+        app.record_monster_context=Mock();app.update_drop_targets=Mock()
+        app.start_btn=Mock();app.status=Mock()
+        app.finalize_ocr_evidence=Mock(return_value=True)
+        app.save_session=Mock(return_value=True);app.start=Mock();app.close=Mock()
+        app.inbox.put(('done','capture'));app.inbox.put(('done','ocr'))
+        return app
+
+    def test_evidence_failure_still_saves_session_and_cancels_reset(self):
+        app=self.make_finishing_app()
+        app.reset_request={'pitch':18}
+        app.finalize_ocr_evidence.side_effect=OSError('evidence disk error')
+        app.process_inbox()
+        app.save_session.assert_called_once_with(quiet=False)
+        app.start.assert_not_called()
+        self.assertIsNone(app.reset_request)
+        self.assertEqual(app.pending,0)
+
+    def test_evidence_failure_still_saves_session_and_cancels_close(self):
+        app=self.make_finishing_app()
+        app.closing=True
+        app.finalize_ocr_evidence.side_effect=RuntimeError('evidence notification error')
+        app.process_inbox()
+        app.save_session.assert_called_once_with(quiet=False)
+        app.close.assert_not_called()
+        self.assertFalse(app.closing)
+
+    def test_saved_status_widget_failure_does_not_interrupt_reset(self):
+        app=self.make_finishing_app()
+        request={'pitch':18}
+        app.reset_request=request
+        app.status.set.side_effect=RuntimeError('status widget fault')
+        app.process_inbox()
+        app.save_session.assert_called_once_with(quiet=False)
+        app.start.assert_called_once_with(rollover=request)
+        self.assertIsNone(app.reset_request)
+
+    def test_final_save_failure_cancels_reset_and_preserves_session(self):
+        app=self.make_finishing_app()
+        app.reset_request={'pitch':18}
+        app.save_session.return_value=False
+        app.process_inbox()
+        app.start.assert_not_called()
+        self.assertIsNone(app.reset_request)
+        self.assertEqual(app.session_id,'session')
+
