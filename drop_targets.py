@@ -95,7 +95,8 @@ def kill_label(p):
     """Expected kills until a drop, rounded up; not a guaranteed drop count."""
     if p is None:return 'Verify groups'
     if not 0<p<=1:return '—'
-    return f'~{math.ceil(Decimal(1)/p):,} kills'
+    kills=math.ceil(Decimal(1)/p)
+    return f'~{kills:,} '+('kill' if kills==1 else 'kills')
 
 def display_kills(config):
     """HUD forecasts use probability alone, never session speed or elapsed time."""
