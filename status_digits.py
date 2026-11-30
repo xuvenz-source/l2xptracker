@@ -60,10 +60,17 @@ FILLED_XP_VARIANTS={
 
 def filled_xp_reads(image,gray):
     # Bright lavender bar pixels can join the white glyphs in grayscale.
-    # Only try neutral foreground on a crop with a broad coloured fill.
+    # Only try neutral foreground on a crop with coherent coloured fill.
     r,g,b=np.asarray(image.convert('RGB'),dtype=np.int16).transpose(2,0,1)
     lavender=(r>=80)&(b-r>=10)&(b-g>=10)
-    if np.count_nonzero(lavender.sum(1)>=gray.shape[1]*.35)<3:return None
+    # A partially filled bar can occupy far less than 35% of the crop,
+    # yet its bright coloured border still contaminates the gray mask.
+    # Accept a coherent 3-row by 4-column patch of lavender, not scattered
+    # coloured noise. The two exact neutral glyph reads must still agree.
+    broad=np.count_nonzero(lavender.sum(1)>=gray.shape[1]*.35)>=3
+    partial=(lavender.shape[0]>=3 and lavender.shape[1]>=4 and
+             np.lib.stride_tricks.sliding_window_view(lavender,(3,4)).all(axis=(-2,-1)).any())
+    if not (broad or partial):return None
     neutral=(np.maximum(np.maximum(r,g),b)-np.minimum(np.minimum(r,g),b))<=8
     return [recognise_mask((gray>=t)&neutral,'percent',t,FILLED_XP_VARIANTS[t]) for t in TEMPLATES['percent']]
 
