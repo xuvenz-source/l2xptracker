@@ -160,7 +160,9 @@ def compare_chat(row,kind,expected):
     if kind in ('xp','adena') and getattr(row,'ndim',None)==3:
         try:
             from chat_glyphs import reward_candidate
-            shared=reward_candidate(row,kind)
+            from performance_stats import performance
+            with performance.timed('recognition_shared_shadow'):
+                shared=reward_candidate(row,kind)
             outcome=('abstain' if shared is None else 'unconfirmed' if expected is None
                      else 'agree' if shared==expected else 'disagree')
             count('shared_glyph_'+kind+'_'+outcome)

@@ -724,7 +724,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         if shared_item_enabled:
             try:
                 from shared_item import item_candidate
-                with performance.timed('recognition_fallback'):
+                with performance.timed('recognition_shared_item'):
                     shared_item=item_candidate(row)
             except Exception:
                 diagnostic('Shared item candidate failed; using established OCR',exc_info=True)
