@@ -2029,7 +2029,10 @@ class App(DiagnosticActions):
                     changed=True
                 # The activity display is optional; accounting and raw evidence are not.
                 self.present('Activity log',self.append,('✓ [digit template] ' if kind=='template_line' and event else '✓ ' if event else '  ')+line)
-        if reviews_changed:self.present('Review list',self.refresh_reviews)
+        # Retry a stale review display even if no more OCR messages arrive.
+        if reviews_changed:self._inbox_reviews_dirty=True
+        if getattr(self,'_inbox_reviews_dirty',False):
+            if self.present('Review list',self.refresh_reviews):self._inbox_reviews_dirty=False
         if changed: self.refresh_totals()
         if finished and hasattr(self,'player'):self.player.tick(finished=True)
         evidence_ok=self.finalize_ocr_evidence() if finished else True
