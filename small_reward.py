@@ -229,6 +229,27 @@ for threshold,labels in ADENA_06313.items():
     for label,variants in labels.items():
         ADENA_SMALL_GLYPHS[threshold][label]=ADENA_SMALL_GLYPHS[threshold].get(label,())+variants
 
+# Native 98 Adena evidence, v0.63.14. Exact threshold-specific
+# glyphs only; never substitute 9 for 8 in OCR text.
+ADENA_06314={
+180:{
+'w:You':('9x20:86000440006871128c9110851108511085110c931078d0',),
+'w:have':('9x25:8000004000002c3909d102499883248c4c927e24462112231888d18780',),
+'w:obtained':('9x46:0104008000040410000000171ef38961c3f24d01244c9985140c91224614519244f9185144491204724911244c1179e334911e3c',),
+'d:9':('9x6:73286185f00270',),'d:8':('9x5:7463a7463170',),
+'w:Adena.':('9x37:1008000001c04000000a1e38b0e051932440844891220c3e44f913211224089110513044898278f22348',),
+},
+195:{
+'w:You':('9x20:82000440004871128c9110851108511085110c911070d0',),
+'w:have':('9x25:8000004000002c3909d102491881248c4c927e24462112231088d18780',),
+'w:obtained':('9x46:01040080000404100000001716f38961c3f2450124489185140491224614519244f918514449120472491124481171e334911e34',),
+'d:9':('9x6:72286185f00270',),'d:8':('9x5:746387463170',),
+'w:Adena.':('9x37:1008000000c04000000a1e38b0e05112244080489122043e44f913211224089100512044898268f22348',),
+}}
+for threshold,labels in ADENA_06314.items():
+    for label,variants in labels.items():
+        ADENA_SMALL_GLYPHS[threshold][label]=ADENA_SMALL_GLYPHS[threshold].get(label,())+variants
+
 def adena_word_layouts(mask):
     """Try both observed word boundaries; never split by guessed amounts."""
     layouts=[]

@@ -94,6 +94,10 @@ SMALL_SHOT_EVIDENCE_PAIRS=frozenset((
 # saturated blue cores were more consistent in the v0.63.8 archive.
 # No fuzzy tolerance and no combining independently learned masks.
 SHOT_SATURATED_PAIRS=frozenset((
+    ('45ba2e85f18d17d7a54b3f5cec0872878211f1edd80fdae2dc544e8d084fd4b5','509b778697bce2cfdee22f7ec77117c31097d101abd63a5699c006117a9b01bc'),
+    ('6a58f03a000b01f3c052037bd95537db65a5710282270716f7d1885c8b785c99','509b778697bce2cfdee22f7ec77117c31097d101abd63a5699c006117a9b01bc'),
+    ('6e1d8b14803da40eaf0d18ee263dadf6e150a1f78e7f0ce5fe528bd3dc58788a','509b778697bce2cfdee22f7ec77117c31097d101abd63a5699c006117a9b01bc'),
+    ('7db5a7a43471b84410e6d0aaf054379c20575f2e1cd20ac426c96bbb1aeeb899','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
     ('45ba2e85f18d17d7a54b3f5cec0872878211f1edd80fdae2dc544e8d084fd4b5','54a5a20b1c6691dd8664cc6a09ddc2bfcb3858b11c70b599aadc43f9a6d5e17f'),
     ('45ba2e85f18d17d7a54b3f5cec0872878211f1edd80fdae2dc544e8d084fd4b5','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
     ('5b79e3196c23d7541768994ac9a704f11c35f2cb5f809be3a47758a44b96cc66','2f40315222216335a7752548d241955761761dd95b27db79ca64bbe530aaabb8'),
@@ -110,6 +114,8 @@ SHOT_SATURATED_PAIRS=frozenset((
 ))
 
 WISDOM_CHAIN_PAIRS=frozenset((
+    ('888b0ff19479e198e5dd30197ba9c01944ffb82dd0f0483f2febcbe3168ef957','761f44bd546c747bc7b6e9b5c33c901a92ae8496bde994298e2a1b33bf7c5bd5'),
+    ('d8e5c6d6a08da9760cd55df87ee89f43a7d47369fa5f692a0d523e0660a4816f','761f44bd546c747bc7b6e9b5c33c901a92ae8496bde994298e2a1b33bf7c5bd5'),
     ('6dfb49e87eaee1308be71d81efab37d27eb904357a384c369cd83f37e6d2618c','761f44bd546c747bc7b6e9b5c33c901a92ae8496bde994298e2a1b33bf7c5bd5'),
     ('0579bab2334a7c24cb4d8b4984b2cf8446ddb49605901fa61b6b0f6915f991e9','3923237cc4fd9625a0503104aa19e359eea9c74511a4a5b41bad8e38890ff159'),
     ('7bd29c0166b176de862644af70c7952353975eef38c8d7500a5bb276a01c9dbe','ceaa0d6d479305306962e0ca3ad2185fc31e2a39d06a746ec1db490d5160794b'),
@@ -134,6 +140,17 @@ def complete_mask_pair(masks,shape):
 WISDOM_NECKLACE_PAIRS=frozenset((
     ('7604a18975ce63071598a46914314469b53af2512fdb70be53a867ec4312cf45','45612f2581cfaca72e28cb1358402edeb42247529c26a41b33e9bbd42de35e03'),
 ))
+
+BLUE_DIAMOND_RECIPE_PAIRS=frozenset((
+    ('7bdab36e9a1628653617ce4465650793650a6663beb28bb817e45a6345e8f853','5284044c9a720062bc0534e8a20b9e60a920ee468b5db80643c8d98deedfcaf2'),
+))
+
+def recognise_blue_diamond_recipe(row):
+    """Exact complete green one-recipe line, including its Recipe prefix."""
+    if getattr(row,'ndim',None)!=3 or not 14<=row.shape[0]<=40 or row.shape[2]!=3:return False
+    r,g,b=row.astype(np.int16).transpose(2,0,1)
+    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    return complete_mask_pair(masks,(12,286)) in BLUE_DIAMOND_RECIPE_PAIRS
 
 def recognise_wisdom_necklace(row):
     """Verify the necklace itself, not its crafting material."""
