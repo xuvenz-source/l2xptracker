@@ -30,3 +30,27 @@ class StatusOCRTests(unittest.TestCase):
     def test_supplied_status_pixels(self):
         self.assertEqual(read_number(crop('level'),'level'),20)
         self.assertEqual(read_number(crop('percent'),'percent'),Decimal('0.14'))
+
+
+# Numeric-only crop from the reported calibration failure (60.27% XP).
+# No character name, chat or other game context retained.
+def bright_bar_crop():
+    return Image.frombytes('L',(80,14),zlib.decompress(base64.b64decode('eJxlk89P02AYx/8JWSAxA7r2bbu2b9+2a7duHfsB24AKghj5ERMkYcBiOEwLQuEiws7KQcLVoyf14EWumnAwaNCEwMFsxAQTTLx5IvPp2NDUT5qnT7/v87598z7vl0cAQ9M0gxDLhz1EUZRkggUOdJblOBYCi5hLaI8QFQrRzZxBHB/moaBRgSr/sTFmTMBrMUPkgdUr9fHtiKyOblRGCcZYn9jEQWSRLi2Xy+U9CoVGKBR2/Ty/aX8ku7uOtf2ttjzwtCVPjb2vHeUndvVT4H3PxvyPCi3vd/cDA4OD8Ni2fQPw7+7JmPk7L1a2rBc/ee54wW7p6tECN1rDFVIjOH6uLFZTn+gdpyP9D5lMNptd9zFr7q/QmRVHPLMYO1sLt/Q+hzZInV8nMWRuv+Kdase7O9UOxrKSLaxGvuQjuVY/PuwZKrN1aRoCu+RcUspp/I/NLuf+9JR43sOW56pbe8UAY5hNYg1Mc8YHc7LWOf5GHaHq1OQ9CFcDqXDVCWqQGMtvO0fuBgPC2dj+rSBuInlgLJd80HWaMCcli63ZVkqvUS29VzyY6xQnIRNfj6PSnNKxV/xofmUIIQq5QlHKPtiLZ6r9K5lKz50x6HQpVE4irQi6+GWTYjYT5XIpfIFvlMv0cLWtGjgUIpoWiWgQm7g+sr3fX3+e4YsPza2Dw61Q3uXq6cKq6+LjQyDsurPpI+aB6wZ3itec+sv2v2fXIOpfb3lAAEeMuO58ikMo5bqxD4lR0Idxw0Cu+2gQc/AdDV1HXe0BBF1NXGJ5JLopGl36hQ51d1NUCDzDI9TwkWciFKDbPHdxYUEQREEIey6EEjh7gef5hg89A1IUTGFZhuMFosXicdirJnGIBTOKsixhiahGPJlMmLoqS5KsGaaVyRUK/fm+dCKqw1A6lYhFDQ2aoeqaDJ4XsYRJhOcF6LYSMWLRCIbfwYIiVhSiqLppmTBDJbC2psesdH54aNjOZ1OWGdV1uHhRMx7ViCwTVVU1RVGhL5rxB3RSbto=')))
+
+
+class BrightXPBarTests(unittest.TestCase):
+    def test_high_threshold_consensus_and_conflict(self):
+        for values,expected in (
+            (['60.27%','60.27%',''],Decimal('60.27')),
+            (['60.27%','60.27%','60.21%'],None),
+            (['60.27%','',''],None),
+            (['6027%','6027%','6027%'],None),
+        ):
+            with self.subTest(values=values):
+                with patch('pytesseract.image_to_string',side_effect=values) as read:
+                    self.assertEqual(read_number_ocr(bright_bar_crop(),'percent'),expected)
+                    self.assertEqual(read.call_count,3)
+
+    @unittest.skipUnless(shutil.which('tesseract'),'Tesseract not on PATH')
+    def test_reported_bright_bar_pixels(self):
+        self.assertEqual(read_number(bright_bar_crop(),'percent'),Decimal('60.27'))
