@@ -75,3 +75,24 @@ class SharingTests(unittest.TestCase):
             with self.assertRaises(PermissionError):rename_install(self.root,self.new)
         replace.assert_called_once()
         sleep.assert_not_called()
+
+    @patch('updater.BUILD_CHANNEL','stable')
+    def test_activation_rename_failure_restores_original_without_launch(self):
+        from unittest.mock import Mock
+        real=os.replace
+        calls=[]
+        def replace(src,dst):
+            calls.append((src,dst))
+            if src==self.new and dst==self.root:
+                raise OSError('simulated activation failure')
+            return real(src,dst)
+        launch=Mock()
+        with patch('updater.os.replace',side_effect=replace):
+            with self.assertRaisesRegex(RuntimeError,'previous installation restored'):
+                switch_install(self.root,self.stage,NEXT_VERSION,launch=launch,channel='stable')
+        launch.assert_not_called()
+        self.assertEqual(len(calls),3)
+        validate_install(self.root,VERSION)
+        validate_install(self.new,NEXT_VERSION)
+        self.assertEqual(list(self.parent.glob('current.backup-*')),[])
+
