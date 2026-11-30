@@ -37,13 +37,10 @@ def reject(reason):
 
 def character_word_pair(low,high,lookup):
     """Only accept a complete known word, uniquely decoded at both thresholds."""
-    from item_glyphs import decode_word
-    reads=[]
-    for mask,threshold in ((low,230),(high,250)):
-        # Use the full row baseline, not the individual letter's ink height.
-        reads.append(decode_word(mask,threshold))
-    if reads[0] is None or reads[0]!=reads[1]:return None
-    label=reads[0]
+    from item_glyphs import decode_word_pair
+    # Keep the full row baseline, not each letter's ink height.
+    label=decode_word_pair(low,high)
+    if label is None:return None
     known=set().union(*lookup.values()) if lookup else set()
     if label not in known:return None
     # A word known at either individual threshold must not contradict
