@@ -436,7 +436,7 @@ class Hud:
         for i,(name,value) in enumerate(getattr(self,'detail_rows',())[:g.get('details',0)]):
             y=g['detail_y']+i*21
             self.text(dc,name,(8,y,width-90,y+20),self.small,(180,190,205))
-            self.text(dc,value,(width-85,y,width-5,y+20),self.small,(247,202,102))
+            self.fitted_text(dc,value,(width-85,y,width-5,y+20),self.small,(247,202,102),g['small'],400)
         for k,rect in g.get('toggles',{}).items():
             fill(rect,self.control)
             enabled=self.panel_visibility.get(k,True)
