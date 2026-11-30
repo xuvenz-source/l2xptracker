@@ -96,6 +96,14 @@ class LivePresentationTests(unittest.TestCase):
         app.refresh_reviews.assert_called_once()
         self.assertEqual([c.args[0] for c in app.presentation_guard.on_failure.call_args_list],
                          ['Activity log','Review list'])
+        self.assertTrue(app._inbox_reviews_dirty)
+        app.refresh_reviews.side_effect=None
+        app.presentation_guard.clock.return_value=5
+        app.tick()  # no new OCR messages; repair stale review display
+        self.assertFalse(app._inbox_reviews_dirty)
+        self.assertEqual(app.refresh_reviews.call_count,2)
+        app.presentation_guard.on_recovery.assert_called_once_with('Review list')
+        app.save_session.assert_called_once_with(quiet=False)
 
     def test_pause_and_resume_survive_broken_activity_widget(self):
         from session_pause import PauseGate
