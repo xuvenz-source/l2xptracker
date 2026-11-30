@@ -1,6 +1,7 @@
-"""Exact 9-pixel green item character and joined-character groups.
+"""Exact green item character and joined-character groups.
 
-Manually labelled spans of three verified Wisdom Chain rows (v0.63.15).
+Manually labelled Wisdom Chain (v0.63.15) and recipe (v0.63.17) spans.
+Preserve a 9-row baseline plus three optional descender rows.
 Masks retain vertical position; no synthetic glyphs, tolerance or runtime
 learning. Touching letters are stored together, not guessed apart.
 """
@@ -12,6 +13,18 @@ GLYPHS={
 250:{"Y":[[6,"81100a10410410"]],"o":[[6,"00030086184030"],[6,"00030086184230"],[6,"00030286184230"]],"u":[[5,"002318c63168"]],"h":[[5,"842d18c63188"]],"a":[[5,"001c10a63168"]],"v":[[5,"002004800600"],[6,"00084048000c00"]],"e":[[5,"000c187e0030"],[5,"000c187e0038"]],"bt":[[9,"82412df048a4522904e180"]],"i":[[1,"bf80"]],"n":[[5,"002d18c63188"]],"d":[[5,"084e18c63168"],[5,"085e18c63168"]],"N":[[6,"87186986586384"]],"c":[[4,"0030888030"]],"k":[[5,"842508629288"]],"l":[[1,"ff80"]],"of":[[10,"00c0433c0485214850043100"],[10,"00c0433c2485214850243100"]],"W":[[9,"0804603290400104c60200"],[9,"0804603290400104c62200"]],"s":[[5,"001d08382160"],[5,"001d08382170"]],"om":[[16,"000000003166011185118511851101113111"],[16,"000000003166011185118511851109113111"]],"C":[[5,"3a2108420838"]],".":[[1,"0180"]]}
 }
 
+# Exact, manually labelled spans of v0.63.17 row 04 at 230/250.
+# Disconnected ink within a character (e.g. D or m) is kept intact.
+# The p descender extends below the common nine-row baseline.
+RECIPE_GLYPHS={
+    230:{'R':[[6,'f228a0e2492284']],'B':[[6,'f228a0f20860f0']],'D':[[7,'f10a0418306042f0']],'m':[[9,'00002cd1188c4623118880']],':':[[1,'3180']],'o':[[6,'00030286186230']],'v':[[6,'00085249020c00']],'bt':[[9,'82412df048a4522924f180']],'c':[[4,'0030888870']]},
+    250:{'R':[[6,'f228a0e2492284']],'B':[[6,'f228a0f20860f0']],'D':[[7,'f10a0418306042f0']],'m':[[9,'00002cd1188c4623118880']],':':[[1,'3180']],'o':[[6,'00030286184030']]},
+}
+DESCENDER_GLYPHS={230:{'p':[[5,'002d08c632e42100']]},250:{'p':[[5,'002d08c630e42100']]}}
+for threshold,labels in RECIPE_GLYPHS.items():
+    for label,variants in labels.items():
+        GLYPHS[threshold].setdefault(label,[]).extend(variants)
+
 @lru_cache(maxsize=2)
 def glyph_index(threshold):
     index={}
@@ -20,16 +33,30 @@ def glyph_index(threshold):
             index.setdefault(width,{}).setdefault(bytes.fromhex(bits),set()).add(label)
     return index
 
+@lru_cache(maxsize=2)
+def descender_index(threshold):
+    """Extend the same 9-row baseline by three rows, never rescale ink."""
+    index={}
+    for width,shapes in glyph_index(threshold).items():
+        for bits,labels in shapes.items():
+            mask=np.unpackbits(np.frombuffer(bits,np.uint8),count=9*width).reshape(9,width)
+            key=np.packbits(np.pad(mask,((0,3),(0,0)))).tobytes()
+            index.setdefault(width,{}).setdefault(key,set()).update(labels)
+    for label,variants in DESCENDER_GLYPHS.get(threshold,{}).items():
+        for width,bits in variants:
+            index.setdefault(width,{}).setdefault(bytes.fromhex(bits),set()).add(label)
+    return index
+
 def decode_word(mask,threshold):
     """Return a uniquely segmented exact character sequence, else abstain.
 
     Each path consumes every ink column. Only observed groups can bridge
-    touching letters. Preserve the 9-row coordinate system for punctuation.
+    touching letters. Preserve the row baseline for punctuation and descenders.
     """
-    if mask.ndim!=2 or mask.shape[0]!=9 or not 1<=mask.shape[1]<=128:return None
+    if mask.ndim!=2 or mask.shape[0] not in (9,12) or not 1<=mask.shape[1]<=128:return None
     ink=mask.any(0);end=len(ink)
     if not ink[0] or not ink[-1]:return None
-    index=glyph_index(threshold)
+    index=glyph_index(threshold) if mask.shape[0]==9 else descender_index(threshold)
     @lru_cache(maxsize=None)
     def paths(start):
         if start==end:return ('',)
@@ -51,3 +78,9 @@ def decode_word(mask,threshold):
         return tuple(found)
     results=paths(0)
     return results[0] if len(results)==1 else None
+
+
+def decode_word_pair(low,high):
+    """Vocabulary-independent candidate; never authorizes a reward."""
+    a,b=decode_word(low,230),decode_word(high,250)
+    return a if a is not None and a==b else None
