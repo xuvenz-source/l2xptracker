@@ -4,6 +4,9 @@ Do not infer a missing descender. A bottom-edge pixel is allowed only
 with the complete verified 12-row acquired word and the other six
 words/digit fields fully inside the common 9-row body.
 """
+import base64
+import json
+import zlib
 from functools import lru_cache
 import numpy as np
 from chat_native import colour_mask, parts, signature
@@ -89,7 +92,29 @@ VERIFIED = {
   }
 }
 
+# Exact threshold-specific word and individual digit masks extracted from
+# 83 visually annotated historical XP observations, 0.63.3–0.63.17.
+# No whole reward amounts, player names or background data.
+_HISTORICAL = 'eNrdVctu2zAQ/BedjWJ3+VryKwL0kqDwwaVktJcWLZA2QOB/74ik3LiVZSFxgqI8UNBqdnZIroaPnRjXpceuT9ylD118MMlFsVEG6jZ4tUkGKSNQt90AJxXnUiArzISx14KdQlxDBW0q2qaByRI+5YkXAd8CBWkr0idSL1H0455UqNG4qeg+C2dCGWoCn4RGzQUdJqp9ZpDwCEf1+lGP+q0XxWSgY9J/DE2rjROVIVHPansiafhj0J0G5QQJmp/p/c27SsQ2mZgFapQZD2uwWxyIHDbNcoDWQgNcuIQrzLc3jVgScdZIjvGVsejA2WH5EXlUtQGjS5hCePf1vjIKJR1P19pxJoMEpYgTU3cylZihvtY4zdIVWaXqLn+7//x96MfSLA8WbVBG6a8qoL4H8gZLEM0G20MsYhV7RBEVEcZWObFcwvvI+jvshWoYD6/eWB+FsrFTkTae1mpPrOsNJQ1vIUleQVI9xy9968dYtMk4uew0qNVRAMhRCHVQMaMoezTCrmV/2v0YWvO52katkmQTSXse+Rg8EGhBQGEAD8ko2aDbFP+c0daIaxjiyxjyizXkBQ3bw6bDQZ2z5wU3Pmu9z3XaeVulc7ZK5i9bpRmnnVCLTrvCP2nWP82z/VOKN7o5//wDExYxfgWPX8ETZnhWeDXPuC6f9+qFrHgx67oOz9W7+B9y+CtKurLD8/95D+YrXDrmwqWzeZ2LitZdVHT+kqDVV932cPgFjM6Muw=='
 PATTERN=('You','have','acquired',None,'XP','and',None,'SP.')
+
+
+@lru_cache(maxsize=1)
+def historical():
+    raw=json.loads(zlib.decompress(base64.b64decode(_HISTORICAL)))
+    return {int(t):{k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}
+                    for k,v in labels.items()} for t,labels in raw.items()}
+
+
+@lru_cache(maxsize=2)
+def word_labels(threshold):
+    # Any exact competing label blocks acceptance, including a digit.
+    index={}
+    for source in (small_xp_library(threshold),verified(threshold),historical()[threshold]):
+        for label,variants in source.items():
+            for sig in variants:
+                index.setdefault(sig,set()).add(label)
+    return index
 
 
 @lru_cache(maxsize=2)
@@ -103,7 +128,7 @@ def digits(threshold):
     # Preserve competing labels rather than replacing an existing digit.
     table={}
     for d in '0123456789':
-        for source in (small_xp_library(threshold),verified(threshold)):
+        for source in (small_xp_library(threshold),verified(threshold),historical()[threshold]):
             for sig in source.get('d:'+d,()):
                 if sig[0].startswith('9x'):
                     table.setdefault(sig,set()).add(d)
@@ -143,25 +168,34 @@ def number(body,table):
     return int(out[0])
 
 
-def read_mask(mask,threshold):
-    if mask.ndim!=2 or mask.shape[0]!=17 or not 30<=mask.shape[1]<=2048:
+def read_mask(mask,threshold,*,padded=False):
+    if mask.ndim!=2 or not 30<=mask.shape[1]<=2048:
         return None
+    if padded:
+        if not 14<=mask.shape[0]<=40 or mask[-1].any():return None
+    elif mask.shape[0]!=17:return None
     if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
     ys=np.flatnonzero(mask.any(1))
-    if not len(ys) or int(ys[0]) not in (4,5) or int(ys[-1]-ys[0])+1!=12:return None
+    if not len(ys) or int(ys[-1]-ys[0])+1!=12:return None
+    if not padded and int(ys[0]) not in (4,5):return None
     body=mask[ys[0]:ys[-1]+1]
     spans=parts(body,5)
     if len(spans)!=8 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None
     data=verified(threshold)
+    def exact_word(word,label):
+        sig=signature(word)
+        key='w:'+label
+        if padded:return word_labels(threshold).get(sig)=={key}
+        return sig in data[key]
     values=[]
     for label,(a,b) in zip(PATTERN,spans):
         word=body[:,a:b]
         if label=='acquired':
-            if signature(word) not in data['w:acquired']:return None
+            if not exact_word(word,label):return None
         else:
             if word[9:].any():return None
             if label is not None:
-                if signature(word[:9]) not in data['w:'+label]:return None
+                if not exact_word(word[:9],label):return None
             else:
                 value=number(word[:9],digits(threshold))
                 if value is None:return None
@@ -173,4 +207,16 @@ def read_mask(mask,threshold):
 def recognise(row):
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or row.shape[0]!=17:return None
     reads=[read_mask(colour_mask(row,'xp',t),t) for t in (235,245)]
+    return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
+
+
+def recognise_padded(row):
+    """Fully padded Small-font XP line, independent of alignment pitch.
+
+    Unlike the narrow 17px exception, every edge must be blank. Only
+    identical complete geometry and numeric values at both thresholds
+    authorize a candidate. Never reuse the exception for a cropped row.
+    """
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
+    reads=[read_mask(colour_mask(row,'xp',t),t,padded=True) for t in (235,245)]
     return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
