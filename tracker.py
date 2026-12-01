@@ -2802,6 +2802,7 @@ class App(DiagnosticActions):
         ttk.Button(buttons,text='Save position',command=save).pack(side='right')
         ttk.Button(buttons,text='Cancel',command=win.destroy).pack(side='right',padx=8)
     def hud_tick(self):
+        active=False
         if self.hud and self.api:
             try:
                 report=getattr(self,'consumable_report',{})
@@ -2810,7 +2811,8 @@ class App(DiagnosticActions):
                 seconds=self.active_seconds
                 def widgets():
                     return dict(getattr(player,'widgets',{}),loot=('LOOT/H',rate_text(getattr(self,'loot_report',{}).get('value',0),seconds)),cost=('COST/H',rate_text(report.get('cost',0),seconds)))
-                self.hud.update(self.api,self.target,self.region,self.running and self.hud_enabled.get() and not getattr(self,'selecting',False),seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
+                active=self.running and self.hud_enabled.get() and not getattr(self,'selecting',False)
+                self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
             except Exception as e:
                 diagnostic('HUD update exception',exc_info=True)
                 hud,self.hud=self.hud,None
@@ -2819,8 +2821,9 @@ class App(DiagnosticActions):
                 except Exception:diagnostic('HUD close exception',exc_info=True)
         label='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game'
         if self.move_btn.cget('text')!=label:self.move_btn.config(text=label)
-        # Keep native input and position polling at full rate in active sessions.
-        self.root.after(25 if self.running and self.hud else 150,self.hud_tick)
+        # Full-rate input/position polling matters only for enabled overlays.
+        # A hidden HUD still receives a periodic update and resumes promptly.
+        self.root.after(25 if active and self.hud else 150,self.hud_tick)
     def export(self):
         if getattr(self,'update_busy',False):return
         if self.pending: messagebox.showinfo('Export','Stop tracking and allow the OCR queue to finish first.');return
