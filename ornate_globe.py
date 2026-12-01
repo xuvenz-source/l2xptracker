@@ -76,7 +76,9 @@ def liquid_layer(kind,d,steps):
         # Fill height is proportional to the measured fraction, not guessed
         # from text. At full and empty the wave never leaves a false gap.
         surface=.784-1.568*steps/100
-        wave=.045*np.sin((x+.15)*3.8)*min(1,steps/10,(100-steps)/10)
+        # The horizontal wave is identical on every row. Broadcast one
+        # scanline rather than evaluating sine across the supersampled grid.
+        wave=.045*np.sin((x[0]+.15)*3.8)*min(1,steps/10,(100-steps)/10)
         liquid=cavity & ((y>=surface+wave) if steps<100 else True)
         # Shade only the pixels that will actually be copied into the
         # liquid. Keep the original arithmetic order and precision, but
@@ -91,8 +93,13 @@ def liquid_layer(kind,d,steps):
         rgb[liquid]=colour
         edge=liquid & (y<surface+wave+.012) & (steps<100)
         rgb[edge]=rgb[edge]*.82+np.array((30,25,23))
-    rgb=rgb+(255-rgb)*gloss[...,None]
-    rgba=np.dstack((np.clip(rgb,0,255).astype(np.uint8),alpha))
+    # Reflection has zero contribution outside the small elliptical patch.
+    # In-place sparse blending avoids two full RGB floating intermediates.
+    reflected=gloss>0
+    colour=rgb[reflected]
+    rgb[reflected]=colour+(255-colour)*gloss[reflected,None]
+    np.clip(rgb,0,255,out=rgb)
+    rgba=np.dstack((rgb.astype(np.uint8),alpha))
     return Image.fromarray(rgba,'RGBA')
 
 @lru_cache(maxsize=24)
