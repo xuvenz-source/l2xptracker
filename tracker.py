@@ -501,8 +501,11 @@ def adena_pixel_conflict(row,value):
     try:
         from chat_glyphs import reward_candidate
         candidate=reward_candidate(row,'adena')
-        if candidate is not None and candidate!=(value,):
-            return candidate[0]
+        if candidate is not None:
+            return candidate[0] if candidate!=(value,) else None
+        from shared_item import partial_adena_pattern,partial_amount_conflict
+        pattern=partial_adena_pattern(row)
+        if partial_amount_conflict(pattern,value):return pattern
     except Exception:
         diagnostic('Adena glyph cross-check failed; existing OCR unchanged',exc_info=True)
     return None
@@ -1059,7 +1062,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             else:category=None
             review_text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])}]'
             if adena_conflict is not None:
-                review_text=review_text[:-1]+f' | native pixel candidate: {adena_conflict} Adena]'
+                label='native partial amount' if isinstance(adena_conflict,str) else 'native pixel candidate'
+                review_text=review_text[:-1]+f' | {label}: {adena_conflict} Adena]'
             if partial_conflict:
                 review_text=review_text[:-1]+f' | {partial_description()}]'
             if shared_item is not None:
