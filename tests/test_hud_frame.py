@@ -119,3 +119,31 @@ class HudFrameTests(unittest.TestCase):
         with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=10):
             h.update(api,target,{},True,60,200,100,3,widgets=widgets,frame=HudFrame())
         widgets.assert_called_once()
+
+    def test_hidden_hud_uses_idle_poll_interval_and_active_hud_keeps_40hz(self):
+        from collections import Counter
+        from tracker import App
+        app=Mock()
+        app.hud.placement=None
+        app.player=None
+        app.consumable_report={}
+        app.hud_net_adena=False
+        app.active_seconds=60
+        app.totals=Counter()
+        app.kills=0
+        app.pause_gate.snapshot.return_value=(False,0)
+        app.move_btn.cget.return_value='Move HUD in game'
+        for running,enabled,selecting,active,interval in (
+            (True,True,False,True,25),
+            (True,False,False,False,150),
+            (True,True,True,False,150),
+            (False,True,False,False,150),
+            (True,True,False,True,25),
+        ):
+            with self.subTest(running=running,enabled=enabled,selecting=selecting):
+                app.running=running
+                app.hud_enabled.get.return_value=enabled
+                app.selecting=selecting
+                App.hud_tick(app)
+                self.assertEqual(app.hud.update.call_args.args[3],active)
+                app.root.after.assert_called_with(interval,app.hud_tick)
