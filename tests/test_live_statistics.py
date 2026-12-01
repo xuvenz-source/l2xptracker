@@ -107,3 +107,43 @@ class LiveStatisticsTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):self.stats.update(self.events,self.costs,self.prices,self.periods)
         self.compare()
         self.assertEqual(self.stats.kills,1)
+
+
+    def test_idle_ticks_skip_price_normalization_and_kill_count(self):
+        from consumable_costs import clean_prices
+        self.events=[event('consumable','You','Shot',2),event('item','You','Ore',3)]
+        self.compare()
+        with patch('live_statistics.clean_prices',wraps=clean_prices) as clean,patch('live_statistics.count_kills',side_effect=AssertionError('idle kill scan')):
+            for _ in range(20):
+                self.stats.update(self.events,self.costs,self.prices,self.periods)
+            clean.assert_not_called()
+            self.costs['shot']='0.5'
+            self.stats.update(self.events,self.costs,self.prices,self.periods)
+            clean.assert_called_once()
+            self.assertEqual(self.stats.cost['cost'],Decimal('1'))
+        self.compare()
+
+    def test_ordered_prices_detect_alias_order_mutation_and_nonstring_inputs(self):
+        from live_statistics import PriceSnapshot
+        from consumable_costs import clean_prices
+        cache=PriceSnapshot()
+        prices={'SHOT':'1','shot':'2'}
+        self.assertEqual(cache.get(prices),{'shot':'2'})
+        prices['SHOT']=prices.pop('SHOT')
+        self.assertEqual(cache.get(prices),{'shot':'1'})
+        prices['shot']=3
+        self.assertEqual(cache.get(prices),clean_prices(prices))
+        prices['SHOT']=4
+        self.assertEqual(cache.get(prices),clean_prices(prices))
+        self.assertEqual(cache.get(None),{})
+
+    def test_price_snapshot_context_change(self):
+        from decimal import localcontext
+        from live_statistics import PriceSnapshot
+        from consumable_costs import clean_prices
+        cache=PriceSnapshot();prices={'shot':'12345.6789'}
+        with localcontext() as ctx:
+            ctx.prec=16
+            self.assertEqual(cache.get(prices),clean_prices(prices))
+            ctx.prec=6
+            self.assertEqual(cache.get(prices),clean_prices(prices))

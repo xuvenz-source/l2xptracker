@@ -4,7 +4,7 @@ from copy import deepcopy
 from decimal import Decimal
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 from drop_targets import kill_label,display_kills,any_selected_probability
 from monster_library import profile,empty,hud_forecasts,forecasts
 from hud_pair import HudPair
@@ -84,3 +84,42 @@ class LootHudKillsTests(unittest.TestCase):
         App.update_drop_targets(app)
         self.assertEqual(len(hud_forecasts(lib)),13)
         self.assertEqual(hud.details,hud_forecasts(lib)[:12])
+
+
+    def test_static_hud_forecasts_reused_but_mutations_recomputed(self):
+        from monster_library import HudForecastCache
+        lib=library();cache=HudForecastCache()
+        with patch('monster_library.hud_forecasts',wraps=hud_forecasts) as build:
+            expected=cache.get(lib)
+            for _ in range(20):self.assertEqual(cache.get(lib),expected)
+            build.assert_called_once()
+            lib['profiles']['pincher|16']['drop']['rate']='1234'
+            self.assertEqual(cache.get(lib),expected)
+            build.assert_called_once()
+            # A caller cannot change the cached list.
+            cache.get(lib).clear()
+            self.assertEqual(cache.get(lib),expected)
+            lib['profiles']['pincher|16']['drop']['rows'][0]['chance']='30'
+            self.assertEqual(cache.get(lib),hud_forecasts(lib))
+            self.assertEqual(build.call_count,2)
+            lib['profiles']['pincher|16']['drop']['rows'][0].pop('group_id')
+            self.assertEqual(cache.get(lib),hud_forecasts(lib))
+            self.assertEqual(build.call_count,3)
+            lib['active'].reverse()
+            self.assertEqual(cache.get(lib),hud_forecasts(lib))
+            self.assertEqual(build.call_count,4)
+            lib['profiles']['pincher|16']['drop']['selected']=[1]
+            self.assertEqual(cache.get(lib),hud_forecasts(lib))
+            self.assertEqual(build.call_count,5)
+
+    def test_app_uses_static_cache_without_freezing_overview_waits(self):
+        lib=library();hud=HudPair(Mock(),Mock());hud.loot.hwnd=None
+        app=SimpleNamespace(drop_config={},monster_library=lib,
+            monster_counts_cache=(Counter({'pincher|16':10}),{'pincher|16':'Pincher'},0),active_seconds=30,hud=hud)
+        with patch('monster_library.hud_forecasts',wraps=hud_forecasts) as static,patch('monster_library.forecasts',wraps=forecasts) as dynamic:
+            App.update_drop_targets(app)
+            app.active_seconds=60
+            App.update_drop_targets(app)
+            static.assert_called_once()
+            self.assertEqual(dynamic.call_count,2)
+            self.assertEqual(dynamic.call_args.args[2],60)
