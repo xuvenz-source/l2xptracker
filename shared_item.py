@@ -288,3 +288,16 @@ def shadow_ocr_outcome(candidate,reads):
     if 'unreadable' in categories or len(reads)<(3 if status=='explicit' else 2):
         return 'incomplete'
     return 'agree'
+
+
+def shadow_number_outcome(candidate,reads):
+    """Compare quantity/recipient claims without treating name errors as amounts."""
+    _,(status,value)=candidate
+    claims=[claim(text) for text in reads]
+    if any(state=='invalid' or (observed is not None and
+           (state!=status or observed[0]!=value[0] or observed[2]!=value[2]))
+           for state,observed in claims):
+        return 'conflict'
+    if len(claims)!=3 or any(observed is None for _,observed in claims):
+        return 'incomplete'
+    return 'agree'

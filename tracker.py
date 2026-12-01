@@ -653,6 +653,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         passes=[]
         strict_item=None
         strict_stack=None
+        strict_number=None
         reads=[]
         def read(im,nearest=False):
             result=single_ocr(im,nearest=nearest)
@@ -677,6 +678,13 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     count(prefix+'ocr_'+shadow_ocr_outcome(shared_item,reads))
                 except Exception:
                     diagnostic('Strict item outcome comparison failed; existing recognition unchanged',exc_info=True)
+            if strict_number is not None:
+                try:
+                    from experimental_tahoma import count
+                    from shared_item import shadow_number_outcome
+                    count('shared_stack_number_ocr_'+shadow_number_outcome(shared_item,reads))
+                except Exception:
+                    diagnostic('Strict stack number comparison failed; recognition unchanged',exc_info=True)
             if tahoma_active():
                 native_kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
                 if native_kind:
@@ -780,8 +788,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         with performance.timed('recognition_shared_item_strict'):
                             if shared_item[1][0]=='explicit':
                                 strict_stack=strict_stack_candidate(row,shared_kind,shared_item)
-                                verified_number=strict_stack_number(row,shared_kind,shared_item)
-                                count('shared_stack_number_candidate' if verified_number is not None else 'shared_stack_number_abstain')
+                                strict_number=strict_stack_number(row,shared_kind,shared_item)
+                                count('shared_stack_number_candidate' if strict_number is not None else 'shared_stack_number_abstain')
                             else:
                                 strict_item=strict_item_candidate(row,shared_kind,shared_item)
                         if shared_item[1][0]=='explicit':
