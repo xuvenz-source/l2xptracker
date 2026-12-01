@@ -20,7 +20,10 @@ def text_lines(value):
 def art_layers(d):
     n=d*SS
     axis=(np.arange(n,dtype=np.float32)+.5)*2/n-1
-    x,y=np.meshgrid(axis,axis)
+    # Coordinates are immutable broadcast views of one scanline, not two
+    # retained n-by-n float arrays. Downstream arithmetic is unchanged.
+    x=np.broadcast_to(axis[None,:],(n,n))
+    y=np.broadcast_to(axis[:,None],(n,n))
     r=np.sqrt(x*x+y*y)
     # Directional metal gradient plus concentric bevels.
     light=np.clip(.52-.32*x-.38*y,0,1)
