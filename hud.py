@@ -3,6 +3,7 @@ import ctypes as c
 from ctypes import wintypes as w
 import os, time
 from decimal import Decimal
+from collections import OrderedDict
 from diagnostics import diagnostic
 from preferences import HUD_OPACITY_DEFAULT, validate_hud_opacity
 from hud_layout import geometry as layout_geometry, WIDGETS, overlaps
@@ -33,6 +34,7 @@ def horizontal_runs(rows):
 
 
 GEAR_RUNS=horizontal_runs(GEAR_ROWS)
+TEXT_FIT_LIMIT=128
 
 
 
@@ -184,9 +186,25 @@ class Hud:
         # Do not briefly resize a visible overlay into a protected chat area.
         # The next HUD tick finds a safe position for the new geometry.
         if self.shown:self.hide()
-        old=(self.small,self.large)
-        self.small=self.font(g['small'],400);self.large=self.font(g['large'],600)
-        for f in old:self.g.DeleteObject(f)
+        previous=getattr(self,'layout',None)
+        # A title/detail-row change often leaves both font sizes unchanged.
+        # Retain only valid existing base handles; allocate replacements
+        # transactionally before releasing the old pair.
+        if not previous or any(previous[k]!=g[k] for k in ('small','large')) or not self.small or not self.large:
+            new_small=new_large=None
+            try:
+                new_small=self.font(g['small'],400)
+                new_large=self.font(g['large'],600)
+                if not new_small or not new_large:raise RuntimeError('Could not create HUD fonts')
+            except Exception:
+                for handle in (new_small,new_large):
+                    if handle:self.g.DeleteObject(handle)
+                raise
+            old=(self.small,self.large)
+            self.small,self.large=new_small,new_large
+            for handle in old:
+                if handle:self.g.DeleteObject(handle)
+        self.clear_text_fit()
         self.layout=g;self.next_metric_paint=0
         if self.hwnd:
             self.u.SetWindowPos(self.hwnd,None,0,0,g['width'],g['height'],0x0002|0x0004|0x0010)
@@ -202,34 +220,77 @@ class Hud:
         return self.g.CreateFontW(-size,0,0,0,weight,0,0,0,1,0,0,5,0,'Segoe UI')
     def text(self,dc,string,rect,font,colour,center=False):
         prev=self.g.SelectObject(dc,font)
-        self.g.SetTextColor(dc,self.rgb(*colour)); r=w.RECT(*rect)
-        self.u.DrawTextW(dc,string,-1,c.byref(r),0x00000020|0x00000004|0x00000800|(1 if center else 0)) # single line, vertical centre, no prefix
-        self.g.SelectObject(dc,prev)
+        try:
+            self.g.SetTextColor(dc,self.rgb(*colour)); r=w.RECT(*rect)
+            self.u.DrawTextW(dc,string,-1,c.byref(r),0x00000020|0x00000004|0x00000800|(1 if center else 0)) # single line, vertical centre, no prefix
+        finally:self.g.SelectObject(dc,prev)
+    def clear_text_fit(self):
+        cache=getattr(self,'_text_fit',None)
+        if cache is not None:cache.clear()
+
     def fitted_text(self,dc,string,rect,font,colour,size,weight,center=False):
-        """Keep long values legible inside compact cells without resizing the HUD."""
+        """Cache successful exact fit decisions, never retain temporary fonts.
+
+        Each window owns a bounded LRU of size decisions. Layout, position,
+        visibility and display/font changes invalidate it. Text is not
+        exported or persisted. Same fit algorithm and minimum size as before.
+        """
         available=rect[2]-rect[0]
         if available<=0:return
+        cache=getattr(self,'_text_fit',None)
+        if cache is None:cache=self._text_fit=OrderedDict()
+        key=(string,available,font,size,weight)
+
+        def draw(handle):
+            if center:self.text(dc,string,rect,handle,colour,center=True)
+            else:self.text(dc,string,rect,handle,colour)
+
+        def remember(reduced):
+            cache[key]=reduced
+            cache.move_to_end(key)
+            if len(cache)>TEXT_FIT_LIMIT:cache.popitem(last=False)
+
+        if key in cache:
+            reduced=cache[key]
+            if reduced is None:
+                draw(font);cache.move_to_end(key);return
+            candidate=self.font(reduced,weight)
+            if candidate:
+                try:draw(candidate)
+                finally:self.g.DeleteObject(candidate)
+                cache.move_to_end(key);return
+            # Allocation can fail transiently. Never cache the fallback.
+            del cache[key]
+
         def measure(handle):
             prev=self.g.SelectObject(dc,handle)
             try:
                 r=w.RECT(0,0,0,0)
-                self.u.DrawTextW(dc,string,-1,c.byref(r),0x20|0x400|0x800)
-                return r.right-r.left
+                ok=self.u.DrawTextW(dc,string,-1,c.byref(r),0x20|0x400|0x800)
+                width=r.right-r.left
+                valid=bool(ok and width>0 and prev and prev!=c.c_void_p(-1).value)
+                return width,valid
             finally:self.g.SelectObject(dc,prev)
-        measured=measure(font)
+        measured,valid=measure(font)
         if measured<=available:
-            self.text(dc,string,rect,font,colour,center=True) if center else self.text(dc,string,rect,font,colour);return
+            draw(font)
+            if valid:remember(None)
+            return
         # Measure the smaller font again: font hinting is not exactly linear.
         reduced=max(8,min(size-1,int(size*available/measured)))
         while reduced>=8:
             candidate=self.font(reduced,weight)
             if not candidate:break
             try:
-                if measure(candidate)<=available or reduced==8:
-                    self.text(dc,string,rect,candidate,colour,center=True) if center else self.text(dc,string,rect,candidate,colour);return
+                width,ok=measure(candidate)
+                valid=valid and ok
+                if width<=available or reduced==8:
+                    draw(candidate)
+                    if valid:remember(reduced)
+                    return
             finally:self.g.DeleteObject(candidate)
             reduced-=1
-        self.text(dc,string,rect,font,colour,center=True) if center else self.text(dc,string,rect,font,colour)
+        draw(font)
     def hit_rect(self,point,rect):
         if rect is None or not self.shown or not self.position or point is None or getattr(self,'placement',None) is not None:return False
         x,y=self.position;l,t,r,b=rect
@@ -326,6 +387,8 @@ class Hud:
             diagnostic('Native HUD callback exception, message=%s',msg,exc_info=True)
             return self.u.DefWindowProcW(h,msg,wp,lp)
     def wndproc(self,h,msg,wp,lp):
+        # Font/settings/display/DPI changes can invalidate pixel widths.
+        if msg in (0x1A,0x1D,0x7E,0x2E0):self.clear_text_fit()
         if msg==0x84:return 1 if self.interactive and self.wants_input(self.cursor()) else -1 # HTCLIENT / HTTRANSPARENT
         if msg in (0x201,0x203): # WM_LBUTTONDOWN / DBLCLK
             if self.interactive:
@@ -590,6 +653,7 @@ class Hud:
             if state_changed or values!=self.values or label!=getattr(self,'adena_label','ADENA / HR'):
                 self.values=values;self.adena_label=label;self.u.InvalidateRect(self.hwnd,None,False)
         if not self.shown or pos!=self.position:
+            self.clear_text_fit()
             if self.u.SetWindowPos(self.hwnd,c.c_void_p(-1),*pos,*self.dimensions(),0x0010|0x0040|0x0200):
                 self.shown=True;self.position=pos
         # Recheck after showing; never intentionally keep HUD over another app.
@@ -598,8 +662,11 @@ class Hud:
             self.hide()
     def hide(self):
         self.release_press();self.drag_context=None;self.set_interactive(False);self.last_mouse_down=None;self.lock_first=None
-        if self.hwnd and self.shown:self.u.ShowWindow(self.hwnd,0);self.shown=False;self.position=None
+        if self.hwnd and self.shown:
+            self.clear_text_fit()
+            self.u.ShowWindow(self.hwnd,0);self.shown=False;self.position=None
     def close(self):
+        self.clear_text_fit()
         self.cancel_placement(); self.finish_drag()
         if self.hwnd:self.u.DestroyWindow(self.hwnd);self.hwnd=None
         for obj in (self.brush,self.divider,self.small,self.large,self.control,self.lock_brush):
