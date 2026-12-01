@@ -110,3 +110,18 @@ class PaintBufferTests(unittest.TestCase):
         h.close()
         h.g.DeleteObject.assert_called_once_with(30)
         self.assertIsNone(h.hwnd)
+
+
+    def test_paint_and_allocation_timings_distinguish_reuse(self):
+        from performance_stats import PerformanceStats
+        h=self.panel();stats=PerformanceStats()
+        with patch('hud.performance',stats):
+            for _ in range(12):h.paint_buffered(1)
+            h.release_paint_buffer()
+            h.paint_buffered(1)
+            h.paint_layout.side_effect=RuntimeError('paint')
+            with self.assertRaises(RuntimeError):h.paint_buffered(1)
+        ops=stats.report()['operations']
+        self.assertEqual(ops['hud_paint']['calls'],14)
+        self.assertEqual(ops['hud_paint']['errors'],1)
+        self.assertEqual(ops['hud_buffer_alloc']['calls'],2)

@@ -5,6 +5,7 @@ import os, time
 from decimal import Decimal
 from collections import OrderedDict
 from diagnostics import diagnostic
+from performance_stats import performance
 from preferences import HUD_OPACITY_DEFAULT, validate_hud_opacity
 from hud_layout import geometry as layout_geometry, WIDGETS, overlaps
 from vital_globes import globe_rectangles
@@ -483,6 +484,10 @@ class Hud:
         current=getattr(self,'_paint_buffer',None)
         if current is not None and current[0]==size:return current
         self.release_paint_buffer()
+        with performance.timed('hud_buffer_alloc'):
+            return self.allocate_paint_buffer(dc,size)
+
+    def allocate_paint_buffer(self,dc,size):
         mem=self.g.CreateCompatibleDC(dc)
         if not mem:return None
         bitmap=None
@@ -495,6 +500,10 @@ class Hud:
             if not bitmap:self.g.DeleteDC(mem)
 
     def paint_buffered(self,dc):
+        with performance.timed('hud_paint'):
+            self.compose_buffered(dc)
+
+    def compose_buffered(self,dc):
         # Reuse allocation, not rendered content. Every WM_PAINT composes
         # the full current layout, so changes to state never show stale pixels.
         size=self.dimensions()
@@ -688,7 +697,10 @@ class Hud:
                 changed=visible!=getattr(self,'widget_values',{})
                 self.widget_values=visible;self.values=values;self.adena_label=label
             else:changed=False
-            if state_changed or changed:self.u.InvalidateRect(self.hwnd,None,False)
+            # Detached alpha globes present through UpdateLayeredWindow;
+            # a WM_PAINT would only acknowledge the paint, not draw pixels.
+            if (state_changed or changed) and not getattr(self,'standalone_globe',False):
+                self.u.InvalidateRect(self.hwnd,None,False)
         else:
             # Compatibility layout used by older callers/tests.
             label,values,_=frame.metrics(seconds,adena,xp,kills,consumable_cost,unpriced_uses,widgets)

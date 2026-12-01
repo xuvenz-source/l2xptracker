@@ -80,3 +80,17 @@ class HudFrameTests(unittest.TestCase):
         self.assertIs(first,loot.update.call_args.kwargs['frame'])
         pair.update(api,target,{},True,61,100,200)
         self.assertIsNot(first,primary.update.call_args.kwargs['frame'])
+
+
+    def test_detached_globe_skips_empty_metric_paint_messages(self):
+        h=self.panel();h.standalone_globe=True
+        api=Mock()
+        api.usable.return_value=True;api.pid.return_value=7;api.foreground.return_value=1
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=10):
+            h.update(api,target,{},True,60,200,100,3,paused=True,frame=HudFrame())
+        self.assertTrue(h.paused)
+        self.assertEqual(h.widget_values,{'xp':('EXP/H','6,000')})
+        h.u.InvalidateRect.assert_not_called()
+        self.assertEqual(api.foreground.call_count,2)
