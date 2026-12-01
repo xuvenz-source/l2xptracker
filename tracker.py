@@ -668,6 +668,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         strict_number=None
         adena_conflict=None
         adena_checked=False
+        partial_checked=False
+        partial_claim=None
+        partial_conflict=False
+        shared_item=None
+        shared_kind=None
         shot_shadow=None
         reads=[]
         def read(im,nearest=False):
@@ -676,17 +681,43 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 try:passes.append((evidence_png(padded(im,nearest=nearest)),result,nearest))
                 except Exception:pass
             return result
+        def stack_conflicts(event):
+            nonlocal partial_checked,partial_claim,partial_conflict
+            if not event or event[0]!='item' or shared_item is not None or not shared_kind:
+                return False
+            if not use_templates or not tahoma_active():return False
+            if not partial_checked:
+                partial_checked=True
+                try:
+                    from shared_item import partial_stack_claim
+                    with performance.timed('recognition_shared_stack_partial'):
+                        partial_claim=partial_stack_claim(row,shared_kind)
+                except Exception:
+                    diagnostic('Partial stack verification failed; existing OCR unchanged',exc_info=True)
+                if partial_claim is not None:
+                    from experimental_tahoma import count
+                    count('shared_stack_partial_candidate')
+            if partial_claim is None or partial_claim==(event[1],event[3]):
+                return False
+            if not partial_conflict:
+                from experimental_tahoma import count
+                count('shared_stack_partial_conflict')
+                partial_conflict=True
+            return True
         def report(kind,text,engine='ocr'):
             # Defence in depth for every recovery path. A matching native
             # candidate cannot authorize a known damaged spelling either.
             event=parse(text) if kind in ('line','template_line') else None
             reason=item_name_review_reason(event)
+            if stack_conflicts(event):
+                kind='uncertain:item'
+                text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])} | native partial stack: {partial_claim[0]}, quantity {partial_claim[1]}]' if reads else text
             if reason:
                 if tahoma_active():
                     from experimental_tahoma import count
                     count('item_name_review_'+reason)
                 kind='uncertain:item'
-                if reads:
+                if reads and not partial_conflict:
                     text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])}]'
             if kind.startswith('uncertain'):engine='review'
             elif kind in ('xp_partial','sp_partial'):engine='partial'
@@ -891,6 +922,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                             count('shared_adena_pixel_conflict')
                     if adena_conflict is not None:continue
                 if valid[0][0]=='item':
+                    if stack_conflicts(valid[0]):continue
                     reason=item_name_review_reason(valid[0])
                     if reason:
                         # Do not short-circuit on correlated OCR typos;
@@ -1017,6 +1049,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             review_text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])}]'
             if adena_conflict is not None:
                 review_text=review_text[:-1]+f' | native pixel candidate: {adena_conflict} Adena]'
+            if partial_conflict:
+                review_text=review_text[:-1]+f' | native partial stack: {partial_claim[0]}, quantity {partial_claim[1]}]'
             if shared_item is not None:
                 # Preserve both the native candidate and every OCR reading.
                 # Conflicting quantities must remain uncounted until review.
