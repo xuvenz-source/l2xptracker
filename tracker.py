@@ -796,11 +796,13 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                      'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
         if use_templates and tahoma_active() and shared_kind:
             try:
-                from shared_item import item_candidate
+                from shared_item import item_candidate_details
                 from experimental_tahoma import count
                 with performance.timed('recognition_shared_item'):
-                    shared_item=item_candidate(row,shared_kind)
+                    shared_item,item_reason=item_candidate_details(row,shared_kind)
                 count('shared_item_'+shared_kind+('_candidate' if shared_item else '_abstain'))
+                if shared_item is None:
+                    count('shared_item_'+shared_kind+'_reason_'+item_reason)
                 if shared_item is not None:
                     try:
                         from shared_item import strict_item_candidate,strict_stack_checks
@@ -814,6 +816,18 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                             count('shared_stack_strict_candidate' if strict_stack else 'shared_stack_strict_abstain')
                         else:
                             count('shared_item_strict_candidate' if strict_item else 'shared_item_strict_abstain')
+                        # Bounded abstention diagnostics only. Distinguish
+                        # missing common segmentation from ambiguity, and
+                        # prefix vs quantity vs item-name failures.
+                        if strict_item is None and strict_stack is None:
+                            try:
+                                from shared_item import strict_failure_reason
+                                prefix='shared_stack_strict_reason_' if shared_item[1][0]=='explicit' else 'shared_item_strict_reason_'
+                                with performance.timed('recognition_shared_item_diagnosis'):
+                                    reason=strict_failure_reason(row,shared_kind,shared_item)
+                                count(prefix+reason)
+                            except Exception:
+                                diagnostic('Strict abstention diagnosis failed; recognition unchanged',exc_info=True)
                     except Exception:
                         count('shared_item_strict_error')
                         diagnostic('Strict item comparison failed; existing recognition unchanged',exc_info=True)

@@ -200,6 +200,8 @@ XP_06321 = {
     ]
   }
 }
+# Visually verified 198 XP / 6 SP masks, 0.63.23 rows 05,14,16.
+_XP_06323 = 'eNq9UkFOAzEM/MueKzR2nKyTV1TiAkI9VNlFcAGBVKhU9e94k1QtCAqtgBwcxUnG4/FsOna+S5vuNV0/rrp008U1IylsiUwRjogVRAT17wKiBYcB3eyrX/HYr8XMqt4tX8ZW1lcAVADOLkIHAgOkSiwqIop+ZCvBBs8OUB2sFhqF8xG00Vnmp9X98zhMlIjXElKBAu1h67lHcFkja3Z5wmdDhxKiCWBphngWKunbSLpPB0ZN2xY0OAmRMTrZFWnrsFbbJ4ZDoqqWSz6yRB5bOtZ0SA6sgVSsKw7tUuulT72VVwsOoTV8Na93xAlkDcFmFIwgoafsbWaxECj6Hr7pP3lTFXwYGmIs2vEUfPbaq+gkkDVvQhgRUySbKBTMEcvGNOzaoDgNUNk6sflW6Mv5RYOW5KLJLqY42SaOykjgJ+WMG6RbbGcdy9nephNcih+79GSPUfUY/YLH8j96DE64eGx2mPrGdlwsRUdtV9/4E2zn/th2+Gi77RsI4S7K'
 PATTERN=('You','have','acquired',None,'XP','and',None,'SP.')
 
 
@@ -207,6 +209,9 @@ PATTERN=('You','have','acquired',None,'XP','and',None,'SP.')
 def historical():
     raw=json.loads(zlib.decompress(base64.b64decode(_HISTORICAL)))
     for threshold,labels in XP_06321.items():
+        for label,variants in labels.items():
+            raw[threshold].setdefault(label,[]).extend(variants)
+    for threshold,labels in json.loads(zlib.decompress(base64.b64decode(_XP_06323))).items():
         for label,variants in labels.items():
             raw[threshold].setdefault(label,[]).extend(variants)
     return {int(t):{k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}

@@ -8,7 +8,7 @@ import re
 import numpy as np
 
 from chat_glyphs import decode_word
-from chat_native import parts, colour_mask
+from chat_native import parts
 from item_quantity import claim
 
 # A deliberately narrow initial grammar. Unrecognised punctuation and
@@ -17,46 +17,71 @@ PREFIX = re.compile(r"(?:You have|[A-Za-z][A-Za-z0-9-]{0,31} has) (?:obtained|ea
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9 '():.%+\-]{0,119}")
 
 
+def _item_masks(row,kind):
+    """Exact legacy masks, sharing one signed RGB conversion per row.
+
+    Yield the low threshold first; an early rejection need not allocate
+    the high-threshold mask. Keep the calibrated hue rules unchanged.
+    """
+    from paired_glyphs import THRESHOLDS
+    r,g,b=row.astype(np.int16).transpose(2,0,1)
+    if kind=='item':
+        hue=(r<90)&(b<90)&(g-r>=120)&(g-b>=120)
+        for t in THRESHOLDS[kind]:
+            yield hue & (g>=t)
+    elif kind=='adena':
+        hue=b<100
+        strength=np.minimum(r,g)
+        for t in THRESHOLDS[kind]:
+            yield hue & (strength>=t)
+
+
 def item_candidate(row, kind='item'):
     """Return (canonical line, strict claim) only for complete two-mask loot."""
+    return item_candidate_details(row,kind)[0]
+
+
+def item_candidate_details(row,kind='item'):
+    """Candidate and fixed rejection stage; no raw names or masks in reason."""
     if kind not in ('item','adena') or getattr(row, 'ndim', None) != 3 or row.shape[2] != 3:
-        return None
+        return None,'geometry'
     if not 11 <= row.shape[0] <= 40 or not 30 <= row.shape[1] <= 2048:
-        return None
-    r,g,b = row.astype(np.int16).transpose(2,0,1)
+        return None,'geometry'
     readings = []
-    for t in ((230,250) if kind=='item' else (180,195)):
-        mask = (g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) if kind=='item' else colour_mask(row,'adena',t)
+    for mask in _item_masks(row,kind):
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
-            return None
+            return None,'edge_pixels'
         ys = np.flatnonzero(mask.any(1))
         if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):
-            return None
+            return None,'glyph_height'
         body = mask[ys[0]:ys[-1]+1]
         spans = parts(body,4)
         if not 4 <= len(spans) <= 20:
-            return None
+            return None,'word_count'
         if any(not 4<=b2-c<=9 for (_,c),(b2,_) in zip(spans,spans[1:])):
-            return None
-        words = [decode_word(body[:,a:b2]) for a,b2 in spans]
-        if any(word is None for word in words):
-            return None
+            return None,'word_spacing'
+        words = []
+        for a,b2 in spans:
+            word=decode_word(body[:,a:b2])
+            if word is None:
+                return None,'unknown_word'
+            words.append(word)
         readings.append((' '.join(words), spans, int(ys[0])))
     (low,lo,y1),(high,hi,y2) = readings
     if low != high or len(lo)!=len(hi) or y1!=y2:
-        return None
+        return None,'threshold_disagreement'
     if any(abs(a-c)>1 or abs(b-d)>1 for (a,b),(c,d) in zip(lo,hi)):
-        return None
+        return None,'word_bounds'
     if not PREFIX.fullmatch(low):
-        return None
+        return None,'prefix'
     status, value = claim(low)
     if status not in ('implicit','explicit') or not value:
-        return None
+        return None,'claim'
     if not NAME.fullmatch(value[1]) or re.search(r'\bAdena\b',value[1],re.I):
-        return None
+        return None,'name'
     if value[1].endswith(('.',':','-','+')):
-        return None
-    return low, (status,value)
+        return None,'name'
+    return (low,(status,value)),'candidate'
 
 
 def agrees(candidate,event):
@@ -164,6 +189,11 @@ def strict_item_candidate(row,kind,candidate):
     segmentation. Require identical word bounds and baseline at both
     thresholds, not merely matching spellings.
     """
+    line=_singular_line(kind,candidate)
+    return _strict_line(row,kind,line) if line is not None else None
+
+
+def _singular_line(kind,candidate):
     if candidate is None or kind not in ('item','adena'):
         return None
     line,(status,value)=candidate
@@ -173,7 +203,7 @@ def strict_item_candidate(row,kind,candidate):
         return None
     if claim(line)!=(status,value) or re.search(r'\bAdena\b',value[1],re.I):
         return None
-    return _strict_line(row,kind,line)
+    return line
 
 
 def _leading_stack(kind,candidate):
@@ -235,11 +265,8 @@ def strict_stack_checks(row,kind,candidate):
 def _strict_layout(row,kind,line):
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None
-    from paired_glyphs import THRESHOLDS
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
     masks=[]
-    for t in THRESHOLDS[kind]:
-        mask=(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) if kind=='item' else colour_mask(row,'adena',t)
+    for mask in _item_masks(row,kind):
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
         ys=np.flatnonzero(mask.any(1))
         if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):return None
@@ -344,3 +371,29 @@ def corroborated_apostrophe(candidate,reads):
         if claim(text)!=('implicit',('You',found[1],1)):return None
         seen.add(found[1])
     return line if seen=={name,missing} else None
+
+
+def strict_failure_reason(row,kind,candidate):
+    """Explain a full strict-shadow abstention using bounded categories.
+
+    Called only for an existing pooled candidate that failed strict
+    verification. Reuse cached paired-word results; never authorize
+    recognition, export a word, or change the candidate. Report the first
+    blocking stage, not every possible defect in a sentence.
+    """
+    if candidate is None:return 'no_candidate'
+    explicit=candidate[1][0]=='explicit'
+    line=_leading_stack(kind,candidate) if explicit else _singular_line(kind,candidate)
+    if line is None:return 'grammar'
+    layout=_strict_layout(row,kind,line)
+    if layout is None:return 'layout'
+    low,high,spans,words=layout
+    from paired_glyphs import paired_word_details
+    for i,((a,b),word) in enumerate(zip(spans,words)):
+        role='prefix' if i<3 else 'number' if explicit and i==3 else 'name'
+        if explicit and (decode_word(low[:,a:b])!=word or decode_word(high[:,a:b])!=word):
+            return role+'_pooled_conflict'
+        observed,reason=paired_word_details(low[:,a:b],high[:,a:b],kind)
+        if observed!=word:
+            return role+'_'+('spelling_conflict' if observed is not None else reason)
+    return 'unexplained'

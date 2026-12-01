@@ -14,6 +14,26 @@ RESET_RECT = (248, 60, 304, 82)
 LOCK_RECT = (288, 2, 309, 24)
 SETTINGS_RECT = (266, 2, 288, 24)
 
+GEAR_ROWS=('.....####.....','.....####.....','..##.####.##..','.############.','.############.','##############','#####....#####','#####....#####','##############','.############.','.############.','..##.####.##..','.....####.....','.....####.....')
+
+
+def horizontal_runs(rows):
+    """Convert contiguous foreground pixels to equivalent rectangles."""
+    runs=[]
+    for y,row in enumerate(rows):
+        x=0
+        while x<len(row):
+            if row[x]!='#':
+                x+=1
+                continue
+            start=x
+            while x<len(row) and row[x]=='#':x+=1
+            runs.append((start,y,x,y+1))
+    return tuple(runs)
+
+
+GEAR_RUNS=horizontal_runs(GEAR_ROWS)
+
 
 
 def safe_position(geo, chat, desktop, preferred, size=(WIDTH,HEIGHT), extra=()):
@@ -372,10 +392,10 @@ class Hud:
         # Draw a small gear from filled pixel rectangles. No emoji or font
         # dependency, and no extra GDI objects to allocate on each paint.
         l,t,r,b=rect;x=(l+r)//2-7;y=(t+b)//2-7
-        rows=('.....####.....','.....####.....','..##.####.##..','.############.','.############.','##############','#####....#####','#####....#####','##############','.############.','.############.','..##.####.##..','.....####.....','.....####.....')
-        for j,row in enumerate(rows):
-            for i,ch in enumerate(row):
-                if ch=='#':self.u.FillRect(dc,c.byref(w.RECT(x+i,y+j,x+i+1,y+j+1)),self.lock_brush)
+        # The icon is unchanged; batch each contiguous foreground run
+        # into one GDI call rather than issuing a call for every pixel.
+        for a,b,cx,d in GEAR_RUNS:
+            self.u.FillRect(dc,c.byref(w.RECT(x+a,y+b,x+cx,y+d)),self.lock_brush)
     def paint_buffered(self,dc):
         # Compose a complete frame off-screen, then copy it in one operation.
         # Always release the bitmap and DC, including on failed drawing.

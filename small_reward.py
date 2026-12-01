@@ -374,6 +374,91 @@ for _threshold,_labels in _ADENA_06321.items():
         _group[_label]=_group.get(_label,())+tuple(_variants)
 
 
+# 0.63.22 final evidence, rows 03,07,14. Visually checked 57,48,47.
+# In particular the 48 row's OCR reported 46/45/46. Do not train on OCR.
+_ADENA_06322 = {
+  "180": {
+    "w:You": [
+      "9x20:86000440006871128c9130851108511085110c931078f0",
+      "9x20:86000440006879128c9110851108511085110c931078d0"
+    ],
+    "w:have": [
+      "9x25:8000004000002c3909d102499883248c4c927e24462112231888d18780",
+      "9x25:8000004000002c3909d102499883248c4c927e24462112231888f18780",
+      "9x25:8000004000003c3909d102499883248c4c927e24462112231888d18780"
+    ],
+    "w:earned": [
+      "9x37:0000000008000000005c38ab0e1f902444c99883222448fcc9113e46044889023822444c1178d2223c78",
+      "9x37:0000000008000000005c38ab0e1f902444c99883222448fcc9113e46044889023822444c1178f2223c78"
+    ],
+    "d:5": [
+      "9x5:fc21e18422f0"
+    ],
+    "d:7": [
+      "9x6:fc108210421840",
+      "9x6:fc108210c21840"
+    ],
+    "w:Adena.": [
+      "9x37:1008000001c04000000a1e38b0e051132440844891220c3e44f913211224089110513044898278f22348",
+      "9x37:1008000001c04000000a1e38b0e051932440844891220c3e44f913211224089110513044898278f22348",
+      "9x37:1008000001c04000000a1e38f1e0519324c0844891220c3e44f913211224089118513044898278f22348"
+    ],
+    "d:4": [
+      "9x6:0862928bf08208",
+      "9x6:1862928bf08208"
+    ],
+    "d:8": [
+      "9x5:74e3a74e3370"
+    ]
+  },
+  "195": {
+    "w:You": [
+      "9x20:82000440004871128c9110851108511085110c911070d0",
+      "9x20:82000440006871128c9110851108511085110c911070d0"
+    ],
+    "w:have": [
+      "9x25:8000004000002c3909d102491881248c4c927e24462112231088d18780",
+      "9x25:8000004000002c3909d102491883248c4c927e24462112231088d18780"
+    ],
+    "w:earned": [
+      "9x37:0000000008000000005c38ab0e1f102444891881222448fcc9113e4604488902302244481178d2223c78",
+      "9x37:0000000008000000005c38ab0e1f102444c91881222448fcc9113e46044889023022444c1178d2223c78",
+      "9x37:0000000008000000005c38ab0e1f902444891881222448fcc9113e4604488902302244481178d2223c78"
+    ],
+    "d:5": [
+      "9x5:fc21e18422e0"
+    ],
+    "d:7": [
+      "9x6:fc108210421840"
+    ],
+    "w:Adena.": [
+      "9x37:1008000000c04000000a1e38b0e05112244080489122043e44f913211224089100512044898268f22348",
+      "9x37:1008000000c04000000a1e38b0e05113244080489122043e44f913211224089100512044898278f22348",
+      "9x37:1008000001c04000000a1e38b0e05113244084489122043e44f913211224089110512044898278f22348"
+    ],
+    "d:4": [
+      "9x6:0862928bf08208"
+    ],
+    "d:8": [
+      "9x5:7463a7463370"
+    ]
+  }
+}
+for _threshold,_labels in _ADENA_06322.items():
+    for _label,_variants in _labels.items():
+        _group=ADENA_SMALL_GLYPHS[int(_threshold)]
+        _group[_label]=_group.get(_label,())+tuple(_variants)
+
+
+# Visually verified 0.63.23 rows 03/04/06/07/08/10/12/13/15.
+# 39 per-threshold word/digit signatures; never use OCR values as labels.
+_ADENA_06323 = 'eNrNVMtu3DAM/BefFwVJ0dJIt35GUeTgyDJySoEAfQBB/r20bG3a3XWyu2mQ+iAYFDniY4aPHYO69Nj9TF++fe/S1y7+EkoQIlKdDwRmQY7MhP6vo9oCjdTtDqP8JVH+rLfcVtR1b70ahY2o+GqGNzvr5t3wo6zt7BNo/rSekl2kODKJxgg4UWTNUUIRVS+WlDgGMDICVrAyPNyXcYFzIVH70H767DDcUuEpGq4aHs/QYv+Y8pyuK+qtBsAcHKQ6MVuV5uRyQK31H2NPV2DHS/O2Bo0JS2/6FNQ7zAeHZXyLaWim6u0Xb59sEnAFxVotq/+BEcsAPo/lfvi0HwC3EjivU6WBi4NVQsYFm6mag8K4IpStBJ2iWefZ2kW08J7dXFWE1DY53Tfprdj8Vmx9x7z1Y/I+xs4rcUKjwpRNx8KkwtBGhWbMi7FGxBYRROAZ/WSabszSdknwEgW3k8XT+hYvl5qkSP0mi3radRz7ExuYDrYiLtvAZ+3t8zeVSZ5Pbiq6elNxVTwW6C3FU1U8nhXvX1T8lrx7QzqSd7+ObVvedEw3raT6Q4J6Wiay0s1vUZlOUvm/wd5LcEsmdCwTfUeZPP0GzO72Bg=='
+for _threshold,_labels in json.loads(zlib.decompress(base64.b64decode(_ADENA_06323))).items():
+    for _label,_variants in _labels.items():
+        _group=ADENA_SMALL_GLYPHS[int(_threshold)]
+        _group[_label]=_group.get(_label,())+tuple(_variants)
+
+
 def adena_word_layouts(mask):
     """Try both observed word boundaries; never split by guessed amounts."""
     layouts=[]
