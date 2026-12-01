@@ -88,7 +88,7 @@ def partial_item_fields(row,kind):
     """Review-only recipient, optional leading amount and aligned name words.
 
     Both masks must have the same intact layout and acquisition prefix.
-    Unknown name words remain None or an exact prefix ending in '?'.
+    Unknown name words remain None or exact anchors separated by '?'.
     No partial evidence authorizes an event. A leading number additionally
     needs same-profile paired verification.
     """
@@ -124,10 +124,7 @@ def partial_item_fields(row,kind):
     def exact_word(a,b):
         word=decode_word(low[:,a:b])
         return word if word is not None and decode_word(high[:,a:b])==word else None
-    from paired_glyphs import partial_word_prefix
-    def prefix_word(a,b):
-        prefix=partial_word_prefix(low[:,a:b],high[:,a:b],kind)
-        return prefix+'?' if prefix else None
+    from paired_glyphs import partial_word_prefix,partial_word_pattern
     first=exact_word(*spans[3])
     number=None
     if first is not None and re.fullmatch(r'[1-9][0-9]{0,8}',first):
@@ -140,7 +137,7 @@ def partial_item_fields(row,kind):
         name_spans=spans[4:]
     elif first is not None and re.fullmatch(r"[A-Za-z]+(?:'s)?\.?",first):
         name_spans=spans[3:]
-    elif first is None and prefix_word(*spans[3]) is not None:
+    elif first is None and partial_word_prefix(low[:,spans[3][0]:spans[3][1]],high[:,spans[3][0]:spans[3][1]],kind) is not None:
         # An anchored alphabetic prefix is useful name evidence, but it
         # still cannot prove that the amount is implicit or authorize it.
         name_spans=spans[3:]
@@ -154,7 +151,7 @@ def partial_item_fields(row,kind):
             pattern=r"[A-Za-z]+(?:'s)?\." if i==len(name_spans)-1 else r"[A-Za-z]+(?:'s)?"
             word=word.rstrip('.') if re.fullmatch(pattern,word) else None
         else:
-            word=prefix_word(a,b)
+            word=partial_word_pattern(low[:,a:b],high[:,a:b],kind,terminal=i==len(name_spans)-1)
         words.append(word)
     recipient='You' if match[1]=='You have' else match[1].rsplit(' ',1)[0]
     return recipient,number,tuple(words)
@@ -180,9 +177,11 @@ def partial_item_conflict(fields,event):
     if len(words)!=len(claimed):return None
     for word,other in zip(words,claimed):
         if word is None:continue
-        if word.endswith('?'):
-            prefix=word[:-1].casefold()
-            if len(other)>=len(prefix) and not other.casefold().startswith(prefix):
+        if '?' in word:
+            left,right=word.casefold().split('?',1)
+            # Unknown spans have no known character count. If the OCR word
+            # is too short to align both anchors, abstain rather than guess.
+            if len(other)>=len(left)+len(right) and (not other.casefold().startswith(left) or not other.casefold().endswith(right)):
                 return 'character'
         elif word.casefold()!=other.casefold():
             return 'name'
