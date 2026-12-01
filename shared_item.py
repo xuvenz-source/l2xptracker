@@ -171,6 +171,30 @@ def strict_item_candidate(row,kind,candidate):
         return None
     if not re.fullmatch(r'You have (?:earned|obtained) [A-Za-z]+(?: [A-Za-z]+)*\.',line):
         return None
+    if claim(line)!=(status,value):
+        return None
+    return _strict_line(row,kind,line)
+
+
+def strict_stack_candidate(row,kind,candidate):
+    """Comparison-only leading-quantity stack verification.
+
+    Only the witnessed C1 leading quantity grammar qualifies. No suffix
+    formats, inferred missing digits, party items, or fuzzy names.
+    """
+    if candidate is None or kind not in ('item','adena'):
+        return None
+    line,(status,value)=candidate
+    if status!='explicit' or value[0]!='You' or not 2<=value[2]<=999999999:
+        return None
+    if not re.fullmatch(r'You have (?:earned|obtained) [1-9][0-9]{0,8} [A-Za-z]+(?: [A-Za-z]+)*\.',line):
+        return None
+    if claim(line)!=(status,value) or re.search(r'\bAdena\b',value[1],re.I):
+        return None
+    return _strict_line(row,kind,line)
+
+
+def _strict_line(row,kind,line):
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None
     from paired_glyphs import paired_word,THRESHOLDS
@@ -191,3 +215,48 @@ def strict_item_candidate(row,kind,candidate):
     for (a,b),word in zip(spans,words):
         if paired_word(low[:,a:b],high[:,a:b],kind)!=word:return None
     return line
+
+
+def shadow_ocr_outcome(candidate,reads):
+    """Classify OCR support for a complete native candidate; never authorize.
+
+    Return a fixed, mutually exclusive diagnostic label. A conflicting
+    recipient or amount outranks a spelling error. Missing/invalid text
+    cannot establish agreement, and two thresholds of one image are not
+    independent ground truth.
+    """
+    if candidate is None:
+        return 'unavailable'
+    line,(status,value)=candidate
+    recipient,name,quantity=value
+    categories=set()
+    for text in reads:
+        if not text.strip():
+            categories.add('unreadable')
+            continue
+        # Cash claims are not item claims, even on the same yellow hue.
+        normalized=re.sub(r'\s+',' ',text).strip(' .,;:|')
+        if re.search(r'\bAdena\b',normalized,re.I):
+            categories.add('currency')
+            continue
+        state,observed=claim(text)
+        if state=='invalid':
+            categories.add('malformed_quantity')
+        elif observed is None:
+            categories.add('unreadable')
+        elif observed[0]!=recipient:
+            categories.add('recipient')
+        elif observed[2]!=quantity or state!=status:
+            categories.add('quantity')
+        elif observed[1]!=name:
+            categories.add('name')
+        else:
+            categories.add('agree')
+    for category in ('currency','recipient','malformed_quantity','quantity','name'):
+        if category in categories:
+            return category
+    if not categories or categories=={'unreadable'}:
+        return 'unreadable'
+    if 'unreadable' in categories or len(reads)<2:
+        return 'incomplete'
+    return 'agree'
