@@ -40,7 +40,7 @@ def forecast_benchmark(count=500):
     lib=empty()
     for i in range(8):
         drop=dict(monster=f'Monster {i}',rows=[
-            dict(name=f'Item {j}',group='25',chance='8',group_id=j//4)
+            dict(name=f'Item {j}',group='25',chance='8',group_id=1+j//4)
             for j in range(12)],selected=list(range(12)),rate='')
         p=profile(drop,20,100,5)
         lib['profiles'][p['id']]=p
