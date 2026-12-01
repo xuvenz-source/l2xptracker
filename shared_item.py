@@ -158,7 +158,7 @@ def corroborated_spelling(candidate,reads):
 def strict_item_candidate(row,kind,candidate):
     """Shadow-only verification of an existing complete native candidate.
 
-    Restrict the pilot to alphabetic personal singular acquisitions.
+    Restrict the pilot to alphabetic/possessive personal singular acquisitions.
     Explicit stacks and party loot remain on existing verification paths.
     A native candidate is not sufficient without same-profile paired
     segmentation. Require identical word bounds and baseline at both
@@ -169,7 +169,7 @@ def strict_item_candidate(row,kind,candidate):
     line,(status,value)=candidate
     if status!='implicit' or value[0]!='You' or value[2]!=1:
         return None
-    if not re.fullmatch(r'You have (?:earned|obtained) [A-Za-z]+(?: [A-Za-z]+)*\.',line):
+    if not re.fullmatch(r"You have (?:earned|obtained) [A-Za-z]+(?:'s)?(?: [A-Za-z]+(?:'s)?)*\.",line):
         return None
     if claim(line)!=(status,value) or re.search(r'\bAdena\b',value[1],re.I):
         return None
@@ -319,3 +319,28 @@ def shadow_number_outcome(candidate,reads):
     if len(claims)!=3 or any(observed is None for _,observed in claims):
         return 'incomplete'
     return 'agree'
+
+
+def corroborated_apostrophe(candidate,reads):
+    """Recover one missing possessive apostrophe, never a different name.
+
+    Require a complete native candidate with a single internal 's, three
+    nonblank personal singular OCR claims, at least one exact spelling,
+    and all remaining characters and the acquisition verb unchanged.
+    No correction of an invented apostrophe, stack, or other recipient.
+    """
+    if candidate is None or len(reads)!=3:return None
+    line,(status,value)=candidate
+    if status!='implicit' or value[0]!='You' or value[2]!=1:return None
+    m=re.fullmatch(r"You have (earned|obtained) ([A-Za-z]+(?: [A-Za-z]+)*'s(?: [A-Za-z]+)+)\.",line)
+    if m is None or m[2]!=value[1] or claim(line)!=(status,value):return None
+    verb,name=m.groups()
+    missing=name.replace("'","")
+    seen=set()
+    for raw in reads:
+        text=re.sub(r'\s+',' ',raw).strip(' .,;:|')
+        found=re.fullmatch(r'You have '+verb+r' (.+)',text)
+        if found is None or found[1] not in (name,missing):return None
+        if claim(text)!=('implicit',('You',found[1],1)):return None
+        seen.add(found[1])
+    return line if seen=={name,missing} else None
