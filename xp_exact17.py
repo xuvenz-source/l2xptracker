@@ -1,0 +1,247 @@
+"""Exact Small XP geometry from 0.63.20 evidence (17-pixel rows).
+
+Do not infer a missing descender. A bottom-edge pixel is allowed only
+with the complete verified 12-row acquired word and the other six
+words/digit fields fully inside the common 9-row body.
+"""
+import base64
+import json
+import zlib
+from functools import lru_cache
+import numpy as np
+from chat_native import colour_mask, parts, signature
+from small_reward import small_xp_library
+
+VERIFIED = {
+  "235": {
+    "w:You": [
+      "9x20:80000440000031128011108511085110851100911030d0",
+      "9x20:80000440000031128091108511085110851100911030d0"
+    ],
+    "w:have": [
+      "9x25:8000004000002c3900d102001881248444807e24402112230088d00300",
+      "9x25:8000004000002c3900d102001881248444807e24402112230088d00380",
+      "9x25:8000004000002c3908d102001881248444807e24402112230088d00300",
+      "9x25:8000004000002c3908d102001881248444807e24402112230088d00380"
+    ],
+    "w:acquired": [
+      "12x46:000000100004000000000017063c8928c3c2001224808109044892204524112248f9189044892204620112248011686346920c340001000000000004000000000010000000",
+      "12x46:000000100004000000000017063c8928c3c2001224808109044892204524112248f9189044892204620112248011686346920e340001000000000004000000000010000000"
+    ],
+    "d:3": [
+      "9x4:e1040110c0"
+    ],
+    "d:6": [
+      "9x6:19002c82184030"
+    ],
+    "d:0": [
+      "9x5:602318c62060"
+    ],
+    "w:XP": [
+      "9x12:01c89051161121071c5108900100",
+      "9x12:01c89051171121071c5108900100"
+    ],
+    "w:and": [
+      "9x19:0000200005c5878488109122922462448c48916911a0"
+    ],
+    "d:1": [
+      "9x3:592492e0"
+    ],
+    "d:5": [
+      "9x5:fc21c00420e0"
+    ],
+    "w:SP.": [
+      "9x14:39c20408112044310017005000417104"
+    ]
+  },
+  "245": {
+    "w:You": [
+      "9x20:80000440000031128011108511085110851100111030d0"
+    ],
+    "w:have": [
+      "9x25:8000004000002c3900d102001881248444807e24402112230088d00300"
+    ],
+    "w:acquired": [
+      "12x46:000000100004000000000017061c8928c1c2001224808109044892204524112248f9189044892204620112248011686346920c340001000000000004000000000010000000"
+    ],
+    "d:3": [
+      "9x4:e1040110c0"
+    ],
+    "d:6": [
+      "9x6:19002c82184030"
+    ],
+    "d:0": [
+      "9x5:602118c62060",
+      "9x5:602318c62060"
+    ],
+    "w:XP": [
+      "9x12:01c89051121121051c5108900100"
+    ],
+    "w:and": [
+      "9x19:0000200005c5838488109122922462448c48916911a0"
+    ],
+    "d:1": [
+      "9x3:592492e0"
+    ],
+    "d:5": [
+      "9x5:fc21c00420e0"
+    ],
+    "w:SP.": [
+      "9x14:39c20408112044310007005000417104"
+    ]
+  }
+}
+
+# Exact threshold-specific word and individual digit masks extracted from
+# 83 visually annotated historical XP observations, 0.63.3–0.63.17.
+# No whole reward amounts, player names or background data.
+_HISTORICAL = 'eNrdVctu2zAQ/BedjWJ3+VryKwL0kqDwwaVktJcWLZA2QOB/74ik3LiVZSFxgqI8UNBqdnZIroaPnRjXpceuT9ylD118MMlFsVEG6jZ4tUkGKSNQt90AJxXnUiArzISx14KdQlxDBW0q2qaByRI+5YkXAd8CBWkr0idSL1H0455UqNG4qeg+C2dCGWoCn4RGzQUdJqp9ZpDwCEf1+lGP+q0XxWSgY9J/DE2rjROVIVHPansiafhj0J0G5QQJmp/p/c27SsQ2mZgFapQZD2uwWxyIHDbNcoDWQgNcuIQrzLc3jVgScdZIjvGVsejA2WH5EXlUtQGjS5hCePf1vjIKJR1P19pxJoMEpYgTU3cylZihvtY4zdIVWaXqLn+7//x96MfSLA8WbVBG6a8qoL4H8gZLEM0G20MsYhV7RBEVEcZWObFcwvvI+jvshWoYD6/eWB+FsrFTkTae1mpPrOsNJQ1vIUleQVI9xy9968dYtMk4uew0qNVRAMhRCHVQMaMoezTCrmV/2v0YWvO52katkmQTSXse+Rg8EGhBQGEAD8ko2aDbFP+c0daIaxjiyxjyizXkBQ3bw6bDQZ2z5wU3Pmu9z3XaeVulc7ZK5i9bpRmnnVCLTrvCP2nWP82z/VOKN7o5//wDExYxfgWPX8ETZnhWeDXPuC6f9+qFrHgx67oOz9W7+B9y+CtKurLD8/95D+YrXDrmwqWzeZ2LitZdVHT+kqDVV932cPgFjM6Muw=='
+PATTERN=('You','have','acquired',None,'XP','and',None,'SP.')
+
+
+@lru_cache(maxsize=1)
+def historical():
+    raw=json.loads(zlib.decompress(base64.b64decode(_HISTORICAL)))
+    return {int(t):{k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}
+                    for k,v in labels.items()} for t,labels in raw.items()}
+
+
+@lru_cache(maxsize=2)
+def word_labels(threshold):
+    # Any exact competing label blocks acceptance, including a digit.
+    index={}
+    for source in (small_xp_library(threshold),verified(threshold),historical()[threshold]):
+        for label,variants in source.items():
+            for sig in variants:
+                index.setdefault(sig,set()).add(label)
+    return index
+
+
+@lru_cache(maxsize=2)
+def verified(threshold):
+    return {k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}
+            for k,v in VERIFIED[str(threshold)].items()}
+
+
+@lru_cache(maxsize=2)
+def digits(threshold):
+    # Preserve competing labels rather than replacing an existing digit.
+    table={}
+    for d in '0123456789':
+        for source in (small_xp_library(threshold),verified(threshold),historical()[threshold]):
+            for sig in source.get('d:'+d,()):
+                if sig[0].startswith('9x'):
+                    table.setdefault(sig,set()).add(d)
+    return table
+
+
+def number(body,table):
+    """Full-ink segmentation, including exact internally split digits."""
+    if body.ndim!=2 or body.shape[0]!=9 or not 1<=body.shape[1]<=70:
+        return None
+    ink=body.any(0)
+    end=len(ink)
+    if not ink[0] or not ink[-1]:
+        return None
+    ends=np.flatnonzero(ink & ~np.r_[ink[1:],False])+1
+    widths={int(shape.split('x')[1]) for shape,_ in table}
+    @lru_cache(maxsize=None)
+    def paths(start):
+        if start==end:return ('',)
+        found=set()
+        for stop in ends:
+            stop=int(stop)
+            if stop<=start or stop-start not in widths:continue
+            labels=table.get(signature(body[:,start:stop]),())
+            if not labels:continue
+            nxt=stop
+            while nxt<end and not ink[nxt]:nxt+=1
+            if stop<end and not 1<=nxt-stop<=4:continue
+            for label in labels:
+                for tail in paths(nxt):
+                    found.add(label+tail)
+                    if len(found)>1:return tuple(sorted(found))
+        return tuple(sorted(found))
+    out=paths(0)
+    if len(out)!=1 or not 1<=len(out[0])<=7 or (len(out[0])>1 and out[0][0]=='0'):
+        return None
+    return int(out[0])
+
+
+def read_mask(mask,threshold,*,padded=False,descender_edge=False):
+    if mask.ndim!=2 or not 30<=mask.shape[1]<=2048:
+        return None
+    if descender_edge:
+        # Only the historical 16/17px capture geometry qualifies. Do not
+        # invent padding or reconstruct a missing pixel.
+        if not padded or mask.shape[0] not in (16,17):return None
+        xs=np.flatnonzero(mask.any(0))
+        if not len(xs) or np.flatnonzero(mask[-1]).tolist()!=[int(xs[0])+74]:return None
+    elif padded:
+        if not 14<=mask.shape[0]<=40 or mask[-1].any():return None
+    elif mask.shape[0]!=17:return None
+    if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
+    ys=np.flatnonzero(mask.any(1))
+    if not len(ys) or int(ys[-1]-ys[0])+1!=12:return None
+    if not padded and int(ys[0]) not in (4,5):return None
+    if descender_edge and (int(ys[0])!=mask.shape[0]-12 or int(ys[-1])!=mask.shape[0]-1):return None
+    body=mask[ys[0]:ys[-1]+1]
+    spans=parts(body,5)
+    if len(spans)!=8 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None
+    if descender_edge:
+        a,b=spans[2]
+        # The single edge pixel must belong to the acquired word, whose
+        # complete exact signature is checked below at this threshold.
+        if not a<=int(xs[0])+74<b:return None
+    data=verified(threshold)
+    def exact_word(word,label):
+        sig=signature(word)
+        key='w:'+label
+        if padded:return word_labels(threshold).get(sig)=={key}
+        return sig in data[key]
+    values=[]
+    for label,(a,b) in zip(PATTERN,spans):
+        word=body[:,a:b]
+        if label=='acquired':
+            if not exact_word(word,label):return None
+        else:
+            if word[9:].any():return None
+            if label is not None:
+                if not exact_word(word[:9],label):return None
+            else:
+                value=number(word[:9],digits(threshold))
+                if value is None:return None
+                values.append(value)
+    if values[0]<=0:return None
+    return tuple(values),int(ys[0]),spans
+
+
+def recognise(row):
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or row.shape[0]!=17:return None
+    reads=[read_mask(colour_mask(row,'xp',t),t) for t in (235,245)]
+    return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
+
+
+def recognise_padded(row):
+    """Fully padded Small-font XP line, independent of alignment pitch.
+
+    Unlike the narrow 17px exception, every edge must be blank. Only
+    identical complete geometry and numeric values at both thresholds
+    authorize a candidate. Never reuse the exception for a cropped row.
+    """
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
+    reads=[read_mask(colour_mask(row,'xp',t),t,padded=True) for t in (235,245)]
+    return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
+
+
+def recognise_descender_edge(row):
+    """Recognise a complete historical XP line touching the lower edge.
+
+    Both masks must contain the same full exact sentence and identical
+    geometry. Only the verified acquired descender may touch the edge;
+    all other boundary pixels, missing strokes, unknown digits and
+    competing labels abstain. This is not a general clipping repair.
+    """
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or row.shape[0] not in (16,17):return None
+    reads=[read_mask(colour_mask(row,'xp',t),t,padded=True,descender_edge=True) for t in (235,245)]
+    return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
