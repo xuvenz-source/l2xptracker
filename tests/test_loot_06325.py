@@ -70,7 +70,7 @@ def rows():
     for i,line,h,w,lo,hi in FIXTURES:
         kind='adena' if i==3 else 'item'
         row=np.zeros((h,w,3),np.uint8)
-        for t,bits in zip((180,195) if kind=='adena' else (230,250),(lo,hi)):
+        for t,bits in zip((180,255) if kind=='adena' else (230,250),(lo,hi)):
             mask=np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(bits)),np.uint8),count=h*w).reshape(h,w).astype(bool)
             row[mask]=(t,t,0) if kind=='adena' else (0,t,0)
         yield i,line,kind,row
@@ -90,7 +90,7 @@ class Loot06325Tests(unittest.TestCase):
                 damaged=row.copy();damaged[0,100]=(255,255,0) if kind=='adena' else (0,255,0)
                 self.assertIsNone(item_candidate(damaged,kind))
         print('0.63.25 training replay: exact candidate',decoded,'/ 6')
-        self.assertGreater(decoded,1)
+        self.assertEqual(decoded,6)
 
     def test_actual_ocr_conflicts_never_emit_wrong_event(self):
         for i,line,kind,row in rows():
