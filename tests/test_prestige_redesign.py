@@ -49,3 +49,29 @@ class PrestigeRedesignTests(unittest.TestCase):
                     self.assertEqual(cards.values[0].get(),'200')
             self.assertEqual(recent.rows[0][0].get(),'Suede')
         finally:root.destroy()
+
+    def test_recent_loot_ignores_xp_only_updates_and_retries_failed_display(self):
+        from types import SimpleNamespace
+        panel=SimpleNamespace(last=None,rows=[(Mock(),Mock()) for _ in range(4)])
+        events=[('t','item','You','Suede',2,0,'')]
+        with patch('prestige_dashboard.set_text') as write:
+            RecentLoot.update_events(panel,events)
+            self.assertEqual(write.call_count,8)
+            events.append(('t','xp','You','XP / SP',100,5,''))
+            RecentLoot.update_events(panel,events)
+            self.assertEqual(write.call_count,8)
+            # In-place correction of a quantity invalidates the visible rows.
+            events[0]=('t','item','You','Suede',3,0,'')
+            previous=panel.last
+            write.side_effect=RuntimeError('display temporarily unavailable')
+            with self.assertRaises(RuntimeError):RecentLoot.update_events(panel,events)
+            self.assertEqual(panel.last,previous)
+            self.assertEqual(panel.last_rows,(('Suede',2),))
+            write.side_effect=None
+            write.reset_mock()
+            RecentLoot.update_events(panel,events)
+            self.assertEqual(write.call_count,8)
+            self.assertEqual(panel.last_rows,(('Suede',3),))
+            RecentLoot.update_events(panel,[])
+            self.assertEqual(panel.last_rows,())
+            self.assertEqual(write.call_count,16)
