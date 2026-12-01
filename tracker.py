@@ -697,6 +697,19 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     if kind=='xp':yield report('template_line',f'You have acquired {result[0]} XP and {result[1]} SP.','numeric')
                     else:yield report('template_line',f'You have earned {result[0]} Adena.','numeric')
                     continue
+        # Exact verified blue D-grade full line; a use is one activation,
+        # not the number of shots consumed. Other grades remain on OCR.
+        if use_templates and tahoma_active() and group==('consumable',) and colours['consumable'].upper()=='#00AAFF':
+            try:
+                from shared_consumable import recognise_d_grade
+                with performance.timed('recognition_native'):
+                    shot=recognise_d_grade(row)
+                if shot is not None:
+                    from experimental_tahoma import count
+                    count('shared_d_grade_native')
+                    yield report('template_line',shot,'native');continue
+            except Exception:
+                diagnostic('Native D-grade verification failed; using OCR',exc_info=True)
         # Separate native-size libraries for obtained-Adena, XP and No Grade
         # Soulshots. Retain the older Large recogniser and all OCR fallbacks.
         if use_templates:
@@ -856,6 +869,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             elif 'consumable' in targets and any(re.match(r'(?:Use|You have used)\b',x,re.I) for x in reads):category='consumable'
             else:category=None
             review_text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])}]'
+            if shared_item is not None:
+                # Preserve both the native candidate and every OCR reading.
+                # Conflicting quantities must remain uncounted until review.
+                review_text=review_text[:-1]+' | native pixel candidate: '+shared_item[0]+']'
+                if not cash and category in (None,'adena','item'):category='item'
             yield report('uncertain:'+category if category else 'uncertain',review_text)
 
 

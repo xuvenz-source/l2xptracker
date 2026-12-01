@@ -115,7 +115,7 @@ def candidates(r, parse, xp_numeric_candidate):
         _,_,rest=tail.rstrip(']').partition(': ')
         parts.extend(rest.split(' | '))
     for t in parts:
-        t=t.strip()
+        t=t.strip().removeprefix('native pixel candidate: ')
         pair=xp_numeric_candidate(t)
         if pair: add(f'You have acquired {pair[0]} XP and {pair[1]} SP.')
         e=parse(t)

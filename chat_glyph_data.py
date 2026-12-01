@@ -690,3 +690,83 @@ for _threshold, _labels in WHITE_PUNCTUATION.items():
 # Verified magenta Small 0 in 420 XP and 310 XP, v0.63.19 rows 01/03/04/06.
 # One internal blank column is part of this exact native digit, not a gap.
 XP_06319 = {'235': {'0': [[9,5,'602318c62060']]}, '245': {'0': [[9,5,'602318c62060']]}}
+
+# Verified native masks from 0.63.19 rows 02/04/06/08/09/11.
+# 'ow' is a joined pair; preserve the entire ink rather than guessing a split.
+ARROW_SHOT_06319 = {
+  "adena": {
+    "180": {
+      "a": [
+        [
+          9,
+          5,
+          "003c11f633f8"
+        ]
+      ],
+      "W": [
+        [
+          9,
+          11,
+          "846989392524acc50c618c3180"
+        ]
+      ],
+      "ow": [
+        [
+          9,
+          15,
+          "00000001e88e69285550aaa17766c47888"
+        ]
+      ]
+    },
+    "195": {
+      "W": [
+        [
+          9,
+          11,
+          "846889392524a4450c618c3180"
+        ]
+      ],
+      "o": [
+        [
+          9,
+          6,
+          "0007b386187270"
+        ]
+      ],
+      "ow": [
+        [
+          9,
+          15,
+          "00000001e88e49285550aaa17564447888"
+        ]
+      ]
+    }
+  },
+  "consumable": {
+    "230": {
+      "S": [
+        [
+          9,
+          6,
+          "7a082030304070"
+        ]
+      ],
+      "-": [
+        [
+          9,
+          3,
+          "0001c000"
+        ]
+      ]
+    },
+    "250": {
+      "-": [
+        [
+          9,
+          3,
+          "0001c000"
+        ]
+      ]
+    }
+  }
+}
