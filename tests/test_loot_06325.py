@@ -411,3 +411,20 @@ class Loot06325Tests(unittest.TestCase):
         self.assertEqual(pooled['unique_digit_labels'],['3','8'])
         self.assertIn('6',pooled['missing_unique_digits'])
         self.assertEqual(audit['paired_profiles']['adena']['12']['195'],pooled)
+
+    def test_partial_conflict_review_does_not_prefill_disputed_claim(self):
+        from review import Review,review_fields
+        from tracker import xp_numeric_candidate
+        line='You have earned 93 Adena.'
+        review=Review(1,'now',line+' [colour OCR: '+line+' | native partial amount: 8? Adena]',category='adena')
+        fields=review_fields(review,parse,xp_numeric_candidate)
+        self.assertEqual(fields['adena'],'')
+        self.assertEqual(fields['who'],'You')
+        self.assertEqual(fields['options'],[line])
+        item='You have obtained 3 Iron Cne.'
+        review=Review(2,'now',item+' [colour OCR: '+item+' | native partial stack: You, quantity 3 | native partial words: Iron Or?]',category='item')
+        fields=review_fields(review,parse,xp_numeric_candidate)
+        self.assertEqual(fields['full'],'')
+        self.assertEqual(fields['options'],[item])
+        ordinary=Review(3,'now',item+' [colour OCR: '+item+']',category='item')
+        self.assertEqual(review_fields(ordinary,parse,xp_numeric_candidate)['full'],item)
