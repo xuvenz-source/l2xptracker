@@ -171,17 +171,13 @@ def strict_item_candidate(row,kind,candidate):
         return None
     if not re.fullmatch(r'You have (?:earned|obtained) [A-Za-z]+(?: [A-Za-z]+)*\.',line):
         return None
-    if claim(line)!=(status,value):
+    if claim(line)!=(status,value) or re.search(r'\bAdena\b',value[1],re.I):
         return None
     return _strict_line(row,kind,line)
 
 
-def strict_stack_candidate(row,kind,candidate):
-    """Comparison-only leading-quantity stack verification.
-
-    Only the witnessed C1 leading quantity grammar qualifies. No suffix
-    formats, inferred missing digits, party items, or fuzzy names.
-    """
+def _leading_stack(kind,candidate):
+    """Validate only the witnessed C1 leading quantity grammar."""
     if candidate is None or kind not in ('item','adena'):
         return None
     line,(status,value)=candidate
@@ -191,13 +187,37 @@ def strict_stack_candidate(row,kind,candidate):
         return None
     if claim(line)!=(status,value) or re.search(r'\bAdena\b',value[1],re.I):
         return None
-    return _strict_line(row,kind,line)
+    return line
 
 
-def _strict_line(row,kind,line):
+def strict_stack_candidate(row,kind,candidate):
+    """Comparison-only complete leading-quantity stack verification."""
+    line=_leading_stack(kind,candidate)
+    return _strict_line(row,kind,line) if line is not None else None
+
+
+def strict_stack_number(row,kind,candidate):
+    """Comparison-only verification of the explicit numeric field alone.
+
+    A complete pooled candidate supplies the sentence and token position;
+    require exact same-colour paired segmentation of its numeric token.
+    This does not verify the rest of the item or authorize any quantity.
+    """
+    line=_leading_stack(kind,candidate)
+    if line is None:return None
+    layout=_strict_layout(row,kind,line)
+    if layout is None:return None
+    low,high,spans,words=layout
+    from paired_glyphs import paired_word
+    a,b=spans[3]
+    number=paired_word(low[:,a:b],high[:,a:b],kind)
+    return int(number) if number==words[3] else None
+
+
+def _strict_layout(row,kind,line):
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None
-    from paired_glyphs import paired_word,THRESHOLDS
+    from paired_glyphs import THRESHOLDS
     r,g,b=row.astype(np.int16).transpose(2,0,1)
     masks=[]
     for t in THRESHOLDS[kind]:
@@ -212,6 +232,14 @@ def _strict_line(row,kind,line):
     words=line.split()
     if spans!=parts(high,4) or len(spans)!=len(words):return None
     if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None
+    return low,high,spans,words
+
+
+def _strict_line(row,kind,line):
+    layout=_strict_layout(row,kind,line)
+    if layout is None:return None
+    low,high,spans,words=layout
+    from paired_glyphs import paired_word
     for (a,b),word in zip(spans,words):
         if paired_word(low[:,a:b],high[:,a:b],kind)!=word:return None
     return line
@@ -257,6 +285,6 @@ def shadow_ocr_outcome(candidate,reads):
             return category
     if not categories or categories=={'unreadable'}:
         return 'unreadable'
-    if 'unreadable' in categories or len(reads)<2:
+    if 'unreadable' in categories or len(reads)<(3 if status=='explicit' else 2):
         return 'incomplete'
     return 'agree'
