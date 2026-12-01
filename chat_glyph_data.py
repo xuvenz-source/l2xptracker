@@ -1536,3 +1536,11 @@ YELLOW_POSSESSIVE_06322 = {
 for _threshold, _labels in YELLOW_POSSESSIVE_06322.items():
     for _label, _variants in _labels.items():
         YELLOW_06321[_threshold].setdefault(_label, []).extend(_variants)
+
+
+# 0.63.25 visually labelled loot rows 02,03,05,07,08,11.
+# 75 exact threshold-specific observations; retain colour provenance.
+# Isolated fragmented glyphs keep their internal blank columns. Joined
+# bt, of and m are not divided into guessed component shapes. A 12-row
+# glyph with three empty baseline-padding rows is stored at height 9.
+LOOT_06325 = 'eNrFVU1v1EAM/S85R+jZ40yc3oALXOCGhKo9pJNMqaCtBIVLtf8dT2Z2Nkt3+RIt2ihZ+cUfz/ab3DdXd/N1c3bfsEN6vGrOzs+H1reNerIrzumu0mw2bTNnsGsbAIG0nwGnzaZdG2Mx2vuX6X3ijJFFCt6RV0HAgn/K8ahtYtRs+lBTqPCUPTRHG1fZKRDGJdgCfVlDE9QpU58D3lZCVp4DL2wS2QRe3GV0sHQsxFOE6Cgd8wCxevNbV7XMi12ZN6uEP5Q57SHtKucFepehPmUDETPQYYRSDvo5w848OQwsJdezmh67it7vp0QEHQmyXHkUxYyV2Xy+rkt2B3V9W/fIxiNDGiWyX1f9YmAyqzDPGXpe+ZC11tJBormS8gJf1+ZaOKM0kfUoiLfs9qdQeVFzR2YdERnqETPoMii2egRvLdttzpvqFXpb0EF9p96VNQ3VK008ZSrj/rhers7y8MBlarexdBnJK0CcCzaBjsluYHFU2vGyxnAjW++F07oZtG0bi/l3GsJDueAp5QImj5WOdxryRzWEhQ2eSEPyMw0haUj+gYb+WCySt9rW3Z8WCo4IxSaRHJNQ8DhCkaNC0ccTCqpQ8DtCMaWM03wzJq2kadjD7XtnbctHdKH2uk50tnkOu7PnxKAPVrV3y3Hfc//LjXubIbVqg7AVSvlndYQHuqVp0CTqXo8vlxGkoTvk1Sdey+H5P3mh8MIJXunzTTjJa7v9DvxL5KQ='

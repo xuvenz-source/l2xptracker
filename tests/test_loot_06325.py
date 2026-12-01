@@ -1,0 +1,110 @@
+"""Exact 0.63.25 loot pixel replay. Training replays, not independent accuracy."""
+import base64,zlib,unittest
+from unittest.mock import patch
+import numpy as np
+from shared_item import item_candidate,strict_stack_checks
+from chat_style import CUSTOM_COLOURS
+from tracker import configured_ocr_rows,parse
+from item_quantity import item_name_review_reason
+
+FIXTURES=[
+  [
+    2,
+    "Hegel has obtained Varnish.",
+    19,
+    345,
+    "eJxjYBiugEWBgUHBAchoYnBgYOJQYGBixKWUSYCBQQConMERiCGqGnAoZeRIfNghJmPBpvtc6GB7o+DRiL4IXMa2cAiocDQqMExw8BRQcOgQUvJQwqW0zqGTicVhAovGApVOJgUGTkEVQVxKFe1cfjIpuTOJBExy+SkgotIx8QQuxwpMUHJoFFJw5NLoVHLo4FJy8RBxwKGUw0GQwaFTQIGTxWUigwuToJIKlwoOpSyKx9oVXDIeSDyc5dEuxcg2UchSCJdjGRhwWUgZOEATU4kEAHidJ/c=",
+    "eJxjYBiugEWBgUHBAchoYnBgYOJQYGBixKWUSYCBQQConMERiCGqGnAoZeRIeNghJmPBpvtc6GBzI+PRiL4IXMa2cAiocDQqMAg4eAooOHQIKXko4VJa59DJxOIwgUVjgUonkwIDp6CKIC6linYuP5mU3JhEAia5/BQQUOmY2IHLsQITlBwahRQcuTQ6lRw6uJRcPEQccCjlcBBkcOgUUGBkcZnI4MIkqKTCpYJDKYtiW5uCS8YBiYezPNqkGNkmChkK4XIsAwMuCykDB2hiKpEAAJJ6Jqs="
+  ],
+  [
+    3,
+    "You have obtained 3 Iron Ore.",
+    19,
+    345,
+    "eJxjYBiugCOBgQlMK7AwMChU8AGZFTiUMikwMIJoFgEgIcAE0uaEQynjwiMOG56oMzy6V6hjUcHIKPLogOPKA9jVBk5ScOFUczhpwjLRyIWZoeOkgELgBOxKBVoFlHgmKTh1sXlMVGI44OLUIaDRgcNfTh2CRp4fFF0lVfwnMigoKbpwiNRgV8oClJso0SCwqGOSCkeDgKDAIhYuBRxBIKnE4tGTwDPJxVOYxUGCo2ciI6cEdrWM7LxMym5yzP2SSzo+Pqjgc+5oqGjH4a9hCQCLEi5U",
+    "eJxjYBiugEOBgQlCszAwKFjwAZkVOJQyKTAwgmgWASAhwATS5oRDKaPiEYcNT9QZHt0r1LGoYGQUeXTAQfMAdrWBkxRcOFUcOkVYJiq5MDN0nBRQCBTArlSgVUCJZZKCUxeTx0QlBgYXpw4BjQ4c/nLqEDTy/KDoKqniP5FBQUnRhUOkBrtSFqDcRIkGgUUdk1Q4GgQEBRaxAL2KPQgklVg8ehx4Jrl4CrE4CHD0TGTkFMCulpGdl0nZTY65X3JJx8cFFXzOHQ0V7ROwGzssAQDreSqc"
+  ],
+  [
+    5,
+    "You have obtained Varnish.",
+    19,
+    345,
+    "eJxjYBiugIOBgQlMK7AwMCg0AbEALqVMCgyMIJoFpEIAqhkHUDjisOGJMkPSvUIdiQpBmdCOpw24lAYIKbhwMDhwsrBMZGLhaFRSaVLApVSgVUCJZZKCUxeTx0QlBoaJQo44Hcvh1CEo5PhB0ZVTxX8io5NHp0wHLqUsii4cExkaBBZ1TFLhaFik4tLogkspE6MSi0cPA8MEF08BFgdFISWHRQ44lDIy8zIpO/Ax9kku6ShcIJApqDwRp7+GJQAAPqIkNg==",
+    "eJxjYBiugIOBgQlMK7AwMCg0AbEALqVMCgyMIJoFpEIAqhkXOOKw4QEzQ9K9Qh0JCwGZ0I6nDbhUBjApuHAwODCysExkYuFoVFJpUsClVKBVQIllEoNTF5PHBCUGholCjjgdy+HUISjE+EHRlVPFfyIjk0enTAcupSyKLhwTGRoEFnVMUuFoWKTi0uiCSykTgxKLRw/QIS6eAiwOikJKDosccChlZOZlUnbgYeyTXNKRuEAgU1BZEKe/hiUAAPvpIeU="
+  ],
+  [
+    7,
+    "Hegel has obtained 5 Animal Bone.",
+    19,
+    345,
+    "eJzd0DFLAzEUB/CXZ/RyN+WOQ47ikIYMN+juUOQVQm2nOrp2c/YDiCfq5bZcBwcnP0qFIn6MdvIzdDN7Mwji4h8eebz8eIQA/NdwBaAoNA9AgMlKIYAcRSnKcBU4jEMxhCocIo9SJhZbd3xyfnT2Vby3DZTXL4u1eD6tIvZRSCMaBZ5mUtFG6KkrOPQYoXe2Q06e12+mw/CS3tj0YF37CB1e2B3qSyyvlnYnMflcatNgOb/fp9Jrago1zupOk2PIZ7mmp8xEtgrKgTqpUm57sAwy43pFqeT7lA8/WmVvNtX2ddoOEnZY2IkfVe42+mEUnf42qz/Z+sN8A9DwMNw=",
+    "eJzdkL9KA0EQxmfH1VtT7R6HHMFismxxhfYWQSawhKTSMqVa+RTi+efY6y4pLKx8lBNS+Bim8hnSuX22EMTGD4YZZn58DB/Af5UkAOI4PAADZj0hgB4nUdTxFHGYxBIIKjZlkqhQV5twdHx2cPqVvz/WUCxerteqOSkT7JPSTtUEmuea+BPsLOQSDCbQO25RcierN9di/MQ4f7i3rroEOjr3W7RTLC5Xfqsx+1hZV2Nxcb+L6s5yndNkULWWg0A5N5afBy7hqtgAt5qE9EvwMRIXlsRCy11UjpqG/G1fbl5nzTAT+7mfduMy3CQD4+T2t+r/xPWH+gZrsC6v"
+  ],
+  [
+    8,
+    "Hegel has obtained 3 Animal Bone.",
+    19,
+    345,
+    "eJzd0LFKBDEQBuDZbNTsVtmwyCIWcyHFFgqWFofMQdC7Skvb66x9ANkVdbPd5goLKx9F4RAf467yGa4z/aUQxMYfhgyTjyEE4L+GIwBSaO6BgKUNMgA5jlImw1XgMAmVAFbhEEWUJmK+dvuHp7vHX+q9a6C8fp4vxdNRFbEPQhrRIgw0k0gnQk+d4uBZhN7ZXnEaeP1qehVe4o3N0mXtI3R0ZjdMX7DyamE3ku19LrRpWXnZbFM5aGoVTvK61+QSxmeFpsfcRLYKKoB6iRm3HixAbpxHyiTfpnz00aG9WVXrl2l3kCY7yp4P48rdRj+MotPf5u1Ptv4w32k1MCE=",
+    "eJzdkL9KA0EQxmfnVl1T7R6HHGIxWba4QnuLIBNYNKliaalWPoXc+efY6y4pLKx8lAgpfI1UPkM6t88WgqTxg2GGmR8fwwfwXyUJgDgOT8CAWU0IoEdJFHU8RRzGsQSQik2ZJCrU7TocnZzvn33nn881FDdvdyvVnpYJ9kVppxoCzVNNTGAnIZdgMIE+coeSe1l9uA7jJ8b5w2xV9Ql0eOE3aK+wuF74jcaDr4V1DRazehvVveUmp/Gg6iwHgXJqLL8OXMJVsQHuNAnp5+BjJC7MiYWW26gcti35h2W5fp+0x5nYy/1lPyrDfTIwTm7/quVOXH+pH7OaLcU="
+  ],
+  [
+    11,
+    "You have obtained Necklace of Anguish Chain.",
+    19,
+    345,
+    "eJzdkbFKA0EQhufWKfaCyt5hkUDAzd4WKSzUynLvWOVSGbGx1LxBOguLPUG5SJTbe4IQfIA8QkAfwCcQOWLvI3hJYQ4tFMHGv5hhZj5+mBmA/yoKQBaZIwDvASkb4BhTFgyK+fhDhIMzz8jKwHbAwTkKpwuX5JPvo5rMAug997fq5+x6Nd/bnjZejs5m8asxk+KkQnZ9rikoF9ESrCkTEmBE8dSXl1xpV1RQdsUE5hDdkDgTKGOecMNGRA/8kHGBtrpXlHp++Nbad+WhJcezus4uaHdT6EEzZZ4fmyWKLU0tGDZOc0kTl9RKY2xTT+hEU2qlqpzAERgPATLdYaiGgDkHkNC2Qo0Jxrlcos7KGgnUunPXuE/7o6i52356MD3cOLgNLBRBx//Bc9S3xG80/RPXL3oHsAxAvA==",
+    "eJzdkTFOwzAUhp/dNzhVkZyIIZ1wHQ8dGICpoxsZlE4UsTBCb8DO4CCBUlRQkxNUFQfoESqVA3ACVEVl5wgkHWgEAwiJhX94T37+9Ov9NsB/FQOg6y4QQIRAiwEQa4sDh7y8/hAVQMqOvCh8HwiWKIi1S/zJ90nPljUYvFzu+h1+28g6e/Pm8uR8Fb1aO8vPKmSfCsNAE8SUYl3bLgUOGhJPXQttHFlB+Q2XmEF4R6OxRMVELCyfgBl6XS4kptVcYeJ65K116KjjlJ6ufDO+Yv0daYZ+wl0vshsUW4alYPk0yRSLHVpXkcA2c6WJDWOp0pUnAInRqFjE9DjqEWBWpEdgqdRTilGmNiipbdFAN8hD8zG5mIT+Qft5AQPcProPXMiDnveDz9HfEr/R/E9cv+gdCmE9YA=="
+  ]
+]
+READS={
+    2:['Hegel has obtained Yarnish.','Hegel has obtained Varnish,','Hegel has obtained ¥arnish.'],
+    3:['You have obtained 3 Iron Cre,','You heave obtained 3 Iron Cre,','You have obtained = Iron Gre,'],
+    5:['You haye obtained Yarnish.','You heave obtained Varnish,','You hase obtained Yarnish.'],
+    7:['Hegel has obtained S Animal Bone,','Hegel has obtained 5 Animal Bone,','Hegel has obtained S Animal Bone,'],
+    8:['Hegel has obtained 3 Animal Bone,','Hegel has obtained 2 Animal Bone,','Hegel has obtained 3 Animal Bone,'],
+    11:['You have obtained Hecklace of Anguish Chain.','YOU have obtained Necklace of Anguish Chain,','You have obtained Hecklace of Anguish Chain.']
+}
+
+def rows():
+    for i,line,h,w,lo,hi in FIXTURES:
+        kind='adena' if i==3 else 'item'
+        row=np.zeros((h,w,3),np.uint8)
+        for t,bits in zip((180,195) if kind=='adena' else (230,250),(lo,hi)):
+            mask=np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(bits)),np.uint8),count=h*w).reshape(h,w).astype(bool)
+            row[mask]=(t,t,0) if kind=='adena' else (0,t,0)
+        yield i,line,kind,row
+
+class Loot06325Tests(unittest.TestCase):
+    def test_native_candidates_never_misspell_or_invent_quantity(self):
+        decoded=0
+        for i,line,kind,row in rows():
+            with self.subTest(i=i):
+                candidate=item_candidate(row,kind)
+                if candidate is not None:
+                    self.assertEqual(candidate[0],line)
+                    decoded+=1
+                if i==3:
+                    self.assertIsNotNone(candidate)
+                    self.assertEqual(strict_stack_checks(row,kind,candidate)[1],3)
+                damaged=row.copy();damaged[0,100]=(255,255,0) if kind=='adena' else (0,255,0)
+                self.assertIsNone(item_candidate(damaged,kind))
+        print('0.63.25 training replay: exact candidate',decoded,'/ 6')
+        self.assertGreater(decoded,1)
+
+    def test_actual_ocr_conflicts_never_emit_wrong_event(self):
+        for i,line,kind,row in rows():
+            with self.subTest(i=i),patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=READS[i]) as ocr:
+                out=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+                self.assertEqual(len(out),1)
+                if i in (3,7,8):
+                    self.assertEqual(out[0][0],'uncertain:item')
+                elif out[0][0] in ('line','template_line'):
+                    self.assertEqual(parse(out[0][1]),parse(line))
+                self.assertEqual(ocr.call_count,3)
+
+    def test_observed_consensus_typos_quarantined(self):
+        for name in ('Yarnish','Hecklace of Anguish Chain','S Animal Bone','Iron Gre'):
+            self.assertIsNotNone(item_name_review_reason(parse('Hegel has obtained '+name+'.')))
+        for name in ('Varnish','Necklace of Anguish Chain','5 Animal Bone','3 Iron Ore'):
+            self.assertIsNone(item_name_review_reason(parse('Hegel has obtained '+name+'.')))
