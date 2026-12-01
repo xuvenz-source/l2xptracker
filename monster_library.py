@@ -4,7 +4,7 @@ from collections import Counter
 from decimal import Decimal
 import re
 from preferences import read_preferences,write_preference
-from drop_targets import clean as clean_drop,display as display_drop,combined_wait,display_kills,kill_label,any_selected_probability
+from drop_targets import clean as clean_drop,display as display_drop,combined_wait,display_kills,kill_label,any_selected_probability,chance,time_label,wait_for_probability
 
 from monster_header import split_name,labelled_rewards as header
 
@@ -270,6 +270,48 @@ def hud_forecasts(lib):
         for name,value in drops:rows.append((label+' · '+name,value))
         if len(drops)>1:rows.append((label+' · Any selected',kill_label(any_selected_probability(p['drop']))))
     return rows
+
+
+class OverviewForecastCache:
+    """Compile selected probabilities once; derive waits from the current rate.
+
+    One immutable key detects even in-place profile edits. Only display
+    results are cached, never kill accounting or session timing.
+    """
+    def __init__(self):
+        self.key=None
+        self.prepared=()
+
+    def get(self,lib,counts,seconds):
+        from decimal import getcontext
+        ctx=getcontext()
+        profiles=[]
+        for k in lib['active']:
+            drop=lib['profiles'][k]['drop']
+            rows=drop['rows']
+            selected=tuple((i,rows[i]['name'],rows[i]['group'],rows[i]['chance'],rows[i].get('group_id'))
+                           for i in drop['selected'])
+            profiles.append((k,drop['monster'],selected))
+        key=(tuple(profiles),ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
+        if key!=self.key:
+            prepared=[]
+            for k,label,_ in profiles:
+                drop=lib['profiles'][k]['drop']
+                items=[(label+' · '+drop['rows'][i]['name'],chance(drop['rows'][i]))
+                       for i in drop['selected']]
+                if len(items)>1:items.append((label+' · Any selected',any_selected_probability(drop)))
+                prepared.append((k,tuple(items)))
+            self.prepared=tuple(prepared);self.key=key
+        result=[]
+        for k,items in self.prepared:
+            # Read the override and count every time; changing a farming
+            # rate must never invalidate or freeze the static probabilities.
+            override=lib['profiles'][k]['drop']['rate']
+            kills=counts[k]
+            rate=float(override) if override else kills*3600/seconds if seconds>=30 and kills else 0
+            result.extend((name,'Verify groups' if p is None else time_label(wait_for_probability(p,rate)))
+                          for name,p in items)
+        return result
 
 
 class HudForecastCache:
