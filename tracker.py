@@ -496,6 +496,17 @@ def check_xp_pixel_conflict(row,resolved,reads):
     if values[0]==xp:return 'xp_partial',f'You have acquired {xp} XP; SP unknown. [SP conflict: {evidence}]'
     return 'uncertain:xp',f'{resolved[1]} [XP pixel conflict: {evidence}]'
 
+def adena_pixel_conflict(row,value):
+    """Comparison only: never authorize a different Adena amount."""
+    try:
+        from chat_glyphs import reward_candidate
+        candidate=reward_candidate(row,'adena')
+        if candidate is not None and candidate!=(value,):
+            return candidate[0]
+    except Exception:
+        diagnostic('Adena glyph cross-check failed; existing OCR unchanged',exc_info=True)
+    return None
+
 def recover_adena_digits(row,reads,read_number):
     """Conservative second opinion for known 6/8 and 7/slash ambiguities.
 
@@ -655,6 +666,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         strict_item=None
         strict_stack=None
         strict_number=None
+        adena_conflict=None
+        adena_checked=False
         shot_shadow=None
         reads=[]
         def read(im,nearest=False):
@@ -867,6 +880,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     if not agrees(shared_item,valid[0]):
                         count('shared_item_pixel_conflict')
                         continue
+                if (valid[0][0]=='adena' and use_templates and tahoma_active()
+                        and 'adena' in group and set(group)<={'adena','item'}
+                        and colours['adena'].upper()=='#FFFF00'):
+                    if not adena_checked:
+                        adena_checked=True
+                        adena_conflict=adena_pixel_conflict(row,valid[0][3])
+                        if adena_conflict is not None:
+                            from experimental_tahoma import count
+                            count('shared_adena_pixel_conflict')
+                    if adena_conflict is not None:continue
                 if valid[0][0]=='item':
                     reason=item_name_review_reason(valid[0])
                     if reason:
@@ -964,7 +987,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     try:passes.append((evidence_png(image),text,nearest))
                     except Exception:pass
                 return text
-            if shared_item is None and 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
+            if adena_conflict is None and shared_item is None and 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
                 recovered=recover_adena_digits(row,reads,read_number)
                 if recovered is not None:
                     yield report('template_line',f'You have earned {recovered} Adena.','recovery')
@@ -992,6 +1015,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             elif 'consumable' in targets and any(re.match(r'(?:Use|You have used)\b',x,re.I) for x in reads):category='consumable'
             else:category=None
             review_text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])}]'
+            if adena_conflict is not None:
+                review_text=review_text[:-1]+f' | native pixel candidate: {adena_conflict} Adena]'
             if shared_item is not None:
                 # Preserve both the native candidate and every OCR reading.
                 # Conflicting quantities must remain uncounted until review.
