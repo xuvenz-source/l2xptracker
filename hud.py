@@ -102,6 +102,9 @@ class HudFrame:
         if self._metrics is None:
             label,adena_rate=adena_metric(adena,seconds,consumable_cost,unpriced_uses)
             values=(adena_rate,rate_text(xp,seconds),rate_text(kills,seconds))
+            # Callers can defer expensive supplemental rate formatting until
+            # at least one visible panel actually needs this frame's metrics.
+            if callable(widgets):widgets=widgets()
             new_widgets=dict(widgets or {},ad=(label.replace(' / HR','/H'),adena_rate),xp=('EXP/H',values[1]),kills=('KILLS/H',values[2]),
                              session_kills=(WIDGETS['session_kills'][1],f'{int(kills):,}'),
                              session_adena=(WIDGETS['session_adena'][1],f'{int(adena):,}'),
