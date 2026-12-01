@@ -37,7 +37,8 @@ class StrictReasonTests(unittest.TestCase):
         name,row=list(rows())[1]
         candidate=item_candidate(row,'adena')
         self.assertIsNotNone(candidate)
-        self.assertEqual(strict_failure_reason(row[:,30:],'adena',candidate),'layout')
+        damaged=row.copy();damaged[0,100]=(255,255,0)
+        self.assertEqual(strict_failure_reason(damaged,'adena',candidate),'layout')
         self.assertEqual(strict_failure_reason(row,'adena',('Other has earned Wolf Pelt.',('implicit',('Other','Wolf Pelt',1)))),'grammar')
         with patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')):
             self.assertEqual(strict_failure_reason(row,'adena',candidate),'prefix_no_common_segmentation')
@@ -52,3 +53,21 @@ class StrictReasonTests(unittest.TestCase):
         count.assert_any_call('shared_item_strict_reason_name_no_common_segmentation')
         with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',return_value=line),patch('shared_item.strict_item_candidate',return_value=None),patch('shared_item.strict_failure_reason',side_effect=RuntimeError('diagnostic failure')):
             self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('line',line)])
+
+
+    def test_pooled_abstention_reasons_and_original_candidate(self):
+        from shared_item import item_candidate_details
+        name,row=list(rows())[1]
+        candidate=item_candidate(row,'adena')
+        self.assertEqual(item_candidate_details(row,'adena'),(candidate,'candidate'))
+        self.assertEqual(item_candidate_details(row[:2],'adena'),(None,'geometry'))
+        self.assertEqual(item_candidate_details(np.zeros_like(row),'adena'),(None,'glyph_height'))
+        damaged=row.copy();damaged[0,100]=(255,255,0)
+        self.assertEqual(item_candidate_details(damaged,'adena'),(None,'edge_pixels'))
+        with patch('shared_item.decode_word',return_value=None):
+            self.assertEqual(item_candidate_details(row,'adena'),(None,'unknown_word'))
+        line='You have earned '+name+'.'
+        with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',return_value=line),patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')),patch('experimental_tahoma.count') as count:
+            out=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        self.assertEqual(out,[('line',line)])
+        count.assert_any_call('shared_item_adena_reason_unknown_word')

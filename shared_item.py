@@ -19,44 +19,49 @@ NAME = re.compile(r"[A-Za-z][A-Za-z0-9 '():.%+\-]{0,119}")
 
 def item_candidate(row, kind='item'):
     """Return (canonical line, strict claim) only for complete two-mask loot."""
+    return item_candidate_details(row,kind)[0]
+
+
+def item_candidate_details(row,kind='item'):
+    """Candidate and fixed rejection stage; no raw names or masks in reason."""
     if kind not in ('item','adena') or getattr(row, 'ndim', None) != 3 or row.shape[2] != 3:
-        return None
+        return None,'geometry'
     if not 11 <= row.shape[0] <= 40 or not 30 <= row.shape[1] <= 2048:
-        return None
+        return None,'geometry'
     r,g,b = row.astype(np.int16).transpose(2,0,1)
     readings = []
     for t in ((230,250) if kind=='item' else (180,195)):
         mask = (g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) if kind=='item' else colour_mask(row,'adena',t)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
-            return None
+            return None,'edge_pixels'
         ys = np.flatnonzero(mask.any(1))
         if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):
-            return None
+            return None,'glyph_height'
         body = mask[ys[0]:ys[-1]+1]
         spans = parts(body,4)
         if not 4 <= len(spans) <= 20:
-            return None
+            return None,'word_count'
         if any(not 4<=b2-c<=9 for (_,c),(b2,_) in zip(spans,spans[1:])):
-            return None
+            return None,'word_spacing'
         words = [decode_word(body[:,a:b2]) for a,b2 in spans]
         if any(word is None for word in words):
-            return None
+            return None,'unknown_word'
         readings.append((' '.join(words), spans, int(ys[0])))
     (low,lo,y1),(high,hi,y2) = readings
     if low != high or len(lo)!=len(hi) or y1!=y2:
-        return None
+        return None,'threshold_disagreement'
     if any(abs(a-c)>1 or abs(b-d)>1 for (a,b),(c,d) in zip(lo,hi)):
-        return None
+        return None,'word_bounds'
     if not PREFIX.fullmatch(low):
-        return None
+        return None,'prefix'
     status, value = claim(low)
     if status not in ('implicit','explicit') or not value:
-        return None
+        return None,'claim'
     if not NAME.fullmatch(value[1]) or re.search(r'\bAdena\b',value[1],re.I):
-        return None
+        return None,'name'
     if value[1].endswith(('.',':','-','+')):
-        return None
-    return low, (status,value)
+        return None,'name'
+    return (low,(status,value)),'candidate'
 
 
 def agrees(candidate,event):
