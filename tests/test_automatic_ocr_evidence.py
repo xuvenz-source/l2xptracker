@@ -203,6 +203,45 @@ class AutomaticEvidenceTests(unittest.TestCase):
             self.assertNotIn('sample_class',samples[0])
 
 
+    def test_accepted_ocr_adena_samples_are_bounded_and_independent(self):
+        evidence=self.app.ocr_evidence
+        row=np.zeros((19,100,3),np.uint8)
+        for i in range(1,7):
+            evidence.record(row,('adena',),[],'line',f'You have earned {i} Adena.',
+                            accepted_adena=('You',i))
+        evidence.record(row,('adena',),[],'line','You have obtained 3 Adena.',
+                        accepted_adena=('You',3))
+        evidence.record(row,('item',),[],'line','You have obtained Iron Ore.',
+                        accepted_item=('You','Iron Ore',1))
+        for i in range(20):
+            evidence.record(row,('xp',),[],'template_line',f'XP {i}')
+        self.assertEqual(evidence.count(),(1,9))
+        path=evidence.export_automatic(self.folder,{})
+        with zipfile.ZipFile(path) as archive:
+            samples=json.loads(archive.read('manifest.json'))['samples']
+            adena=[s for s in samples if s.get('sample_class')=='accepted_ocr_adena']
+            self.assertEqual(len(adena),4)
+            self.assertEqual(adena[-1]['text'],'You have obtained 3 Adena.')
+            self.assertEqual(len([s for s in samples if s.get('sample_class')=='accepted_ocr_item']),1)
+            self.assertEqual(len(samples),10)
+
+    def test_configured_pipeline_records_accepted_ocr_adena(self):
+        from tracker import configured_ocr_rows
+        from chat_style import CUSTOM_COLOURS
+        from test_loot_06325 import rows
+        row=next(row for i,_,_,row in rows() if i==3)
+        evidence=OcrEvidence()
+        with patch('tracker.single_ocr',return_value='You have earned 93 Adena.'):
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=False,evidence=evidence))
+        self.assertEqual(result,[('line','You have earned 93 Adena.')])
+        path=evidence.export_automatic(self.folder,{})
+        with zipfile.ZipFile(path) as archive:
+            samples=json.loads(archive.read('manifest.json'))['samples']
+            self.assertEqual(samples[0]['sample_class'],'accepted_ocr_adena')
+            self.assertEqual(samples[0]['text'],'You have earned 93 Adena.')
+            self.assertEqual(len(samples[0]['passes']),2)
+
+
 class DiagnosticsUpdateTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
