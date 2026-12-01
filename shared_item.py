@@ -1,4 +1,4 @@
-"""Conservative complete green-loot decoding using shared native glyphs.
+"""Conservative complete native green/yellow loot decoding using shared native glyphs.
 
 No catalogue or fuzzy item-name matching. The caller must verify the native
 colour, opt-in and independent OCR evidence before recording anything.
@@ -8,25 +8,25 @@ import re
 import numpy as np
 
 from chat_glyphs import decode_word
-from chat_native import parts
+from chat_native import parts, colour_mask
 from item_quantity import claim
 
 # A deliberately narrow initial grammar. Unrecognised punctuation and
 # wrapped or truncated rows remain on the existing OCR/review path.
-PREFIX = re.compile(r"(?:You have|[A-Za-z][A-Za-z0-9-]{0,31} has) obtained (.+)\.")
+PREFIX = re.compile(r"(?:You have|[A-Za-z][A-Za-z0-9-]{0,31} has) (?:obtained|earned) (.+)\.")
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9 '():.%+\-]{0,119}")
 
 
-def item_candidate(row):
+def item_candidate(row, kind='item'):
     """Return (canonical line, strict claim) only for complete two-mask loot."""
-    if getattr(row, 'ndim', None) != 3 or row.shape[2] != 3:
+    if kind not in ('item','adena') or getattr(row, 'ndim', None) != 3 or row.shape[2] != 3:
         return None
     if not 11 <= row.shape[0] <= 40 or not 30 <= row.shape[1] <= 2048:
         return None
     r,g,b = row.astype(np.int16).transpose(2,0,1)
     readings = []
-    for t in (230,250):
-        mask = (g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120)
+    for t in ((230,250) if kind=='item' else (180,195)):
+        mask = (g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) if kind=='item' else colour_mask(row,'adena',t)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
             return None
         ys = np.flatnonzero(mask.any(1))
@@ -77,7 +77,13 @@ def corroborated(candidate,reads):
     line,(status,value)=candidate
     if value[0]!='You':
         return None
-    observed=[claim(text) for text in reads if text.strip()]
+    # Only repair the observed prefix error with a complete native earned
+    # line; the independently read recipient, item and quantity must match.
+    def evidence_claim(text):
+        if line.startswith('You have earned '):
+            text=re.sub(r'^You have examed (?=\S)', 'You have earned ',text,flags=re.I)
+        return claim(text)
+    observed=[evidence_claim(text) for text in reads if text.strip()]
     if not observed or any(c!=(status,value) for c in observed):
         return None
     if status=='explicit' and len(observed)!=3:

@@ -719,13 +719,15 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         performance.record_ocr_fallback()
         reads=[]
         shared_item=None
-        shared_item_enabled=(use_templates and tahoma_active() and group==('item',)
-                             and colours['item'].upper()=='#00FF00')
-        if shared_item_enabled:
+        shared_kind=('item' if group==('item',) and colours['item'].upper()=='#00FF00' else
+                     'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
+        if use_templates and tahoma_active() and shared_kind:
             try:
                 from shared_item import item_candidate
+                from experimental_tahoma import count
                 with performance.timed('recognition_shared_item'):
-                    shared_item=item_candidate(row)
+                    shared_item=item_candidate(row,shared_kind)
+                count('shared_item_'+shared_kind+('_candidate' if shared_item else '_abstain'))
             except Exception:
                 diagnostic('Shared item candidate failed; using established OCR',exc_info=True)
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
@@ -742,10 +744,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 break
             valid=[x for text in reads if (x:=parse(text)) and x[0] in allowed and x[3]>0]
             if len(valid)>=2 and len(set(valid))==1 and valid[0][0]!='xp' and not (valid[0][0]=='item' and any(currency_message(x) for x in reads)):
+                if shared_item is not None:
+                    from shared_item import agrees
+                    if not agrees(shared_item,valid[0]):
+                        count('shared_item_pixel_conflict')
+                        continue
                 if valid[0][0]=='item':
-                    if shared_item is not None:
-                        from shared_item import agrees
-                        if not agrees(shared_item,valid[0]):continue
                     from item_quantity import requires_verification,verified_quantity
                     if requires_verification(reads):
                         try:
@@ -755,6 +759,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         # A provisional stack needs all three readings;
                         # malformed or conflicting quantities go to review.
                         if not confirmed:continue
+                        if shared_item is not None and shared_item[1][0]=='explicit':
+                            count('shared_item_stack_pixel_agree')
                 yield report('line',next(text for text in reads if parse(text)==valid[0]))
                 break
         else:
@@ -781,6 +787,15 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if recovered is not None:
                     yield report('line',recovered,'recovery')
                     continue
+            # Shared yellow and green loot candidates require independent
+            # text corroboration, and must not override an OCR cash claim.
+            if shared_item is not None and not any(currency_message(x) for x in reads):
+                from shared_item import corroborated,agrees
+                candidate=corroborated(shared_item,reads)
+                if candidate is not None and agrees(shared_item,parse(candidate)):
+                    if shared_item[1][0]=='implicit':
+                        count('shared_item_'+shared_kind+'_recovery')
+                        yield report('template_line',candidate,'recovery');continue
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
                 if group==('item',) and colours['item'].upper()=='#00FF00':
@@ -791,13 +806,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     except Exception:
                         diagnostic('Item pixel verification failed; using OCR',exc_info=True);chain=None
                     if shared_item is not None:
-                        from shared_item import agrees,corroborated
+                        from shared_item import agrees
                         if chain is not None and not agrees(shared_item,parse(chain)):
                             chain=None
-                        if chain is None:
-                            candidate=corroborated(shared_item,reads)
-                            if candidate is not None and agrees(shared_item,parse(candidate)):
-                                chain=candidate
                     if chain is not None:
                         yield report('template_line',chain,'recovery');continue
                 recipe=recover_blue_diamond_recipe(reads)
@@ -817,7 +828,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     try:passes.append((evidence_png(image),text,nearest))
                     except Exception:pass
                 return text
-            if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
+            if shared_item is None and 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
                 recovered=recover_adena_digits(row,reads,read_number)
                 if recovered is not None:
                     yield report('template_line',f'You have earned {recovered} Adena.','recovery')

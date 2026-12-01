@@ -1,7 +1,7 @@
 """Independent text quantity verification for configured loot OCR.
 
-The current C1 captures validate singular rewards, not stack syntax.
-Explicit quantity formats are provisional. Require three independently
+C1 0.63.19 evidence validates the leading quantity format (3 Animal Bone).
+Parenthesised and x-suffix formats remain provisional. Require three independently
 preprocessed full OCR readings and strict positive integer syntax; this
 is a text consensus gate, not proof of a pixel-verified quantity.
 """
