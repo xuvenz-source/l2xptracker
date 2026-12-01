@@ -388,6 +388,37 @@ def _strict_layout(row,kind,line):
     return low,high,spans,words
 
 
+def partial_adena_pattern(row):
+    """Compare partial native digits only in a verified personal cash row.
+
+    All context words must match at both thresholds with identical layout.
+    No partial amount can be recorded, even if its anchors match OCR.
+    """
+    layout=_strict_layout(row,'adena','You have earned 1 Adena.')
+    if layout is None:return None
+    low,high,spans,_=layout
+    context=[]
+    for i in (0,1,2,4):
+        a,b=spans[i]
+        word=decode_word(low[:,a:b])
+        if word is None or decode_word(high[:,a:b])!=word:return None
+        context.append(word)
+    if context not in (['You','have','earned','Adena.'],['You','have','obtained','Adena.']):
+        return None
+    a,b=spans[3]
+    from paired_glyphs import partial_word_pattern
+    return partial_word_pattern(low[:,a:b],high[:,a:b],'adena',digits=True)
+
+
+def partial_amount_conflict(pattern,value):
+    """Compare only aligned digit anchors, without inferring length."""
+    if not pattern or not re.fullmatch(r'[0-9]*\?[0-9]*',pattern):return False
+    left,right=pattern.split('?')
+    if not left and not right:return False
+    text=str(value)
+    return len(text)>=len(left)+len(right) and (not text.startswith(left) or not text.endswith(right))
+
+
 def _strict_line(row,kind,line):
     layout=_strict_layout(row,kind,line)
     if layout is None:return None
