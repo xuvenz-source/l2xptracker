@@ -31,7 +31,7 @@ from presentation_guard import PresentationGuard
 from worker_lifecycle import signal_end
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
-from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot
+from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot,set_text
 from status_strip import StatusStrip
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
 from party_setup_ui import PartySetup
@@ -2479,8 +2479,8 @@ class App(DiagnosticActions):
         elif hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,0,0,0,0,0,0)
         if self.started is not None:
             if hasattr(self,'progress_ring'):self.progress_ring.update_metrics(widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
-            if hasattr(self,'cost_status'):self.cost_status.set(cost_summary(self.consumable_report,ad,dur))
-            if hasattr(self,'loot_status'):self.loot_status.set(loot_summary(self.loot_report,dur))
+            if hasattr(self,'cost_status'):set_text(self.cost_status,cost_summary(self.consumable_report,ad,dur))
+            if hasattr(self,'loot_status'):set_text(self.loot_status,loot_summary(self.loot_report,dur))
             status=f'{"PAUSED  |  " if self.running and self.pause_gate.snapshot()[0] else ""}Active {int(dur)//3600:02}:{int(dur)%3600//60:02}:{int(dur)%60:02}  |  SP {sp:,}  |  Capture/OCR warnings {self.gaps}  |  Pending review {len(self.reviews.pending)}'
             extra=party_summary(self.current_party_report())
             if extra:status+='\n'+extra
