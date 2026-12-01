@@ -43,9 +43,12 @@ def item_candidate_details(row,kind='item'):
             return None,'word_count'
         if any(not 4<=b2-c<=9 for (_,c),(b2,_) in zip(spans,spans[1:])):
             return None,'word_spacing'
-        words = [decode_word(body[:,a:b2]) for a,b2 in spans]
-        if any(word is None for word in words):
-            return None,'unknown_word'
+        words = []
+        for a,b2 in spans:
+            word=decode_word(body[:,a:b2])
+            if word is None:
+                return None,'unknown_word'
+            words.append(word)
         readings.append((' '.join(words), spans, int(ys[0])))
     (low,lo,y1),(high,hi,y2) = readings
     if low != high or len(lo)!=len(hi) or y1!=y2:

@@ -72,23 +72,24 @@ def _decode_packed(height, width, bits, exclude_profile):
     if not ink[0] or not ink[-1]:
         return None
     index = glyph_index(height, exclude_profile)
-    # Precompute possible end columns once per word; paths must still
-    # consume all ink and reject competing distinct spellings.
-    ends = np.flatnonzero(ink & ~np.r_[ink[1:], False]) + 1
+    # Only widths present in the exact index can terminate a glyph.
+    # Iterate in ascending order, as with the old end-column scan,
+    # without visiting unrelated boundaries later in a long word.
+    widths = sorted(index)
+    ends = ink & ~np.r_[ink[1:], False]
 
     @lru_cache(maxsize=None)
     def paths(start):
         if start == end:
             return ('',)
         found = []
-        for stop in ends:
-            stop = int(stop)
-            if stop <= start:
+        for glyph_width in widths:
+            stop = start + glyph_width
+            if stop > end:
+                break
+            if not ends[stop-1]:
                 continue
-            shapes = index.get(stop-start)
-            if not shapes:
-                continue
-            labels = shapes.get(np.packbits(mask[:, start:stop]).tobytes(), ())
+            labels = index[glyph_width].get(np.packbits(mask[:, start:stop]).tobytes(), ())
             if not labels:
                 continue
             nxt = stop
@@ -148,9 +149,12 @@ def reward_candidate(row, kind):
                     layouts.append(spans)
         if len(layouts) != 1:
             return None
-        words = [decode_word(mask[:, a:b]) for a, b in layouts[0]]
-        if any(word is None for word in words):
-            return None
+        words = []
+        for a,b in layouts[0]:
+            word=decode_word(mask[:,a:b])
+            if word is None:
+                return None
+            words.append(word)
         line = ' '.join(words)
         match = re.fullmatch(pattern, line)
         if not match:

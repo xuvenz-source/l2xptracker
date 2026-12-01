@@ -51,7 +51,7 @@ class ItemQuantityTests(unittest.TestCase):
         text='You have obtained 2 Iron Ore.'
         # Mock the independent native singular check to exercise text
         # consensus alone. This is not a verified native stack fixture.
-        with patch('shared_item.item_candidate',return_value=None),patch('item_quantity.verified_quantity',wraps=verified_quantity) as check,patch('item_words.recognise_item_words',return_value=None),patch('chat_native.recognise_wisdom_chain',return_value=False),patch('chat_native.recognise_wisdom_necklace',return_value=False),patch('chat_native.recognise_blue_diamond_recipe',return_value=False),patch('tracker.single_ocr',return_value=text) as ocr:
+        with patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')),patch('item_quantity.verified_quantity',wraps=verified_quantity) as check,patch('item_words.recognise_item_words',return_value=None),patch('chat_native.recognise_wisdom_chain',return_value=False),patch('chat_native.recognise_wisdom_necklace',return_value=False),patch('chat_native.recognise_blue_diamond_recipe',return_value=False),patch('tracker.single_ocr',return_value=text) as ocr:
             self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('line',text)])
             self.assertEqual(ocr.call_count,3)
         with patch('tracker.single_ocr',side_effect=[text,text,'You have obtained 3 Iron Ore.']) as ocr:

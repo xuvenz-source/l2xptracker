@@ -64,8 +64,9 @@ class StrictReasonTests(unittest.TestCase):
         self.assertEqual(item_candidate_details(np.zeros_like(row),'adena'),(None,'glyph_height'))
         damaged=row.copy();damaged[0,100]=(255,255,0)
         self.assertEqual(item_candidate_details(damaged,'adena'),(None,'edge_pixels'))
-        with patch('shared_item.decode_word',return_value=None):
+        with patch('shared_item.decode_word',return_value=None) as decode:
             self.assertEqual(item_candidate_details(row,'adena'),(None,'unknown_word'))
+            decode.assert_called_once()
         line='You have earned '+name+'.'
         with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',return_value=line),patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')),patch('experimental_tahoma.count') as count:
             out=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
