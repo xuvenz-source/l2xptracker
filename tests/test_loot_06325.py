@@ -385,3 +385,29 @@ class Loot06325Tests(unittest.TestCase):
         self.assertIn('native partial amount: 8? Adena',result[0][1])
         self.assertNotIn('native pixel candidate:',result[0][1])
         recovery.assert_not_called()
+
+    def test_disjoint_threshold_labels_cannot_be_bypassed_by_shorter_anchor(self):
+        from paired_glyphs import partial_word_prefix
+        mask=np.zeros((9,8),dtype=bool)
+        mask[1:5,0:2]=True
+        mask[2:8,3:5]=True
+        mask[:,6:8]=True
+        def key(a,b):return np.packbits(mask[:,a:b]).tobytes()
+        common={key(0,2):{'O'},key(3,5):{'r'}}
+        low={2:common,5:{key(0,5):{'Or'}}}
+        high={2:common,5:{key(0,5):{'Cr'}}}
+        with patch('paired_glyphs.profile_index',side_effect=[low,high]):
+            self.assertIsNone(partial_word_prefix(mask,mask,'adena'))
+
+    def test_normalized_glyph_audit_reports_conflicts_and_unique_digits(self):
+        from chat_glyphs import normalized_ambiguity_summary
+        index={2:{b'a':{'6','8'},b'b':{'8'},b'c':{'O','C'},b'd':{'3'}}}
+        with patch('chat_glyphs.glyph_index',return_value=index), \
+                patch('paired_glyphs.profile_index',return_value=index):
+            audit=normalized_ambiguity_summary()
+        pooled=audit['pooled']['9']
+        self.assertEqual(pooled['conflicting_shapes'],2)
+        self.assertEqual(pooled['conflict_groups'],{'6 / 8':1,'C / O':1})
+        self.assertEqual(pooled['unique_digit_labels'],['3','8'])
+        self.assertIn('6',pooled['missing_unique_digits'])
+        self.assertEqual(audit['paired_profiles']['adena']['12']['195'],pooled)
