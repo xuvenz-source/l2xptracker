@@ -822,3 +822,95 @@ YELLOW_06321 = {
     ]
   }
 }
+
+# Existing pooled labels independently witnessed in yellow Wolf Pelt rows.
+# Record colour/threshold provenance without introducing new spellings.
+YELLOW_PROVENANCE_06321 = {
+  "180": {
+    "Y": [
+      [
+        9,
+        7,
+        "8689a14102040810"
+      ]
+    ],
+    "u": [
+      [
+        9,
+        5,
+        "002318c63168"
+      ],
+      [
+        9,
+        5,
+        "002318c63368"
+      ],
+      [
+        9,
+        5,
+        "002318c63378"
+      ]
+    ],
+    "l": [
+      [
+        9,
+        1,
+        "ff80"
+      ]
+    ],
+    "f": [
+      [
+        9,
+        4,
+        "34f4444440"
+      ]
+    ],
+    "t": [
+      [
+        9,
+        4,
+        "44f4444430"
+      ]
+    ],
+    "P": [
+      [
+        9,
+        5,
+        "f4e319fa1080"
+      ]
+    ]
+  },
+  "195": {
+    "l": [
+      [
+        9,
+        1,
+        "ff80"
+      ]
+    ],
+    "f": [
+      [
+        9,
+        4,
+        "34f4444440"
+      ]
+    ],
+    "t": [
+      [
+        9,
+        4,
+        "44f4444430"
+      ]
+    ],
+    "Y": [
+      [
+        9,
+        7,
+        "8289214102040810"
+      ]
+    ]
+  }
+}
+for _threshold, _labels in YELLOW_PROVENANCE_06321.items():
+    for _label, _variants in _labels.items():
+        YELLOW_06321[_threshold].setdefault(_label, []).extend(_variants)
