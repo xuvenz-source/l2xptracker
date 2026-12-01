@@ -90,3 +90,48 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
     if not result:return None,'no_common_segmentation'
     if len(result)!=1:return None,'ambiguous_segmentation'
     return ''.join(label for _,_,label in result[0]),'verified'
+
+
+def partial_word_prefix(low,high,profile):
+    """Exact anchored character groups before an unreadable word portion.
+
+    Comparison-only evidence. Do not skip unknown ink, choose among
+    competing group widths, or reinterpret a complete word as partial.
+    At least two ASCII letters and remaining unreadable ink are required.
+    """
+    low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
+    if profile not in THRESHOLDS or low.ndim!=2 or low.shape!=high.shape:
+        return None
+    h,w=low.shape
+    if h not in (9,12) or not 1<=w<=128 or np.any(high & ~low):
+        return None
+    ink=low.any(0);strong=high.any(0)
+    if not (ink[0] and ink[-1] and strong[0] and strong[-1]):
+        return None
+    t1,t2=THRESHOLDS[profile]
+    a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
+    widths=sorted(a.keys() & b.keys())
+    start=0;prefix=''
+    while start<w:
+        options=[]
+        for width in widths:
+            stop=start+width
+            if stop>w:break
+            if not strong[start] or not strong[stop-1] or (stop<w and ink[stop]):
+                continue
+            one=a[width].get(np.packbits(low[:,start:stop]).tobytes(),set())
+            two=b[width].get(np.packbits(high[:,start:stop]).tobytes(),set())
+            if not one or not two or not one & two:continue
+            nxt=stop
+            while nxt<w and not ink[nxt]:nxt+=1
+            if stop<w and not 1<=nxt-stop<=3:continue
+            # Do not hide an ambiguous option behind a known short group.
+            if len(one)!=1 or one!=two:return None
+            options.append((nxt,next(iter(one))))
+        if len(options)>1:return None
+        if not options:break
+        nxt,label=options[0]
+        if not label.isascii() or not label.isalpha():return None
+        prefix+=label
+        start=nxt
+    return prefix if start<w and len(prefix)>=2 else None
