@@ -42,6 +42,9 @@ class PaintTests(unittest.TestCase):
         h.g.SelectObject.return_value=103;h.g.BitBlt.return_value=True
         h.paint_buffered(99);h.paint_layout.assert_called_once_with(101)
         h.g.BitBlt.assert_called_once();h.g.SelectObject.assert_called_with(101,103)
+        # The owned buffer survives a successful paint; release is explicit.
+        h.g.DeleteObject.assert_not_called();h.g.DeleteDC.assert_not_called()
+        h.release_paint_buffer()
         h.g.DeleteObject.assert_called_once_with(102);h.g.DeleteDC.assert_called_once_with(101)
     def test_eta_updates_do_not_reconfigure(self):
         p,l=Mock(),Mock();pair=HudPair(p,l);pair.configure_layout(dict(enabled=['ad','xp']))

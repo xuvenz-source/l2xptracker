@@ -78,13 +78,17 @@ def liquid_layer(kind,d,steps):
         surface=.784-1.568*steps/100
         wave=.045*np.sin((x+.15)*3.8)*min(1,steps/10,(100-steps)/10)
         liquid=cavity & ((y>=surface+wave) if steps<100 else True)
-        depth=np.clip((y+.784)/1.568,0,1)
-        hotspot=np.exp(-(((x+.28)/.40)**2+((y-surface-.13)/.35)**2))
+        # Shade only the pixels that will actually be copied into the
+        # liquid. Keep the original arithmetic order and precision, but
+        # avoid allocating full-image RGB float arrays for empty glass.
+        lx,ly,lr=x[liquid],y[liquid],r[liquid]
+        depth=np.clip((ly+.784)/1.568,0,1)
+        hotspot=np.exp(-(((lx+.28)/.40)**2+((ly-surface-.13)/.35)**2))
         if kind=='hp':top=np.array((173,24,31));bottom=np.array((65,8,16));highlight=np.array((95,66,51))
         else:top=np.array((25,88,179));bottom=np.array((5,19,68));highlight=np.array((81,146,120))
         colour=top+(bottom-top)*depth[...,None]**1.4+hotspot[...,None]*highlight
-        colour*=np.clip(1.04-.18*(r/.784)**2,.75,1.04)[...,None]
-        rgb[liquid]=colour[liquid]
+        colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
+        rgb[liquid]=colour
         edge=liquid & (y<surface+wave+.012) & (steps<100)
         rgb[edge]=rgb[edge]*.82+np.array((30,25,23))
     rgb=rgb+(255-rgb)*gloss[...,None]
