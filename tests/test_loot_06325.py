@@ -279,3 +279,41 @@ class Loot06325Tests(unittest.TestCase):
         self.assertEqual(ocr.call_count,3)
         self.assertIn('native partial words: Iron Or?',result[0][1])
         self.assertEqual(result[0][1].count(line),3)
+
+    def test_partial_character_anchors_both_ends_and_terminal_period(self):
+        from paired_glyphs import partial_word_prefix,partial_word_suffix,partial_word_pattern
+        # Synthetic masks isolate segmentation policy, not native accuracy.
+        mask=np.zeros((9,16),dtype=bool)
+        for i,(y0,y1) in enumerate(((1,5),(2,8),(0,9),(0,6),(3,7))):
+            mask[y0:y1,i*3:i*3+2]=True
+        mask[8,15]=True
+        def key(a,b):
+            return np.packbits(mask[:,a:b]).tobytes()
+        index={2:{key(0,2):{'V'},key(3,5):{'a'},key(9,11):{'s'},key(12,14):{'h'}},
+               1:{key(15,16):{'.'}}}
+        with patch('paired_glyphs.profile_index',return_value=index):
+            self.assertEqual(partial_word_prefix(mask,mask,'item'),'Va')
+            self.assertEqual(partial_word_suffix(mask,mask,'item',terminal=True),'sh')
+            self.assertEqual(partial_word_pattern(mask,mask,'item',terminal=True),'Va?sh')
+            self.assertEqual(partial_word_pattern(mask[:,:14],mask[:,:14],'item'),'Va?sh')
+            self.assertIsNone(partial_word_suffix(mask[:,:14],mask[:,:14],'item',terminal=True))
+            self.assertIsNone(partial_word_suffix(mask,mask,'item'))
+        with patch('paired_glyphs._partial_word_anchor',side_effect=[('Var',9),('rish',6)]):
+            self.assertIsNone(partial_word_pattern(mask,mask,'item'))
+        # Ambiguous right-hand segmentation must not supply a suffix.
+        ambiguous={**index,5:{key(9,14):{'sh'}}}
+        with patch('paired_glyphs.profile_index',return_value=ambiguous):
+            self.assertIsNone(partial_word_suffix(mask,mask,'item',terminal=True))
+
+    def test_partial_suffix_and_two_ended_patterns_are_review_only(self):
+        from shared_item import partial_item_conflict
+        for pattern,name,expected in (
+            ('?ish','Varnish',None),('?ish','Varnest','character'),
+            ('Va?sh','Varnish',None),('Va?sh','Yarnish','character'),
+            ('Va?sh','Varnest','character'),('Va?sh','Var',None),
+            ('Va?sh','Vash',None),('Va?sh','Varnish Fragment',None),
+            ('Va?sh','Va-sh',None),
+        ):
+            with self.subTest(pattern=pattern,name=name):
+                self.assertEqual(partial_item_conflict(('You',None,(pattern,)),
+                    parse('You have obtained '+name+'.')),expected)
