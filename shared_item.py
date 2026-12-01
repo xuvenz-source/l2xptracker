@@ -88,8 +88,9 @@ def partial_item_fields(row,kind):
     """Review-only recipient, optional leading amount and aligned name words.
 
     Both masks must have the same intact layout and acquisition prefix.
-    Unknown name words remain None; exact words never authorize an event.
-    A leading number additionally needs same-profile paired verification.
+    Unknown name words remain None or an exact prefix ending in '?'.
+    No partial evidence authorizes an event. A leading number additionally
+    needs same-profile paired verification.
     """
     if kind not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
@@ -123,6 +124,10 @@ def partial_item_fields(row,kind):
     def exact_word(a,b):
         word=decode_word(low[:,a:b])
         return word if word is not None and decode_word(high[:,a:b])==word else None
+    from paired_glyphs import partial_word_prefix
+    def prefix_word(a,b):
+        prefix=partial_word_prefix(low[:,a:b],high[:,a:b],kind)
+        return prefix+'?' if prefix else None
     first=exact_word(*spans[3])
     number=None
     if first is not None and re.fullmatch(r'[1-9][0-9]{0,8}',first):
@@ -135,6 +140,10 @@ def partial_item_fields(row,kind):
         name_spans=spans[4:]
     elif first is not None and re.fullmatch(r"[A-Za-z]+(?:'s)?\.?",first):
         name_spans=spans[3:]
+    elif first is None and prefix_word(*spans[3]) is not None:
+        # An anchored alphabetic prefix is useful name evidence, but it
+        # still cannot prove that the amount is implicit or authorize it.
+        name_spans=spans[3:]
     else:
         # Cannot distinguish a damaged leading number from the first name.
         name_spans=[]
@@ -144,6 +153,8 @@ def partial_item_fields(row,kind):
         if word is not None:
             pattern=r"[A-Za-z]+(?:'s)?\." if i==len(name_spans)-1 else r"[A-Za-z]+(?:'s)?"
             word=word.rstrip('.') if re.fullmatch(pattern,word) else None
+        else:
+            word=prefix_word(a,b)
         words.append(word)
     recipient='You' if match[1]=='You have' else match[1].rsplit(' ',1)[0]
     return recipient,number,tuple(words)
@@ -167,9 +178,14 @@ def partial_item_conflict(fields,event):
         return None
     claimed=event[2].split()
     if len(words)!=len(claimed):return None
-    if any(word is not None and word.casefold()!=other.casefold()
-           for word,other in zip(words,claimed)):
-        return 'name'
+    for word,other in zip(words,claimed):
+        if word is None:continue
+        if word.endswith('?'):
+            prefix=word[:-1].casefold()
+            if len(other)>=len(prefix) and not other.casefold().startswith(prefix):
+                return 'character'
+        elif word.casefold()!=other.casefold():
+            return 'name'
     return None
 
 
