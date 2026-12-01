@@ -11,10 +11,10 @@ import numpy as np
 
 from chat_glyphs import inventory
 
-THRESHOLDS={'item': (230,250), 'adena': (180,195)}
+THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250)}
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=12)
 def profile_index(profile,threshold,height):
     index={}
     for label,variants in inventory().get(profile,{}).get(str(threshold),{}).items():

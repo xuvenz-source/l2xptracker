@@ -654,6 +654,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         strict_item=None
         strict_stack=None
         strict_number=None
+        shot_shadow=None
         reads=[]
         def read(im,nearest=False):
             result=single_ocr(im,nearest=nearest)
@@ -678,6 +679,18 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     count(prefix+'ocr_'+shadow_ocr_outcome(shared_item,reads))
                 except Exception:
                     diagnostic('Strict item outcome comparison failed; existing recognition unchanged',exc_info=True)
+            if shot_shadow is not None:
+                try:
+                    from experimental_tahoma import count
+                    expected=parse(shot_shadow[1])
+                    actual=parse(text) if kind in ('line','template_line') else None
+                    if kind.startswith('uncertain'):outcome='review'
+                    elif expected is None or actual!=expected:outcome='disagree'
+                    elif engine in ('native','small','numeric'):outcome='native_agree'
+                    else:outcome='ocr_agree'
+                    count('shared_shot_shadow_'+outcome)
+                except Exception:
+                    diagnostic('Blue glyph comparison failed; recognition unchanged',exc_info=True)
             if strict_number is not None:
                 try:
                     from experimental_tahoma import count
@@ -743,13 +756,19 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         # not the number of shots consumed. Other grades remain on OCR.
         if use_templates and tahoma_active() and group==('consumable',) and colours['consumable'].upper()=='#00AAFF':
             try:
-                from shared_consumable import recognise_d_grade
-                with performance.timed('recognition_native'):
-                    shot=recognise_d_grade(row)
-                if shot is not None:
-                    from experimental_tahoma import count
-                    count('shared_d_grade_native')
-                    yield report('template_line',shot,'native');continue
+                from shared_consumable import candidate_details
+                from experimental_tahoma import count
+                with performance.timed('recognition_shared_consumable'):
+                    shot_shadow=candidate_details(row)
+                count('shared_shot_shadow_candidate' if shot_shadow is not None else 'shared_shot_shadow_abstain')
+                if shot_shadow is not None:
+                    count('shared_shot_strict_'+('error' if shot_shadow[2] is None else 'candidate' if shot_shadow[2] else 'abstain'))
+                    # Only the previously observed exact nine-row D-grade
+                    # spelling is authorized here. Other candidates remain
+                    # comparison-only and use the established paths.
+                    if shot_shadow[0]=='Use Soulshot: D-Grade.' and shot_shadow[3]==9:
+                        count('shared_d_grade_native')
+                        yield report('template_line',shot_shadow[1],'native');continue
             except Exception:
                 diagnostic('Native D-grade verification failed; using OCR',exc_info=True)
         # Separate native-size libraries for obtained-Adena, XP and No Grade
