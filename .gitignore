@@ -29,3 +29,13 @@ tracker_preferences.json
 .coverage
 htmlcov/
 *.zip.tmp
+
+# Locally exported OCR evidence and generated research reports
+/diagnostics/
+/l2-tahoma-diagnostics*.json
+/live-statistics-benchmark.json
+/combined-audit-benchmark.json
+/recognition-benchmark.json
+/history-benchmark.json
+/hud-benchmark.json
+/tahoma-engine-comparison.json
