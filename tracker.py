@@ -18,7 +18,7 @@ from review import ReviewQueue, ReviewGroups, candidates, review_fields, correct
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from live_statistics import LiveStatistics, live_periods
 from table_updates import sync_rows, row_id
-from consumable_costs import key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
+from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
 from runtime_ocr import configure_ocr
@@ -100,7 +100,8 @@ def parse(line):
         item=m[1].strip()
         # Reject damaged grade words rather than creating fictitious consumables.
         if re.match(r'(?:Blessed\s+)?(?:Soulshot|Spiritshot)\s*:',item,re.I):
-            if not re.fullmatch(r'(?:Blessed\s+)?(?:Soulshot|Spiritshot)\s*:\s*(?:No|[DCSBA]) Grade',item,re.I):return None
+            item=canonical_shot_name(item)
+            if item is None:return None
         if item: return ('consumable','You',item,1,0)
     return None
 
@@ -697,6 +698,19 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     if kind=='xp':yield report('template_line',f'You have acquired {result[0]} XP and {result[1]} SP.','numeric')
                     else:yield report('template_line',f'You have earned {result[0]} Adena.','numeric')
                     continue
+        # Exact verified blue D-grade full line; a use is one activation,
+        # not the number of shots consumed. Other grades remain on OCR.
+        if use_templates and tahoma_active() and group==('consumable',) and colours['consumable'].upper()=='#00AAFF':
+            try:
+                from shared_consumable import recognise_d_grade
+                with performance.timed('recognition_native'):
+                    shot=recognise_d_grade(row)
+                if shot is not None:
+                    from experimental_tahoma import count
+                    count('shared_d_grade_native')
+                    yield report('template_line',shot,'native');continue
+            except Exception:
+                diagnostic('Native D-grade verification failed; using OCR',exc_info=True)
         # Separate native-size libraries for obtained-Adena, XP and No Grade
         # Soulshots. Retain the older Large recogniser and all OCR fallbacks.
         if use_templates:
@@ -719,13 +733,15 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         performance.record_ocr_fallback()
         reads=[]
         shared_item=None
-        shared_item_enabled=(use_templates and tahoma_active() and group==('item',)
-                             and colours['item'].upper()=='#00FF00')
-        if shared_item_enabled:
+        shared_kind=('item' if group==('item',) and colours['item'].upper()=='#00FF00' else
+                     'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
+        if use_templates and tahoma_active() and shared_kind:
             try:
                 from shared_item import item_candidate
+                from experimental_tahoma import count
                 with performance.timed('recognition_shared_item'):
-                    shared_item=item_candidate(row)
+                    shared_item=item_candidate(row,shared_kind)
+                count('shared_item_'+shared_kind+('_candidate' if shared_item else '_abstain'))
             except Exception:
                 diagnostic('Shared item candidate failed; using established OCR',exc_info=True)
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
@@ -742,10 +758,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 break
             valid=[x for text in reads if (x:=parse(text)) and x[0] in allowed and x[3]>0]
             if len(valid)>=2 and len(set(valid))==1 and valid[0][0]!='xp' and not (valid[0][0]=='item' and any(currency_message(x) for x in reads)):
+                if shared_item is not None:
+                    from shared_item import agrees
+                    if not agrees(shared_item,valid[0]):
+                        count('shared_item_pixel_conflict')
+                        continue
                 if valid[0][0]=='item':
-                    if shared_item is not None:
-                        from shared_item import agrees
-                        if not agrees(shared_item,valid[0]):continue
                     from item_quantity import requires_verification,verified_quantity
                     if requires_verification(reads):
                         try:
@@ -755,6 +773,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         # A provisional stack needs all three readings;
                         # malformed or conflicting quantities go to review.
                         if not confirmed:continue
+                        if shared_item is not None and shared_item[1][0]=='explicit':
+                            count('shared_item_stack_pixel_agree')
                 yield report('line',next(text for text in reads if parse(text)==valid[0]))
                 break
         else:
@@ -781,6 +801,15 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if recovered is not None:
                     yield report('line',recovered,'recovery')
                     continue
+            # Shared yellow and green loot candidates require independent
+            # text corroboration, and must not override an OCR cash claim.
+            if shared_item is not None and not any(currency_message(x) for x in reads):
+                from shared_item import corroborated,agrees
+                candidate=corroborated(shared_item,reads)
+                if candidate is not None and agrees(shared_item,parse(candidate)):
+                    if shared_item[1][0]=='implicit':
+                        count('shared_item_'+shared_kind+'_recovery')
+                        yield report('template_line',candidate,'recovery');continue
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
                 if group==('item',) and colours['item'].upper()=='#00FF00':
@@ -791,13 +820,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     except Exception:
                         diagnostic('Item pixel verification failed; using OCR',exc_info=True);chain=None
                     if shared_item is not None:
-                        from shared_item import agrees,corroborated
+                        from shared_item import agrees
                         if chain is not None and not agrees(shared_item,parse(chain)):
                             chain=None
-                        if chain is None:
-                            candidate=corroborated(shared_item,reads)
-                            if candidate is not None and agrees(shared_item,parse(candidate)):
-                                chain=candidate
                     if chain is not None:
                         yield report('template_line',chain,'recovery');continue
                 recipe=recover_blue_diamond_recipe(reads)
@@ -817,7 +842,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     try:passes.append((evidence_png(image),text,nearest))
                     except Exception:pass
                 return text
-            if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
+            if shared_item is None and 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
                 recovered=recover_adena_digits(row,reads,read_number)
                 if recovered is not None:
                     yield report('template_line',f'You have earned {recovered} Adena.','recovery')
@@ -845,6 +870,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             elif 'consumable' in targets and any(re.match(r'(?:Use|You have used)\b',x,re.I) for x in reads):category='consumable'
             else:category=None
             review_text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])}]'
+            if shared_item is not None:
+                # Preserve both the native candidate and every OCR reading.
+                # Conflicting quantities must remain uncounted until review.
+                review_text=review_text[:-1]+' | native pixel candidate: '+shared_item[0]+']'
+                if not cash and category in (None,'adena','item'):category='item'
             yield report('uncertain:'+category if category else 'uncertain',review_text)
 
 
@@ -2481,7 +2511,7 @@ class App(DiagnosticActions):
             if self.review_win.winfo_viewable():self.review_adena_entry.focus_set()
         elif kind in ('item','consumable') and r:
             self.review_item_frame.pack(fill='x',pady=5,before=self.review_hint_label)
-            self.review_hint.set('Correct the full usage message, e.g. Use Soulshot: No Grade.' if kind=='consumable' else 'Correct the full item message for personal or party loot.')
+            self.review_hint.set('Correct the full usage message, e.g. Use Soulshot: D-Grade.' if kind=='consumable' else 'Correct the full item message for personal or party loot.')
             if self.review_win.winfo_viewable():self.review_edit.focus_set()
         else:self.review_hint.set('Choose a message type.' if r else 'No pending reviews.')
         self.approve_btn.config(state='normal' if r and kind else 'disabled')

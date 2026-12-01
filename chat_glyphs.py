@@ -11,12 +11,19 @@ from functools import lru_cache
 
 import numpy as np
 
-from chat_glyph_data import DATA, WHITE_CALIBRATION
+from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319
 
 
 @lru_cache(maxsize=1)
 def inventory():
     data = json.loads(zlib.decompress(base64.b64decode(DATA)))
+    for threshold,labels in XP_06319.items():
+        for label,variants in labels.items():
+            data['xp'][threshold].setdefault(label,[]).extend(variants)
+    for profile,thresholds in ARROW_SHOT_06319.items():
+        for threshold,labels in thresholds.items():
+            for label,variants in labels.items():
+                data[profile][threshold].setdefault(label,[]).extend(variants)
     data['white'] = WHITE_CALIBRATION
     return data
 
