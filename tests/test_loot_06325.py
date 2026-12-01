@@ -108,3 +108,36 @@ class Loot06325Tests(unittest.TestCase):
             self.assertIsNotNone(item_name_review_reason(parse('Hegel has obtained '+name+'.')))
         for name in ('Varnish','Necklace of Anguish Chain','5 Animal Bone','3 Iron Ore'):
             self.assertIsNone(item_name_review_reason(parse('Hegel has obtained '+name+'.')))
+
+    def test_adena_ocr_consensus_pixel_conflict_is_review_only(self):
+        # Reuse the yellow mask solely for routing. Mock both recognition
+        # engines: these are policy tests, not replay of 86/93 Adena pixels.
+        row=next(row for i,_,_,row in rows() if i==3)
+        line='You have earned 86 Adena.'
+        for candidate,templates,expected,calls in (
+            ((93,),True,'uncertain:adena',3),
+            ((86,),True,'line',2),
+            (None,True,'line',2),
+            ((93,),False,'line',2),
+        ):
+            with self.subTest(candidate=candidate,templates=templates), \
+                    patch('tracker.tahoma_active',return_value=True), \
+                    patch('tracker.recognise_small_reward',return_value=None), \
+                    patch('tracker.recognise_numeric',return_value=None), \
+                    patch('tracker.recognise_native_chat',return_value=None), \
+                    patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')), \
+                    patch('chat_glyphs.reward_candidate',return_value=candidate) as pixels, \
+                    patch('tracker.compare_chat'), \
+                    patch('tracker.recover_adena_digits',return_value=93) as recovery, \
+                    patch('tracker.single_ocr',return_value=line) as ocr:
+                result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=templates))
+                self.assertEqual(len(result),1)
+                self.assertEqual(result[0][0],expected)
+                self.assertEqual(ocr.call_count,calls)
+                self.assertEqual(pixels.call_count,int(templates))
+                recovery.assert_not_called()
+                if expected=='line':
+                    self.assertEqual(result[0][1],line)
+                else:
+                    self.assertIn(line,result[0][1])
+                    self.assertIn('native pixel candidate: 93 Adena',result[0][1])
