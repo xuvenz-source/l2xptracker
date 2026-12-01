@@ -5,8 +5,16 @@ from collections import Counter
 from pathlib import Path
 from preferences import read_preferences,write_preference
 
+def canonical_shot_name(name):
+    """Accept observed grade punctuation without guessing damaged letters."""
+    m=re.fullmatch(r'(Blessed\s+)?(Soulshot|Spiritshot)\s*:\s*(?:(No)\s+Grade|([DCSBA])(?:\s*-\s*|\s+)Grade)',name.strip(),re.I)
+    if not m:return None
+    prefix='Blessed ' if m[1] else ''
+    grade='No' if m[3] else m[4].upper()
+    return f'{prefix}{m[2].capitalize()}: {grade} Grade'
+
 def key(name):
-    return ' '.join(name.split()).casefold()
+    return ' '.join((canonical_shot_name(name) or name).split()).casefold()
 
 def price(value):
     value=str(value).strip()

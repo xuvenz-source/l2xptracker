@@ -18,7 +18,7 @@ from review import ReviewQueue, ReviewGroups, candidates, review_fields, correct
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from live_statistics import LiveStatistics, live_periods
 from table_updates import sync_rows, row_id
-from consumable_costs import key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
+from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
 from runtime_ocr import configure_ocr
@@ -100,7 +100,8 @@ def parse(line):
         item=m[1].strip()
         # Reject damaged grade words rather than creating fictitious consumables.
         if re.match(r'(?:Blessed\s+)?(?:Soulshot|Spiritshot)\s*:',item,re.I):
-            if not re.fullmatch(r'(?:Blessed\s+)?(?:Soulshot|Spiritshot)\s*:\s*(?:No|[DCSBA]) Grade',item,re.I):return None
+            item=canonical_shot_name(item)
+            if item is None:return None
         if item: return ('consumable','You',item,1,0)
     return None
 
@@ -2481,7 +2482,7 @@ class App(DiagnosticActions):
             if self.review_win.winfo_viewable():self.review_adena_entry.focus_set()
         elif kind in ('item','consumable') and r:
             self.review_item_frame.pack(fill='x',pady=5,before=self.review_hint_label)
-            self.review_hint.set('Correct the full usage message, e.g. Use Soulshot: No Grade.' if kind=='consumable' else 'Correct the full item message for personal or party loot.')
+            self.review_hint.set('Correct the full usage message, e.g. Use Soulshot: D-Grade.' if kind=='consumable' else 'Correct the full item message for personal or party loot.')
             if self.review_win.winfo_viewable():self.review_edit.focus_set()
         else:self.review_hint.set('Choose a message type.' if r else 'No pending reviews.')
         self.approve_btn.config(state='normal' if r and kind else 'disabled')
