@@ -168,19 +168,31 @@ def number(body,table):
     return int(out[0])
 
 
-def read_mask(mask,threshold,*,padded=False):
+def read_mask(mask,threshold,*,padded=False,descender_edge=False):
     if mask.ndim!=2 or not 30<=mask.shape[1]<=2048:
         return None
-    if padded:
+    if descender_edge:
+        # Only the historical 16/17px capture geometry qualifies. Do not
+        # invent padding or reconstruct a missing pixel.
+        if not padded or mask.shape[0] not in (16,17):return None
+        xs=np.flatnonzero(mask.any(0))
+        if not len(xs) or np.flatnonzero(mask[-1]).tolist()!=[int(xs[0])+74]:return None
+    elif padded:
         if not 14<=mask.shape[0]<=40 or mask[-1].any():return None
     elif mask.shape[0]!=17:return None
     if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
     ys=np.flatnonzero(mask.any(1))
     if not len(ys) or int(ys[-1]-ys[0])+1!=12:return None
     if not padded and int(ys[0]) not in (4,5):return None
+    if descender_edge and (int(ys[0])!=mask.shape[0]-12 or int(ys[-1])!=mask.shape[0]-1):return None
     body=mask[ys[0]:ys[-1]+1]
     spans=parts(body,5)
     if len(spans)!=8 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None
+    if descender_edge:
+        a,b=spans[2]
+        # The single edge pixel must belong to the acquired word, whose
+        # complete exact signature is checked below at this threshold.
+        if not a<=int(xs[0])+74<b:return None
     data=verified(threshold)
     def exact_word(word,label):
         sig=signature(word)
@@ -219,4 +231,17 @@ def recognise_padded(row):
     """
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
     reads=[read_mask(colour_mask(row,'xp',t),t,padded=True) for t in (235,245)]
+    return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
+
+
+def recognise_descender_edge(row):
+    """Recognise a complete historical XP line touching the lower edge.
+
+    Both masks must contain the same full exact sentence and identical
+    geometry. Only the verified acquired descender may touch the edge;
+    all other boundary pixels, missing strokes, unknown digits and
+    competing labels abstain. This is not a general clipping repair.
+    """
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or row.shape[0] not in (16,17):return None
+    reads=[read_mask(colour_mask(row,'xp',t),t,padded=True,descender_edge=True) for t in (235,245)]
     return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None

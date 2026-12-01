@@ -682,7 +682,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     with performance.timed('recognition_small'):
                         small=recognise_small_reward(row,small_kind)
                         if small is None and small_kind=='xp' and tahoma_active():
-                            from xp_exact17 import recognise as exact17, recognise_padded
+                            from xp_exact17 import recognise as exact17, recognise_padded, recognise_descender_edge
                             small=exact17(row)
                             if small is not None:
                                 from experimental_tahoma import count
@@ -692,6 +692,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                                 if small is not None:
                                     from experimental_tahoma import count
                                     count('small_xp_exact_padded')
+                                else:
+                                    small=recognise_descender_edge(row)
+                                    if small is not None:
+                                        from experimental_tahoma import count
+                                        count('small_xp_exact_descender_edge')
                 except Exception:
                     diagnostic('Small reward verification failed; using established OCR path',exc_info=True);small=None
                 if small is not None:
