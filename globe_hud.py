@@ -4,14 +4,16 @@ from performance_stats import performance
 from preferences import validate_hud_opacity
 from ornate_globe import render_globe,with_move_bar,MOVE_BAR_HEIGHT
 from vital_globes import fill_steps
-from layered_globe import setup,present
+from layered_globe import setup,present,LayeredSurface
 
 class GlobeHud(Hud):
     standalone_globe=True
     def __init__(self,*args,**kwargs):
         self.surface_key=None;self.editing=False;self.saved_preferred=None
         super().__init__(*args,**kwargs)
-        try:setup(self.u,self.g)
+        try:
+            setup(self.u,self.g)
+            self.alpha_surface=LayeredSurface(self.g)
         except Exception:self.close();raise
     def set_opacity(self,percent):
         # UpdateLayeredWindow owns alpha. Calling SetLayeredWindowAttributes
@@ -72,12 +74,21 @@ class GlobeHud(Hud):
     def paint_buffered(self,dc):
         # WM_PAINT is acknowledged by the parent; ULW supplies the pixels.
         return
+    def release_alpha_surface(self):
+        surface=getattr(self,'alpha_surface',None)
+        if surface is not None:surface.release()
     def hide(self):
         if self.shown:self.surface_key=None
+        self.release_alpha_surface()
         super().hide()
+    def close(self):
+        try:self.release_alpha_surface()
+        finally:super().close()
 
     def wndproc(self,h,msg,wp,lp):
-        if msg in (0x1A,0x1D,0x7E,0x2E0,0x82):self.surface_key=None
+        if msg in (0x1A,0x1D,0x7E,0x2E0,0x82):
+            self.surface_key=None
+            self.release_alpha_surface()
         return super().wndproc(h,msg,wp,lp)
 
     def update(self,*args,**kwargs):
@@ -95,5 +106,5 @@ class GlobeHud(Hud):
             image=render_globe(kind,d,fraction,value)
             if editing:image=with_move_bar(image,kind)
         with performance.timed('hud_globe_present'):
-            present(self.u,self.g,self.hwnd,image,self.opacity)
+            present(self.u,self.g,self.hwnd,image,self.opacity,surface=getattr(self,'alpha_surface',None))
         self.surface_key=key
