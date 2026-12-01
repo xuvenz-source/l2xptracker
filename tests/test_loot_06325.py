@@ -141,3 +141,50 @@ class Loot06325Tests(unittest.TestCase):
                 else:
                     self.assertIn(line,result[0][1])
                     self.assertIn('native pixel candidate: 93 Adena',result[0][1])
+
+    def test_partial_stack_reads_verified_yellow_quantity_without_item_name(self):
+        from shared_item import partial_stack_claim,_item_masks
+        from chat_native import parts
+        row=next(row for i,_,_,row in rows() if i==3)
+        self.assertEqual(partial_stack_claim(row,'adena'),('You',3))
+        low=next(_item_masks(row,'adena'))
+        spans=parts(low,4)
+        # Replace the final word's pixels with a solid rectangle of the
+        # same bounds. The amount/prefix masks are unmodified; this is an
+        # adversarial derivative of a training row, not new game evidence.
+        damaged=row.copy()
+        a,b=spans[-1]
+        ys=np.flatnonzero(low.any(1))
+        damaged[ys[0]:ys[-1]+1,a:b]=(255,255,0)
+        self.assertIsNone(item_candidate(damaged,'adena'))
+        self.assertEqual(partial_stack_claim(damaged,'adena'),('You',3))
+        damaged[0,100]=(255,255,0)
+        self.assertIsNone(partial_stack_claim(damaged,'adena'))
+        self.assertIsNone(partial_stack_claim(np.zeros_like(row),'adena'))
+
+    def test_partial_stack_veto_never_authorizes_a_new_loot_claim(self):
+        row=next(row for i,_,_,row in rows() if i==3)
+        for line,templates,expected,calls in (
+            ('You have obtained 8 Iron Ore.',True,'uncertain:item',3),
+            ('You have obtained Iron Ore.',True,'uncertain:item',3),
+            ('Hegel has obtained 3 Iron Ore.',True,'uncertain:item',3),
+            ('You have obtained 3 Iron Ore.',True,'line',3),
+            ('You have obtained 8 Iron Ore.',False,'line',3),
+        ):
+            with self.subTest(line=line,templates=templates), \
+                    patch('tracker.tahoma_active',return_value=True), \
+                    patch('tracker.recognise_small_reward',return_value=None), \
+                    patch('tracker.recognise_numeric',return_value=None), \
+                    patch('tracker.recognise_native_chat',return_value=None), \
+                    patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')), \
+                    patch('tracker.compare_chat'), \
+                    patch('tracker.single_ocr',return_value=line) as ocr:
+                result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=templates))
+                self.assertEqual(len(result),1)
+                self.assertEqual(result[0][0],expected)
+                self.assertEqual(ocr.call_count,calls)
+                if expected=='line':
+                    self.assertEqual(result[0][1],line)
+                else:
+                    self.assertIn(line,result[0][1])
+                    self.assertIn('native partial stack: You, quantity 3',result[0][1])
