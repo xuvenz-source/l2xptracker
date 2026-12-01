@@ -84,6 +84,53 @@ def item_candidate_details(row,kind='item'):
     return (low,(status,value)),'candidate'
 
 
+def partial_stack_claim(row,kind):
+    """Review-only leading quantity/recipient evidence when a name abstains.
+
+    Require an intact two-mask row and identical word layout. Decode the
+    prefix at both thresholds, plus a uniquely segmented same-profile
+    numeric token. Do not claim the item name or authorize an event.
+    """
+    if kind not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
+        return None
+    if not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
+        return None
+    bodies=[]
+    for mask in _item_masks(row,kind):
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
+            return None
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):
+            return None
+        bodies.append((int(ys[0]),mask[ys[0]:ys[-1]+1]))
+    (y1,low),(y2,high)=bodies
+    if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):
+        return None
+    spans=parts(low,4)
+    if not 5<=len(spans)<=20 or spans!=parts(high,4):
+        return None
+    if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):
+        return None
+    prefix=[]
+    for a,b in spans[:3]:
+        word=decode_word(low[:,a:b])
+        if word is None or decode_word(high[:,a:b])!=word:
+            return None
+        prefix.append(word)
+    match=re.fullmatch(r'(You have|[A-Za-z][A-Za-z0-9-]{0,31} has) (?:obtained|earned)',' '.join(prefix))
+    if match is None:
+        return None
+    a,b=spans[3]
+    from paired_glyphs import paired_word
+    number=paired_word(low[:,a:b],high[:,a:b],kind)
+    if number is None or not re.fullmatch(r'[1-9][0-9]{0,8}',number):
+        return None
+    if decode_word(low[:,a:b])!=number or decode_word(high[:,a:b])!=number:
+        return None
+    recipient='You' if match[1]=='You have' else match[1].rsplit(' ',1)[0]
+    return recipient,int(number)
+
+
 def agrees(candidate,event):
     """Compare recipient, exact name and quantity; never infer a stack."""
     return bool(candidate and event and event[0]=='item'
