@@ -72,3 +72,19 @@ class StrictReasonTests(unittest.TestCase):
             out=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
         self.assertEqual(out,[('line',line)])
         count.assert_any_call('shared_item_adena_reason_unknown_word')
+
+
+    def test_shared_colour_masks_match_legacy_rules(self):
+        from shared_item import _item_masks
+        from chat_native import colour_mask
+        rng=np.random.default_rng(6324)
+        # Exact boundary values, saturated pixels, and random backgrounds.
+        levels=np.array([0,89,90,99,100,119,120,179,180,194,195,229,230,249,250,255],dtype=np.uint8)
+        boundary=np.stack(np.meshgrid(levels,levels,levels,indexing='ij'),axis=-1).reshape(16,256,3)
+        for row in (boundary,rng.integers(0,256,size=(19,345,3),dtype=np.uint8),list(rows())[1][1]):
+            r,g,b=row.astype(np.int16).transpose(2,0,1)
+            for mask,t in zip(_item_masks(row,'item'),(230,250)):
+                old=(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120)
+                np.testing.assert_array_equal(mask,old)
+            for mask,t in zip(_item_masks(row,'adena'),(180,195)):
+                np.testing.assert_array_equal(mask,colour_mask(row,'adena',t))

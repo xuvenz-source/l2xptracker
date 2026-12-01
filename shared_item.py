@@ -8,13 +8,32 @@ import re
 import numpy as np
 
 from chat_glyphs import decode_word
-from chat_native import parts, colour_mask
+from chat_native import parts
 from item_quantity import claim
 
 # A deliberately narrow initial grammar. Unrecognised punctuation and
 # wrapped or truncated rows remain on the existing OCR/review path.
 PREFIX = re.compile(r"(?:You have|[A-Za-z][A-Za-z0-9-]{0,31} has) (?:obtained|earned) (.+)\.")
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9 '():.%+\-]{0,119}")
+
+
+def _item_masks(row,kind):
+    """Exact legacy masks, sharing one signed RGB conversion per row.
+
+    Yield the low threshold first; an early rejection need not allocate
+    the high-threshold mask. Keep the calibrated hue rules unchanged.
+    """
+    from paired_glyphs import THRESHOLDS
+    r,g,b=row.astype(np.int16).transpose(2,0,1)
+    if kind=='item':
+        hue=(r<90)&(b<90)&(g-r>=120)&(g-b>=120)
+        for t in THRESHOLDS[kind]:
+            yield hue & (g>=t)
+    elif kind=='adena':
+        hue=b<100
+        strength=np.minimum(r,g)
+        for t in THRESHOLDS[kind]:
+            yield hue & (strength>=t)
 
 
 def item_candidate(row, kind='item'):
@@ -28,10 +47,8 @@ def item_candidate_details(row,kind='item'):
         return None,'geometry'
     if not 11 <= row.shape[0] <= 40 or not 30 <= row.shape[1] <= 2048:
         return None,'geometry'
-    r,g,b = row.astype(np.int16).transpose(2,0,1)
     readings = []
-    for t in ((230,250) if kind=='item' else (180,195)):
-        mask = (g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) if kind=='item' else colour_mask(row,'adena',t)
+    for mask in _item_masks(row,kind):
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
             return None,'edge_pixels'
         ys = np.flatnonzero(mask.any(1))
@@ -248,11 +265,8 @@ def strict_stack_checks(row,kind,candidate):
 def _strict_layout(row,kind,line):
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None
-    from paired_glyphs import THRESHOLDS
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
     masks=[]
-    for t in THRESHOLDS[kind]:
-        mask=(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) if kind=='item' else colour_mask(row,'adena',t)
+    for mask in _item_masks(row,kind):
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
         ys=np.flatnonzero(mask.any(1))
         if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):return None

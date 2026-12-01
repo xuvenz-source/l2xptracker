@@ -68,10 +68,14 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
         found=[]
         for width in widths:
             stop=start+width
-            if stop>w or not strong[start] or not strong[stop-1] or (stop<w and ink[stop]):
+            if stop>w:
+                break
+            if not strong[start] or not strong[stop-1] or (stop<w and ink[stop]):
                 continue
-            one=a[width].get(np.packbits(low[:,start:stop]).tobytes(),set())
-            two=b[width].get(np.packbits(high[:,start:stop]).tobytes(),set())
+            one=a[width].get(np.packbits(low[:,start:stop]).tobytes())
+            if not one:continue
+            two=b[width].get(np.packbits(high[:,start:stop]).tobytes())
+            if not two:continue
             common=one & two
             if not common:continue
             # A viable ambiguous alternative must invalidate a competing
