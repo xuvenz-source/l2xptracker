@@ -124,8 +124,12 @@ def partial_item_fields(row,kind):
     def exact_word(a,b):
         word=decode_word(low[:,a:b])
         return word if word is not None and decode_word(high[:,a:b])==word else None
-    from paired_glyphs import partial_word_prefix,partial_word_pattern
+    from paired_glyphs import partial_word_pattern
     first=exact_word(*spans[3])
+    first_pattern=None
+    if first is None:
+        a,b=spans[3]
+        first_pattern=partial_word_pattern(low[:,a:b],high[:,a:b],kind,terminal=len(spans)==4)
     number=None
     if first is not None and re.fullmatch(r'[1-9][0-9]{0,8}',first):
         if len(spans)<5:return None
@@ -137,8 +141,8 @@ def partial_item_fields(row,kind):
         name_spans=spans[4:]
     elif first is not None and re.fullmatch(r"[A-Za-z]+(?:'s)?\.?",first):
         name_spans=spans[3:]
-    elif first is None and partial_word_prefix(low[:,spans[3][0]:spans[3][1]],high[:,spans[3][0]:spans[3][1]],kind) is not None:
-        # An anchored alphabetic prefix is useful name evidence, but it
+    elif first_pattern is not None:
+        # An anchored alphabetic group is useful name evidence, but it
         # still cannot prove that the amount is implicit or authorize it.
         name_spans=spans[3:]
     else:
@@ -151,7 +155,7 @@ def partial_item_fields(row,kind):
             pattern=r"[A-Za-z]+(?:'s)?\." if i==len(name_spans)-1 else r"[A-Za-z]+(?:'s)?"
             word=word.rstrip('.') if re.fullmatch(pattern,word) else None
         else:
-            word=partial_word_pattern(low[:,a:b],high[:,a:b],kind,terminal=i==len(name_spans)-1)
+            word=first_pattern if (a,b)==spans[3] else partial_word_pattern(low[:,a:b],high[:,a:b],kind,terminal=i==len(name_spans)-1)
         words.append(word)
     recipient='You' if match[1]=='You have' else match[1].rsplit(' ',1)[0]
     return recipient,number,tuple(words)
