@@ -645,6 +645,22 @@ class Hud:
             self.preferred=(candidate[0]-geo[0],candidate[1]-geo[1]); self.cancel_placement()
             if self.on_move:self.on_move(self.preferred)
         return candidate
+    def cached_position(self,geo,chat,desktop):
+        """Memoize pure placement only, never native focus/geometry checks."""
+        def rect_key(rect):
+            return tuple(rect[k] for k in ('left','top','width','height')) if rect else None
+        size=self.dimensions()
+        extra=self.protected()
+        additional=bool(getattr(self,'standalone_globe',False))
+        preferred=None if self.preferred is None else tuple(self.preferred)
+        key=(tuple(geo),rect_key(chat),rect_key(desktop),preferred,size,
+             tuple(rect_key(r) for r in extra),additional)
+        cached=getattr(self,'_position_cache',None)
+        if cached is not None and cached[0]==key:return cached[1]
+        pos=hud_position(geo,chat,desktop,self.preferred,size,extra,additional=additional)
+        self._position_cache=(key,pos)
+        return pos
+
     def update(self,api,target,chat,running,seconds,adena,xp,kills=0,paused=False,consumable_cost=None,unpriced_uses=0,widgets=None,protected=(),capture_state='SESSION ACTIVE',frame=None):
         if not self.hwnd:return
         if not running or not target or not api.usable(target.hwnd) or api.pid(target.hwnd)!=target.pid or api.foreground()!=target.hwnd:
@@ -685,7 +701,7 @@ class Hud:
                     self.drag_poll_seen=True
                     self.move_drag(point)
                 elif not getattr(self,'native_drag',False):self.finish_drag()
-            pos=hud_position(geo,chat,desktop,self.preferred,self.dimensions(),self.protected(),additional=bool(getattr(self,'standalone_globe',False)))
+            pos=self.cached_position(geo,chat,desktop)
         if pos is None:self.hide();return
         layout=getattr(self,'layout',None)
         state_changed=capture_state!=getattr(self,'capture_state','SESSION ACTIVE') or paused!=getattr(self,'paused',False)
