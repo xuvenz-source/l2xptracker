@@ -30,7 +30,7 @@ def reference_liquid(kind,d,steps):
 
 class GlobeSparseShadingTests(unittest.TestCase):
     def test_full_pixel_equivalence(self):
-        for d in (80,120,240):
+        for d in (80,81,120,179,240):
             for kind in ('hp','mp'):
                 for steps in (None,0,1,9,31,50,89,99,100):
                     with self.subTest(d=d,kind=kind,steps=steps):
