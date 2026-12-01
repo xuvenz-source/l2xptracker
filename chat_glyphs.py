@@ -10,6 +10,7 @@ import zlib
 from functools import lru_cache
 
 import numpy as np
+from glyph_core import add_variants, distinct_spellings
 
 from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319, YELLOW_06321
 
@@ -38,16 +39,7 @@ def glyph_index(height, exclude_profile=None):
         if profile == exclude_profile:
             continue
         for labels in thresholds.values():
-            for label, variants in labels.items():
-                for h, width, bits in variants:
-                    if h > height:
-                        continue
-                    mask = np.unpackbits(np.frombuffer(bytes.fromhex(bits), np.uint8),
-                                         count=h*width).reshape(h, width)
-                    if h < height:
-                        mask = np.pad(mask, ((0, height-h), (0, 0)))
-                    key = np.packbits(mask).tobytes()
-                    index.setdefault(width, {}).setdefault(key, set()).add(label)
+            add_variants(index,labels,height)
     return index
 
 
@@ -67,48 +59,8 @@ def _decode_packed(height, width, bits, exclude_profile):
     # complete RGB rows or session events. Shape and source exclusion are
     # part of the key. Nothing is persisted or exported.
     mask = np.unpackbits(np.frombuffer(bits, np.uint8), count=height*width).reshape(height,width).astype(bool)
-    ink = mask.any(0)
-    end = len(ink)
-    if not ink[0] or not ink[-1]:
-        return None
-    index = glyph_index(height, exclude_profile)
-    # Only widths present in the exact index can terminate a glyph.
-    # Iterate in ascending order, as with the old end-column scan,
-    # without visiting unrelated boundaries later in a long word.
-    widths = sorted(index)
-    ends = ink & ~np.r_[ink[1:], False]
-
-    @lru_cache(maxsize=None)
-    def paths(start):
-        if start == end:
-            return ('',)
-        found = []
-        for glyph_width in widths:
-            stop = start + glyph_width
-            if stop > end:
-                break
-            if not ends[stop-1]:
-                continue
-            labels = index[glyph_width].get(np.packbits(mask[:, start:stop]).tobytes(), ())
-            if not labels:
-                continue
-            nxt = stop
-            while nxt < end and not ink[nxt]:
-                nxt += 1
-            if stop < end and not 1 <= nxt-stop <= 3:
-                continue
-            for label in labels:
-                for tail in paths(nxt):
-                    candidate = label+tail
-                    if candidate in found:
-                        continue
-                    found.append(candidate)
-                    if len(found) > 1:
-                        return tuple(found)
-        return tuple(found)
-
-    result = paths(0)
-    return result[0] if len(result) == 1 else None
+    result=distinct_spellings(mask,glyph_index(height,exclude_profile),ordered_widths=True)
+    return result[0] if len(result)==1 else None
 
 
 def decode_word_pair(low, high, *, exclude_profile=None):

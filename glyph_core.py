@@ -1,0 +1,60 @@
+"""Common exact glyph indexing and distinct-spelling search.
+
+Evidence profiles remain separate. This module contains no acquisition
+grammar, colour thresholds, or authority to emit a tracked reward.
+"""
+from functools import lru_cache
+import numpy as np
+
+
+def add_variants(index,labels,height):
+    """Merge height/width/hex records without replacing competing labels."""
+    for label,variants in labels.items():
+        for h,w,bits in variants:
+            if h>height:continue
+            # Corpus bit strings are packed row-major. Repack to normalize
+            # unused tail bits just as the original shared readers did.
+            mask=np.unpackbits(np.frombuffer(bytes.fromhex(bits),np.uint8),
+                               count=h*w).reshape(h,w)
+            if h<height:mask=np.pad(mask,((0,height-h),(0,0)))
+            key=np.packbits(mask).tobytes()
+            index.setdefault(w,{}).setdefault(key,set()).add(label)
+
+
+def distinct_spellings(mask,index,*,ordered_widths=False):
+    """Return at most two distinct full-ink spellings.
+
+    The legacy reader retains insertion order; the pooled reader uses
+    ascending widths. Joined groups can span interior blank columns.
+    Distinct spellings, not distinct paths, are the ambiguity criterion.
+    The stricter profile-paired reader deliberately has its own criterion.
+    """
+    if mask.ndim!=2 or mask.shape[0] not in (9,12) or not 1<=mask.shape[1]<=128:
+        return ()
+    ink=mask.any(0);end=len(ink)
+    if not ink[0] or not ink[-1]:return ()
+    widths=sorted(index) if ordered_widths else tuple(index)
+    ends=ink & ~np.r_[ink[1:],False]
+    @lru_cache(maxsize=None)
+    def paths(start):
+        if start==end:return ('',)
+        found=[]
+        for width in widths:
+            stop=start+width
+            if stop>end:
+                if ordered_widths:break
+                continue
+            if not ends[stop-1]:continue
+            labels=index[width].get(np.packbits(mask[:,start:stop]).tobytes(),())
+            if not labels:continue
+            nxt=stop
+            while nxt<end and not ink[nxt]:nxt+=1
+            if stop<end and not 1<=nxt-stop<=3:continue
+            for label in labels:
+                for tail in paths(nxt):
+                    candidate=label+tail
+                    if candidate in found:continue
+                    found.append(candidate)
+                    if len(found)>1:return tuple(found)
+        return tuple(found)
+    return paths(0)

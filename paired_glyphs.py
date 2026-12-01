@@ -10,6 +10,7 @@ from functools import lru_cache
 import numpy as np
 
 from chat_glyphs import inventory
+from glyph_core import add_variants
 
 THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250)}
 
@@ -17,13 +18,7 @@ THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250)}
 @lru_cache(maxsize=12)
 def profile_index(profile,threshold,height):
     index={}
-    for label,variants in inventory().get(profile,{}).get(str(threshold),{}).items():
-        for h,w,bits in variants:
-            if h>height:continue
-            mask=np.unpackbits(np.frombuffer(bytes.fromhex(bits),np.uint8),
-                               count=h*w).reshape(h,w)
-            if h<height:mask=np.pad(mask,((0,height-h),(0,0)))
-            index.setdefault(w,{}).setdefault(np.packbits(mask).tobytes(),set()).add(label)
+    add_variants(index,inventory().get(profile,{}).get(str(threshold),{}),height)
     return index
 
 
