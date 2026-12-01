@@ -17,6 +17,7 @@ from session_pause import PauseGate
 from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message,native_suggestion
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from live_statistics import LiveStatistics, live_periods
+from item_quantity import item_name_review_reason
 from table_updates import sync_rows, row_id
 from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
@@ -663,6 +664,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 except Exception:pass
             return result
         def report(kind,text,engine='ocr'):
+            # Defence in depth for every recovery path. A matching native
+            # candidate cannot authorize a known damaged spelling either.
+            reason=item_name_review_reason(parse(text)) if kind in ('line','template_line') else None
+            if reason:
+                if tahoma_active():
+                    from experimental_tahoma import count
+                    count('item_name_review_'+reason)
+                kind='uncertain:item'
+                if reads:
+                    text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])}]'
             if kind.startswith('uncertain'):engine='review'
             elif kind in ('xp_partial','sp_partial'):engine='partial'
             performance.record_recognition(engine)
@@ -853,6 +864,14 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         count('shared_item_pixel_conflict')
                         continue
                 if valid[0][0]=='item':
+                    reason=item_name_review_reason(valid[0])
+                    if reason:
+                        # Do not short-circuit on correlated OCR typos;
+                        # collect the third reading and keep the raw votes.
+                        if len(reads)==3 and tahoma_active():
+                            from experimental_tahoma import count
+                            count('item_name_review_'+reason)
+                        continue
                     from item_quantity import requires_verification,verified_quantity
                     if requires_verification(reads):
                         try:
@@ -2171,6 +2190,11 @@ class App(DiagnosticActions):
                 if colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
                 else:results=(configured_ocr_rows(batch,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
                 for kind,line in results:
+                    # Legacy/unconfigured OCR uses separate acceptance
+                    # functions. Keep the same name safety veto at the
+                    # worker boundary before any event reaches accounting.
+                    if kind in ('line','template_line') and item_name_review_reason(parse(line)):
+                        kind='uncertain:item'
                     if line.strip():self.inbox.put((kind,(ts,line)))
             except Exception as e:
                 failed=True;diagnostic('OCR exception',exc_info=True)

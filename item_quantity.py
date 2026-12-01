@@ -38,6 +38,21 @@ def suspicious(item):
     # as the item name. Do not reinterpret recipe percentages as stacks.
     return bool(re.search(r'^(?:[0-9]|[+\-][0-9])|\(\s*x?\s*[0-9, +\-]+\s*\)?$|\s+x\s*[0-9, +\-]*$',item,re.I))
 
+def item_name_review_reason(event):
+    """Quarantine observed damaged names, never infer a replacement.
+
+    Apply to automatic acquisitions only; the manual review parser remains
+    usable for correcting the name, recipient and any ambiguous quantity.
+    """
+    if not event or event[0]!='item':return None
+    name=event[2]
+    if not name or not name[0].isalnum():return 'leading_symbol'
+    # 0.63.25 reported accepted Iron Cre instead of Iron Ore. No original
+    # chat pixels yet: this is a review veto, not an OCR correction rule.
+    if name.casefold()=='iron cre':return 'observed_spelling'
+    return None
+
+
 def requires_verification(reads):
     return any(claim(text)[0] in ('explicit','invalid') for text in reads)
 
