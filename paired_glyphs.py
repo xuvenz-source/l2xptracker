@@ -126,7 +126,9 @@ def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=
                 if stop<w and not 1<=nxt-stop<=3:continue
             one=a[width].get(np.packbits(low[:,start:stop]).tobytes(),set())
             two=b[width].get(np.packbits(high[:,start:stop]).tobytes(),set())
-            if not one or not two or not one & two:continue
+            if not one or not two:continue
+            # Even disjoint known labels are conflicting evidence, not an
+            # unknown width that can be silently bypassed by a short anchor.
             if len(one)!=1 or one!=two:return None
             options.append((nxt,next(iter(one))))
         if len(options)>1:return None
