@@ -164,6 +164,11 @@ def strict_item_candidate(row,kind,candidate):
     segmentation. Require identical word bounds and baseline at both
     thresholds, not merely matching spellings.
     """
+    line=_singular_line(kind,candidate)
+    return _strict_line(row,kind,line) if line is not None else None
+
+
+def _singular_line(kind,candidate):
     if candidate is None or kind not in ('item','adena'):
         return None
     line,(status,value)=candidate
@@ -173,7 +178,7 @@ def strict_item_candidate(row,kind,candidate):
         return None
     if claim(line)!=(status,value) or re.search(r'\bAdena\b',value[1],re.I):
         return None
-    return _strict_line(row,kind,line)
+    return line
 
 
 def _leading_stack(kind,candidate):
@@ -344,3 +349,29 @@ def corroborated_apostrophe(candidate,reads):
         if claim(text)!=('implicit',('You',found[1],1)):return None
         seen.add(found[1])
     return line if seen=={name,missing} else None
+
+
+def strict_failure_reason(row,kind,candidate):
+    """Explain a full strict-shadow abstention using bounded categories.
+
+    Called only for an existing pooled candidate that failed strict
+    verification. Reuse cached paired-word results; never authorize
+    recognition, export a word, or change the candidate. Report the first
+    blocking stage, not every possible defect in a sentence.
+    """
+    if candidate is None:return 'no_candidate'
+    explicit=candidate[1][0]=='explicit'
+    line=_leading_stack(kind,candidate) if explicit else _singular_line(kind,candidate)
+    if line is None:return 'grammar'
+    layout=_strict_layout(row,kind,line)
+    if layout is None:return 'layout'
+    low,high,spans,words=layout
+    from paired_glyphs import paired_word_details
+    for i,((a,b),word) in enumerate(zip(spans,words)):
+        role='prefix' if i<3 else 'number' if explicit and i==3 else 'name'
+        if explicit and (decode_word(low[:,a:b])!=word or decode_word(high[:,a:b])!=word):
+            return role+'_pooled_conflict'
+        observed,reason=paired_word_details(low[:,a:b],high[:,a:b],kind)
+        if observed!=word:
+            return role+'_'+('spelling_conflict' if observed is not None else reason)
+    return 'unexplained'

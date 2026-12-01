@@ -814,6 +814,18 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                             count('shared_stack_strict_candidate' if strict_stack else 'shared_stack_strict_abstain')
                         else:
                             count('shared_item_strict_candidate' if strict_item else 'shared_item_strict_abstain')
+                        # Bounded abstention diagnostics only. Distinguish
+                        # missing common segmentation from ambiguity, and
+                        # prefix vs quantity vs item-name failures.
+                        if strict_item is None and strict_stack is None:
+                            try:
+                                from shared_item import strict_failure_reason
+                                prefix='shared_stack_strict_reason_' if shared_item[1][0]=='explicit' else 'shared_item_strict_reason_'
+                                with performance.timed('recognition_shared_item_strict'):
+                                    reason=strict_failure_reason(row,shared_kind,shared_item)
+                                count(prefix+reason)
+                            except Exception:
+                                diagnostic('Strict abstention diagnosis failed; recognition unchanged',exc_info=True)
                     except Exception:
                         count('shared_item_strict_error')
                         diagnostic('Strict item comparison failed; existing recognition unchanged',exc_info=True)

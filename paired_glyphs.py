@@ -29,12 +29,25 @@ def profile_index(profile,threshold,height):
 
 def paired_word(low,high,profile):
     """One exact common segmentation, or None. Both masks are consumed."""
+    return paired_word_details(low,high,profile)[0]
+
+
+def paired_word_details(low,high,profile):
+    """Return (word or None, fixed reason), with no extra segmentation.
+
+    Reasons describe verification conditions, not the identity of a glyph
+    or the correctness of a candidate. Never export pixel masks or text.
+    """
     low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
-    if profile not in THRESHOLDS or low.ndim!=2 or low.shape!=high.shape:
-        return None
+    if profile not in THRESHOLDS:
+        return None,'unsupported_profile'
+    if low.ndim!=2 or low.shape!=high.shape:
+        return None,'geometry'
     h,w=low.shape
-    if h not in (9,12) or not 1<=w<=128 or np.any(high & ~low):
-        return None
+    if h not in (9,12) or not 1<=w<=128:
+        return None,'geometry'
+    if np.any(high & ~low):
+        return None,'non_nested'
     return _paired_packed(profile,h,w,np.packbits(low).tobytes(),np.packbits(high).tobytes())
 
 
@@ -45,7 +58,7 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
     low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
     high=np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
     ink=low.any(0);strong=high.any(0)
-    if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None
+    if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
     t1,t2=THRESHOLDS[profile]
     a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
@@ -75,4 +88,6 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
                 if len(found)>1:return tuple(found)
         return tuple(found)
     result=paths(0)
-    return ''.join(label for _,_,label in result[0]) if len(result)==1 else None
+    if not result:return None,'no_common_segmentation'
+    if len(result)!=1:return None,'ambiguous_segmentation'
+    return ''.join(label for _,_,label in result[0]),'verified'
