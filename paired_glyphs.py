@@ -92,7 +92,7 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
     return ''.join(label for _,_,label in result[0]),'verified'
 
 
-def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False):
+def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=False):
     """Return anchored letters and the boundary of the remaining ink."""
     low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
     if profile not in THRESHOLDS or low.ndim!=2 or low.shape!=high.shape:
@@ -138,12 +138,12 @@ def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False):
             if not label.endswith('.'):return None
             label=label[:-1]
         elif not label:return None
-        if label and (not label.isascii() or not label.isalpha()):return None
+        if label and (not label.isascii() or not (label.isdigit() if digits else label.isalpha())):return None
         letters=label+letters if reverse else letters+label
         cursor=nxt
         first=False
     remaining=cursor>0 if reverse else cursor<w
-    return (letters,cursor) if remaining and len(letters)>=2 else None
+    return (letters,cursor) if remaining and len(letters)>=(1 if digits else 2) else None
 
 
 def partial_word_prefix(low,high,profile):
@@ -158,14 +158,14 @@ def partial_word_suffix(low,high,profile,*,terminal=False):
     return result[0] if result is not None else None
 
 
-def partial_word_pattern(low,high,profile,*,terminal=False):
+def partial_word_pattern(low,high,profile,*,terminal=False,digits=False):
     """Return prefix?suffix with at least one genuinely unreadable region.
 
     Independent anchors must not overlap or touch. The question mark is
     an unknown span, not one character, and cannot authorize a spelling.
     """
-    left=_partial_word_anchor(low,high,profile)
-    right=_partial_word_anchor(low,high,profile,reverse=True,terminal=terminal)
+    left=_partial_word_anchor(low,high,profile,digits=digits)
+    right=_partial_word_anchor(low,high,profile,reverse=True,terminal=terminal,digits=digits)
     if left is not None and right is not None:
         if left[1]>=right[1] or not np.asarray(low)[:,left[1]:right[1]].any():
             return None
