@@ -186,6 +186,7 @@ class Hud:
         # Do not briefly resize a visible overlay into a protected chat area.
         # The next HUD tick finds a safe position for the new geometry.
         if self.shown:self.hide()
+        self.release_paint_buffer()
         previous=getattr(self,'layout',None)
         # A title/detail-row change often leaves both font sizes unchanged.
         # Retain only valid existing base handles; allocate replacements
@@ -369,6 +370,9 @@ class Hud:
         if candidate==self.position:return
         self.moving=True
         try:
+            # Moving between displays may change the compatible device.
+            self.clear_text_fit()
+            self.release_paint_buffer()
             if self.u.SetWindowPos(self.hwnd,c.c_void_p(-1),*candidate,*self.dimensions(),0x0010|0x0040|0x0200):
                 self.position=candidate;self.shown=True
                 self.preferred=(candidate[0]-geo[0],candidate[1]-geo[1])
@@ -388,7 +392,9 @@ class Hud:
             return self.u.DefWindowProcW(h,msg,wp,lp)
     def wndproc(self,h,msg,wp,lp):
         # Font/settings/display/DPI changes can invalidate pixel widths.
-        if msg in (0x1A,0x1D,0x7E,0x2E0):self.clear_text_fit()
+        if msg in (0x1A,0x1D,0x7E,0x2E0,0x82):
+            self.clear_text_fit()
+            self.release_paint_buffer()
         if msg==0x84:return 1 if self.interactive and self.wants_input(self.cursor()) else -1 # HTCLIENT / HTTRANSPARENT
         if msg in (0x201,0x203): # WM_LBUTTONDOWN / DBLCLK
             if self.interactive:
@@ -459,24 +465,60 @@ class Hud:
         # into one GDI call rather than issuing a call for every pixel.
         for a,b,cx,d in GEAR_RUNS:
             self.u.FillRect(dc,c.byref(w.RECT(x+a,y+b,x+cx,y+d)),self.lock_brush)
-    def paint_buffered(self,dc):
-        # Compose a complete frame off-screen, then copy it in one operation.
-        # Always release the bitmap and DC, including on failed drawing.
-        width,height=self.dimensions()
+    def release_paint_buffer(self):
+        """Release the single owned surface; never retain a selected bitmap.
+
+        Delete the memory DC first so even a failed selection restore
+        cannot leave the bitmap selected in a live device context.
+        """
+        buffer=getattr(self,'_paint_buffer',None)
+        if buffer is None:return
+        self._paint_buffer=None
+        _,mem,bitmap=buffer
+        try:self.g.DeleteDC(mem)
+        finally:self.g.DeleteObject(bitmap)
+
+    def paint_buffer(self,dc,size):
+        """Allocate lazily, at most one memory DC and bitmap per visible HUD."""
+        current=getattr(self,'_paint_buffer',None)
+        if current is not None and current[0]==size:return current
+        self.release_paint_buffer()
         mem=self.g.CreateCompatibleDC(dc)
-        if not mem:self.paint_layout(dc);return
-        bitmap=None;previous=None
+        if not mem:return None
+        bitmap=None
         try:
-            bitmap=self.g.CreateCompatibleBitmap(dc,width,height)
-            if not bitmap:self.paint_layout(dc);return
-            previous=self.g.SelectObject(mem,bitmap)
-            if not previous or previous==c.c_void_p(-1).value:self.paint_layout(dc);return
-            self.paint_layout(mem)
-            if not self.g.BitBlt(dc,0,0,width,height,mem,0,0,0x00CC0020):self.paint_layout(dc)
+            bitmap=self.g.CreateCompatibleBitmap(dc,*size)
+            if not bitmap:return None
+            self._paint_buffer=(size,mem,bitmap)
+            return self._paint_buffer
         finally:
-            if previous and previous!=c.c_void_p(-1).value:self.g.SelectObject(mem,previous)
-            if bitmap:self.g.DeleteObject(bitmap)
-            self.g.DeleteDC(mem)
+            if not bitmap:self.g.DeleteDC(mem)
+
+    def paint_buffered(self,dc):
+        # Reuse allocation, not rendered content. Every WM_PAINT composes
+        # the full current layout, so changes to state never show stale pixels.
+        size=self.dimensions()
+        buffer=self.paint_buffer(dc,size)
+        if buffer is None:self.paint_layout(dc);return
+        _,mem,bitmap=buffer
+        invalid=c.c_void_p(-1).value
+        copied=False;restored=False
+        try:
+            previous=self.g.SelectObject(mem,bitmap)
+            if previous and previous!=invalid:
+                try:
+                    self.paint_layout(mem)
+                    copied=bool(self.g.BitBlt(dc,0,0,*size,mem,0,0,0x00CC0020))
+                finally:
+                    old=self.g.SelectObject(mem,previous)
+                    restored=bool(old and old!=invalid)
+        except Exception:
+            self.release_paint_buffer()
+            raise
+        if not restored or not copied:
+            self.release_paint_buffer()
+            self.paint_layout(dc)
+
     def paint_layout(self,dc):
         g=self.layout;width,height=self.dimensions()
         fill=lambda rect,brush:self.u.FillRect(dc,c.byref(w.RECT(*rect)),brush)
@@ -654,6 +696,7 @@ class Hud:
                 self.values=values;self.adena_label=label;self.u.InvalidateRect(self.hwnd,None,False)
         if not self.shown or pos!=self.position:
             self.clear_text_fit()
+            self.release_paint_buffer()
             if self.u.SetWindowPos(self.hwnd,c.c_void_p(-1),*pos,*self.dimensions(),0x0010|0x0040|0x0200):
                 self.shown=True;self.position=pos
         # Recheck after showing; never intentionally keep HUD over another app.
@@ -661,11 +704,13 @@ class Hud:
             if getattr(self,"placement",None) and self.placement["seen"]:self.cancel_placement()
             self.hide()
     def hide(self):
+        self.release_paint_buffer()
         self.release_press();self.drag_context=None;self.set_interactive(False);self.last_mouse_down=None;self.lock_first=None
         if self.hwnd and self.shown:
             self.clear_text_fit()
             self.u.ShowWindow(self.hwnd,0);self.shown=False;self.position=None
     def close(self):
+        self.release_paint_buffer()
         self.clear_text_fit()
         self.cancel_placement(); self.finish_drag()
         if self.hwnd:self.u.DestroyWindow(self.hwnd);self.hwnd=None
