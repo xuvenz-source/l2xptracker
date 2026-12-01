@@ -666,7 +666,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         def report(kind,text,engine='ocr'):
             # Defence in depth for every recovery path. A matching native
             # candidate cannot authorize a known damaged spelling either.
-            reason=item_name_review_reason(parse(text)) if kind in ('line','template_line') else None
+            event=parse(text) if kind in ('line','template_line') else None
+            reason=item_name_review_reason(event)
             if reason:
                 if tahoma_active():
                     from experimental_tahoma import count
@@ -718,7 +719,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         m=re.fullmatch(pattern,text.strip(),re.I)
                         if m:expected=tuple(map(int,m.groups()))
                     compare_chat(row,native_kind,expected)
-            if evidence is not None:evidence.record(row,group,passes,kind,text)
+            if evidence is not None:
+                if kind=='line' and engine=='ocr' and event and event[0]=='item':
+                    evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]))
+                else:evidence.record(row,group,passes,kind,text)
             return kind,text
         # Exact Small reward masks are restricted to the native configured
         # colours and the existing opt-in. No generated digits are trusted.
