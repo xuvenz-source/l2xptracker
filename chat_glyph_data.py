@@ -686,3 +686,7 @@ WHITE_PUNCTUATION = {
 for _threshold, _labels in WHITE_PUNCTUATION.items():
     for _label, _variants in _labels.items():
         WHITE_CALIBRATION[_threshold].setdefault(_label, []).extend(_variants)
+
+# Verified magenta Small 0 in 420 XP and 310 XP, v0.63.19 rows 01/03/04/06.
+# One internal blank column is part of this exact native digit, not a gap.
+XP_06319 = {'235': {'0': [[9,5,'602318c62060']]}, '245': {'0': [[9,5,'602318c62060']]}}
