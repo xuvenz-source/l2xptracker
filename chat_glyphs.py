@@ -165,3 +165,30 @@ def inventory_summary():
                 joined_labels=sum(len(label)>1 for label in all_labels),
                 conflicting_shapes=sum(len(values)>1 for values in all_shapes.values()),
                 missing=sorted(expected-singles),profiles=profiles)
+
+
+def normalized_ambiguity_summary():
+    """Report decoder-index conflicts after actual baseline normalization.
+
+    A digit or character may share a mask with another label, even when
+    the raw source shapes differ in height. Counts are static corpus
+    coverage, not paired capture coverage or gameplay recognition accuracy.
+    """
+    def summarize(index):
+        conflicts={}
+        unique=set()
+        for bucket in index.values():
+            for labels in bucket.values():
+                if len(labels)==1:
+                    unique.update(labels)
+                elif len(labels)>1:
+                    key=' / '.join(sorted(labels))
+                    conflicts[key]=conflicts.get(key,0)+1
+        return dict(conflicting_shapes=sum(conflicts.values()),conflict_groups=conflicts,
+                    unique_digit_labels=sorted(unique & set('0123456789')),
+                    missing_unique_digits=sorted(set('0123456789')-unique))
+    from paired_glyphs import THRESHOLDS,profile_index
+    return dict(scope='Normalized static decoder indexes; unique labels do not establish capture accuracy or paired coverage.',
+                pooled={str(h):summarize(glyph_index(h)) for h in (9,12)},
+                paired_profiles={p:{str(h):{str(t):summarize(profile_index(p,t,h))
+                    for t in ts} for h in (9,12)} for p,ts in THRESHOLDS.items()})
