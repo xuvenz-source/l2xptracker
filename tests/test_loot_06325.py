@@ -317,3 +317,21 @@ class Loot06325Tests(unittest.TestCase):
             with self.subTest(pattern=pattern,name=name):
                 self.assertEqual(partial_item_conflict(('You',None,(pattern,)),
                     parse('You have obtained '+name+'.')),expected)
+
+    def test_suffix_only_first_word_retains_evidence_without_inventing_amount(self):
+        from shared_item import partial_item_fields,partial_item_conflict
+        from chat_glyphs import decode_word
+        row=next(row for i,_,_,row in rows() if i==5)
+        def abstain_name(mask):
+            word=decode_word(mask)
+            return None if word=='Varnish.' else word
+        # Use a known green fixture to exercise field routing, with an
+        # artificial word abstention and suffix result, not new training.
+        with patch('shared_item.decode_word',side_effect=abstain_name), \
+                patch('paired_glyphs.partial_word_pattern',return_value='?ish') as anchors:
+            fields=partial_item_fields(row,'item')
+        self.assertEqual(fields,('You',None,('?ish',)))
+        anchors.assert_called_once()
+        self.assertTrue(anchors.call_args.kwargs['terminal'])
+        self.assertIsNone(partial_item_conflict(fields,parse('You have obtained 5 Varnish.')))
+        self.assertEqual(partial_item_conflict(fields,parse('You have obtained Varnest.')),'character')
