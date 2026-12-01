@@ -111,10 +111,17 @@ class RecentLoot(ttk.Frame):
         # Snapshot the bounded lookback so corrections also invalidate it.
         key=tuple(tuple(e) for e in events[-256:])
         if key==self.last:return
-        self.last=key;rows=recent_loot(events)
-        for i,(name,amount) in enumerate(self.rows):
-            item,q=rows[i] if i<len(rows) else ('No recent loot' if i==0 else '',None)
-            set_text(name,item);set_text(amount,f'× {q:,}' if q is not None else '')
+        rows=tuple(recent_loot(key))
+        # XP/SP and consumable events can change the source snapshot without
+        # changing any visible loot row. Skip even Tcl reads in that case.
+        if rows!=getattr(self,'last_rows',None):
+            for i,(name,amount) in enumerate(self.rows):
+                item,q=rows[i] if i<len(rows) else ('No recent loot' if i==0 else '',None)
+                set_text(name,item);set_text(amount,f'× {q:,}' if q is not None else '')
+            self.last_rows=rows
+        # Commit only after successful widget writes, so a failed redraw is
+        # retried by the presentation guard rather than silently frozen.
+        self.last=key
 
 class PrestigeTrend(RateTrend):
     """Four approved session-average series, plus the existing kills series."""
