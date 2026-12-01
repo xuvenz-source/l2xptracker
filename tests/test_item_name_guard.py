@@ -35,7 +35,8 @@ class ItemNameGuardTests(unittest.TestCase):
         _,row=next(rows())
         for who in ('You have','Hegel has'):
             line=who+' obtained Iron Ore.'
-            with patch('tracker.tahoma_active',return_value=True),patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')),patch('tracker.single_ocr',return_value=line) as ocr:
+            # The row is an unrelated Thread fixture; isolate the text-only guard.
+            with patch('tracker.tahoma_active',return_value=True),patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')),patch('shared_item.partial_item_fields',return_value=None),patch('tracker.single_ocr',return_value=line) as ocr:
                 self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('line',line)])
                 self.assertEqual(ocr.call_count,2)
 
