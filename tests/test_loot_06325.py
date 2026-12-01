@@ -231,3 +231,51 @@ class Loot06325Tests(unittest.TestCase):
         self.assertEqual(partial_item_conflict(fields,parse('You have obtained Animal Bone.')),'recipient')
         self.assertIsNone(partial_item_conflict(fields,parse('Hegel has obtained 5 Animal Bone.')))
         self.assertEqual(partial_item_conflict(fields,parse('Hegel has obtained Animal Skin Fragment.')) ,None)
+
+    def test_partial_character_prefix_rejects_ambiguous_group_boundaries(self):
+        from paired_glyphs import partial_word_prefix
+        # Synthetic geometry for segmentation policy only; not game glyphs.
+        mask=np.zeros((9,8),dtype=bool)
+        mask[1:5,0:2]=True
+        mask[2:8,3:5]=True
+        mask[0:9,6:8]=True
+        def key(a,b):
+            return np.packbits(mask[:,a:b]).tobytes()
+        index={2:{key(0,2):{'O'},key(3,5):{'r'}}}
+        with patch('paired_glyphs.profile_index',return_value=index):
+            self.assertEqual(partial_word_prefix(mask,mask,'adena'),'Or')
+            self.assertIsNone(partial_word_prefix(mask[:,:5],mask[:,:5],'adena'))
+            self.assertIsNone(partial_word_prefix(mask[:,3:],mask[:,3:],'adena'))
+            self.assertIsNone(partial_word_prefix(mask,~mask,'adena'))
+        ambiguous={**index,5:{key(0,5):{'Or'}}}
+        with patch('paired_glyphs.profile_index',return_value=ambiguous):
+            self.assertIsNone(partial_word_prefix(mask,mask,'adena'))
+        conflicting={2:{key(0,2):{'O','C'},key(3,5):{'r'}}}
+        with patch('paired_glyphs.profile_index',side_effect=[index,conflicting]):
+            self.assertIsNone(partial_word_prefix(mask,mask,'adena'))
+
+    def test_partial_character_conflicts_are_not_spelling_corrections(self):
+        from shared_item import partial_item_conflict
+        fields=('You',3,('Iron','Or?'))
+        for name,expected in (
+            ('Iron Cre','character'),('Iron Ore',None),('Iron O',None),
+            ('Iron Or',None),
+            ('Iron Ore Fragment',None),('Steel Ore','name'),
+        ):
+            self.assertEqual(partial_item_conflict(fields,parse('You have obtained 3 '+name+'.')),expected)
+        row=next(row for i,_,_,row in rows() if i==3)
+        line='You have obtained 3 Iron Cne.'
+        with patch('tracker.tahoma_active',return_value=True), \
+                patch('tracker.recognise_small_reward',return_value=None), \
+                patch('tracker.recognise_numeric',return_value=None), \
+                patch('tracker.recognise_native_chat',return_value=None), \
+                patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')), \
+                patch('shared_item.partial_item_fields',return_value=fields), \
+                patch('tracker.compare_chat'), \
+                patch('tracker.single_ocr',return_value=line) as ocr:
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0][0],'uncertain:item')
+        self.assertEqual(ocr.call_count,3)
+        self.assertIn('native partial words: Iron Or?',result[0][1])
+        self.assertEqual(result[0][1].count(line),3)
