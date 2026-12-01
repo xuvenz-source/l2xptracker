@@ -203,15 +203,33 @@ def strict_stack_number(row,kind,candidate):
     require exact same-colour paired segmentation of its numeric token.
     This does not verify the rest of the item or authorize any quantity.
     """
+    return strict_stack_checks(row,kind,candidate)[1]
+
+
+def strict_stack_checks(row,kind,candidate):
+    """Return (full line, quantity) in one comparison-only pass.
+
+    A caller's candidate is not proof of the identity of this image.
+    Rebind every word to the current masks using the exact pooled reader
+    before examining the amount. This also rejects a stale candidate for
+    a clipped prefix, different item, or different recipient. The pooled
+    word cache avoids repeating segmentation for unchanged masks.
+    """
     line=_leading_stack(kind,candidate)
-    if line is None:return None
+    if line is None:return None,None
     layout=_strict_layout(row,kind,line)
-    if layout is None:return None
+    if layout is None:return None,None
     low,high,spans,words=layout
     from paired_glyphs import paired_word
-    a,b=spans[3]
-    number=paired_word(low[:,a:b],high[:,a:b],kind)
-    return int(number) if number==words[3] else None
+    for (a,b),word in zip(spans,words):
+        if decode_word(low[:,a:b])!=word or decode_word(high[:,a:b])!=word:
+            return None,None
+    # Run the stricter per-profile verifier once for each word; reuse
+    # the numeric token's result rather than re-reading the row.
+    readings=[paired_word(low[:,a:b],high[:,a:b],kind) for a,b in spans]
+    full=line if readings==words else None
+    number=int(readings[3]) if readings[3]==words[3] else None
+    return full,number
 
 
 def _strict_layout(row,kind,line):

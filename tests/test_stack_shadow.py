@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from chat_style import CUSTOM_COLOURS
 from shared_item import (item_candidate,strict_stack_candidate,strict_stack_number,
-                         shadow_ocr_outcome,shadow_number_outcome)
+                         shadow_ocr_outcome,shadow_number_outcome,strict_stack_checks)
 from tracker import configured_ocr_rows
 from test_yellow_stack_06319 import rows as yellow_rows
 from test_arrow_shot_06319 import ARROW,row_from_masks
@@ -85,3 +85,17 @@ class StackShadowTests(unittest.TestCase):
                 else:self.assertTrue(out[0][0].startswith('uncertain'))
                 count.assert_any_call('shared_stack_number_candidate')
                 count.assert_any_call('shared_stack_number_ocr_'+expected)
+
+    def test_combined_checks_bind_candidate_to_current_image(self):
+        for line,quantity,row in stacks():
+            candidate=item_candidate(row,'adena')
+            with patch('shared_item._strict_layout',wraps=__import__('shared_item')._strict_layout) as layout:
+                full,number=strict_stack_checks(row,'adena',candidate)
+            self.assertEqual(layout.call_count,1)
+            self.assertEqual(number,quantity)
+            self.assertEqual(full,strict_stack_candidate(row,'adena',candidate))
+            name=candidate[1][1][1]
+            other='Animal Bone' if name=='Wooden Arrow' else 'Wooden Arrow'
+            wrong=(line.replace(name,other),('explicit',('You',other,quantity)))
+            self.assertEqual(strict_stack_checks(row,'adena',wrong),(None,None))
+            self.assertEqual(strict_stack_checks(row[:,30:],'adena',candidate),(None,None))

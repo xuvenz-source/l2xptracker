@@ -784,11 +784,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 count('shared_item_'+shared_kind+('_candidate' if shared_item else '_abstain'))
                 if shared_item is not None:
                     try:
-                        from shared_item import strict_item_candidate,strict_stack_candidate,strict_stack_number
+                        from shared_item import strict_item_candidate,strict_stack_checks
                         with performance.timed('recognition_shared_item_strict'):
                             if shared_item[1][0]=='explicit':
-                                strict_stack=strict_stack_candidate(row,shared_kind,shared_item)
-                                strict_number=strict_stack_number(row,shared_kind,shared_item)
+                                strict_stack,strict_number=strict_stack_checks(row,shared_kind,shared_item)
                                 count('shared_stack_number_candidate' if strict_number is not None else 'shared_stack_number_abstain')
                             else:
                                 strict_item=strict_item_candidate(row,shared_kind,shared_item)
