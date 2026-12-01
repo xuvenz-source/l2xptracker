@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 from chat_style import CUSTOM_COLOURS
-from shared_item import item_candidate,corroborated
+from shared_item import item_candidate,corroborated,corroborated_spelling
 from tracker import configured_ocr_rows
 from review import ReviewQueue,candidates
 from tracker import parse,xp_numeric_candidate
@@ -37,8 +37,8 @@ class YellowLoot06321Tests(unittest.TestCase):
             self.assertEqual(item_candidate(row,'adena'),('You have earned '+name+'.',('implicit',('You',name,1))))
             self.assertIsNone(item_candidate(row[:,30:],'adena'))
 
-    def test_wolf_names_remain_in_review_with_correct_candidate(self):
-        reads=['You haye earned Violf Pelt,','You heave earned Wolf Pelt,','You have earned VWiolf Pelt,']
+    def test_unrelated_wolf_name_conflicts_remain_in_review(self):
+        reads=['You have earned Violf Pelt,','You heave earned Volt Pelt,','You hase earned VWiolf Pelt,']
         for name,row in list(rows())[:2]:
             line='You have earned Wolf Pelt.'
             with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=reads):
@@ -62,3 +62,51 @@ class YellowLoot06321Tests(unittest.TestCase):
             self.assertIsNone(corroborated(candidate,[reads[0],reads[1],bad]))
         explicit=('You have earned 2 Leather Shield.',('explicit',('You','Leather Shield',2)))
         self.assertIsNone(corroborated(explicit,['You hase earned 2 Leather Shield.']*3))
+
+    def test_observed_wolf_spelling_recovery(self):
+        # Every captured OCR pass from rows 01–11, in original order.
+        sets=(
+            ('You have earned Violf Pelt,','You heave earned Volt Pelt,','You hase earned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Yolf Pelt,','You have earned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Wolf Pelt,','You have earned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Yolf Pelt,','You have exarned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Wolf Pelt,','You have exarned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Wolf Pelt,','You have earned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Yolf Pelt,','You have exarned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Wolf Pelt,','You have earned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Yolf Pelt,','You hase earned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Volt Pelt,','You hase earned VWiolf Pelt,'),
+            ('You haye earned Violf Pelt,','You heave earned Wolf Pelt,','You have exarned VWiolf Pelt,'),
+        )
+        line='You have earned Wolf Pelt.'
+        for _,row in list(rows())[:2]:
+            candidate=item_candidate(row,'adena')
+            for i,reads in enumerate(sets):
+                expected=None if i in (0,9) else line
+                self.assertEqual(corroborated_spelling(candidate,reads),expected)
+                with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=reads) as ocr:
+                    out=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+                self.assertEqual(ocr.call_count,3)
+                if expected:
+                    self.assertEqual(out,[('template_line',line)])
+                else:
+                    self.assertEqual(out[0][0],'uncertain:item')
+
+    def test_spelling_rule_is_character_based_and_rejects_conflicts(self):
+        line='You have obtained Wooden Arrow.'
+        candidate=(line,('implicit',('You','Wooden Arrow',1)))
+        good=['You have obtained Viooden Arrow.','You have obtained VWiooden Arrow.','You have obtained Yooden Arrow.']
+        self.assertEqual(corroborated_spelling(candidate,good),line)
+        for bad in ('Other has obtained Viooden Arrow.','You have obtained 2 Viooden Arrow.',
+                    'You have obtained Viooden Arroy.','You have obtained 36 Adena.',
+                    'You have earned Viooden Arrow.','You have obtained Wooden Bow.',
+                    'You have obtained Viooden Arrow 2.',''):
+            self.assertIsNone(corroborated_spelling(candidate,[good[0],good[1],bad]))
+        self.assertIsNone(corroborated_spelling(candidate,[good[0]]*3))
+        self.assertIsNone(corroborated_spelling(candidate,good[:2]))
+        explicit=('You have obtained 36 Wooden Arrow.',('explicit',('You','Wooden Arrow',36)))
+        self.assertIsNone(corroborated_spelling(explicit,good))
+        single=('You have earned Wolf.',('implicit',('You','Wolf',1)))
+        self.assertIsNone(corroborated_spelling(single,['You have earned Violf.','You have earned VWiolf.','You have earned Yolf.']))
+        other=('Other has obtained Wooden Arrow.',('implicit',('Other','Wooden Arrow',1)))
+        self.assertIsNone(corroborated_spelling(other,good))

@@ -821,11 +821,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             # Shared yellow and green loot candidates require independent
             # text corroboration, and must not override an OCR cash claim.
             if shared_item is not None and not any(currency_message(x) for x in reads):
-                from shared_item import corroborated,agrees
+                from shared_item import corroborated,corroborated_spelling,agrees
                 candidate=corroborated(shared_item,reads)
+                spelling=False
+                if candidate is None:
+                    candidate=corroborated_spelling(shared_item,reads)
+                    spelling=candidate is not None
                 if candidate is not None and agrees(shared_item,parse(candidate)):
                     if shared_item[1][0]=='implicit':
                         count('shared_item_'+shared_kind+'_recovery')
+                        if spelling:count('shared_item_spelling_recovery')
                         yield report('template_line',candidate,'recovery');continue
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):

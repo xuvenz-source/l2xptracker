@@ -96,3 +96,60 @@ def corroborated(candidate,reads):
     if status=='explicit' and len(observed)!=3:
         return None
     return line
+
+
+# Observed character-level OCR substitutions from 0.63.21, not an
+# item-name dictionary. Only a verified native initial W can authorize
+# them. In particular, a second unrelated error (Volt for Wolf) is not
+# a supported substitution.
+INITIAL_W_OCR = ('Vi', 'VWi', 'Y')
+
+
+def corroborated_spelling(candidate,reads):
+    """Bounded recovery of a personal singular item with a native spelling.
+
+    All three OCR passes must retain the acquisition verb, recipient,
+    word count, and implicit quantity. Require unchanged context words,
+    the same one affected word, and at least two distinct spellings.
+    No edit distance, guessed quantities, dictionary or whole-name aliases.
+    """
+    if candidate is None or len(reads)!=3:
+        return None
+    line,(status,value)=candidate
+    if status!='implicit' or value[0]!='You' or value[2]!=1:
+        return None
+    native=re.fullmatch(r'You have (earned|obtained) ([A-Za-z]+(?: [A-Za-z]+)+)\.',line)
+    if native is None or native[2]!=value[1]:
+        return None
+    verb, name=native.groups()
+    words=name.split()
+    observed=set()
+    affected=set()
+    for raw in reads:
+        text=re.sub(r'\s+',' ',raw).strip(' .,;:|')
+        # Repair only the witnessed personal prefix OCR forms, and insist
+        # on the same acquisition verb (including its witnessed typos).
+        text=re.sub(r'^You (?:haye|heave|hase) ','You have ',text,flags=re.I)
+        if verb=='earned':
+            text=re.sub(r'^You have (?:examed|exarned|eamed) ','You have earned ',text,flags=re.I)
+        match=re.fullmatch(r'You have '+verb+r' ([A-Za-z]+(?: [A-Za-z]+)+)',text)
+        if match is None or claim(text)!=('implicit',('You',match[1],1)):
+            return None
+        read_words=match[1].split()
+        if len(read_words)!=len(words):
+            return None
+        observed.add(match[1])
+        changes=[i for i,(a,b) in enumerate(zip(words,read_words)) if a!=b]
+        if not changes:
+            continue
+        if len(changes)!=1:
+            return None
+        i=changes[0]
+        if not words[i].startswith('W') or len(words[i])<3:
+            return None
+        if read_words[i] not in {alias+words[i][1:] for alias in INITIAL_W_OCR}:
+            return None
+        affected.add(i)
+    if len(affected)!=1 or len(observed)<2:
+        return None
+    return line
