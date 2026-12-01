@@ -11,7 +11,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319
+from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319, YELLOW_06321
 
 
 @lru_cache(maxsize=1)
@@ -24,6 +24,9 @@ def inventory():
         for threshold,labels in thresholds.items():
             for label,variants in labels.items():
                 data[profile][threshold].setdefault(label,[]).extend(variants)
+    for threshold,labels in YELLOW_06321.items():
+        for label,variants in labels.items():
+            data['adena'][threshold].setdefault(label,[]).extend(variants)
     data['white'] = WHITE_CALIBRATION
     return data
 
@@ -154,3 +157,51 @@ def reward_candidate(row, kind):
             return None
         reads.append((line, tuple(map(int, match.groups()))))
     return reads[0][1] if reads[0] == reads[1] else None
+
+
+def inventory_summary():
+    """Aggregate exact corpus coverage, not measured OCR accuracy.
+
+    Report distinct unpadded shapes and labels by profile and threshold.
+    A label may be represented at every threshold without having enough
+    matching geometry to pass strict paired segmentation. No game text,
+    player data or runtime masks are included.
+    """
+    import string
+    expected=set(string.ascii_letters+string.digits+".,:;!?+-/()[]%'\"&@#$=")
+    data=inventory()
+    profiles={}
+    all_labels=set()
+    all_shapes={}
+    for profile,thresholds in sorted(data.items()):
+        summaries={}
+        sets=[]
+        for threshold,labels in sorted(thresholds.items()):
+            shapes={}
+            for label,variants in labels.items():
+                for h,w,bits in variants:
+                    key=(h,w,bits)
+                    shapes.setdefault(key,set()).add(label)
+                    all_shapes.setdefault(key,set()).add(label)
+            observed={label for values in shapes.values() for label in values}
+            singles={label for label in observed if len(label)==1}
+            all_labels.update(observed)
+            sets.append(singles)
+            summaries[threshold]=dict(
+                distinct_shapes=len(shapes),
+                single_labels=len(singles),
+                joined_labels=sum(len(label)>1 for label in observed),
+                conflicting_shapes=sum(len(values)>1 for values in shapes.values()),
+                missing=sorted(expected-singles),
+            )
+        common=set.intersection(*sets) if sets else set()
+        profiles[profile]=dict(thresholds=summaries,
+                               common_single_labels=len(common),
+                               missing_common=sorted(expected-common))
+    singles={label for label in all_labels if len(label)==1}
+    return dict(scope='Static verified glyph corpus; label coverage is not recognition accuracy or paired geometry coverage.',
+                distinct_shapes=len(all_shapes),
+                single_labels=len(singles),
+                joined_labels=sum(len(label)>1 for label in all_labels),
+                conflicting_shapes=sum(len(values)>1 for values in all_shapes.values()),
+                missing=sorted(expected-singles),profiles=profiles)

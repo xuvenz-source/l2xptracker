@@ -770,3 +770,147 @@ ARROW_SHOT_06319 = {
     }
   }
 }
+
+# Verified native yellow W and P variants, 0.63.21 Wolf Pelt rows 01–11.
+# Only independent letter shapes, no item-name templates.
+YELLOW_06321 = {
+  "180": {
+    "W": [
+      [
+        9,
+        10,
+        "845114a5294a08a308c63180"
+      ],
+      [
+        9,
+        10,
+        "845114a5294a48a308c63180"
+      ],
+      [
+        9,
+        10,
+        "845114a5294a48a318c63180"
+      ]
+    ],
+    "P": [
+      [
+        9,
+        5,
+        "f4e3197a1080"
+      ]
+    ]
+  },
+  "195": {
+    "W": [
+      [
+        9,
+        10,
+        "84111485294a08a308c63100"
+      ],
+      [
+        9,
+        10,
+        "841114a5294a08a308c63100"
+      ]
+    ],
+    "P": [
+      [
+        9,
+        5,
+        "f4e319721080"
+      ]
+    ]
+  }
+}
+
+# Existing pooled labels independently witnessed in yellow Wolf Pelt rows.
+# Record colour/threshold provenance without introducing new spellings.
+YELLOW_PROVENANCE_06321 = {
+  "180": {
+    "Y": [
+      [
+        9,
+        7,
+        "8689a14102040810"
+      ]
+    ],
+    "u": [
+      [
+        9,
+        5,
+        "002318c63168"
+      ],
+      [
+        9,
+        5,
+        "002318c63368"
+      ],
+      [
+        9,
+        5,
+        "002318c63378"
+      ]
+    ],
+    "l": [
+      [
+        9,
+        1,
+        "ff80"
+      ]
+    ],
+    "f": [
+      [
+        9,
+        4,
+        "34f4444440"
+      ]
+    ],
+    "t": [
+      [
+        9,
+        4,
+        "44f4444430"
+      ]
+    ],
+    "P": [
+      [
+        9,
+        5,
+        "f4e319fa1080"
+      ]
+    ]
+  },
+  "195": {
+    "l": [
+      [
+        9,
+        1,
+        "ff80"
+      ]
+    ],
+    "f": [
+      [
+        9,
+        4,
+        "34f4444440"
+      ]
+    ],
+    "t": [
+      [
+        9,
+        4,
+        "44f4444430"
+      ]
+    ],
+    "Y": [
+      [
+        9,
+        7,
+        "8289214102040810"
+      ]
+    ]
+  }
+}
+for _threshold, _labels in YELLOW_PROVENANCE_06321.items():
+    for _label, _variants in _labels.items():
+        YELLOW_06321[_threshold].setdefault(_label, []).extend(_variants)

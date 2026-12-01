@@ -4,7 +4,7 @@ from collections import deque
 from contextlib import contextmanager
 
 LIMIT=256
-NAMES=('chat_ocr_call','chat_batch','history_table','history_detail','ui_tick','recognition_small','recognition_numeric','recognition_native','recognition_fallback','recognition_shared_item','recognition_shared_shadow')
+NAMES=('chat_ocr_call','chat_batch','history_table','history_detail','ui_tick','recognition_small','recognition_numeric','recognition_native','recognition_fallback','recognition_shared_item','recognition_shared_shadow','recognition_shared_item_strict','recognition_shared_consumable')
 ENGINES=('small','numeric','native','ocr','recovery','review','partial')
 class PerformanceStats:
     def __init__(self):

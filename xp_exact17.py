@@ -96,12 +96,119 @@ VERIFIED = {
 # 83 visually annotated historical XP observations, 0.63.3–0.63.17.
 # No whole reward amounts, player names or background data.
 _HISTORICAL = 'eNrdVctu2zAQ/BedjWJ3+VryKwL0kqDwwaVktJcWLZA2QOB/74ik3LiVZSFxgqI8UNBqdnZIroaPnRjXpceuT9ylD118MMlFsVEG6jZ4tUkGKSNQt90AJxXnUiArzISx14KdQlxDBW0q2qaByRI+5YkXAd8CBWkr0idSL1H0455UqNG4qeg+C2dCGWoCn4RGzQUdJqp9ZpDwCEf1+lGP+q0XxWSgY9J/DE2rjROVIVHPansiafhj0J0G5QQJmp/p/c27SsQ2mZgFapQZD2uwWxyIHDbNcoDWQgNcuIQrzLc3jVgScdZIjvGVsejA2WH5EXlUtQGjS5hCePf1vjIKJR1P19pxJoMEpYgTU3cylZihvtY4zdIVWaXqLn+7//x96MfSLA8WbVBG6a8qoL4H8gZLEM0G20MsYhV7RBEVEcZWObFcwvvI+jvshWoYD6/eWB+FsrFTkTae1mpPrOsNJQ1vIUleQVI9xy9968dYtMk4uew0qNVRAMhRCHVQMaMoezTCrmV/2v0YWvO52katkmQTSXse+Rg8EGhBQGEAD8ko2aDbFP+c0daIaxjiyxjyizXkBQ3bw6bDQZ2z5wU3Pmu9z3XaeVulc7ZK5i9bpRmnnVCLTrvCP2nWP82z/VOKN7o5//wDExYxfgWPX8ETZnhWeDXPuC6f9+qFrHgx67oOz9W7+B9y+CtKurLD8/95D+YrXDrmwqWzeZ2LitZdVHT+kqDVV932cPgFjM6Muw=='
+# Exact word and individual digit observations from native 0.63.21 rows
+# 07,08,10,12,13,16. No whole-reward templates or inferred pixels.
+XP_06321 = {
+  "235": {
+    "w:You": [
+      "9x20:80000440000031128091108511085110851100911030d0",
+      "9x20:80000440000831128091108511085110851100911030d0"
+    ],
+    "w:have": [
+      "9x25:8000004000002c3908d102001881248444807e24402112230088d00380",
+      "9x25:8000004000002c3908d102001881248444907e24402112230088d00380",
+      "9x25:8000004000002c3908d102401881248c44907e24402112230088d00380",
+      "9x25:8000004000002c3908d102401881248c44907e24442112230088d00380"
+    ],
+    "w:acquired": [
+      "12x46:000000100004000000000017063c8928c3c2001224808109044892204524112248f9189044892204620112248011686346920e340001000000000004000000000010000000",
+      "12x46:000000100004000000000017063c8928c3c2001224808109044892224524112248f9189044892204620112248011686346920e340001000000000004000000000010000000",
+      "12x46:000000100004000000000017063c8928c3c2011224808109044892224524112248f9189044892204624112248011686346920e340001000000000004000000000010000000",
+      "12x46:000000100004000000000017063c8928c3c2011224809109044892224524112248f9189044892204620112248011686346920e340001000000000004000000000010000000"
+    ],
+    "d:1": [
+      "9x3:592492e0",
+      "9x4:2e22222270"
+    ],
+    "d:3": [
+      "9x4:e1040110c0",
+      "9x4:e1060110c0",
+      "9x4:e1060112c0"
+    ],
+    "d:8": [
+      "9x5:746287463060",
+      "9x5:746287463070",
+      "9x5:746287463170"
+    ],
+    "w:XP": [
+      "9x12:01c89051171121071c5108900100",
+      "9x12:81c89051171121071c5108900100",
+      "9x12:81c89051171121271c5108900100"
+    ],
+    "w:and": [
+      "9x19:0000200005c5878488109122922462448c48916911a0",
+      "9x19:0000200005c5878489109122922462448c48916911a0"
+    ],
+    "d:5": [
+      "9x5:fc21c00422e0"
+    ],
+    "w:SP.": [
+      "9x14:39c20408112044310017005000417104",
+      "9x14:79c20408112044310017005000417104"
+    ],
+    "d:4": [
+      "9x6:0862928bf08208"
+    ]
+  },
+  "245": {
+    "w:You": [
+      "9x20:80000440000031128011108511085110851100111030d0",
+      "9x20:80000440000031128011108511085110851100911030d0",
+      "9x20:80000440000031128091108511085110851100911030d0"
+    ],
+    "w:have": [
+      "9x25:8000004000002c3900d102001881248444807e24402112230088d00300",
+      "9x25:8000004000002c3908d102001881248444807e24402112230088d00380",
+      "9x25:8000004000002c3908d102001881248444907e24402112230088d00380"
+    ],
+    "w:acquired": [
+      "12x46:000000100004000000000017061c8928c1c2001224808109044892204524112248f9189044892204620112248011686346920c340001000000000004000000000010000000",
+      "12x46:000000100004000000000017063c8928c1c2001224808109044892204524112248f9189044892204620112248011686346920e340001000000000004000000000010000000",
+      "12x46:000000100004000000000017063c8928c3c2001224808109044892204524112248f9189044892204620112248011686346920e340001000000000004000000000010000000"
+    ],
+    "d:1": [
+      "9x3:592492e0"
+    ],
+    "d:3": [
+      "9x4:e1040110c0",
+      "9x4:e1060110c0"
+    ],
+    "d:8": [
+      "9x5:746203463060",
+      "9x5:746287463060",
+      "9x5:746287463070"
+    ],
+    "w:XP": [
+      "9x12:01c89051121121051c5108900100",
+      "9x12:01c89051161121051c5108900100",
+      "9x12:01c89051161121071c5108900100",
+      "9x12:01c89051171121071c5108900100"
+    ],
+    "w:and": [
+      "9x19:0000200005c5838488109122922462448c48916911a0",
+      "9x19:0000200005c5878488109122922462448c48916911a0"
+    ],
+    "d:5": [
+      "9x5:fc21c00420e0"
+    ],
+    "w:SP.": [
+      "9x14:39c20408112044310007005000417104",
+      "9x14:39c20408112044310017005000417104"
+    ],
+    "d:4": [
+      "9x6:0862928bf08208"
+    ]
+  }
+}
 PATTERN=('You','have','acquired',None,'XP','and',None,'SP.')
 
 
 @lru_cache(maxsize=1)
 def historical():
     raw=json.loads(zlib.decompress(base64.b64decode(_HISTORICAL)))
+    for threshold,labels in XP_06321.items():
+        for label,variants in labels.items():
+            raw[threshold].setdefault(label,[]).extend(variants)
     return {int(t):{k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}
                     for k,v in labels.items()} for t,labels in raw.items()}
 
@@ -230,8 +337,21 @@ def recognise_padded(row):
     authorize a candidate. Never reuse the exception for a cropped row.
     """
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
-    reads=[read_mask(colour_mask(row,'xp',t),t,padded=True) for t in (235,245)]
-    return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
+    masks=[colour_mask(row,'xp',t) for t in (235,245)]
+    reads=[read_mask(mask,t,padded=True) for mask,t in zip(masks,(235,245))]
+    if reads[0] is None or reads[1] is None:return None
+    if reads[0]==reads[1]:return reads[0][0]
+    # Witnessed 0.63.21 geometry: a weak leading pixel of the first XP
+    # digit disappears at the higher threshold. Every other word and
+    # numeric boundary must be identical; both exact values must agree.
+    if row.shape[0]!=19 or np.any(masks[1] & ~masks[0]):return None
+    (v1,y1,lo),(v2,y2,hi)=reads
+    if v1!=v2 or y1!=y2 or y1!=5 or len(lo)!=8 or len(hi)!=8:return None
+    if any(lo[i]!=hi[i] for i in range(8) if i!=3):return None
+    a,b=lo[3];c,d=hi[3]
+    if c!=a+1 or b!=d or np.count_nonzero(masks[0][:,a])!=1:return None
+    if not masks[0][y1+1,a] or masks[1][:,a].any():return None
+    return v1
 
 
 def recognise_descender_edge(row):

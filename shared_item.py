@@ -82,6 +82,13 @@ def corroborated(candidate,reads):
     def evidence_claim(text):
         if line.startswith('You have earned '):
             text=re.sub(r'^You have examed (?=\S)', 'You have earned ',text,flags=re.I)
+            # Observed in the 0.63.21 Leather Shield and Wolf Pelt rows.
+            # Only a complete personal singular earned pixel candidate can
+            # corroborate these prefix typos. Never rewrite an item name,
+            # amount or recipient, and never relax the explicit stack gate.
+            if status=='implicit':
+                text=re.sub(r'^You hase earned (?=\S)', 'You have earned ',text,flags=re.I)
+                text=re.sub(r'^You have exarned (?=\S)', 'You have earned ',text,flags=re.I)
         return claim(text)
     observed=[evidence_claim(text) for text in reads if text.strip()]
     if not observed or any(c!=(status,value) for c in observed):
@@ -89,3 +96,226 @@ def corroborated(candidate,reads):
     if status=='explicit' and len(observed)!=3:
         return None
     return line
+
+
+# Observed character-level OCR substitutions from 0.63.21, not an
+# item-name dictionary. Only a verified native initial W can authorize
+# them. In particular, a second unrelated error (Volt for Wolf) is not
+# a supported substitution.
+INITIAL_W_OCR = ('Vi', 'VWi', 'Y')
+
+
+def corroborated_spelling(candidate,reads):
+    """Bounded recovery of a personal singular item with a native spelling.
+
+    All three OCR passes must retain the acquisition verb, recipient,
+    word count, and implicit quantity. Require unchanged context words,
+    the same one affected word, and at least two distinct spellings.
+    No edit distance, guessed quantities, dictionary or whole-name aliases.
+    """
+    if candidate is None or len(reads)!=3:
+        return None
+    line,(status,value)=candidate
+    if status!='implicit' or value[0]!='You' or value[2]!=1:
+        return None
+    native=re.fullmatch(r'You have (earned|obtained) ([A-Za-z]+(?: [A-Za-z]+)+)\.',line)
+    if native is None or native[2]!=value[1]:
+        return None
+    verb, name=native.groups()
+    words=name.split()
+    observed=set()
+    affected=set()
+    for raw in reads:
+        text=re.sub(r'\s+',' ',raw).strip(' .,;:|')
+        # Repair only the witnessed personal prefix OCR forms, and insist
+        # on the same acquisition verb (including its witnessed typos).
+        text=re.sub(r'^You (?:haye|heave|hase) ','You have ',text,flags=re.I)
+        if verb=='earned':
+            text=re.sub(r'^You have (?:examed|exarned|eamed) ','You have earned ',text,flags=re.I)
+        match=re.fullmatch(r'You have '+verb+r' ([A-Za-z]+(?: [A-Za-z]+)+)',text)
+        if match is None or claim(text)!=('implicit',('You',match[1],1)):
+            return None
+        read_words=match[1].split()
+        if len(read_words)!=len(words):
+            return None
+        observed.add(match[1])
+        changes=[i for i,(a,b) in enumerate(zip(words,read_words)) if a!=b]
+        if not changes:
+            continue
+        if len(changes)!=1:
+            return None
+        i=changes[0]
+        if not words[i].startswith('W') or len(words[i])<3:
+            return None
+        if read_words[i] not in {alias+words[i][1:] for alias in INITIAL_W_OCR}:
+            return None
+        affected.add(i)
+    if len(affected)!=1 or len(observed)<2:
+        return None
+    return line
+
+
+def strict_item_candidate(row,kind,candidate):
+    """Shadow-only verification of an existing complete native candidate.
+
+    Restrict the pilot to alphabetic personal singular acquisitions.
+    Explicit stacks and party loot remain on existing verification paths.
+    A native candidate is not sufficient without same-profile paired
+    segmentation. Require identical word bounds and baseline at both
+    thresholds, not merely matching spellings.
+    """
+    if candidate is None or kind not in ('item','adena'):
+        return None
+    line,(status,value)=candidate
+    if status!='implicit' or value[0]!='You' or value[2]!=1:
+        return None
+    if not re.fullmatch(r'You have (?:earned|obtained) [A-Za-z]+(?: [A-Za-z]+)*\.',line):
+        return None
+    if claim(line)!=(status,value) or re.search(r'\bAdena\b',value[1],re.I):
+        return None
+    return _strict_line(row,kind,line)
+
+
+def _leading_stack(kind,candidate):
+    """Validate only the witnessed C1 leading quantity grammar."""
+    if candidate is None or kind not in ('item','adena'):
+        return None
+    line,(status,value)=candidate
+    if status!='explicit' or value[0]!='You' or not 2<=value[2]<=999999999:
+        return None
+    if not re.fullmatch(r'You have (?:earned|obtained) [1-9][0-9]{0,8} [A-Za-z]+(?: [A-Za-z]+)*\.',line):
+        return None
+    if claim(line)!=(status,value) or re.search(r'\bAdena\b',value[1],re.I):
+        return None
+    return line
+
+
+def strict_stack_candidate(row,kind,candidate):
+    """Comparison-only complete leading-quantity stack verification."""
+    line=_leading_stack(kind,candidate)
+    return _strict_line(row,kind,line) if line is not None else None
+
+
+def strict_stack_number(row,kind,candidate):
+    """Comparison-only verification of the explicit numeric field alone.
+
+    A complete pooled candidate supplies the sentence and token position;
+    require exact same-colour paired segmentation of its numeric token.
+    This does not verify the rest of the item or authorize any quantity.
+    """
+    return strict_stack_checks(row,kind,candidate)[1]
+
+
+def strict_stack_checks(row,kind,candidate):
+    """Return (full line, quantity) in one comparison-only pass.
+
+    A caller's candidate is not proof of the identity of this image.
+    Rebind every word to the current masks using the exact pooled reader
+    before examining the amount. This also rejects a stale candidate for
+    a clipped prefix, different item, or different recipient. The pooled
+    word cache avoids repeating segmentation for unchanged masks.
+    """
+    line=_leading_stack(kind,candidate)
+    if line is None:return None,None
+    layout=_strict_layout(row,kind,line)
+    if layout is None:return None,None
+    low,high,spans,words=layout
+    from paired_glyphs import paired_word
+    for (a,b),word in zip(spans,words):
+        if decode_word(low[:,a:b])!=word or decode_word(high[:,a:b])!=word:
+            return None,None
+    # Run the stricter per-profile verifier once for each word; reuse
+    # the numeric token's result rather than re-reading the row.
+    readings=[paired_word(low[:,a:b],high[:,a:b],kind) for a,b in spans]
+    full=line if readings==words else None
+    number=int(readings[3]) if readings[3]==words[3] else None
+    return full,number
+
+
+def _strict_layout(row,kind,line):
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
+        return None
+    from paired_glyphs import THRESHOLDS
+    r,g,b=row.astype(np.int16).transpose(2,0,1)
+    masks=[]
+    for t in THRESHOLDS[kind]:
+        mask=(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) if kind=='item' else colour_mask(row,'adena',t)
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):return None
+        masks.append((int(ys[0]),mask[ys[0]:ys[-1]+1]))
+    (y1,low),(y2,high)=masks
+    if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):return None
+    spans=parts(low,4)
+    words=line.split()
+    if spans!=parts(high,4) or len(spans)!=len(words):return None
+    if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None
+    return low,high,spans,words
+
+
+def _strict_line(row,kind,line):
+    layout=_strict_layout(row,kind,line)
+    if layout is None:return None
+    low,high,spans,words=layout
+    from paired_glyphs import paired_word
+    for (a,b),word in zip(spans,words):
+        if paired_word(low[:,a:b],high[:,a:b],kind)!=word:return None
+    return line
+
+
+def shadow_ocr_outcome(candidate,reads):
+    """Classify OCR support for a complete native candidate; never authorize.
+
+    Return a fixed, mutually exclusive diagnostic label. A conflicting
+    recipient or amount outranks a spelling error. Missing/invalid text
+    cannot establish agreement, and two thresholds of one image are not
+    independent ground truth.
+    """
+    if candidate is None:
+        return 'unavailable'
+    line,(status,value)=candidate
+    recipient,name,quantity=value
+    categories=set()
+    for text in reads:
+        if not text.strip():
+            categories.add('unreadable')
+            continue
+        # Cash claims are not item claims, even on the same yellow hue.
+        normalized=re.sub(r'\s+',' ',text).strip(' .,;:|')
+        if re.search(r'\bAdena\b',normalized,re.I):
+            categories.add('currency')
+            continue
+        state,observed=claim(text)
+        if state=='invalid':
+            categories.add('malformed_quantity')
+        elif observed is None:
+            categories.add('unreadable')
+        elif observed[0]!=recipient:
+            categories.add('recipient')
+        elif observed[2]!=quantity or state!=status:
+            categories.add('quantity')
+        elif observed[1]!=name:
+            categories.add('name')
+        else:
+            categories.add('agree')
+    for category in ('currency','recipient','malformed_quantity','quantity','name'):
+        if category in categories:
+            return category
+    if not categories or categories=={'unreadable'}:
+        return 'unreadable'
+    if 'unreadable' in categories or len(reads)<(3 if status=='explicit' else 2):
+        return 'incomplete'
+    return 'agree'
+
+
+def shadow_number_outcome(candidate,reads):
+    """Compare quantity/recipient claims without treating name errors as amounts."""
+    _,(status,value)=candidate
+    claims=[claim(text) for text in reads]
+    if any(state=='invalid' or (observed is not None and
+           (state!=status or observed[0]!=value[0] or observed[2]!=value[2]))
+           for state,observed in claims):
+        return 'conflict'
+    if len(claims)!=3 or any(observed is None for _,observed in claims):
+        return 'incomplete'
+    return 'agree'

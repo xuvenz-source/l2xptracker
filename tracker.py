@@ -651,6 +651,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         group=row_group(row,colours)
         if not group or group==('other',):continue
         passes=[]
+        strict_item=None
+        strict_stack=None
+        strict_number=None
+        shot_shadow=None
+        reads=[]
         def read(im,nearest=False):
             result=single_ocr(im,nearest=nearest)
             if evidence is not None:
@@ -661,6 +666,38 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if kind.startswith('uncertain'):engine='review'
             elif kind in ('xp_partial','sp_partial'):engine='partial'
             performance.record_recognition(engine)
+            if strict_item is not None or strict_stack is not None:
+                try:
+                    from experimental_tahoma import count
+                    from shared_item import shadow_ocr_outcome
+                    # Comparison only: never change kind, text or engine.
+                    strict=strict_item if strict_item is not None else strict_stack
+                    prefix='shared_item_strict_' if strict_item is not None else 'shared_stack_strict_'
+                    outcome=('review' if kind.startswith('uncertain') else
+                             'agree' if kind in ('line','template_line') and parse(text)==parse(strict) else 'disagree')
+                    count(prefix+outcome)
+                    count(prefix+'ocr_'+shadow_ocr_outcome(shared_item,reads))
+                except Exception:
+                    diagnostic('Strict item outcome comparison failed; existing recognition unchanged',exc_info=True)
+            if shot_shadow is not None:
+                try:
+                    from experimental_tahoma import count
+                    expected=parse(shot_shadow[1])
+                    actual=parse(text) if kind in ('line','template_line') else None
+                    if kind.startswith('uncertain'):outcome='review'
+                    elif expected is None or actual!=expected:outcome='disagree'
+                    elif engine in ('native','small','numeric'):outcome='native_agree'
+                    else:outcome='ocr_agree'
+                    count('shared_shot_shadow_'+outcome)
+                except Exception:
+                    diagnostic('Blue glyph comparison failed; recognition unchanged',exc_info=True)
+            if strict_number is not None:
+                try:
+                    from experimental_tahoma import count
+                    from shared_item import shadow_number_outcome
+                    count('shared_stack_number_ocr_'+shadow_number_outcome(shared_item,reads))
+                except Exception:
+                    diagnostic('Strict stack number comparison failed; recognition unchanged',exc_info=True)
             if tahoma_active():
                 native_kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
                 if native_kind:
@@ -719,13 +756,19 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         # not the number of shots consumed. Other grades remain on OCR.
         if use_templates and tahoma_active() and group==('consumable',) and colours['consumable'].upper()=='#00AAFF':
             try:
-                from shared_consumable import recognise_d_grade
-                with performance.timed('recognition_native'):
-                    shot=recognise_d_grade(row)
-                if shot is not None:
-                    from experimental_tahoma import count
-                    count('shared_d_grade_native')
-                    yield report('template_line',shot,'native');continue
+                from shared_consumable import candidate_details
+                from experimental_tahoma import count
+                with performance.timed('recognition_shared_consumable'):
+                    shot_shadow=candidate_details(row)
+                count('shared_shot_shadow_candidate' if shot_shadow is not None else 'shared_shot_shadow_abstain')
+                if shot_shadow is not None:
+                    count('shared_shot_strict_'+('error' if shot_shadow[2] is None else 'candidate' if shot_shadow[2] else 'abstain'))
+                    # Only the previously observed exact nine-row D-grade
+                    # spelling is authorized here. Other candidates remain
+                    # comparison-only and use the established paths.
+                    if shot_shadow[0]=='Use Soulshot: D-Grade.' and shot_shadow[3]==9:
+                        count('shared_d_grade_native')
+                        yield report('template_line',shot_shadow[1],'native');continue
             except Exception:
                 diagnostic('Native D-grade verification failed; using OCR',exc_info=True)
         # Separate native-size libraries for obtained-Adena, XP and No Grade
@@ -748,7 +791,6 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         allowed=set(group)
         if 'adena' in allowed:allowed.add('item')
         performance.record_ocr_fallback()
-        reads=[]
         shared_item=None
         shared_kind=('item' if group==('item',) and colours['item'].upper()=='#00FF00' else
                      'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
@@ -759,6 +801,22 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 with performance.timed('recognition_shared_item'):
                     shared_item=item_candidate(row,shared_kind)
                 count('shared_item_'+shared_kind+('_candidate' if shared_item else '_abstain'))
+                if shared_item is not None:
+                    try:
+                        from shared_item import strict_item_candidate,strict_stack_checks
+                        with performance.timed('recognition_shared_item_strict'):
+                            if shared_item[1][0]=='explicit':
+                                strict_stack,strict_number=strict_stack_checks(row,shared_kind,shared_item)
+                                count('shared_stack_number_candidate' if strict_number is not None else 'shared_stack_number_abstain')
+                            else:
+                                strict_item=strict_item_candidate(row,shared_kind,shared_item)
+                        if shared_item[1][0]=='explicit':
+                            count('shared_stack_strict_candidate' if strict_stack else 'shared_stack_strict_abstain')
+                        else:
+                            count('shared_item_strict_candidate' if strict_item else 'shared_item_strict_abstain')
+                    except Exception:
+                        count('shared_item_strict_error')
+                        diagnostic('Strict item comparison failed; existing recognition unchanged',exc_info=True)
             except Exception:
                 diagnostic('Shared item candidate failed; using established OCR',exc_info=True)
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
@@ -821,11 +879,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             # Shared yellow and green loot candidates require independent
             # text corroboration, and must not override an OCR cash claim.
             if shared_item is not None and not any(currency_message(x) for x in reads):
-                from shared_item import corroborated,agrees
+                from shared_item import corroborated,corroborated_spelling,agrees
                 candidate=corroborated(shared_item,reads)
+                spelling=False
+                if candidate is None:
+                    candidate=corroborated_spelling(shared_item,reads)
+                    spelling=candidate is not None
                 if candidate is not None and agrees(shared_item,parse(candidate)):
                     if shared_item[1][0]=='implicit':
                         count('shared_item_'+shared_kind+'_recovery')
+                        if spelling:count('shared_item_spelling_recovery')
                         yield report('template_line',candidate,'recovery');continue
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
