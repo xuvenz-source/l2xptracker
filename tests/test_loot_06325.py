@@ -188,3 +188,46 @@ class Loot06325Tests(unittest.TestCase):
                 else:
                     self.assertIn(line,result[0][1])
                     self.assertIn('native partial stack: You, quantity 3',result[0][1])
+
+    def test_partial_name_words_survive_unreadable_last_word(self):
+        from shared_item import partial_item_fields,partial_item_conflict,_item_masks
+        from chat_native import parts
+        row=next(row for i,_,_,row in rows() if i==3)
+        low=next(_item_masks(row,'adena'))
+        a,b=parts(low,4)[-1]
+        ys=np.flatnonzero(low.any(1))
+        damaged=row.copy()
+        damaged[ys[0]:ys[-1]+1,a:b]=(255,255,0)
+        self.assertIsNone(item_candidate(damaged,'adena'))
+        fields=partial_item_fields(damaged,'adena')
+        self.assertEqual(fields,('You',3,('Iron',None)))
+        self.assertEqual(partial_item_conflict(fields,parse('You have obtained 3 Steel Ore.')),'name')
+        self.assertIsNone(partial_item_conflict(fields,parse('You have obtained 3 Iron Cre.')))
+        self.assertIsNone(partial_item_conflict(fields,parse('You have obtained 3 Iron Ore Fragment.')))
+        self.assertEqual(partial_item_conflict(fields,parse('Hegel has obtained 3 Iron Ore.')),'recipient')
+        self.assertEqual(partial_item_conflict(fields,parse('You have obtained 8 Iron Ore.')),'quantity')
+
+    def test_partial_name_conflict_preserves_all_reads(self):
+        row=next(row for i,_,_,row in rows() if i==3)
+        line='You have obtained 3 Steel Ore.'
+        with patch('tracker.tahoma_active',return_value=True), \
+                patch('tracker.recognise_small_reward',return_value=None), \
+                patch('tracker.recognise_numeric',return_value=None), \
+                patch('tracker.recognise_native_chat',return_value=None), \
+                patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')), \
+                patch('shared_item.partial_item_fields',return_value=('You',3,('Iron',None))), \
+                patch('tracker.compare_chat'), \
+                patch('tracker.single_ocr',return_value=line) as ocr:
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0][0],'uncertain:item')
+        self.assertEqual(ocr.call_count,3)
+        self.assertIn('native partial words: Iron ?',result[0][1])
+        self.assertEqual(result[0][1].count(line),3)
+
+    def test_partial_singular_recipient_does_not_infer_quantity(self):
+        from shared_item import partial_item_conflict
+        fields=('Hegel',None,('Animal',None))
+        self.assertEqual(partial_item_conflict(fields,parse('You have obtained Animal Bone.')),'recipient')
+        self.assertIsNone(partial_item_conflict(fields,parse('Hegel has obtained 5 Animal Bone.')))
+        self.assertEqual(partial_item_conflict(fields,parse('Hegel has obtained Animal Skin Fragment.')) ,None)
