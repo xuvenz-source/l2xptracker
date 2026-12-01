@@ -94,3 +94,28 @@ class HudFrameTests(unittest.TestCase):
         self.assertEqual(h.widget_values,{'xp':('EXP/H','6,000')})
         h.u.InvalidateRect.assert_not_called()
         self.assertEqual(api.foreground.call_count,2)
+
+    def test_supplemental_rates_are_lazy_and_shared_within_frame(self):
+        frame=HudFrame()
+        widgets=Mock(return_value={'loot':('LOOT/H','3,000'),'hp':('HP','89%')})
+        self.assertEqual(frame.metrics(60,200,100,3,None,0,widgets)[2]['loot'],('LOOT/H','3,000'))
+        self.assertEqual(frame.metrics(60,200,100,3,None,0,widgets)[2]['hp'],('HP','89%'))
+        widgets.assert_called_once()
+        widgets.return_value={'loot':('LOOT/H','4,000')}
+        self.assertEqual(HudFrame().metrics(60,200,100,3,None,0,widgets)[2]['loot'],('LOOT/H','4,000'))
+        self.assertEqual(widgets.call_count,2)
+    
+    def test_panel_input_poll_does_not_evaluate_supplemental_widgets(self):
+        h=self.panel()
+        api=Mock()
+        api.usable.return_value=True;api.pid.return_value=7;api.foreground.return_value=1
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        widgets=Mock(return_value={})
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=5):
+            h.update(api,target,{},True,60,200,100,3,widgets=widgets,frame=HudFrame())
+        widgets.assert_not_called()
+        self.assertEqual(api.foreground.call_count,2)
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=10):
+            h.update(api,target,{},True,60,200,100,3,widgets=widgets,frame=HudFrame())
+        widgets.assert_called_once()
