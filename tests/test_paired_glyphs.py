@@ -4,7 +4,7 @@ from unittest.mock import patch
 import numpy as np
 
 from chat_style import CUSTOM_COLOURS
-from paired_glyphs import paired_word,profile_index
+from paired_glyphs import paired_word,profile_index,_paired_packed
 from shared_item import item_candidate,strict_item_candidate
 from tracker import configured_ocr_rows
 from performance_stats import PerformanceStats
@@ -12,6 +12,10 @@ from test_yellow_loot_06321 import rows
 
 
 class ProfilePairedTests(unittest.TestCase):
+    def setUp(self):
+        _paired_packed.cache_clear()
+        self.addCleanup(_paired_packed.cache_clear)
+
     def test_verified_same_profile_letter_and_wrong_profile(self):
         # Exact yellow W, extracted from a native 0.63.21 row.
         def mask(bits):
@@ -34,10 +38,13 @@ class ProfilePairedTests(unittest.TestCase):
         with patch('paired_glyphs.profile_index',return_value=good):
             self.assertEqual(paired_word(word,word,'item'),'ll')
         ambiguous={1:{a:{'l'}},3:{both:{'ll'}}}
+        _paired_packed.cache_clear()
         with patch('paired_glyphs.profile_index',return_value=ambiguous):
             self.assertIsNone(paired_word(word,word,'item'))
+        _paired_packed.cache_clear()
         with patch('paired_glyphs.profile_index',side_effect=[good,{1:{a:{'l','I'}}}]):
             self.assertIsNone(paired_word(word,word,'item'))
+        _paired_packed.cache_clear()
         with patch('paired_glyphs.profile_index',side_effect=[good,{1:{a:{'I'}}}]):
             self.assertIsNone(paired_word(word,word,'item'))
 
@@ -74,3 +81,33 @@ class ProfilePairedTests(unittest.TestCase):
         with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',return_value=line),patch('shared_item.strict_item_candidate',side_effect=RuntimeError('test')),patch('experimental_tahoma.count') as count:
             self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('line',line)])
         count.assert_any_call('shared_item_strict_error')
+
+    def test_ambiguous_joined_alternative_cannot_be_discarded(self):
+        one=np.ones((9,1),bool)
+        word=np.concatenate((one,np.zeros((9,1),bool),one),axis=1)
+        a=np.packbits(one).tobytes();both=np.packbits(word).tobytes()
+        low={1:{a:{'l'}},3:{both:{'ll','U'}}}
+        high={1:{a:{'l'}},3:{both:{'ll'}}}
+        with patch('paired_glyphs.profile_index',side_effect=[low,high]):
+            self.assertIsNone(paired_word(word,word,'item'))
+
+    def test_cache_is_exact_bounded_and_profile_isolated(self):
+        low=np.unpackbits(np.frombuffer(bytes.fromhex('845114a5294a08a308c63180'),np.uint8),count=90).reshape(9,10).astype(bool)
+        high=np.unpackbits(np.frombuffer(bytes.fromhex('84111485294a08a308c63100'),np.uint8),count=90).reshape(9,10).astype(bool)
+        self.assertEqual(paired_word(low,high,'adena'),'W')
+        first=_paired_packed.cache_info()
+        self.assertEqual(first.misses,1)
+        self.assertEqual(paired_word(low.copy(),high.copy(),'adena'),'W')
+        self.assertEqual(_paired_packed.cache_info().hits,first.hits+1)
+        paired_word(low,high,'item')
+        self.assertEqual(_paired_packed.cache_info().misses,2)
+        modified=high.copy()
+        modified[tuple(np.argwhere(high)[0])]=False
+        paired_word(low,modified,'adena')
+        self.assertEqual(_paired_packed.cache_info().misses,3)
+        self.assertEqual(paired_word(low,high,'adena'),'W')
+        blank=np.zeros((9,10),bool)
+        self.assertIsNone(paired_word(blank,blank,'adena'))
+        self.assertIsNone(paired_word(blank,blank,'adena'))
+        self.assertEqual(_paired_packed.cache_info().misses,4)
+        self.assertEqual(_paired_packed.cache_info().maxsize,2048)

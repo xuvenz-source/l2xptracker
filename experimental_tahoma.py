@@ -43,8 +43,10 @@ def set_active(value):
 
 def report():
     from chat_glyphs import _decode_packed
+    from paired_glyphs import _paired_packed
     cache=_decode_packed.cache_info()
-    return dict(shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
+    paired=_paired_packed.cache_info()
+    return dict(paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
 
 def count(label):
     with _lock:
