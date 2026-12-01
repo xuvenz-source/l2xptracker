@@ -84,6 +84,114 @@ def item_candidate_details(row,kind='item'):
     return (low,(status,value)),'candidate'
 
 
+def partial_item_fields(row,kind):
+    """Review-only recipient, optional leading amount and aligned name words.
+
+    Both masks must have the same intact layout and acquisition prefix.
+    Unknown name words remain None or exact anchors separated by '?'.
+    No partial evidence authorizes an event. A leading number additionally
+    needs same-profile paired verification.
+    """
+    if kind not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
+        return None
+    if not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
+        return None
+    bodies=[]
+    for mask in _item_masks(row,kind):
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
+            return None
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):
+            return None
+        bodies.append((int(ys[0]),mask[ys[0]:ys[-1]+1]))
+    (y1,low),(y2,high)=bodies
+    if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):
+        return None
+    spans=parts(low,4)
+    if not 4<=len(spans)<=20 or spans!=parts(high,4):
+        return None
+    if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):
+        return None
+    prefix=[]
+    for a,b in spans[:3]:
+        word=decode_word(low[:,a:b])
+        if word is None or decode_word(high[:,a:b])!=word:
+            return None
+        prefix.append(word)
+    match=re.fullmatch(r'(You have|[A-Za-z][A-Za-z0-9-]{0,31} has) (?:obtained|earned)',' '.join(prefix))
+    if match is None:
+        return None
+    def exact_word(a,b):
+        word=decode_word(low[:,a:b])
+        return word if word is not None and decode_word(high[:,a:b])==word else None
+    from paired_glyphs import partial_word_pattern
+    first=exact_word(*spans[3])
+    first_pattern=None
+    if first is None:
+        a,b=spans[3]
+        first_pattern=partial_word_pattern(low[:,a:b],high[:,a:b],kind,terminal=len(spans)==4)
+    number=None
+    if first is not None and re.fullmatch(r'[1-9][0-9]{0,8}',first):
+        if len(spans)<5:return None
+        a,b=spans[3]
+        from paired_glyphs import paired_word
+        if paired_word(low[:,a:b],high[:,a:b],kind)==first:
+            number=int(first)
+        # The word layout is known even if the stricter number abstains.
+        name_spans=spans[4:]
+    elif first is not None and re.fullmatch(r"[A-Za-z]+(?:'s)?\.?",first):
+        name_spans=spans[3:]
+    elif first_pattern is not None:
+        # An anchored alphabetic group is useful name evidence, but it
+        # still cannot prove that the amount is implicit or authorize it.
+        name_spans=spans[3:]
+    else:
+        # Cannot distinguish a damaged leading number from the first name.
+        name_spans=[]
+    words=[]
+    for i,(a,b) in enumerate(name_spans):
+        word=exact_word(a,b)
+        if word is not None:
+            pattern=r"[A-Za-z]+(?:'s)?\." if i==len(name_spans)-1 else r"[A-Za-z]+(?:'s)?"
+            word=word.rstrip('.') if re.fullmatch(pattern,word) else None
+        else:
+            word=first_pattern if (a,b)==spans[3] else partial_word_pattern(low[:,a:b],high[:,a:b],kind,terminal=i==len(name_spans)-1)
+        words.append(word)
+    recipient='You' if match[1]=='You have' else match[1].rsplit(' ',1)[0]
+    return recipient,number,tuple(words)
+
+
+def partial_stack_claim(row,kind):
+    """Compatibility wrapper for the verified leading amount only."""
+    fields=partial_item_fields(row,kind)
+    return fields[:2] if fields is not None and fields[1] is not None else None
+
+
+def partial_item_conflict(fields,event):
+    """Return a bounded reason; unknown or unaligned words never vote."""
+    if fields is None or not event or event[0]!='item':return None
+    recipient,number,words=fields
+    if recipient!=event[1]:return 'recipient'
+    if number is not None and number!=event[3]:return 'quantity'
+    # Restrict to simple alphabetic/possessive names with the same number
+    # of words. No fuzzy matching, spelling correction or inferred amount.
+    if not re.fullmatch(r"[A-Za-z]+(?:'s)?(?: [A-Za-z]+(?:'s)?)*",event[2]):
+        return None
+    claimed=event[2].split()
+    if len(words)!=len(claimed):return None
+    for word,other in zip(words,claimed):
+        if word is None:continue
+        if '?' in word:
+            left,right=word.casefold().split('?',1)
+            # Unknown spans have no known character count. If the OCR word
+            # is too short to align both anchors, abstain rather than guess.
+            if len(other)>=len(left)+len(right) and (not other.casefold().startswith(left) or not other.casefold().endswith(right)):
+                return 'character'
+        elif word.casefold()!=other.casefold():
+            return 'name'
+    return None
+
+
 def agrees(candidate,event):
     """Compare recipient, exact name and quantity; never infer a stack."""
     return bool(candidate and event and event[0]=='item'
@@ -278,6 +386,37 @@ def _strict_layout(row,kind,line):
     if spans!=parts(high,4) or len(spans)!=len(words):return None
     if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None
     return low,high,spans,words
+
+
+def partial_adena_pattern(row):
+    """Compare partial native digits only in a verified personal cash row.
+
+    All context words must match at both thresholds with identical layout.
+    No partial amount can be recorded, even if its anchors match OCR.
+    """
+    layout=_strict_layout(row,'adena','You have earned 1 Adena.')
+    if layout is None:return None
+    low,high,spans,_=layout
+    context=[]
+    for i in (0,1,2,4):
+        a,b=spans[i]
+        word=decode_word(low[:,a:b])
+        if word is None or decode_word(high[:,a:b])!=word:return None
+        context.append(word)
+    if context not in (['You','have','earned','Adena.'],['You','have','obtained','Adena.']):
+        return None
+    a,b=spans[3]
+    from paired_glyphs import partial_word_pattern
+    return partial_word_pattern(low[:,a:b],high[:,a:b],'adena',digits=True)
+
+
+def partial_amount_conflict(pattern,value):
+    """Compare only aligned digit anchors, without inferring length."""
+    if not pattern or not re.fullmatch(r'[0-9]*\?[0-9]*',pattern):return False
+    left,right=pattern.split('?')
+    if not left and not right:return False
+    text=str(value)
+    return len(text)>=len(left)+len(right) and (not text.startswith(left) or not text.endswith(right))
 
 
 def _strict_line(row,kind,line):

@@ -17,6 +17,7 @@ from session_pause import PauseGate
 from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message,native_suggestion
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from live_statistics import LiveStatistics, live_periods
+from item_quantity import item_name_review_reason
 from table_updates import sync_rows, row_id
 from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
@@ -495,6 +496,20 @@ def check_xp_pixel_conflict(row,resolved,reads):
     if values[0]==xp:return 'xp_partial',f'You have acquired {xp} XP; SP unknown. [SP conflict: {evidence}]'
     return 'uncertain:xp',f'{resolved[1]} [XP pixel conflict: {evidence}]'
 
+def adena_pixel_conflict(row,value):
+    """Comparison only: never authorize a different Adena amount."""
+    try:
+        from chat_glyphs import reward_candidate
+        candidate=reward_candidate(row,'adena')
+        if candidate is not None:
+            return candidate[0] if candidate!=(value,) else None
+        from shared_item import partial_adena_pattern,partial_amount_conflict
+        pattern=partial_adena_pattern(row)
+        if partial_amount_conflict(pattern,value):return pattern
+    except Exception:
+        diagnostic('Adena glyph cross-check failed; existing OCR unchanged',exc_info=True)
+    return None
+
 def recover_adena_digits(row,reads,read_number):
     """Conservative second opinion for known 6/8 and 7/slash ambiguities.
 
@@ -654,6 +669,13 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         strict_item=None
         strict_stack=None
         strict_number=None
+        adena_conflict=None
+        adena_checked=False
+        partial_checked=False
+        partial_claim=None
+        partial_conflict=None
+        shared_item=None
+        shared_kind=None
         shot_shadow=None
         reads=[]
         def read(im,nearest=False):
@@ -662,7 +684,55 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 try:passes.append((evidence_png(padded(im,nearest=nearest)),result,nearest))
                 except Exception:pass
             return result
+        def item_fields_conflict(event):
+            nonlocal partial_checked,partial_claim,partial_conflict
+            if not event or event[0]!='item' or shared_item is not None or not shared_kind:
+                return False
+            if not use_templates or not tahoma_active():return False
+            if not partial_checked:
+                partial_checked=True
+                try:
+                    from shared_item import partial_item_fields
+                    with performance.timed('recognition_shared_stack_partial'):
+                        partial_claim=partial_item_fields(row,shared_kind)
+                except Exception:
+                    diagnostic('Partial stack verification failed; existing OCR unchanged',exc_info=True)
+                if partial_claim is not None:
+                    from experimental_tahoma import count
+                    count('shared_item_partial_candidate')
+                    if partial_claim[1] is not None:count('shared_stack_partial_candidate')
+            from shared_item import partial_item_conflict
+            reason=partial_item_conflict(partial_claim,event)
+            if reason is None:return False
+            if not partial_conflict:
+                from experimental_tahoma import count
+                count('shared_item_partial_conflict_'+reason)
+                if partial_claim[1] is not None and reason in ('recipient','quantity'):
+                    count('shared_stack_partial_conflict')
+                partial_conflict=reason
+            return True
+        def partial_description():
+            recipient,number,words=partial_claim
+            details=[]
+            if number is not None:details.append(f'native partial stack: {recipient}, quantity {number}')
+            else:details.append(f'native partial recipient: {recipient}')
+            if words:details.append('native partial words: '+' '.join(word or '?' for word in words))
+            return ' | '.join(details)
         def report(kind,text,engine='ocr'):
+            # Defence in depth for every recovery path. A matching native
+            # candidate cannot authorize a known damaged spelling either.
+            event=parse(text) if kind in ('line','template_line') else None
+            reason=item_name_review_reason(event)
+            if item_fields_conflict(event):
+                kind='uncertain:item'
+                text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])} | {partial_description()}]' if reads else text
+            if reason:
+                if tahoma_active():
+                    from experimental_tahoma import count
+                    count('item_name_review_'+reason)
+                kind='uncertain:item'
+                if reads and not partial_conflict:
+                    text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])}]'
             if kind.startswith('uncertain'):engine='review'
             elif kind in ('xp_partial','sp_partial'):engine='partial'
             performance.record_recognition(engine)
@@ -707,7 +777,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         m=re.fullmatch(pattern,text.strip(),re.I)
                         if m:expected=tuple(map(int,m.groups()))
                     compare_chat(row,native_kind,expected)
-            if evidence is not None:evidence.record(row,group,passes,kind,text)
+            if evidence is not None:
+                if kind=='line' and engine=='ocr' and event and event[0]=='item':
+                    evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]))
+                elif kind=='line' and engine=='ocr' and event and event[0]=='adena':
+                    evidence.record(row,group,passes,kind,text,accepted_adena=(event[1],event[3]))
+                else:evidence.record(row,group,passes,kind,text)
             return kind,text
         # Exact Small reward masks are restricted to the native configured
         # colours and the existing opt-in. No generated digits are trusted.
@@ -852,7 +927,26 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     if not agrees(shared_item,valid[0]):
                         count('shared_item_pixel_conflict')
                         continue
+                if (valid[0][0]=='adena' and use_templates and tahoma_active()
+                        and 'adena' in group and set(group)<={'adena','item'}
+                        and colours['adena'].upper()=='#FFFF00'):
+                    if not adena_checked:
+                        adena_checked=True
+                        adena_conflict=adena_pixel_conflict(row,valid[0][3])
+                        if adena_conflict is not None:
+                            from experimental_tahoma import count
+                            count('shared_adena_pixel_conflict')
+                    if adena_conflict is not None:continue
                 if valid[0][0]=='item':
+                    if item_fields_conflict(valid[0]):continue
+                    reason=item_name_review_reason(valid[0])
+                    if reason:
+                        # Do not short-circuit on correlated OCR typos;
+                        # collect the third reading and keep the raw votes.
+                        if len(reads)==3 and tahoma_active():
+                            from experimental_tahoma import count
+                            count('item_name_review_'+reason)
+                        continue
                     from item_quantity import requires_verification,verified_quantity
                     if requires_verification(reads):
                         try:
@@ -941,7 +1035,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     try:passes.append((evidence_png(image),text,nearest))
                     except Exception:pass
                 return text
-            if shared_item is None and 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
+            if adena_conflict is None and shared_item is None and 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
                 recovered=recover_adena_digits(row,reads,read_number)
                 if recovered is not None:
                     yield report('template_line',f'You have earned {recovered} Adena.','recovery')
@@ -969,6 +1063,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             elif 'consumable' in targets and any(re.match(r'(?:Use|You have used)\b',x,re.I) for x in reads):category='consumable'
             else:category=None
             review_text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])}]'
+            if adena_conflict is not None:
+                label='native partial amount' if isinstance(adena_conflict,str) else 'native pixel candidate'
+                review_text=review_text[:-1]+f' | {label}: {adena_conflict} Adena]'
+            if partial_conflict:
+                review_text=review_text[:-1]+f' | {partial_description()}]'
             if shared_item is not None:
                 # Preserve both the native candidate and every OCR reading.
                 # Conflicting quantities must remain uncounted until review.
@@ -2171,6 +2270,11 @@ class App(DiagnosticActions):
                 if colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
                 else:results=(configured_ocr_rows(batch,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
                 for kind,line in results:
+                    # Legacy/unconfigured OCR uses separate acceptance
+                    # functions. Keep the same name safety veto at the
+                    # worker boundary before any event reaches accounting.
+                    if kind in ('line','template_line') and item_name_review_reason(parse(line)):
+                        kind='uncertain:item'
                     if line.strip():self.inbox.put((kind,(ts,line)))
             except Exception as e:
                 failed=True;diagnostic('OCR exception',exc_info=True)

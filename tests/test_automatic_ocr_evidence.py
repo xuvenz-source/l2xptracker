@@ -155,6 +155,93 @@ class AutomaticEvidenceTests(unittest.TestCase):
             self.assertIn('latest-queued-chat.png',archive.namelist())
 
 
+    def test_accepted_ocr_items_have_independent_bounded_distinct_samples(self):
+        evidence=self.app.ocr_evidence
+        row=np.zeros((19,100,3),np.uint8)
+        for i in range(10):
+            evidence.record(row,('item',),[],'line',f'You have obtained Item {i}.',
+                            accepted_item=('You',f'Item {i}',1))
+        # Refresh an existing claim without evicting other item identities.
+        evidence.record(row,('item',),[],'line','updated Item 2',
+                        accepted_item=('You','Item 2',1))
+        # Different recipients or quantities are distinct claims.
+        evidence.record(row,('item',),[],'line','Other has obtained 2 Item 2.',
+                        accepted_item=('Other','Item 2',2))
+        for i in range(20):
+            evidence.record(row,('xp',),[],'template_line',f'XP {i}')
+        self.assertEqual(evidence.count(),(1,12))
+        path=evidence.export_automatic(self.folder,{})
+        with zipfile.ZipFile(path) as archive:
+            manifest=json.loads(archive.read('manifest.json'))
+            items=[s for s in manifest['samples'] if s.get('sample_class')=='accepted_ocr_item']
+            self.assertEqual(len(items),8)
+            self.assertEqual([s['text'] for s in items[-2:]],['updated Item 2','Other has obtained 2 Item 2.'])
+            self.assertNotIn('You have obtained Item 3.',[s['text'] for s in items])
+            self.assertEqual(len(manifest['samples']),13)
+            self.assertEqual(manifest['samples'][0]['text'],'fixture')
+            self.assertIsNone(archive.testzip())
+
+    def test_configured_pipeline_samples_only_accepted_ocr_items(self):
+        from tracker import configured_ocr_rows
+        from chat_style import CUSTOM_COLOURS
+        from test_shared_item import rows
+        _,row=next(rows())
+        evidence=OcrEvidence()
+        with patch('tracker.single_ocr',return_value='Hegel has obtained Iron Ore.'):
+            out=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=False,evidence=evidence))
+        self.assertEqual(out,[('line','Hegel has obtained Iron Ore.')])
+        with patch('tracker.single_ocr',return_value='Hegel has obtained Iron Cre.'):
+            out=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=False,evidence=evidence))
+        self.assertEqual(out[0][0],'uncertain:item')
+        self.assertEqual(evidence.count(),(1,1))
+        path=evidence.export_automatic(self.folder,{})
+        with zipfile.ZipFile(path) as archive:
+            samples=json.loads(archive.read('manifest.json'))['samples']
+            self.assertEqual(samples[1]['sample_class'],'accepted_ocr_item')
+            self.assertEqual(samples[1]['text'],'Hegel has obtained Iron Ore.')
+            self.assertEqual(len(samples[1]['passes']),2)
+            self.assertNotIn('sample_class',samples[0])
+
+
+    def test_accepted_ocr_adena_samples_are_bounded_and_independent(self):
+        evidence=self.app.ocr_evidence
+        row=np.zeros((19,100,3),np.uint8)
+        for i in range(1,7):
+            evidence.record(row,('adena',),[],'line',f'You have earned {i} Adena.',
+                            accepted_adena=('You',i))
+        evidence.record(row,('adena',),[],'line','You have obtained 3 Adena.',
+                        accepted_adena=('You',3))
+        evidence.record(row,('item',),[],'line','You have obtained Iron Ore.',
+                        accepted_item=('You','Iron Ore',1))
+        for i in range(20):
+            evidence.record(row,('xp',),[],'template_line',f'XP {i}')
+        self.assertEqual(evidence.count(),(1,9))
+        path=evidence.export_automatic(self.folder,{})
+        with zipfile.ZipFile(path) as archive:
+            samples=json.loads(archive.read('manifest.json'))['samples']
+            adena=[s for s in samples if s.get('sample_class')=='accepted_ocr_adena']
+            self.assertEqual(len(adena),4)
+            self.assertEqual(adena[-1]['text'],'You have obtained 3 Adena.')
+            self.assertEqual(len([s for s in samples if s.get('sample_class')=='accepted_ocr_item']),1)
+            self.assertEqual(len(samples),10)
+
+    def test_configured_pipeline_records_accepted_ocr_adena(self):
+        from tracker import configured_ocr_rows
+        from chat_style import CUSTOM_COLOURS
+        from test_loot_06325 import rows
+        row=next(row for i,_,_,row in rows() if i==3)
+        evidence=OcrEvidence()
+        with patch('tracker.single_ocr',return_value='You have earned 93 Adena.'):
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=False,evidence=evidence))
+        self.assertEqual(result,[('line','You have earned 93 Adena.')])
+        path=evidence.export_automatic(self.folder,{})
+        with zipfile.ZipFile(path) as archive:
+            samples=json.loads(archive.read('manifest.json'))['samples']
+            self.assertEqual(samples[0]['sample_class'],'accepted_ocr_adena')
+            self.assertEqual(samples[0]['text'],'You have earned 93 Adena.')
+            self.assertEqual(len(samples[0]['passes']),2)
+
+
 class DiagnosticsUpdateTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()

@@ -90,3 +90,88 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
     if not result:return None,'no_common_segmentation'
     if len(result)!=1:return None,'ambiguous_segmentation'
     return ''.join(label for _,_,label in result[0]),'verified'
+
+
+def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=False):
+    """Return anchored letters and the boundary of the remaining ink."""
+    low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
+    if profile not in THRESHOLDS or low.ndim!=2 or low.shape!=high.shape:
+        return None
+    h,w=low.shape
+    if h not in (9,12) or not 1<=w<=128 or np.any(high & ~low):
+        return None
+    ink=low.any(0);strong=high.any(0)
+    if not (ink[0] and ink[-1] and strong[0] and strong[-1]):
+        return None
+    t1,t2=THRESHOLDS[profile]
+    a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
+    widths=sorted(a.keys() & b.keys())
+    cursor=w if reverse else 0
+    letters='';first=True
+    while (cursor>0 if reverse else cursor<w):
+        options=[]
+        for width in widths:
+            start,stop=(cursor-width,cursor) if reverse else (cursor,cursor+width)
+            if start<0 or stop>w:break
+            if not strong[start] or not strong[stop-1]:continue
+            if reverse:
+                if start and ink[start-1]:continue
+                nxt=start
+                while nxt>0 and not ink[nxt-1]:nxt-=1
+                if start and not 1<=start-nxt<=3:continue
+            else:
+                if stop<w and ink[stop]:continue
+                nxt=stop
+                while nxt<w and not ink[nxt]:nxt+=1
+                if stop<w and not 1<=nxt-stop<=3:continue
+            one=a[width].get(np.packbits(low[:,start:stop]).tobytes(),set())
+            two=b[width].get(np.packbits(high[:,start:stop]).tobytes(),set())
+            if not one or not two:continue
+            # Even disjoint known labels are conflicting evidence, not an
+            # unknown width that can be silently bypassed by a short anchor.
+            if len(one)!=1 or one!=two:return None
+            options.append((nxt,next(iter(one))))
+        if len(options)>1:return None
+        if not options:break
+        nxt,label=options[0]
+        if first and reverse and terminal:
+            # The final period must itself be verified, including joined
+            # letter/period variants. Do not silently trim unknown ink.
+            if not label.endswith('.'):return None
+            label=label[:-1]
+        elif not label:return None
+        if label and (not label.isascii() or not (label.isdigit() if digits else label.isalpha())):return None
+        letters=label+letters if reverse else letters+label
+        cursor=nxt
+        first=False
+    remaining=cursor>0 if reverse else cursor<w
+    return (letters,cursor) if remaining and len(letters)>=(1 if digits else 2) else None
+
+
+def partial_word_prefix(low,high,profile):
+    """Exact anchored character groups before unreadable ink."""
+    result=_partial_word_anchor(low,high,profile)
+    return result[0] if result is not None else None
+
+
+def partial_word_suffix(low,high,profile,*,terminal=False):
+    """Exact anchored character groups after unreadable ink."""
+    result=_partial_word_anchor(low,high,profile,reverse=True,terminal=terminal)
+    return result[0] if result is not None else None
+
+
+def partial_word_pattern(low,high,profile,*,terminal=False,digits=False):
+    """Return prefix?suffix with at least one genuinely unreadable region.
+
+    Independent anchors must not overlap or touch. The question mark is
+    an unknown span, not one character, and cannot authorize a spelling.
+    """
+    left=_partial_word_anchor(low,high,profile,digits=digits)
+    right=_partial_word_anchor(low,high,profile,reverse=True,terminal=terminal,digits=digits)
+    if left is not None and right is not None:
+        if left[1]>=right[1] or not np.asarray(low)[:,left[1]:right[1]].any():
+            return None
+        return left[0]+'?'+right[0]
+    if left is not None:return left[0]+'?'
+    if right is not None:return '?'+right[0]
+    return None

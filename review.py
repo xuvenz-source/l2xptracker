@@ -191,10 +191,14 @@ def review_fields(r, parse, xp_numeric_candidate):
     if not ad:
         m=re.match(r'([\w-]+) has (?:earned|eamed|obtained)\b',first,re.I)
         who=m[1] if m else ('You' if re.match(r'You\b',first,re.I) else '')
+    # A partial native conflict is not a second complete candidate. Keep
+    # every OCR option selectable, but do not prefill the disputed claim.
+    partial_amount=any(t.startswith('native partial amount: ') for t,_ in evidence_parts(r))
+    partial_item=any(t.startswith(('native partial stack: ','native partial recipient: ','native partial words: ')) for t,_ in evidence_parts(r))
     return dict(kind=kind,xp=str(r.xp_counted) if r.xp_counted is not None else agree(e[3] for e in xp),
                 sp=str(r.sp_counted) if r.sp_counted is not None else agree(e[4] for e in xp),
-                adena=agree(e[3] for e in ad),who=who,
-                full=opts[0] if len(opts)==1 else '',options=opts)
+                adena='' if partial_amount else agree(e[3] for e in ad),who=who,
+                full=opts[0] if len(opts)==1 and not (partial_amount or partial_item) else '',options=opts)
 
 def numeric_field(value,label,allow_zero=False):
     value=value.strip()
