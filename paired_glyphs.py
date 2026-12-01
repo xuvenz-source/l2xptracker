@@ -1,0 +1,64 @@
+"""Stricter native glyph verification, deliberately comparison-only.
+
+Unlike the pooled reader, every matched character/group must have exact
+evidence in the observed colour and threshold and share its boundaries
+across both masks. Reject multiple segmentation paths even if their
+spellings are identical. No inferred pixels, tolerances or text aliases.
+"""
+from functools import lru_cache
+
+import numpy as np
+
+from chat_glyphs import inventory
+
+THRESHOLDS={'item': (230,250), 'adena': (180,195)}
+
+
+@lru_cache(maxsize=8)
+def profile_index(profile,threshold,height):
+    index={}
+    for label,variants in inventory().get(profile,{}).get(str(threshold),{}).items():
+        for h,w,bits in variants:
+            if h>height:continue
+            mask=np.unpackbits(np.frombuffer(bytes.fromhex(bits),np.uint8),
+                               count=h*w).reshape(h,w)
+            if h<height:mask=np.pad(mask,((0,height-h),(0,0)))
+            index.setdefault(w,{}).setdefault(np.packbits(mask).tobytes(),set()).add(label)
+    return index
+
+
+def paired_word(low,high,profile):
+    """One exact common segmentation, or None. Both masks are consumed."""
+    low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
+    if profile not in THRESHOLDS or low.ndim!=2 or low.shape!=high.shape:
+        return None
+    h,w=low.shape
+    if h not in (9,12) or not 1<=w<=128 or np.any(high & ~low):
+        return None
+    ink=low.any(0);strong=high.any(0)
+    if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None
+    t1,t2=THRESHOLDS[profile]
+    a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
+    widths=sorted(a.keys() & b.keys())
+    @lru_cache(maxsize=None)
+    def paths(start):
+        if start==w:return ((),)
+        found=[]
+        for width in widths:
+            stop=start+width
+            if stop>w or not strong[start] or not strong[stop-1] or (stop<w and ink[stop]):
+                continue
+            one=a[width].get(np.packbits(low[:,start:stop]).tobytes(),set())
+            two=b[width].get(np.packbits(high[:,start:stop]).tobytes(),set())
+            # A competing label at either threshold is not authorization.
+            if len(one)!=1 or one!=two:continue
+            nxt=stop
+            while nxt<w and not ink[nxt]:nxt+=1
+            if stop<w and not 1<=nxt-stop<=3:continue
+            label=next(iter(one))
+            for tail in paths(nxt):
+                found.append(((start,stop,label),)+tail)
+                if len(found)>1:return tuple(found)
+        return tuple(found)
+    result=paths(0)
+    return ''.join(label for _,_,label in result[0]) if len(result)==1 else None

@@ -153,3 +153,41 @@ def corroborated_spelling(candidate,reads):
     if len(affected)!=1 or len(observed)<2:
         return None
     return line
+
+
+def strict_item_candidate(row,kind,candidate):
+    """Shadow-only verification of an existing complete native candidate.
+
+    Restrict the pilot to alphabetic personal singular acquisitions.
+    Explicit stacks and party loot remain on existing verification paths.
+    A native candidate is not sufficient without same-profile paired
+    segmentation. Require identical word bounds and baseline at both
+    thresholds, not merely matching spellings.
+    """
+    if candidate is None or kind not in ('item','adena'):
+        return None
+    line,(status,value)=candidate
+    if status!='implicit' or value[0]!='You' or value[2]!=1:
+        return None
+    if not re.fullmatch(r'You have (?:earned|obtained) [A-Za-z]+(?: [A-Za-z]+)*\.',line):
+        return None
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
+        return None
+    from paired_glyphs import paired_word,THRESHOLDS
+    r,g,b=row.astype(np.int16).transpose(2,0,1)
+    masks=[]
+    for t in THRESHOLDS[kind]:
+        mask=(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) if kind=='item' else colour_mask(row,'adena',t)
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):return None
+        masks.append((int(ys[0]),mask[ys[0]:ys[-1]+1]))
+    (y1,low),(y2,high)=masks
+    if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):return None
+    spans=parts(low,4)
+    words=line.split()
+    if spans!=parts(high,4) or len(spans)!=len(words):return None
+    if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None
+    for (a,b),word in zip(spans,words):
+        if paired_word(low[:,a:b],high[:,a:b],kind)!=word:return None
+    return line

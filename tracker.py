@@ -651,6 +651,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         group=row_group(row,colours)
         if not group or group==('other',):continue
         passes=[]
+        strict_item=None
         def read(im,nearest=False):
             result=single_ocr(im,nearest=nearest)
             if evidence is not None:
@@ -661,6 +662,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if kind.startswith('uncertain'):engine='review'
             elif kind in ('xp_partial','sp_partial'):engine='partial'
             performance.record_recognition(engine)
+            if strict_item is not None:
+                from experimental_tahoma import count
+                # Comparison only: never change kind, text or engine.
+                outcome=('review' if kind.startswith('uncertain') else
+                         'agree' if kind in ('line','template_line') and parse(text)==parse(strict_item) else 'disagree')
+                count('shared_item_strict_'+outcome)
             if tahoma_active():
                 native_kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
                 if native_kind:
@@ -759,6 +766,15 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 with performance.timed('recognition_shared_item'):
                     shared_item=item_candidate(row,shared_kind)
                 count('shared_item_'+shared_kind+('_candidate' if shared_item else '_abstain'))
+                if shared_item is not None:
+                    try:
+                        from shared_item import strict_item_candidate
+                        with performance.timed('recognition_shared_item_strict'):
+                            strict_item=strict_item_candidate(row,shared_kind,shared_item)
+                        count('shared_item_strict_candidate' if strict_item else 'shared_item_strict_abstain')
+                    except Exception:
+                        count('shared_item_strict_error')
+                        diagnostic('Strict item comparison failed; existing recognition unchanged',exc_info=True)
             except Exception:
                 diagnostic('Shared item candidate failed; using established OCR',exc_info=True)
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
