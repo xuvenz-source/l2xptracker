@@ -679,7 +679,14 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
             if small_kind:
                 try:
-                    with performance.timed('recognition_small'):small=recognise_small_reward(row,small_kind)
+                    with performance.timed('recognition_small'):
+                        small=recognise_small_reward(row,small_kind)
+                        if small is None and small_kind=='xp' and tahoma_active():
+                            from xp_exact17 import recognise as exact17
+                            small=exact17(row)
+                            if small is not None:
+                                from experimental_tahoma import count
+                                count('small_xp_exact17')
                 except Exception:
                     diagnostic('Small reward verification failed; using established OCR path',exc_info=True);small=None
                 if small is not None:
