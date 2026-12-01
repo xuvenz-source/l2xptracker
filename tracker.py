@@ -780,6 +780,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if evidence is not None:
                 if kind=='line' and engine=='ocr' and event and event[0]=='item':
                     evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]))
+                elif kind=='line' and engine=='ocr' and event and event[0]=='adena':
+                    evidence.record(row,group,passes,kind,text,accepted_adena=(event[1],event[3]))
                 else:evidence.record(row,group,passes,kind,text)
             return kind,text
         # Exact Small reward masks are restricted to the native configured
