@@ -1,5 +1,6 @@
 """Independent, per-pixel-alpha, click-through resource globe."""
 from hud import Hud
+from performance_stats import performance
 from preferences import validate_hud_opacity
 from ornate_globe import render_globe,with_move_bar,MOVE_BAR_HEIGHT
 from vital_globes import fill_steps
@@ -71,6 +72,14 @@ class GlobeHud(Hud):
     def paint_buffered(self,dc):
         # WM_PAINT is acknowledged by the parent; ULW supplies the pixels.
         return
+    def hide(self):
+        if self.shown:self.surface_key=None
+        super().hide()
+
+    def wndproc(self,h,msg,wp,lp):
+        if msg in (0x1A,0x1D,0x7E,0x2E0,0x82):self.surface_key=None
+        return super().wndproc(h,msg,wp,lp)
+
     def update(self,*args,**kwargs):
         super().update(*args,**kwargs)
         if self.shown and self.hwnd:self.present_surface()
@@ -82,7 +91,9 @@ class GlobeHud(Hud):
         editing=getattr(self,'editing',False)
         key=(kind,d,fill_steps(fraction),value,self.opacity,editing)
         if key==self.surface_key:return
-        image=render_globe(kind,d,fraction,value)
-        if editing:image=with_move_bar(image,kind)
-        present(self.u,self.g,self.hwnd,image,self.opacity)
+        with performance.timed('hud_globe_render'):
+            image=render_globe(kind,d,fraction,value)
+            if editing:image=with_move_bar(image,kind)
+        with performance.timed('hud_globe_present'):
+            present(self.u,self.g,self.hwnd,image,self.opacity)
         self.surface_key=key

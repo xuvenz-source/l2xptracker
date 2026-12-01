@@ -5,6 +5,7 @@ from pathlib import Path
 from collections import deque
 from PIL import Image
 from version import VERSION
+from performance_stats import performance
 
 def evidence_directory():
     root=Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent
@@ -26,10 +27,18 @@ class OcrEvidence:
         self.context=None
     def frame(self,rgb,alignment,pitch):
         # Only the already selected chat region, never the full desktop.
-        if rgb.shape[0]*rgb.shape[1]>1000000:return
         try:
-            data=png(Image.fromarray(rgb))
-            with self.lock:self.context=(data,dict(configured_pitch=pitch,alignment=list(alignment) if alignment else None))
+            # The capture producer supplies uint8 RGB. Store one immutable
+            # row-major copy (at most 3 MB), not a view of reusable pixels.
+            # Only the last queued frame is exported, so encoding every
+            # earlier frame wastes capture-thread time.
+            if (rgb.ndim!=3 or rgb.shape[2]!=3 or str(rgb.dtype)!='uint8'
+                    or not 0<rgb.shape[0]*rgb.shape[1]<=1000000):return
+            with performance.timed('evidence_frame'):
+                data=rgb.tobytes()
+                size=(rgb.shape[1],rgb.shape[0])
+                info=dict(configured_pitch=pitch,alignment=list(alignment) if alignment else None)
+                with self.lock:self.context=(data,size,info)
         except Exception:pass
     def record(self,row,group,passes,kind,text):
         if row.shape[0]*row.shape[1]>180000:return
@@ -42,14 +51,20 @@ class OcrEvidence:
     def count(self):
         with self.lock:return len(self.failures),len(self.successes)
     def export(self,path,metadata):
+        with performance.timed('evidence_export'):
+            self._export(path,metadata)
+
+    def _export(self,path,metadata):
         with self.lock:
             entries=list(self.failures)+list(self.successes);context=self.context
         if not entries:raise ValueError('No OCR evidence yet. Enable collection, start a session and generate chat messages.')
         manifest=dict(version=VERSION,**metadata,samples=[],context=None)
         with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_DEFLATED) as archive:
             if context:
-                data,info=context
-                archive.writestr('latest-queued-chat.png',data)
+                data,size,info=context
+                # Encoding the immutable snapshot outside the lock leaves
+                # the capture producer free to publish a newer snapshot.
+                archive.writestr('latest-queued-chat.png',png(Image.frombytes('RGB',size,data)))
                 manifest['context']=dict(info,note='Latest queued frame; may not correspond to individual review rows.')
             for i,(raw,passes,info) in enumerate(entries,1):
                 prefix=f'row-{i:02d}'

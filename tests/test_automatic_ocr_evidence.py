@@ -1,10 +1,12 @@
 import json
+import io
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import Mock,patch
 import numpy as np
+from PIL import Image
 from ocr_evidence import OcrEvidence
 from diagnostic_ui import DiagnosticActions
 from updater import install_manifest,switch_install,validate_install
@@ -96,6 +98,61 @@ class AutomaticEvidenceTests(unittest.TestCase):
             self.app.change_ocr_evidence_preference()
             save.assert_called_once_with(True)
             warning.assert_called_once()
+
+
+    def test_context_is_lossless_immutable_and_encoded_only_at_export(self):
+        from ocr_evidence import png
+        from performance_stats import PerformanceStats
+        evidence=self.app.ocr_evidence
+        rng=np.random.default_rng(6325)
+        first=rng.integers(0,256,(100,200,3),dtype=np.uint8)
+        last=rng.integers(0,256,(120,300,3),dtype=np.uint8)[:,::2]
+        expected=last.copy()
+        alignment=[2,19]
+        stats=PerformanceStats()
+        with patch('ocr_evidence.performance',stats),patch('ocr_evidence.png',wraps=png) as encode:
+            evidence.frame(first,(1,17),17)
+            evidence.frame(last,alignment,19)
+            # Capture buffers and alignment can be reused by callers.
+            last[:]=0;alignment[0]=99
+            encode.assert_not_called()
+            path=evidence.export_automatic(self.folder,{'pitch':19})
+            encode.assert_called_once()
+        with zipfile.ZipFile(path) as archive:
+            self.assertIsNone(archive.testzip())
+            actual=np.asarray(Image.open(io.BytesIO(archive.read('latest-queued-chat.png'))))
+            np.testing.assert_array_equal(actual,expected)
+            manifest=json.loads(archive.read('manifest.json'))
+            self.assertEqual(manifest['context']['alignment'],[2,19])
+            self.assertEqual(manifest['context']['configured_pitch'],19)
+            self.assertEqual(manifest['samples'][0]['text'],'fixture')
+        self.assertEqual(stats.report()['operations']['evidence_frame']['calls'],2)
+        self.assertEqual(stats.report()['operations']['evidence_export']['calls'],1)
+
+    def test_invalid_or_oversized_context_does_not_replace_valid_snapshot(self):
+        evidence=self.app.ocr_evidence
+        valid=np.full((20,100,3),17,np.uint8)
+        evidence.frame(valid,None,19)
+        for invalid in (np.zeros((1001,1000,3),np.uint8),np.zeros((20,100),np.uint8),
+                        np.zeros((20,100,4),np.uint8),np.zeros((20,100,3),np.float32),np.zeros((0,100,3),np.uint8)):
+            evidence.frame(invalid,None,23)
+        path=evidence.export_automatic(self.folder,{'pitch':19})
+        with zipfile.ZipFile(path) as archive:
+            actual=np.asarray(Image.open(io.BytesIO(archive.read('latest-queued-chat.png'))))
+            np.testing.assert_array_equal(actual,valid)
+            self.assertEqual(json.loads(archive.read('manifest.json'))['context']['configured_pitch'],19)
+
+    def test_context_encoding_failure_leaves_evidence_and_no_partial_archive(self):
+        evidence=self.app.ocr_evidence
+        evidence.frame(np.zeros((20,100,3),np.uint8),None,19)
+        with patch('ocr_evidence.png',side_effect=OSError('encode failed')):
+            with self.assertRaisesRegex(OSError,'encode failed'):
+                evidence.export_automatic(self.folder,{'pitch':19})
+        self.assertEqual(list(self.folder.iterdir()),[])
+        self.assertEqual(evidence.count(),(1,0))
+        path=evidence.export_automatic(self.folder,{'pitch':19})
+        with zipfile.ZipFile(path) as archive:
+            self.assertIn('latest-queued-chat.png',archive.namelist())
 
 
 class DiagnosticsUpdateTests(unittest.TestCase):

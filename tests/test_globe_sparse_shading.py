@@ -1,0 +1,42 @@
+"""Pixel-equivalence of sparse liquid shading with the full-grid renderer."""
+import unittest
+import numpy as np
+from PIL import Image
+from ornate_globe import art_layers,liquid_layer,premultiplied_bgra
+
+
+def reference_liquid(kind,d,steps):
+    # Retain the previous full-grid calculation as an independent oracle.
+    x,y,r,base,alpha,cavity,gloss=art_layers(d)
+    rgb=base.astype(np.float32)
+    if steps is None:
+        rgb[cavity]=rgb[cavity]*.77+np.array((13,13,15))
+    elif steps>0:
+        surface=.784-1.568*steps/100
+        wave=.045*np.sin((x+.15)*3.8)*min(1,steps/10,(100-steps)/10)
+        liquid=cavity & ((y>=surface+wave) if steps<100 else True)
+        depth=np.clip((y+.784)/1.568,0,1)
+        hotspot=np.exp(-(((x+.28)/.40)**2+((y-surface-.13)/.35)**2))
+        if kind=='hp':top=np.array((173,24,31));bottom=np.array((65,8,16));highlight=np.array((95,66,51))
+        else:top=np.array((25,88,179));bottom=np.array((5,19,68));highlight=np.array((81,146,120))
+        colour=top+(bottom-top)*depth[...,None]**1.4+hotspot[...,None]*highlight
+        colour*=np.clip(1.04-.18*(r/.784)**2,.75,1.04)[...,None]
+        rgb[liquid]=colour[liquid]
+        edge=liquid & (y<surface+wave+.012) & (steps<100)
+        rgb[edge]=rgb[edge]*.82+np.array((30,25,23))
+    rgb=rgb+(255-rgb)*gloss[...,None]
+    return Image.fromarray(np.dstack((np.clip(rgb,0,255).astype(np.uint8),alpha)),'RGBA')
+
+
+class GlobeSparseShadingTests(unittest.TestCase):
+    def test_full_pixel_equivalence(self):
+        for d in (80,120,240):
+            for kind in ('hp','mp'):
+                for steps in (None,0,1,9,31,50,89,99,100):
+                    with self.subTest(d=d,kind=kind,steps=steps):
+                        expected=reference_liquid(kind,d,steps)
+                        actual=liquid_layer(kind,d,steps)
+                        self.assertEqual(actual.tobytes(),expected.tobytes())
+                        # Ensure even the final downsampled alpha bytes match.
+                        self.assertEqual(premultiplied_bgra(actual.resize((d,d),Image.Resampling.LANCZOS)),
+                                         premultiplied_bgra(expected.resize((d,d),Image.Resampling.LANCZOS)))

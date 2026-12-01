@@ -3,7 +3,10 @@ import ctypes as c
 from ctypes import wintypes as w
 import os, time
 from decimal import Decimal
+from collections import OrderedDict
+from itertools import chain
 from diagnostics import diagnostic
+from performance_stats import performance
 from preferences import HUD_OPACITY_DEFAULT, validate_hud_opacity
 from hud_layout import geometry as layout_geometry, WIDGETS, overlaps
 from vital_globes import globe_rectangles
@@ -33,6 +36,7 @@ def horizontal_runs(rows):
 
 
 GEAR_RUNS=horizontal_runs(GEAR_ROWS)
+TEXT_FIT_LIMIT=128
 
 
 
@@ -58,15 +62,18 @@ def hud_position(geo, chat, desktop=None, preferred=None, size=(WIDTH,HEIGHT), e
         if pos is not None:return pos
     x,y,width,height=geo
     if width<WIDTH+24 or height<HEIGHT+24: return None
-    l,t,r,b=chat['left'],chat['top'],chat['width'],chat['height']
     candidates=((width-WIDTH-12,12),(12,12),(width-WIDTH-12,height-HEIGHT-12),(12,height-HEIGHT-12))
     if additional:
-        # More than four overlays can coexist; retain normal corner placement
-        # for existing panels and find a free slot for independent globes.
-        candidates+=tuple((a,d) for d in (height-HEIGHT-12,12,max(0,(height-HEIGHT)//2)) for a in range(12,max(13,width-WIDTH-11),WIDTH+12))
+        # Preserve corner priority, but enumerate secondary slots only
+        # when the preceding slots are blocked. No full candidate list.
+        candidates=chain(candidates,((a,d) for d in (height-HEIGHT-12,12,max(0,(height-HEIGHT)//2)) for a in range(12,max(13,width-WIDTH-11),WIDTH+12)))
+    regions=tuple(r for r in (chat,*extra) if r)
+    if desktop:
+        min_x=desktop['left']-x;min_y=desktop['top']-y
+        max_x=min_x+desktop['width']-WIDTH;max_y=min_y+desktop['height']-HEIGHT
     for a,d in candidates:
-        if any(overlaps(a,d,WIDTH,HEIGHT,r) for r in (chat,*extra) if r):continue
-        if desktop and not (desktop['left']<=x+a and desktop['top']<=y+d and x+a+WIDTH<=desktop['left']+desktop['width'] and y+d+HEIGHT<=desktop['top']+desktop['height']): continue
+        if any(overlaps(a,d,WIDTH,HEIGHT,r) for r in regions):continue
+        if desktop and not (min_x<=a<=max_x and min_y<=d<=max_y):continue
         return x+a,y+d
     return None
 
@@ -184,9 +191,26 @@ class Hud:
         # Do not briefly resize a visible overlay into a protected chat area.
         # The next HUD tick finds a safe position for the new geometry.
         if self.shown:self.hide()
-        old=(self.small,self.large)
-        self.small=self.font(g['small'],400);self.large=self.font(g['large'],600)
-        for f in old:self.g.DeleteObject(f)
+        self.release_paint_buffer()
+        previous=getattr(self,'layout',None)
+        # A title/detail-row change often leaves both font sizes unchanged.
+        # Retain only valid existing base handles; allocate replacements
+        # transactionally before releasing the old pair.
+        if not previous or any(previous[k]!=g[k] for k in ('small','large')) or not self.small or not self.large:
+            new_small=new_large=None
+            try:
+                new_small=self.font(g['small'],400)
+                new_large=self.font(g['large'],600)
+                if not new_small or not new_large:raise RuntimeError('Could not create HUD fonts')
+            except Exception:
+                for handle in (new_small,new_large):
+                    if handle:self.g.DeleteObject(handle)
+                raise
+            old=(self.small,self.large)
+            self.small,self.large=new_small,new_large
+            for handle in old:
+                if handle:self.g.DeleteObject(handle)
+        self.clear_text_fit()
         self.layout=g;self.next_metric_paint=0
         if self.hwnd:
             self.u.SetWindowPos(self.hwnd,None,0,0,g['width'],g['height'],0x0002|0x0004|0x0010)
@@ -202,34 +226,77 @@ class Hud:
         return self.g.CreateFontW(-size,0,0,0,weight,0,0,0,1,0,0,5,0,'Segoe UI')
     def text(self,dc,string,rect,font,colour,center=False):
         prev=self.g.SelectObject(dc,font)
-        self.g.SetTextColor(dc,self.rgb(*colour)); r=w.RECT(*rect)
-        self.u.DrawTextW(dc,string,-1,c.byref(r),0x00000020|0x00000004|0x00000800|(1 if center else 0)) # single line, vertical centre, no prefix
-        self.g.SelectObject(dc,prev)
+        try:
+            self.g.SetTextColor(dc,self.rgb(*colour)); r=w.RECT(*rect)
+            self.u.DrawTextW(dc,string,-1,c.byref(r),0x00000020|0x00000004|0x00000800|(1 if center else 0)) # single line, vertical centre, no prefix
+        finally:self.g.SelectObject(dc,prev)
+    def clear_text_fit(self):
+        cache=getattr(self,'_text_fit',None)
+        if cache is not None:cache.clear()
+
     def fitted_text(self,dc,string,rect,font,colour,size,weight,center=False):
-        """Keep long values legible inside compact cells without resizing the HUD."""
+        """Cache successful exact fit decisions, never retain temporary fonts.
+
+        Each window owns a bounded LRU of size decisions. Layout, position,
+        visibility and display/font changes invalidate it. Text is not
+        exported or persisted. Same fit algorithm and minimum size as before.
+        """
         available=rect[2]-rect[0]
         if available<=0:return
+        cache=getattr(self,'_text_fit',None)
+        if cache is None:cache=self._text_fit=OrderedDict()
+        key=(string,available,font,size,weight)
+
+        def draw(handle):
+            if center:self.text(dc,string,rect,handle,colour,center=True)
+            else:self.text(dc,string,rect,handle,colour)
+
+        def remember(reduced):
+            cache[key]=reduced
+            cache.move_to_end(key)
+            if len(cache)>TEXT_FIT_LIMIT:cache.popitem(last=False)
+
+        if key in cache:
+            reduced=cache[key]
+            if reduced is None:
+                draw(font);cache.move_to_end(key);return
+            candidate=self.font(reduced,weight)
+            if candidate:
+                try:draw(candidate)
+                finally:self.g.DeleteObject(candidate)
+                cache.move_to_end(key);return
+            # Allocation can fail transiently. Never cache the fallback.
+            del cache[key]
+
         def measure(handle):
             prev=self.g.SelectObject(dc,handle)
             try:
                 r=w.RECT(0,0,0,0)
-                self.u.DrawTextW(dc,string,-1,c.byref(r),0x20|0x400|0x800)
-                return r.right-r.left
+                ok=self.u.DrawTextW(dc,string,-1,c.byref(r),0x20|0x400|0x800)
+                width=r.right-r.left
+                valid=bool(ok and width>0 and prev and prev!=c.c_void_p(-1).value)
+                return width,valid
             finally:self.g.SelectObject(dc,prev)
-        measured=measure(font)
+        measured,valid=measure(font)
         if measured<=available:
-            self.text(dc,string,rect,font,colour,center=True) if center else self.text(dc,string,rect,font,colour);return
+            draw(font)
+            if valid:remember(None)
+            return
         # Measure the smaller font again: font hinting is not exactly linear.
         reduced=max(8,min(size-1,int(size*available/measured)))
         while reduced>=8:
             candidate=self.font(reduced,weight)
             if not candidate:break
             try:
-                if measure(candidate)<=available or reduced==8:
-                    self.text(dc,string,rect,candidate,colour,center=True) if center else self.text(dc,string,rect,candidate,colour);return
+                width,ok=measure(candidate)
+                valid=valid and ok
+                if width<=available or reduced==8:
+                    draw(candidate)
+                    if valid:remember(reduced)
+                    return
             finally:self.g.DeleteObject(candidate)
             reduced-=1
-        self.text(dc,string,rect,font,colour,center=True) if center else self.text(dc,string,rect,font,colour)
+        draw(font)
     def hit_rect(self,point,rect):
         if rect is None or not self.shown or not self.position or point is None or getattr(self,'placement',None) is not None:return False
         x,y=self.position;l,t,r,b=rect
@@ -308,6 +375,9 @@ class Hud:
         if candidate==self.position:return
         self.moving=True
         try:
+            # Moving between displays may change the compatible device.
+            self.clear_text_fit()
+            self.release_paint_buffer()
             if self.u.SetWindowPos(self.hwnd,c.c_void_p(-1),*candidate,*self.dimensions(),0x0010|0x0040|0x0200):
                 self.position=candidate;self.shown=True
                 self.preferred=(candidate[0]-geo[0],candidate[1]-geo[1])
@@ -326,6 +396,10 @@ class Hud:
             diagnostic('Native HUD callback exception, message=%s',msg,exc_info=True)
             return self.u.DefWindowProcW(h,msg,wp,lp)
     def wndproc(self,h,msg,wp,lp):
+        # Font/settings/display/DPI changes can invalidate pixel widths.
+        if msg in (0x1A,0x1D,0x7E,0x2E0,0x82):
+            self.clear_text_fit()
+            self.release_paint_buffer()
         if msg==0x84:return 1 if self.interactive and self.wants_input(self.cursor()) else -1 # HTCLIENT / HTTRANSPARENT
         if msg in (0x201,0x203): # WM_LBUTTONDOWN / DBLCLK
             if self.interactive:
@@ -396,24 +470,68 @@ class Hud:
         # into one GDI call rather than issuing a call for every pixel.
         for a,b,cx,d in GEAR_RUNS:
             self.u.FillRect(dc,c.byref(w.RECT(x+a,y+b,x+cx,y+d)),self.lock_brush)
-    def paint_buffered(self,dc):
-        # Compose a complete frame off-screen, then copy it in one operation.
-        # Always release the bitmap and DC, including on failed drawing.
-        width,height=self.dimensions()
+    def release_paint_buffer(self):
+        """Release the single owned surface; never retain a selected bitmap.
+
+        Delete the memory DC first so even a failed selection restore
+        cannot leave the bitmap selected in a live device context.
+        """
+        buffer=getattr(self,'_paint_buffer',None)
+        if buffer is None:return
+        self._paint_buffer=None
+        _,mem,bitmap=buffer
+        try:self.g.DeleteDC(mem)
+        finally:self.g.DeleteObject(bitmap)
+
+    def paint_buffer(self,dc,size):
+        """Allocate lazily, at most one memory DC and bitmap per visible HUD."""
+        current=getattr(self,'_paint_buffer',None)
+        if current is not None and current[0]==size:return current
+        self.release_paint_buffer()
+        with performance.timed('hud_buffer_alloc'):
+            return self.allocate_paint_buffer(dc,size)
+
+    def allocate_paint_buffer(self,dc,size):
         mem=self.g.CreateCompatibleDC(dc)
-        if not mem:self.paint_layout(dc);return
-        bitmap=None;previous=None
+        if not mem:return None
+        bitmap=None
         try:
-            bitmap=self.g.CreateCompatibleBitmap(dc,width,height)
-            if not bitmap:self.paint_layout(dc);return
-            previous=self.g.SelectObject(mem,bitmap)
-            if not previous or previous==c.c_void_p(-1).value:self.paint_layout(dc);return
-            self.paint_layout(mem)
-            if not self.g.BitBlt(dc,0,0,width,height,mem,0,0,0x00CC0020):self.paint_layout(dc)
+            bitmap=self.g.CreateCompatibleBitmap(dc,*size)
+            if not bitmap:return None
+            self._paint_buffer=(size,mem,bitmap)
+            return self._paint_buffer
         finally:
-            if previous and previous!=c.c_void_p(-1).value:self.g.SelectObject(mem,previous)
-            if bitmap:self.g.DeleteObject(bitmap)
-            self.g.DeleteDC(mem)
+            if not bitmap:self.g.DeleteDC(mem)
+
+    def paint_buffered(self,dc):
+        with performance.timed('hud_paint'):
+            self.compose_buffered(dc)
+
+    def compose_buffered(self,dc):
+        # Reuse allocation, not rendered content. Every WM_PAINT composes
+        # the full current layout, so changes to state never show stale pixels.
+        size=self.dimensions()
+        buffer=self.paint_buffer(dc,size)
+        if buffer is None:self.paint_layout(dc);return
+        _,mem,bitmap=buffer
+        invalid=c.c_void_p(-1).value
+        copied=False;restored=False
+        try:
+            previous=self.g.SelectObject(mem,bitmap)
+            if previous and previous!=invalid:
+                try:
+                    self.paint_layout(mem)
+                    copied=bool(self.g.BitBlt(dc,0,0,*size,mem,0,0,0x00CC0020))
+                finally:
+                    old=self.g.SelectObject(mem,previous)
+                    restored=bool(old and old!=invalid)
+        except Exception:
+            self.release_paint_buffer()
+            raise
+        if not restored or not copied:
+            self.release_paint_buffer()
+            self.paint_layout(dc)
+
     def paint_layout(self,dc):
         g=self.layout;width,height=self.dimensions()
         fill=lambda rect,brush:self.u.FillRect(dc,c.byref(w.RECT(*rect)),brush)
@@ -583,13 +701,18 @@ class Hud:
                 changed=visible!=getattr(self,'widget_values',{})
                 self.widget_values=visible;self.values=values;self.adena_label=label
             else:changed=False
-            if state_changed or changed:self.u.InvalidateRect(self.hwnd,None,False)
+            # Detached alpha globes present through UpdateLayeredWindow;
+            # a WM_PAINT would only acknowledge the paint, not draw pixels.
+            if (state_changed or changed) and not getattr(self,'standalone_globe',False):
+                self.u.InvalidateRect(self.hwnd,None,False)
         else:
             # Compatibility layout used by older callers/tests.
             label,values,_=frame.metrics(seconds,adena,xp,kills,consumable_cost,unpriced_uses,widgets)
             if state_changed or values!=self.values or label!=getattr(self,'adena_label','ADENA / HR'):
                 self.values=values;self.adena_label=label;self.u.InvalidateRect(self.hwnd,None,False)
         if not self.shown or pos!=self.position:
+            self.clear_text_fit()
+            self.release_paint_buffer()
             if self.u.SetWindowPos(self.hwnd,c.c_void_p(-1),*pos,*self.dimensions(),0x0010|0x0040|0x0200):
                 self.shown=True;self.position=pos
         # Recheck after showing; never intentionally keep HUD over another app.
@@ -597,9 +720,14 @@ class Hud:
             if getattr(self,"placement",None) and self.placement["seen"]:self.cancel_placement()
             self.hide()
     def hide(self):
+        self.release_paint_buffer()
         self.release_press();self.drag_context=None;self.set_interactive(False);self.last_mouse_down=None;self.lock_first=None
-        if self.hwnd and self.shown:self.u.ShowWindow(self.hwnd,0);self.shown=False;self.position=None
+        if self.hwnd and self.shown:
+            self.clear_text_fit()
+            self.u.ShowWindow(self.hwnd,0);self.shown=False;self.position=None
     def close(self):
+        self.release_paint_buffer()
+        self.clear_text_fit()
         self.cancel_placement(); self.finish_drag()
         if self.hwnd:self.u.DestroyWindow(self.hwnd);self.hwnd=None
         for obj in (self.brush,self.divider,self.small,self.large,self.control,self.lock_brush):

@@ -18,7 +18,21 @@ def run(count=12):
                 render_globe('hp',d,.89,f'{449+i}/505 - 89%')
                 times.append((time.perf_counter()-start)*1000)
             results.append(dict(diameter=d,reuse_liquid=reuse,median_ms=round(median(times),3),frames=count))
-    return dict(scope='CPU render only, fixed liquid fill and changing text',results=results)
+    changing=[]
+    # Changing fill, unlike the fixed-fill workload above, exercises the
+    # liquid shader on each miss. Warm static art and font resources first.
+    for d in (80,120,240):
+        for kind in ('hp','mp'):
+            render_globe(kind,d,.5,'50%')
+            _render.cache_clear();liquid_layer.cache_clear()
+            times=[]
+            for i in range(count):
+                fraction=(1+int(i*98/max(1,count-1)))/100
+                start=time.perf_counter()
+                render_globe(kind,d,fraction,f'{round(fraction*100)}%')
+                times.append((time.perf_counter()-start)*1000)
+            changing.append(dict(diameter=d,kind=kind,median_ms=round(median(times),3),frames=count))
+    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing)
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()

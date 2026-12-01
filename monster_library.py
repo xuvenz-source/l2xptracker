@@ -270,3 +270,32 @@ def hud_forecasts(lib):
         for name,value in drops:rows.append((label+' · '+name,value))
         if len(drops)>1:rows.append((label+' · Any selected',kill_label(any_selected_probability(p['drop']))))
     return rows
+
+
+class HudForecastCache:
+    """One static kills-to-drop report, independent of session time.
+
+    Only selected rows are relevant. Include original indices for correct
+    deduplication of grouped choices. A fresh immutable key detects edits
+    even when a caller mutates a profile in place.
+    """
+    def __init__(self):
+        self.key=None
+        self.rows=()
+
+    def get(self,lib,limit=12):
+        from decimal import getcontext
+        ctx=getcontext()
+        profiles=[]
+        for k in lib['active']:
+            p=lib['profiles'][k];drop=p['drop']
+            rows=drop['rows']
+            selected=tuple((i,rows[i]['name'],rows[i]['group'],rows[i]['chance'],rows[i].get('group_id'))
+                           for i in drop['selected'])
+            profiles.append((k,p['name'],selected))
+        key=(tuple(profiles),ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
+        if key!=self.key:
+            rows=tuple(hud_forecasts(lib))
+            self.rows=rows;self.key=key
+        # Do not let a presentation consumer mutate cached results.
+        return list(self.rows[:limit])

@@ -59,3 +59,28 @@ class GlobeMoveBarTests(unittest.TestCase):
         hp.begin_move.assert_called_once();hp.arm_placement.assert_not_called();mp.begin_move.assert_not_called()
         hp.editing=True;a.place_globe('hp')
         hp.end_move.assert_called_once_with(save=False)
+
+
+    def test_globe_timings_only_for_changed_surface_and_retry_failure(self):
+        from performance_stats import PerformanceStats
+        h=self.globe();stats=PerformanceStats()
+        with patch('globe_hud.performance',stats),patch('globe_hud.present') as show:
+            h.present_surface()
+            for _ in range(12):h.present_surface()
+            show.assert_called_once()
+            self.assertEqual(stats.report()['operations']['hud_globe_render']['calls'],1)
+            h.widget_values['hp']=('HP','90%')
+            show.side_effect=RuntimeError('presentation')
+            with self.assertRaises(RuntimeError):h.present_surface()
+            show.side_effect=None
+            h.present_surface()
+            h.release_press=Mock()
+            h.hide()
+            self.assertIsNone(h.surface_key)
+            h.present_surface()
+            h.wndproc(3,0x7E,0,0)
+            self.assertIsNone(h.surface_key)
+        ops=stats.report()['operations']
+        self.assertEqual(ops['hud_globe_render']['calls'],4)
+        self.assertEqual(ops['hud_globe_present']['calls'],4)
+        self.assertEqual(ops['hud_globe_present']['errors'],1)

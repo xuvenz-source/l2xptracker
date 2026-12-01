@@ -4,10 +4,34 @@ Append-only fast path. Call invalidate after in-place historical corrections.
 Changing a source list or truncating it automatically forces a rebuild.
 Prices and party boundaries independently invalidate the affected accumulator.
 """
+from decimal import getcontext
 from history import count_kills
 from party import PartyRewards, periods_for, summarize_rewards
 from consumable_costs import clean_prices, accumulate_cost, summarize_cost
 from loot_values import accumulate_loot, summarize_loot
+
+
+class PriceSnapshot:
+    """Remember one ordered, immutable preference snapshot.
+
+    Session prices are canonical strings. Preserve input order (aliases may
+    collide), detect in-place edits, and bypass caching for unusual inputs.
+    Decimal context participates because price normalization uses Decimal.
+    """
+    def __init__(self):
+        self.key=None
+        self.cleaned=None
+
+    def get(self,raw):
+        if type(raw) is not dict or not all(type(k) is str and type(v) is str for k,v in raw.items()):
+            self.key=None;self.cleaned=None
+            return clean_prices(raw)
+        ctx=getcontext()
+        key=(tuple(raw.items()),ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
+        if key!=self.key:
+            cleaned=clean_prices(raw)
+            self.key=key;self.cleaned=cleaned
+        return self.cleaned
 
 
 class LiveStatistics:
@@ -22,6 +46,8 @@ class LiveStatistics:
         self.loot_rows={}
         self.cost_prices=None
         self.loot_prices=None
+        self.cost_snapshot=PriceSnapshot()
+        self.loot_snapshot=PriceSnapshot()
         self.party=None
         self.cost=None
         self.loot=None
@@ -38,11 +64,11 @@ class LiveStatistics:
             self.invalidate()
             self.source=events
         # Canonical prices are normally tiny relative to the event history.
-        cost_prices=clean_prices(cost_prices)
-        loot_prices=clean_prices(loot_prices)
+        cost_prices=self.cost_snapshot.get(cost_prices)
+        loot_prices=self.loot_snapshot.get(loot_prices)
         boundaries=[p['at'] for p in periods]
         delta=events[self.offset:]
-        self.kills+=count_kills(delta)
+        if delta:self.kills+=count_kills(delta)
         if self.cost_prices!=cost_prices:
             self.cost_rows={}
             self.cost_prices=cost_prices
