@@ -11,7 +11,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319
+from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319, YELLOW_06321
 
 
 @lru_cache(maxsize=1)
@@ -24,6 +24,9 @@ def inventory():
         for threshold,labels in thresholds.items():
             for label,variants in labels.items():
                 data[profile][threshold].setdefault(label,[]).extend(variants)
+    for threshold,labels in YELLOW_06321.items():
+        for label,variants in labels.items():
+            data['adena'][threshold].setdefault(label,[]).extend(variants)
     data['white'] = WHITE_CALIBRATION
     return data
 

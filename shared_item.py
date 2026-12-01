@@ -82,6 +82,13 @@ def corroborated(candidate,reads):
     def evidence_claim(text):
         if line.startswith('You have earned '):
             text=re.sub(r'^You have examed (?=\S)', 'You have earned ',text,flags=re.I)
+            # Observed in the 0.63.21 Leather Shield and Wolf Pelt rows.
+            # Only a complete personal singular earned pixel candidate can
+            # corroborate these prefix typos. Never rewrite an item name,
+            # amount or recipient, and never relax the explicit stack gate.
+            if status=='implicit':
+                text=re.sub(r'^You hase earned (?=\S)', 'You have earned ',text,flags=re.I)
+                text=re.sub(r'^You have exarned (?=\S)', 'You have earned ',text,flags=re.I)
         return claim(text)
     observed=[evidence_claim(text) for text in reads if text.strip()]
     if not observed or any(c!=(status,value) for c in observed):
