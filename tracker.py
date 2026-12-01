@@ -670,7 +670,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         adena_checked=False
         partial_checked=False
         partial_claim=None
-        partial_conflict=False
+        partial_conflict=None
         shared_item=None
         shared_kind=None
         shot_shadow=None
@@ -681,7 +681,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 try:passes.append((evidence_png(padded(im,nearest=nearest)),result,nearest))
                 except Exception:pass
             return result
-        def stack_conflicts(event):
+        def item_fields_conflict(event):
             nonlocal partial_checked,partial_claim,partial_conflict
             if not event or event[0]!='item' or shared_item is not None or not shared_kind:
                 return False
@@ -689,29 +689,40 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if not partial_checked:
                 partial_checked=True
                 try:
-                    from shared_item import partial_stack_claim
+                    from shared_item import partial_item_fields
                     with performance.timed('recognition_shared_stack_partial'):
-                        partial_claim=partial_stack_claim(row,shared_kind)
+                        partial_claim=partial_item_fields(row,shared_kind)
                 except Exception:
                     diagnostic('Partial stack verification failed; existing OCR unchanged',exc_info=True)
                 if partial_claim is not None:
                     from experimental_tahoma import count
-                    count('shared_stack_partial_candidate')
-            if partial_claim is None or partial_claim==(event[1],event[3]):
-                return False
+                    count('shared_item_partial_candidate')
+                    if partial_claim[1] is not None:count('shared_stack_partial_candidate')
+            from shared_item import partial_item_conflict
+            reason=partial_item_conflict(partial_claim,event)
+            if reason is None:return False
             if not partial_conflict:
                 from experimental_tahoma import count
-                count('shared_stack_partial_conflict')
-                partial_conflict=True
+                count('shared_item_partial_conflict_'+reason)
+                if partial_claim[1] is not None and reason in ('recipient','quantity'):
+                    count('shared_stack_partial_conflict')
+                partial_conflict=reason
             return True
+        def partial_description():
+            recipient,number,words=partial_claim
+            details=[]
+            if number is not None:details.append(f'native partial stack: {recipient}, quantity {number}')
+            else:details.append(f'native partial recipient: {recipient}')
+            if words:details.append('native partial words: '+' '.join(word or '?' for word in words))
+            return ' | '.join(details)
         def report(kind,text,engine='ocr'):
             # Defence in depth for every recovery path. A matching native
             # candidate cannot authorize a known damaged spelling either.
             event=parse(text) if kind in ('line','template_line') else None
             reason=item_name_review_reason(event)
-            if stack_conflicts(event):
+            if item_fields_conflict(event):
                 kind='uncertain:item'
-                text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])} | native partial stack: {partial_claim[0]}, quantity {partial_claim[1]}]' if reads else text
+                text=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])} | {partial_description()}]' if reads else text
             if reason:
                 if tahoma_active():
                     from experimental_tahoma import count
@@ -922,7 +933,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                             count('shared_adena_pixel_conflict')
                     if adena_conflict is not None:continue
                 if valid[0][0]=='item':
-                    if stack_conflicts(valid[0]):continue
+                    if item_fields_conflict(valid[0]):continue
                     reason=item_name_review_reason(valid[0])
                     if reason:
                         # Do not short-circuit on correlated OCR typos;
@@ -1050,7 +1061,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if adena_conflict is not None:
                 review_text=review_text[:-1]+f' | native pixel candidate: {adena_conflict} Adena]'
             if partial_conflict:
-                review_text=review_text[:-1]+f' | native partial stack: {partial_claim[0]}, quantity {partial_claim[1]}]'
+                review_text=review_text[:-1]+f' | {partial_description()}]'
             if shared_item is not None:
                 # Preserve both the native candidate and every OCR reading.
                 # Conflicting quantities must remain uncounted until review.
