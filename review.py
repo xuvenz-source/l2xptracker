@@ -82,17 +82,47 @@ def currency_message(text):
     text=text.strip(' .,;:|')
     return bool(re.match(r'^(?:You (?:ha[v-y]e|heave)|[\w-]+ has)\s+(?:obtained|obtainéd|earned|eamed)\s+.*\b(?:Adena|Ad[e c]na|Aden4|Adans|Adeno|Adene)(?:\s*\(\s*(?:x\s*)?[\d,]+\s*\)|\s+x\s*[\d,]+)?$',text,re.I))
 
+NATIVE_PREFIX='native pixel candidate: '
+
+
+def evidence_parts(r):
+    """Split the existing review format without mistaking source tags for text.
+
+    Only an explicitly tagged alternative in the evidence bracket is native.
+    Preserve every raw reading on Review.text for auditing.
+    """
+    first,_,tail=r.text.partition(' [')
+    parts=[(first.strip(),False)]
+    if tail:
+        _,_,rest=tail.rstrip(']').partition(': ')
+        for raw in rest.split(' | '):
+            raw=raw.strip()
+            native=raw.startswith(NATIVE_PREFIX)
+            parts.append((raw[len(NATIVE_PREFIX):] if native else raw,native))
+    return parts
+
+
+def native_suggestion(r,parse):
+    """An explicit user-selectable native item suggestion, never approval."""
+    if r.event_index is not None or r.category not in (None,'item','adena'):
+        return ''
+    suggestions={}
+    for text,native in evidence_parts(r):
+        if not native:continue
+        e=parse(text)
+        if not e or e[0]!='item' or e[3]<=0:
+            return ''
+        suggestions.setdefault(e,text)
+    return next(iter(suggestions.values())) if len(suggestions)==1 else ''
+
+
 def effective_category(r,parse):
     # Older versions classified earned quest items as Adena based on colour.
     # Reclassify only if the saved OCR evidence actually parses as an item.
     if r.event_index is not None:return 'xp'
     if r.category not in (None,'item','adena'):return r.category
-    first,_,tail=r.text.partition(' [')
-    parts=[first]
-    if tail:
-        _,_,rest=tail.rstrip(']').partition(': ')
-        parts.extend(rest.split(' | '))
-    events=[e for t in parts if (e:=parse(t.strip()))]
+    parts=[text for text,_ in evidence_parts(r)]
+    events=[e for t in parts if (e:=parse(t))]
     kinds={e[0] for e in events}
     if any(currency_message(t) for t in parts) or 'adena' in kinds:
         # A real item/currency conflict must remain selectable, not locked.
@@ -104,18 +134,17 @@ def effective_category(r,parse):
 
 def candidates(r, parse, xp_numeric_candidate):
     """Extract only observed values. Never infer an unreadable quantity."""
-    out=[];category=effective_category(r,parse)
+    out=[];seen=set();category=effective_category(r,parse)
     def add(s):
         e=parse(s)
-        if e and (not category or e[0]==category) and (r.xp_counted is None or (e[0]=='xp' and e[3]==r.xp_counted)) and (r.sp_counted is None or (e[0]=='xp' and e[4]==r.sp_counted)) and s not in out:
-            out.append(s)
-    first, _, tail=r.text.partition(' [')
-    parts=[first]
-    if tail:
-        _,_,rest=tail.rstrip(']').partition(': ')
-        parts.extend(rest.split(' | '))
-    for t in parts:
-        t=t.strip().removeprefix('native pixel candidate: ')
+        if e and (not category or e[0]==category) and (r.xp_counted is None or (e[0]=='xp' and e[3]==r.xp_counted)) and (r.sp_counted is None or (e[0]=='xp' and e[4]==r.sp_counted)) and e[3]>0 and e not in seen:
+            seen.add(e);out.append(s)
+    _, _, tail=r.text.partition(' [')
+    parts=evidence_parts(r)
+    # Prefer the native spelling for identical parsed events. Distinct
+    # amounts, recipients and names remain separately selectable.
+    parts.sort(key=lambda entry:not entry[1])
+    for t,_ in parts:
         pair=xp_numeric_candidate(t)
         if pair: add(f'You have acquired {pair[0]} XP and {pair[1]} SP.')
         e=parse(t)

@@ -14,7 +14,7 @@ import settings
 from hud import Hud, WIDTH, HEIGHT, safe_position, hud_position
 from globe_hud import GlobeHud
 from session_pause import PauseGate
-from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message
+from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message,native_suggestion
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from live_statistics import LiveStatistics, live_periods
 from table_updates import sync_rows, row_id
@@ -879,16 +879,21 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             # Shared yellow and green loot candidates require independent
             # text corroboration, and must not override an OCR cash claim.
             if shared_item is not None and not any(currency_message(x) for x in reads):
-                from shared_item import corroborated,corroborated_spelling,agrees
+                from shared_item import corroborated,corroborated_spelling,corroborated_apostrophe,agrees
                 candidate=corroborated(shared_item,reads)
                 spelling=False
                 if candidate is None:
                     candidate=corroborated_spelling(shared_item,reads)
                     spelling=candidate is not None
+                apostrophe=False
+                if candidate is None:
+                    candidate=corroborated_apostrophe(shared_item,reads)
+                    apostrophe=candidate is not None
                 if candidate is not None and agrees(shared_item,parse(candidate)):
                     if shared_item[1][0]=='implicit':
                         count('shared_item_'+shared_kind+'_recovery')
                         if spelling:count('shared_item_spelling_recovery')
+                        if apostrophe:count('shared_item_apostrophe_recovery')
                         yield report('template_line',candidate,'recovery');continue
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
@@ -2545,7 +2550,9 @@ class App(DiagnosticActions):
         self.review_who_entry.pack(side='left',padx=6)
         self.review_item_frame=ttk.Frame(editor)
         self.review_input=tk.StringVar(); self.review_edit=ttk.Combobox(self.review_item_frame,textvariable=self.review_input,state='normal')
-        self.review_edit.pack(fill='x',expand=True)
+        self.review_edit.pack(side='left',fill='x',expand=True)
+        self.review_native_btn=ttk.Button(self.review_item_frame,text='Use native suggestion',command=self.select_native_review)
+        self.review_native_btn.pack(side='right',padx=(8,0))
         self.review_hint=tk.StringVar();self.review_hint_label=ttk.Label(editor,textvariable=self.review_hint,wraplength=740);self.review_hint_label.pack(fill='x',pady=(5,0))
         buttons=ttk.Frame(win,padding=10); buttons.pack(fill='x')
         self.approve_btn=ttk.Button(buttons,text='Approve & count',command=self.approve_review,style='Primary.TButton'); self.approve_btn.pack(side='left')
@@ -2570,6 +2577,15 @@ class App(DiagnosticActions):
         self.review_input.set(fields['full'])
         self.review_mode()
         self.dismiss_btn.config(state='normal' if r else 'disabled')
+    def select_native_review(self):
+        r=self.selected_review()
+        if not r:return
+        suggestion=native_suggestion(r,parse)
+        if suggestion and effective_category(r,parse) in (None,'item'):
+            self.review_kind.set('item')
+            self.review_input.set(suggestion)
+            self.review_mode()
+
     def review_mode(self):
         r=self.selected_review();kind=self.review_kind.get()
         partial=bool(r and r.event_index is not None)
@@ -2591,7 +2607,9 @@ class App(DiagnosticActions):
             if self.review_win.winfo_viewable():self.review_adena_entry.focus_set()
         elif kind in ('item','consumable') and r:
             self.review_item_frame.pack(fill='x',pady=5,before=self.review_hint_label)
-            self.review_hint.set('Correct the full usage message, e.g. Use Soulshot: D-Grade.' if kind=='consumable' else 'Correct the full item message for personal or party loot.')
+            suggestion=native_suggestion(r,parse) if kind=='item' else ''
+            self.review_native_btn.configure(state='normal' if suggestion else 'disabled')
+            self.review_hint.set('Correct the full usage message, e.g. Use Soulshot: D-Grade.' if kind=='consumable' else 'Native suggestion available — select it, check the recipient and quantity, then approve.' if suggestion else 'Correct the full item message for personal or party loot.')
             if self.review_win.winfo_viewable():self.review_edit.focus_set()
         else:self.review_hint.set('Choose a message type.' if r else 'No pending reviews.')
         self.approve_btn.config(state='normal' if r and kind else 'disabled')
