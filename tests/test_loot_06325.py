@@ -335,3 +335,53 @@ class Loot06325Tests(unittest.TestCase):
         self.assertTrue(anchors.call_args.kwargs['terminal'])
         self.assertIsNone(partial_item_conflict(fields,parse('You have obtained 5 Varnish.')))
         self.assertEqual(partial_item_conflict(fields,parse('You have obtained Varnest.')),'character')
+
+    def test_partial_adena_digit_anchors_and_cash_context(self):
+        from paired_glyphs import partial_word_pattern
+        from shared_item import partial_adena_pattern,partial_amount_conflict
+        mask=np.zeros((9,8),dtype=bool)
+        mask[1:5,0:2]=True
+        mask[0:9,3:5]=True
+        mask[2:8,6:8]=True
+        def key(a,b):return np.packbits(mask[:,a:b]).tobytes()
+        index={2:{key(0,2):{'8'},key(6,8):{'6'}}}
+        with patch('paired_glyphs.profile_index',return_value=index):
+            self.assertEqual(partial_word_pattern(mask,mask,'adena',digits=True),'8?6')
+            self.assertIsNone(partial_word_pattern(mask,mask,'adena'))
+        for value,expected in ((836,False),(936,True),(837,True),(86,False),(8,False)):
+            self.assertEqual(partial_amount_conflict('8?6',value),expected)
+        for pattern in (None,'?','8??6','a?6','86'):
+            self.assertFalse(partial_amount_conflict(pattern,936))
+        row=next(row for i,_,_,row in rows() if i==3)
+        self.assertIsNone(partial_adena_pattern(row))
+        # Mock layout and exact word reads to isolate cash-context policy.
+        spans=[(i,i+1) for i in range(5)]
+        body=np.zeros((9,5),dtype=bool)
+        layout=(body,body,spans,['You','have','earned','1','Adena.'])
+        for suffix,expected in (('Adena.','8?6'),('Ore.',None)):
+            words=['You','have','earned',suffix]
+            with patch('shared_item._strict_layout',return_value=layout), \
+                    patch('shared_item.decode_word',side_effect=[word for word in words for _ in range(2)]), \
+                    patch('paired_glyphs.partial_word_pattern',return_value='8?6'):
+                self.assertEqual(partial_adena_pattern(row),expected)
+
+    def test_partial_adena_conflict_is_not_a_native_amount_suggestion(self):
+        row=next(row for i,_,_,row in rows() if i==3)
+        line='You have earned 93 Adena.'
+        with patch('tracker.tahoma_active',return_value=True), \
+                patch('tracker.recognise_small_reward',return_value=None), \
+                patch('tracker.recognise_numeric',return_value=None), \
+                patch('tracker.recognise_native_chat',return_value=None), \
+                patch('shared_item.item_candidate_details',return_value=(None,'unknown_word')), \
+                patch('chat_glyphs.reward_candidate',return_value=None), \
+                patch('shared_item.partial_adena_pattern',return_value='8?'), \
+                patch('tracker.compare_chat'), \
+                patch('tracker.recover_adena_digits') as recovery, \
+                patch('tracker.single_ocr',return_value=line) as ocr:
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0][0],'uncertain:adena')
+        self.assertEqual(ocr.call_count,3)
+        self.assertIn('native partial amount: 8? Adena',result[0][1])
+        self.assertNotIn('native pixel candidate:',result[0][1])
+        recovery.assert_not_called()
