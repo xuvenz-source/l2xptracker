@@ -1920,7 +1920,8 @@ class App(DiagnosticActions):
             if self.current_farm.get()!=farm_name:self.current_farm.set(farm_name)
             farm_text=f'{counts_by_monster[default]:,} identified kills · Default' if p else 'Choose a monster in your library'
             if self.farm_kills.get()!=farm_text:self.farm_kills.set(farm_text)
-        rows=monsters.forecasts(self.monster_library,counts_by_monster,self.active_seconds)
+        if not hasattr(self,'overview_forecast_cache'):self.overview_forecast_cache=monsters.OverviewForecastCache()
+        rows=self.overview_forecast_cache.get(self.monster_library,counts_by_monster,self.active_seconds)
         if hasattr(self,'overview_drops'):
             for i,(name,wait) in enumerate(self.overview_drops):
                 drop_name,drop_wait=rows[i] if i<len(rows) else ('No targets selected' if i==0 else '','')
