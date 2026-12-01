@@ -84,12 +84,12 @@ def item_candidate_details(row,kind='item'):
     return (low,(status,value)),'candidate'
 
 
-def partial_stack_claim(row,kind):
-    """Review-only leading quantity/recipient evidence when a name abstains.
+def partial_item_fields(row,kind):
+    """Review-only recipient, optional leading amount and aligned name words.
 
-    Require an intact two-mask row and identical word layout. Decode the
-    prefix at both thresholds, plus a uniquely segmented same-profile
-    numeric token. Do not claim the item name or authorize an event.
+    Both masks must have the same intact layout and acquisition prefix.
+    Unknown name words remain None; exact words never authorize an event.
+    A leading number additionally needs same-profile paired verification.
     """
     if kind not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
@@ -107,7 +107,7 @@ def partial_stack_claim(row,kind):
     if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):
         return None
     spans=parts(low,4)
-    if not 5<=len(spans)<=20 or spans!=parts(high,4):
+    if not 4<=len(spans)<=20 or spans!=parts(high,4):
         return None
     if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):
         return None
@@ -120,15 +120,57 @@ def partial_stack_claim(row,kind):
     match=re.fullmatch(r'(You have|[A-Za-z][A-Za-z0-9-]{0,31} has) (?:obtained|earned)',' '.join(prefix))
     if match is None:
         return None
-    a,b=spans[3]
-    from paired_glyphs import paired_word
-    number=paired_word(low[:,a:b],high[:,a:b],kind)
-    if number is None or not re.fullmatch(r'[1-9][0-9]{0,8}',number):
-        return None
-    if decode_word(low[:,a:b])!=number or decode_word(high[:,a:b])!=number:
-        return None
+    def exact_word(a,b):
+        word=decode_word(low[:,a:b])
+        return word if word is not None and decode_word(high[:,a:b])==word else None
+    first=exact_word(*spans[3])
+    number=None
+    if first is not None and re.fullmatch(r'[1-9][0-9]{0,8}',first):
+        if len(spans)<5:return None
+        a,b=spans[3]
+        from paired_glyphs import paired_word
+        if paired_word(low[:,a:b],high[:,a:b],kind)==first:
+            number=int(first)
+        # The word layout is known even if the stricter number abstains.
+        name_spans=spans[4:]
+    elif first is not None and re.fullmatch(r"[A-Za-z]+(?:'s)?\.?",first):
+        name_spans=spans[3:]
+    else:
+        # Cannot distinguish a damaged leading number from the first name.
+        name_spans=[]
+    words=[]
+    for i,(a,b) in enumerate(name_spans):
+        word=exact_word(a,b)
+        if word is not None:
+            pattern=r"[A-Za-z]+(?:'s)?\." if i==len(name_spans)-1 else r"[A-Za-z]+(?:'s)?"
+            word=word.rstrip('.') if re.fullmatch(pattern,word) else None
+        words.append(word)
     recipient='You' if match[1]=='You have' else match[1].rsplit(' ',1)[0]
-    return recipient,int(number)
+    return recipient,number,tuple(words)
+
+
+def partial_stack_claim(row,kind):
+    """Compatibility wrapper for the verified leading amount only."""
+    fields=partial_item_fields(row,kind)
+    return fields[:2] if fields is not None and fields[1] is not None else None
+
+
+def partial_item_conflict(fields,event):
+    """Return a bounded reason; unknown or unaligned words never vote."""
+    if fields is None or not event or event[0]!='item':return None
+    recipient,number,words=fields
+    if recipient!=event[1]:return 'recipient'
+    if number is not None and number!=event[3]:return 'quantity'
+    # Restrict to simple alphabetic/possessive names with the same number
+    # of words. No fuzzy matching, spelling correction or inferred amount.
+    if not re.fullmatch(r"[A-Za-z]+(?:'s)?(?: [A-Za-z]+(?:'s)?)*",event[2]):
+        return None
+    claimed=event[2].split()
+    if len(words)!=len(claimed):return None
+    if any(word is not None and word.casefold()!=other.casefold()
+           for word,other in zip(words,claimed)):
+        return 'name'
+    return None
 
 
 def agrees(candidate,event):
