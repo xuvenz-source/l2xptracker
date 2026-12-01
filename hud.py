@@ -4,6 +4,7 @@ from ctypes import wintypes as w
 import os, time
 from decimal import Decimal
 from collections import OrderedDict
+from itertools import chain
 from diagnostics import diagnostic
 from performance_stats import performance
 from preferences import HUD_OPACITY_DEFAULT, validate_hud_opacity
@@ -61,15 +62,18 @@ def hud_position(geo, chat, desktop=None, preferred=None, size=(WIDTH,HEIGHT), e
         if pos is not None:return pos
     x,y,width,height=geo
     if width<WIDTH+24 or height<HEIGHT+24: return None
-    l,t,r,b=chat['left'],chat['top'],chat['width'],chat['height']
     candidates=((width-WIDTH-12,12),(12,12),(width-WIDTH-12,height-HEIGHT-12),(12,height-HEIGHT-12))
     if additional:
-        # More than four overlays can coexist; retain normal corner placement
-        # for existing panels and find a free slot for independent globes.
-        candidates+=tuple((a,d) for d in (height-HEIGHT-12,12,max(0,(height-HEIGHT)//2)) for a in range(12,max(13,width-WIDTH-11),WIDTH+12))
+        # Preserve corner priority, but enumerate secondary slots only
+        # when the preceding slots are blocked. No full candidate list.
+        candidates=chain(candidates,((a,d) for d in (height-HEIGHT-12,12,max(0,(height-HEIGHT)//2)) for a in range(12,max(13,width-WIDTH-11),WIDTH+12)))
+    regions=tuple(r for r in (chat,*extra) if r)
+    if desktop:
+        min_x=desktop['left']-x;min_y=desktop['top']-y
+        max_x=min_x+desktop['width']-WIDTH;max_y=min_y+desktop['height']-HEIGHT
     for a,d in candidates:
-        if any(overlaps(a,d,WIDTH,HEIGHT,r) for r in (chat,*extra) if r):continue
-        if desktop and not (desktop['left']<=x+a and desktop['top']<=y+d and x+a+WIDTH<=desktop['left']+desktop['width'] and y+d+HEIGHT<=desktop['top']+desktop['height']): continue
+        if any(overlaps(a,d,WIDTH,HEIGHT,r) for r in regions):continue
+        if desktop and not (min_x<=a<=max_x and min_y<=d<=max_y):continue
         return x+a,y+d
     return None
 

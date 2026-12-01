@@ -113,10 +113,18 @@ def render_globe(kind,d,fraction,value):
     return _render(kind,d,fill_steps(fraction),str(value))
 
 def premultiplied_bgra(image):
-    rgba=np.asarray(image.convert('RGBA'),dtype=np.uint16)
+    # Native globe renders are already RGBA. Avoid a redundant PIL copy,
+    # keep the source and destination at 8 bits, and use a single 16-bit
+    # RGB work array for exact premultiplication (255*255+127 fits).
+    rgba=np.asarray(image if image.mode=='RGBA' else image.convert('RGBA'),dtype=np.uint8)
     a=rgba[:,:,3:4]
-    rgb=(rgba[:,:,:3]*a+127)//255
-    return np.concatenate((rgb[:,:,::-1],a),axis=2).astype(np.uint8).tobytes()
+    rgb=np.multiply(rgba[:,:,:3][:,:,::-1],a,dtype=np.uint16)
+    rgb+=127
+    rgb//=255
+    bgra=np.empty_like(rgba)
+    bgra[:,:,:3]=rgb
+    bgra[:,:,3:4]=a
+    return bgra.tobytes()
 
 
 MOVE_BAR_HEIGHT=26
