@@ -450,6 +450,15 @@ for _threshold,_labels in _ADENA_06322.items():
         _group[_label]=_group.get(_label,())+tuple(_variants)
 
 
+# Visually verified 0.63.23 rows 03/04/06/07/08/10/12/13/15.
+# 39 per-threshold word/digit signatures; never use OCR values as labels.
+_ADENA_06323 = 'eNrNVMtu3DAM/BefFwVJ0dJIt35GUeTgyDJySoEAfQBB/r20bG3a3XWyu2mQ+iAYFDniY4aPHYO69Nj9TF++fe/S1y7+EkoQIlKdDwRmQY7MhP6vo9oCjdTtDqP8JVH+rLfcVtR1b70ahY2o+GqGNzvr5t3wo6zt7BNo/rSekl2kODKJxgg4UWTNUUIRVS+WlDgGMDICVrAyPNyXcYFzIVH70H767DDcUuEpGq4aHs/QYv+Y8pyuK+qtBsAcHKQ6MVuV5uRyQK31H2NPV2DHS/O2Bo0JS2/6FNQ7zAeHZXyLaWim6u0Xb59sEnAFxVotq/+BEcsAPo/lfvi0HwC3EjivU6WBi4NVQsYFm6mag8K4IpStBJ2iWefZ2kW08J7dXFWE1DY53Tfprdj8Vmx9x7z1Y/I+xs4rcUKjwpRNx8KkwtBGhWbMi7FGxBYRROAZ/WSabszSdknwEgW3k8XT+hYvl5qkSP0mi3radRz7ExuYDrYiLtvAZ+3t8zeVSZ5Pbiq6elNxVTwW6C3FU1U8nhXvX1T8lrx7QzqSd7+ObVvedEw3raT6Q4J6Wiay0s1vUZlOUvm/wd5LcEsmdCwTfUeZPP0GzO72Bg=='
+for _threshold,_labels in json.loads(zlib.decompress(base64.b64decode(_ADENA_06323))).items():
+    for _label,_variants in _labels.items():
+        _group=ADENA_SMALL_GLYPHS[int(_threshold)]
+        _group[_label]=_group.get(_label,())+tuple(_variants)
+
+
 def adena_word_layouts(mask):
     """Try both observed word boundaries; never split by guessed amounts."""
     layouts=[]
