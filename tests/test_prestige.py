@@ -28,3 +28,27 @@ class PrestigeTests(unittest.TestCase):
             for mode in ('light','dark'):a.apply(mode);root.update_idletasks()
             self.assertEqual(ring.data,('19','58.4%','2,500','1h 08m'))
         finally:root.destroy()
+
+    def test_display_updates_do_not_trigger_unchanged_tcl_variable_traces(self):
+        from player_ui import set_changed
+        from prestige_dashboard import set_text
+        root=tk.Tcl()
+        for setter,variable,old,new in (
+            (set_changed,tk.StringVar(master=root,value='Idle'),'Idle','Active'),
+            (set_changed,tk.DoubleVar(master=root,value=42.0),42.0,43.5),
+            (set_text,tk.StringVar(master=root,value='0'),'0','1'),
+        ):
+            with self.subTest(old=old,new=new):
+                changes=[]
+                token=variable.trace_add('write',lambda *_:changes.append(variable.get()))
+                try:
+                    for _ in range(20):setter(variable,old)
+                    self.assertEqual(changes,[])
+                    setter(variable,new)
+                    setter(variable,new)
+                    self.assertEqual(changes,[new])
+                    # Direct UI edits still invalidate the comparison.
+                    variable.set(old)
+                    setter(variable,new)
+                    self.assertEqual(changes,[new,old,new])
+                finally:variable.trace_remove('write',token)
