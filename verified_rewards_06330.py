@@ -9,6 +9,8 @@ from chat_native import colour_mask
 
 # (colour profile, ink height, ink width, low digest, high digest): result
 PAIRS={
+# 0.63.31 row 01: complete 50 Wooden Arrow(s) stack, including parentheses.
+('adena',12,215,'274c6d8ca7045be5364a4361db4b27c3cf5d5cd148dd25fdc36a341994171b56','800a9e33d802625f742c094a039aa11bf45bc424a267676159f83bf3a2976bb8'):'You have earned 50 Wooden Arrow.',
 ('adena',9,154,'d0cf578564cd73fd9e0f667dbc4ff5dfabb5b80ac0e9f8cbebe2b489180ed9f3','422bd539be037ae33afd2bb3b849fe60319237a0fe217859dbeb9d8bea9cf481'):'You have earned 92 Adena.',
 ('xp',12,201,'5109946a5ec67b5209024bf968c5daf2888d132cf5ea03736e09adb995af57a6','0accdd9bcb181f6e416ee9500b0f0403987aa4c4529bad76f5a32b7f6e00d86c'):'You have acquired 199 XP and 6 SP.',
 ('adena',9,199,'a593b0647f85bf48ce7bcc33d9137d9813b2829194e94df729762f3a10cf31de','26e6b1177251f3f66c3246cc8016370ffc1c8f48be36981f5beadb2f4d394be9'):'You have earned Orcish Arrowhead.',
@@ -40,8 +42,11 @@ def recognise(row,kind):
         bounds=current
         h,w=bottom-top,right-left
         if (kind,h,w) not in GEOMETRY:return None
-        # Only the witnessed acquired descender can touch the lower edge.
-        if bottom==row.shape[0] and (kind!='xp' or row.shape[0] not in (16,17)
-                                    or np.flatnonzero(mask[-1]).tolist()!=[left+74]):return None
+        # Only verified descender/parenthesis edge geometry may touch the bottom.
+        if bottom==row.shape[0]:
+            edge=np.flatnonzero(mask[-1]).tolist()
+            xp_edge=kind=='xp' and row.shape[0] in (16,17) and edge==[left+74]
+            arrow_edge=(kind,h,w)==('adena',12,215) and row.shape[0]==17 and edge==[left+200,left+209]
+            if not (xp_edge or arrow_edge):return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
     return PAIRS.get((kind,h,w,*pair))
