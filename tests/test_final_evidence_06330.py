@@ -26,7 +26,10 @@ def rows():
         thresholds={'xp':(235,245),'adena':(180,195),'shot':(230,250)}[kind]
         for t,packed in zip(thresholds,(lo,hi)):
             mask=np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(packed)),np.uint8),count=h*w).reshape(h,w).astype(bool)
-            colour={'xp':(t,0,t),'adena':(t,t,0),'shot':(0,170,t)}[kind]
+            # Use full-brightness foreground for the high mask so the
+            # reconstructed row also meets the calibrated colour grouping.
+            level=255 if t==thresholds[1] else t
+            colour={'xp':(level,0,level),'adena':(level,level,0),'shot':(0,170,level)}[kind]
             row[y:y+h,x:x+w][mask]=colour
         yield i,kind,value,row
 
