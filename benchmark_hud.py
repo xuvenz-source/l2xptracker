@@ -63,6 +63,59 @@ def forecast_benchmark(count=500):
     return results
 
 
+def previous_sparse_liquid(kind,d,steps):
+    """Previous shader (0.63.32 pre-optimization), for same-run comparison."""
+    import numpy as np
+    from PIL import Image
+    from ornate_globe import art_layers
+    x,y,r,base,alpha,cavity,gloss=art_layers(d)
+    rgb=base.astype(np.float32)
+    if steps is None:
+        rgb[cavity]=rgb[cavity]*.77+np.array((13,13,15))
+    elif steps>0:
+        surface=.784-1.568*steps/100
+        if steps<100:
+            wave=.045*np.sin((x[0]+.15)*3.8)*min(1,steps/10,(100-steps)/10)
+            liquid=cavity & (y>=surface+wave)
+        else:liquid=cavity
+        lx,ly,lr=x[liquid],y[liquid],r[liquid]
+        depth=np.clip((ly+.784)/1.568,0,1)
+        hotspot=np.exp(-(((lx+.28)/.40)**2+((ly-surface-.13)/.35)**2))
+        if kind=='hp':top=np.array((173,24,31));bottom=np.array((65,8,16));highlight=np.array((95,66,51))
+        else:top=np.array((25,88,179));bottom=np.array((5,19,68));highlight=np.array((81,146,120))
+        colour=top+(bottom-top)*depth[...,None]**1.4+hotspot[...,None]*highlight
+        colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
+        rgb[liquid]=colour
+        if steps<100:
+            edge=liquid & (y<surface+wave+.012)
+            rgb[edge]=rgb[edge]*.82+np.array((30,25,23))
+    reflected=gloss>0
+    colour=rgb[reflected]
+    rgb[reflected]=colour+(255-colour)*gloss[reflected,None]
+    np.clip(rgb,0,255,out=rgb)
+    return Image.fromarray(np.dstack((rgb.astype(np.uint8),alpha)),'RGBA')
+
+
+def shader_benchmark(count=6):
+    """Real cached art, uncached shading, alternating order, exact pixels."""
+    from ornate_globe import art_layers
+    results=[]
+    for d in (80,120,240):
+        art_layers(d)
+        for steps in (None,1,50,89,100):
+            args=('hp',d,steps)
+            fns=(previous_sparse_liquid,liquid_layer.__wrapped__)
+            assert fns[0](*args).tobytes()==fns[1](*args).tobytes()
+            samples=[[],[]]
+            for i in range(count):
+                for j in ((0,1) if i%2==0 else (1,0)):
+                    start=time.perf_counter();fns[j](*args)
+                    samples[j].append((time.perf_counter()-start)*1000)
+            results.append(dict(diameter=d,steps=steps,baseline_ms=round(median(samples[0]),3),
+                                optimized_ms=round(median(samples[1]),3),identical=True))
+    return results
+
+
 def run(count=12):
     results=[]
     for d in (80,120,240):
@@ -91,7 +144,7 @@ def run(count=12):
                 render_globe(kind,d,fraction,f'{round(fraction*100)}%')
                 times.append((time.perf_counter()-start)*1000)
             changing.append(dict(diameter=d,kind=kind,median_ms=round(median(times),3),frames=count))
-    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),overview_forecasts=forecast_benchmark())
+    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),overview_forecasts=forecast_benchmark(),shader=shader_benchmark())
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()
