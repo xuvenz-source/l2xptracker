@@ -6,9 +6,16 @@ from preferences import read_preferences
 from diagnostics import diagnostic
 from presentation_guard import PresentationGuard
 
-def load_position(key):
-    p=read_preferences().get(key)
+def _position(p):
     return tuple(p) if isinstance(p,list) and len(p)==2 and all(type(v) is int and v>=0 for v in p) else None
+
+def load_position(key):
+    return _position(read_preferences().get(key))
+
+def load_positions(keys):
+    """Load all startup HUD positions from one consistent preference snapshot."""
+    data=read_preferences()
+    return {key:_position(data.get(key)) for key in keys}
 def load_loot_position():return load_position('loot_hud_position')
 def load_main_position():return load_position('main_hud_position')
 def load_vitals_position():return load_position('vitals_hud_position')
