@@ -46,6 +46,17 @@ class CropWindow:
         image=self.shot.crop((r['left'],r['top'],r['left']+r['width'],r['top']+r['height']))
         self.win.destroy();self.done(image)
 
+def retained_targets(old_rows,selected,new_rows):
+    """Keep only uniquely identifiable, exactly unchanged verified rows."""
+    from collections import Counter
+    def key(row):
+        return (row['name'],row['group'],row['chance'],row.get('group_id'))
+    old=[key(r) for r in old_rows];new=[key(r) for r in new_rows]
+    old_counts=Counter(old);new_counts=Counter(new)
+    wanted={old[i] for i in selected if 0<=i<len(old) and old_counts[old[i]]==1 and new_counts[old[i]]==1}
+    return [i for i,k in enumerate(new) if k in wanted]
+
+
 class DropEditor:
     def __init__(self,app,image=None):
         self.app=app;self.win=tk.Toplevel(app.root);self.win.title('Desired monster drops');self.win.geometry('840x640');self.win.minsize(630,480)
@@ -57,7 +68,8 @@ class DropEditor:
         self.sp=tk.StringVar(value=str(existing['sp']) if existing and existing['sp'] is not None else '')
         self.monster=tk.StringVar(value=split_name(config['monster'])[0]);self.rate=tk.StringVar(value=config['rate']);self.status=tk.StringVar()
         header=ttk.Frame(self.win,padding=8);header.pack(fill='x')
-        ttk.Label(header,text='Desired drops',style='Title.TLabel').pack(anchor='w')
+        ttk.Label(header,text='Monster profile',style='Title.TLabel').pack(anchor='w')
+        ttk.Label(header,text='Verify rewards and drop rows before saving.',style='Muted.TLabel').pack(anchor='w')
         row=ttk.Frame(header);row.pack(fill='x',pady=4)
         ttk.Button(row,text='Read game window…',command=self.capture).pack(side='left')
         self.import_btn=ttk.Button(row,text='Import screenshot…',command=self.import_image);self.import_btn.pack(side='left',padx=6)
@@ -66,17 +78,27 @@ class DropEditor:
         for label,var in [('Monster level',self.level),('Base XP',self.xp),('Base SP',self.sp)]:
             ttk.Label(rewards,text=label+':').pack(side='left',padx=(4,2));ttk.Entry(rewards,textvariable=var,width=10).pack(side='left',padx=(0,8))
         ttk.Label(header,text='Verify each row: item name [Tab] group % [Tab] item % [Tab] group number. All items under the same group header share a number; different headers must use different numbers. Old imports may need group numbers added. Confirm, then select targets.',wraplength=740).pack(anchor='w')
-        self.table=tk.Text(self.win,height=9,wrap='none',undo=True);self.table.pack(fill='both',expand=True,padx=8);self.table.insert('1.0',format_table(config['rows']))
+        table_frame=ttk.Frame(self.win);table_frame.pack(fill='both',expand=True,padx=8)
+        table_frame.columnconfigure(0,weight=1);table_frame.rowconfigure(0,weight=1)
+        self.table=tk.Text(table_frame,height=8,wrap='none',undo=True);self.table.grid(row=0,column=0,sticky='nsew')
+        ys=ttk.Scrollbar(table_frame,orient='vertical',command=self.table.yview);ys.grid(row=0,column=1,sticky='ns')
+        xs=ttk.Scrollbar(table_frame,orient='horizontal',command=self.table.xview);xs.grid(row=1,column=0,sticky='ew')
+        self.table.configure(yscrollcommand=ys.set,xscrollcommand=xs.set);self.table.insert('1.0',format_table(config['rows']))
         ttk.Button(self.win,text='Confirm table / refresh choices',command=self.confirm).pack(anchor='w',padx=8,pady=4)
-        ttk.Label(self.win,text='Select desired drops (Ctrl / Shift for multiple, up to 12)',padding=(8,3)).pack(anchor='w')
+        selection_bar=ttk.Frame(self.win,padding=(8,3));selection_bar.pack(fill='x')
+        self.selection_count=tk.StringVar(value='0 / 12 targets')
+        ttk.Label(selection_bar,text='Desired drops (Ctrl / Shift)',style='Section.TLabel').pack(side='left')
+        ttk.Label(selection_bar,textvariable=self.selection_count,style='Muted.TLabel').pack(side='right')
+        ttk.Button(selection_bar,text='Clear selection',command=self.clear_targets,style='Compact.TButton').pack(side='right',padx=6)
         panel=ttk.Frame(self.win);panel.pack(fill='both',expand=True,padx=8)
         self.list=tk.Listbox(panel,selectmode='extended',exportselection=False,height=7);self.list.pack(side='left',fill='both',expand=True)
         sb=ttk.Scrollbar(panel,command=self.list.yview);sb.pack(side='right',fill='y');self.list.configure(yscrollcommand=sb.set)
+        self.list.bind('<<ListboxSelect>>',self.update_selection_count)
         footer=ttk.Frame(self.win,padding=8);footer.pack(fill='x')
         row=ttk.Frame(footer);row.pack(fill='x')
         ttk.Label(row,text='Monster kills/hr override (blank = session rate):').pack(side='left')
         ttk.Entry(row,textvariable=self.rate,width=10).pack(side='left',padx=5)
-        ttk.Button(row,text='Save targets',style='Primary.TButton',command=self.apply).pack(side='right')
+        ttk.Button(row,text='Save profile',style='Primary.TButton',command=self.apply).pack(side='right')
         ttk.Button(row,text='Cancel',command=self.win.destroy).pack(side='right',padx=6)
         ttk.Label(footer,text='Uses identified monster kills per session hour unless overridden. Estimates are average waits, not guarantees.',wraplength=750).pack(anchor='w',pady=4)
         ttk.Label(footer,textvariable=self.status,wraplength=750).pack(anchor='w')
@@ -107,20 +129,26 @@ class DropEditor:
         self.rate.set('')  # New table: never reuse another monster's rate override.
         self.level.set(fields['level']);self.xp.set(fields['xp']);self.sp.set(fields['sp'])
         self.monster.set(fields['name']);self.table.delete('1.0','end');self.table.insert('1.0',format_table(rows))
-        self.list.delete(0,'end');self.committed_text=None
+        self.list.delete(0,'end');self.committed_text=None;self.update_selection_count()
         self.status.set(f'{len(rows)} rows read. Verify all names and percentages, then confirm. '+(' | '.join(warnings) if warnings else ''))
         win=tk.Toplevel(self.win);win.title('Raw OCR — verify against monster window');win.geometry('600x380')
         t=tk.Text(win,wrap='word');t.pack(fill='both',expand=True);t.insert('1.0',raw);t.config(state='disabled')
-    def confirm(self,selected=()):
+    def update_selection_count(self,*_):
+        self.selection_count.set(f'{len(self.list.curselection())} / 12 targets')
+    def clear_targets(self):
+        self.list.selection_clear(0,'end');self.update_selection_count()
+    def confirm(self,selected=None):
         if self.busy:return
         text=self.table.get('1.0','end-1c')
-        try:self.rows=parse_table(text)
+        try:rows=parse_table(text)
         except ValueError as e:self.status.set(str(e));return
-        self.committed_text=text;self.list.delete(0,'end')
+        if selected is None:selected=retained_targets(self.rows,self.list.curselection(),rows)
+        self.rows=rows;self.committed_text=text;self.list.delete(0,'end')
         for r in self.rows:self.list.insert('end',f"{r['name']}  |  {chance(r)*100:.6f}% per kill  |  Group {r.get('group_id','?')}")
         for i in selected:
             if i<len(self.rows):self.list.selection_set(i)
-        self.status.set('Select desired drops, then Save targets.')
+        self.update_selection_count()
+        self.status.set('Select desired drops, then Save profile. Changed or ambiguous rows must be selected again.')
     def apply(self):
         if self.busy:return
         if self.table.get('1.0','end-1c')!=self.committed_text:self.status.set('Confirm the edited table before saving.');return
