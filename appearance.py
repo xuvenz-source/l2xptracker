@@ -80,6 +80,8 @@ class Appearance:
         s.configure('SidebarCaption.TLabel',background=p['field'],foreground=p['muted'],font=('Segoe UI',9,'bold'))
         s.configure('Nav.TButton',background=p['field'],foreground=p['muted'],anchor='w',padding=(13,10 if ornate else 8),borderwidth=0,relief='flat')
         s.map('Nav.TButton',background=[('pressed',p['selected']),('selected',p['selected']),('active',p['hover'])],foreground=[('selected',p['gold']),('active',p['text'])])
+        s.configure('Rail.TButton',background=p['field'],foreground=p['muted'],anchor='center',padding=(4,7),borderwidth=0,relief='flat')
+        s.map('Rail.TButton',background=[('pressed',p['selected']),('selected',p['selected']),('active',p['hover'])],foreground=[('selected',p['gold']),('active',p['text'])])
         s.configure('Workspace.TNotebook',background=p['bg'],borderwidth=0,tabmargins=(0,0,0,0))
         s.layout('Workspace.TNotebook.Tab',[])
         s.configure('CardTitle.TLabel',background=p['panel'],foreground=p['text'],font=('Segoe UI',12,'bold'))
@@ -212,7 +214,7 @@ class ProgressRing(ttk.Frame):
         super().__init__(parent,style='Card.TFrame',padding=12)
         self.appearance=appearance;self.data=('—','—','—','—')
         ttk.Label(self,text='Character progression',style='CardTitle.TLabel').pack(anchor='w')
-        self.canvas=tk.Canvas(self,height=174,highlightthickness=0,borderwidth=0)
+        self.canvas=tk.Canvas(self,height=146,highlightthickness=0,borderwidth=0)
         self.canvas.pack(fill='x',expand=True);self.canvas.bind('<Configure>',lambda e:self.redraw())
         self.sp=tk.StringVar(master=self,value='Session SP   —');self.eta=tk.StringVar(master=self,value='Next level   —')
         ttk.Label(self,textvariable=self.sp,style='CardBody.TLabel').pack(fill='x')
@@ -240,6 +242,15 @@ class ProgressRing(ttk.Frame):
         cv.create_text(x,y+1,text=level,fill=p['text'],font=('Segoe UI',30,'bold'))
         cv.create_text(x,y+34,text=percent+' XP' if percent!='—' else 'Not calibrated',fill=p['gold'],font=('Segoe UI',10))
 
+def axis_rate(value):
+    for scale,suffix in ((1e12,'T'),(1e9,'B'),(1e6,'M'),(1e3,'K')):
+        if abs(value)>=scale:return f'{value/scale:.2f}'.rstrip('0').rstrip('.')+suffix
+    return f'{value:,.0f}'
+
+def axis_time(seconds):
+    minutes=int(seconds)//60
+    return f'{minutes//60}h {minutes%60:02}m' if minutes>=60 else f'{seconds/60:.1f}m'
+
 def trend_values(seconds,xp,adena,kills):
     return tuple(float(n)*3600/float(seconds) for n in (xp,adena,kills)) if seconds>0 else (0,0,0)
 
@@ -251,11 +262,13 @@ class RateTrend(ttk.Frame):
         header=ttk.Frame(self,style='Card.TFrame');header.pack(fill='x')
         ttk.Label(header,text='Performance',style='CardTitle.TLabel').pack(side='left')
         self.buttons=[]
+        selectors=ttk.Frame(self,style='Card.TFrame');selectors.pack(fill='x',pady=(3,1))
         for i,label in enumerate(('XP','SP','Adena','Loot','Kills') if extended else ('XP','Adena','Kills')):
-            b=ttk.Button(header,text=label,style='Compact.TButton',command=lambda n=i:self.select(n));b.pack(side='right',padx=2);self.buttons.append(b)
+            selectors.columnconfigure(i,weight=1,uniform='series')
+            b=ttk.Button(selectors,text=label,style='Compact.TButton',width=1,command=lambda n=i:self.select(n));b.grid(row=0,column=i,sticky='ew',padx=(0,2));self.buttons.append(b)
         self.subtitle=tk.StringVar(master=self)
         ttk.Label(self,textvariable=self.subtitle,style='CardLabel.TLabel').pack(anchor='w',pady=(2,3))
-        self.canvas=tk.Canvas(self,height=194,highlightthickness=0,borderwidth=0)
+        self.canvas=tk.Canvas(self,height=154,highlightthickness=0,borderwidth=0)
         self.canvas.pack(fill='both',expand=True);self.canvas.bind('<Configure>',lambda e:self.redraw());self.canvas.bind('<Motion>',self.hover);self.canvas.bind('<Leave>',lambda e:self.canvas.delete('hover'));self.plot=None;self.select(0)
     def select(self,i):
         self.series=i
@@ -285,7 +298,7 @@ class RateTrend(ttk.Frame):
         for i in range(5):
             y=b-(b-t)*i/4;value=max_y*i/4
             cv.create_line(l,y,r,y,fill=p['border'],dash=(3,4))
-            cv.create_text(l-6,y,text=f'{value:,.0f}',anchor='e',fill=p['muted'],font=('Segoe UI',9))
+            cv.create_text(l-6,y,text=axis_rate(value),anchor='e',fill=p['muted'],font=('Segoe UI',9))
         xy=[v for x,y in series for v in (l+(r-l)*(x-lo)/max(1,hi-lo),b-(b-t)*y/max_y)]
         rgb=lambda c:tuple(int(c[i:i+2],16) for i in (1,3,5))
         shade='#%02x%02x%02x'%tuple(round(a*.12+b*.88) for a,b in zip(rgb(colour),rgb(p['panel'])))
@@ -296,8 +309,8 @@ class RateTrend(ttk.Frame):
         cv.create_line(*xy,fill=colour,width=2)
         self.plot=(xy,series,(l,t,r,b),colour)
         x,y=xy[-2:];cv.create_oval(x-3,y-3,x+3,y+3,fill=colour,outline=p['panel'])
-        cv.create_text(l,b+13,text=f'{lo/60:.1f}m',anchor='w',fill=p['muted'],font=('Segoe UI',9))
-        cv.create_text(r,b+13,text=f'{hi/60:.1f}m',anchor='e',fill=p['muted'],font=('Segoe UI',9))
+        cv.create_text(l,b+13,text=axis_time(lo),anchor='w',fill=p['muted'],font=('Segoe UI',9))
+        cv.create_text(r,b+13,text=axis_time(hi),anchor='e',fill=p['muted'],font=('Segoe UI',9))
 
     def hover(self,event):
         cv=self.canvas;cv.delete('hover')
@@ -308,7 +321,7 @@ class RateTrend(ttk.Frame):
         x,y=xy[index*2:index*2+2];seconds,value=series[index];p=self.appearance.palette
         cv.create_line(x,t,x,b,fill=p['muted'],dash=(2,3),tags='hover')
         cv.create_oval(x-4,y-4,x+4,y+4,fill=colour,outline=p['panel'],tags='hover')
-        label=f'{seconds/60:.1f}m  ·  {value:,.0f} / h'
+        label=f'{axis_time(seconds)}  ·  {value:,.0f} / h'
         tx=max(l+76,min(r-76,x));ty=max(t+13,y-16)
         item=cv.create_text(tx,ty,text=label,fill=p['text'],font=('Segoe UI',9),tags='hover')
         bounds=cv.bbox(item)
