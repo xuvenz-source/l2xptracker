@@ -184,3 +184,50 @@ class PrestigeRedesignTests(unittest.TestCase):
         self.assertEqual(axis_rate(1e9),'1B')
         self.assertEqual(axis_time(30),'0.5m')
         self.assertEqual(axis_time(3900),'1h 05m')
+
+    def test_dashboard_pairs_stack_only_on_narrow_widths(self):
+        from tracker import App
+        container,first,second=Mock(),Mock(),Mock()
+        container._stacked_cards=None
+        App.reflow_card_pair(container,first,second,460)
+        self.assertTrue(container._stacked_cards)
+        self.assertEqual(second.grid_configure.call_args.kwargs['row'],1)
+        self.assertEqual(second.grid_configure.call_args.kwargs['column'],0)
+        App.reflow_card_pair(container,first,second,470)
+        second.grid_configure.assert_called_once()
+        App.reflow_card_pair(container,first,second,600)
+        self.assertFalse(container._stacked_cards)
+        self.assertEqual(second.grid_configure.call_args.kwargs['row'],0)
+        self.assertEqual(second.grid_configure.call_args.kwargs['column'],1)
+        self.assertEqual(second.grid_configure.call_args.kwargs['pady'],0)
+
+    def test_scroll_page_disables_bar_without_removing_layout_space(self):
+        from scroll_ui import ScrollPage
+        from types import SimpleNamespace
+        bar=Mock()
+        bar.instate.return_value=False
+        page=SimpleNamespace(bar=bar)
+        ScrollPage.scroll_changed(page,'0','1')
+        bar.set.assert_called_with('0','1')
+        bar.state.assert_called_with(['disabled'])
+        ScrollPage.scroll_changed(page,'0.1','0.8')
+        bar.state.assert_called_with(['!disabled'])
+        bar.pack_forget.assert_not_called()
+
+    def test_page_wheel_ignores_zero_delta_and_scroll_boundaries(self):
+        from scroll_ui import ScrollPage
+        from types import SimpleNamespace
+        page=ScrollPage.__new__(ScrollPage)
+        page.canvas=Mock()
+        page.canvas.yview.return_value=(0,1)
+        def wheel(delta,num=0):
+            return ScrollPage.dispatch_wheel(SimpleNamespace(widget=page,delta=delta,num=num))
+        self.assertIsNone(wheel(0))
+        self.assertIsNone(wheel(120))
+        self.assertIsNone(wheel(-120))
+        page.canvas.yview_scroll.assert_not_called()
+        page.canvas.yview.return_value=(.1,.8)
+        self.assertEqual(wheel(120),'break')
+        page.canvas.yview_scroll.assert_called_with(-3,'units')
+        self.assertEqual(wheel(0,5),'break')
+        page.canvas.yview_scroll.assert_called_with(3,'units')
