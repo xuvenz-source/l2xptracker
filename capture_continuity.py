@@ -47,7 +47,7 @@ class SweepCaptureBuffer:
         on failure instead of losing the acquisition.
         """
         out=[]
-        n=len(rows)
+        n=len(rows);original_shift=shift
         if self.pending is not None:
             when,prefix,deadline=self.pending
             valid=continuous and now<=deadline and 0<=shift<n and prefix.shape==rows.shape[1:]
@@ -66,7 +66,7 @@ class SweepCaptureBuffer:
             if self.pending is not None:out.extend(self.flush())
         if shift<=0:return out
         incoming=rows[-shift:]
-        if continuous and self.tail(incoming[-1],colours)=='by using':
+        if continuous and self.tail(incoming[-1],colours)=='by using' and exact_unique_overlap(old,new,original_shift):
             self.pending=(stamp,incoming[-1].copy(),now+MAX_WAIT)
             incoming=incoming[:-1]
         if len(incoming):out.append((stamp,incoming.copy()))

@@ -1912,7 +1912,10 @@ class App(DiagnosticActions):
         return self.live_statistics
     def current_party_report(self):
         periods=live_periods(self)
-        key=(int(self.active_seconds),id(self.events),len(self.events),
+        # Observed-only recipients have no time-dependent estimates. Do
+        # not rebuild their report on every timer second in random parties.
+        clock=int(self.active_seconds) if any(p['members'] for p in periods) else None
+        key=(clock,id(self.events),len(self.events),
              tuple((p['at'],p['seconds'],tuple(p['members'])) for p in periods))
         cached=getattr(self,'party_cache',None)
         if cached is None or cached[0]!=key:
@@ -2511,31 +2514,30 @@ class App(DiagnosticActions):
             deferred=None
             if job is None:break
             ts,rows=job
-            # Coalesce compatible rows only: automatic alignment can change
-            # pitch mid-session while previous OCR jobs remain queued.
-            end=False; group=[rows]
-            while sum(len(x) for x in group)<16:
-                try: nxt=jobs.get_nowait()
-                except queue.Empty:break
-                if nxt is None: end=True; break
-                if nxt[0]!=ts or nxt[1].shape[1:]!=rows.shape[1:]:
-                    deferred=nxt;break
-                group.append(nxt[1])
+            colours=getattr(self,'session_colours',None)
+            # Configured OCR is row-oriented. Keep each physical capture
+            # independent, so a failed job cannot consume later captures.
+            # The legacy OCR path still benefits from compatible batching.
+            end=False
+            if not colours:
+                group=[rows];count=len(rows)
+                while count<16:
+                    try:nxt=jobs.get_nowait()
+                    except queue.Empty:break
+                    if nxt is None:end=True;break
+                    if nxt[0]!=ts or nxt[1].shape[1:]!=rows.shape[1:]:
+                        deferred=nxt;break
+                    group.append(nxt[1]);count+=len(nxt[1])
+                if len(group)>1:rows=np.concatenate(group)
             started=time.perf_counter();failed=False
             try:
                 performance.observe_queue(jobs.qsize()+(deferred is not None))
-                colours=getattr(self,'session_colours',None)
                 evidence=getattr(self,'ocr_evidence',None)
-                def capture_results():
-                    # Coalesced jobs still retain original capture boundaries:
-                    # equal timestamps alone do not prove physical adjacency.
-                    for batch in group:
-                        if colours and evidence is not None:
-                            yield from configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
-                        elif colours:
-                            yield from (configured_ocr_rows(batch,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours))
-                        else:yield from ocr_rows(batch)
-                results=capture_results()
+                if colours and evidence is not None:
+                    results=configured_ocr_rows(rows,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
+                elif colours:
+                    results=(configured_ocr_rows(rows,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(rows,colours))
+                else:results=ocr_rows(rows)
                 for kind,line in results:
                     # Legacy/unconfigured OCR uses separate acceptance
                     # functions. Keep the same name safety veto at the
