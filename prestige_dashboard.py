@@ -144,7 +144,7 @@ class PrestigeTrend(RateTrend):
 
 class SidebarOrnament(tk.Canvas):
     def __init__(self,parent,appearance):
-        super().__init__(parent,height=42,highlightthickness=0,borderwidth=0)
+        super().__init__(parent,width=1,height=30,highlightthickness=0,borderwidth=0)
         self.appearance=appearance;self.bind('<Configure>',lambda _:self.redraw())
     def redraw(self):
         p=self.appearance.palette;self.configure(background=p['field']);self.delete('all')
