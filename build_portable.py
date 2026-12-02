@@ -4,6 +4,7 @@ from importlib import metadata
 from pathlib import Path
 from version import VERSION, APP_NAME, HELPER_NAME, MARKER, zip_name
 from updater import install_manifest, extract_portable, validate_install, updater_payload
+from package_inventory import package_inventory
 
 ROOT = Path(__file__).resolve().parent
 NAME = APP_NAME
@@ -114,6 +115,9 @@ def main():
             staged=extract_portable(partial,work/'archive-check')
             validate_install(staged,VERSION)
             print('Release archive extraction and installation validation passed.',flush=True)
+            inventory=package_inventory(partial)
+            inventory['archive_bytes']=partial.stat().st_size
+            print('Portable package inventory (bytes):\n'+json.dumps(inventory,indent=2),flush=True)
             os.replace(partial,final)
         finally: partial.unlink(missing_ok=True)
         print('\nBUILD SUCCESS. Share this entire ZIP:\n'+str(final),flush=True)
