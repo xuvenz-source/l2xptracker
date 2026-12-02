@@ -2,16 +2,24 @@
 import ctypes as c
 import os,time
 from ctypes import wintypes as w
+from functools import lru_cache
 
 class ProcessMemoryCounters(c.Structure):
     _fields_=[('cb',w.DWORD),('PageFaultCount',w.DWORD)]+[(name,c.c_size_t) for name in ('PeakWorkingSetSize','WorkingSetSize','QuotaPeakPagedPoolUsage','QuotaPagedPoolUsage','QuotaPeakNonPagedPoolUsage','QuotaNonPagedPoolUsage','PagefileUsage','PeakPagefileUsage')]
 
+@lru_cache(maxsize=1)
+def _memory_api():
+    # Resolve DLLs and ctypes signatures once; failed setup is not cached.
+    k=c.WinDLL('kernel32');p=c.WinDLL('psapi')
+    k.GetCurrentProcess.argtypes=[];k.GetCurrentProcess.restype=w.HANDLE
+    p.GetProcessMemoryInfo.argtypes=[w.HANDLE,c.POINTER(ProcessMemoryCounters),w.DWORD];p.GetProcessMemoryInfo.restype=w.BOOL
+    return k,p
+
+
 def working_set():
     if os.name!='nt':return None
     try:
-        k=c.WinDLL('kernel32');p=c.WinDLL('psapi')
-        k.GetCurrentProcess.argtypes=[];k.GetCurrentProcess.restype=w.HANDLE
-        p.GetProcessMemoryInfo.argtypes=[w.HANDLE,c.POINTER(ProcessMemoryCounters),w.DWORD];p.GetProcessMemoryInfo.restype=w.BOOL
+        k,p=_memory_api()
         info=ProcessMemoryCounters();info.cb=c.sizeof(info)
         if p.GetProcessMemoryInfo(k.GetCurrentProcess(),c.byref(info),info.cb):return info.WorkingSetSize
     except (OSError,AttributeError):pass
