@@ -95,17 +95,76 @@ class ResourceMonitorTests(unittest.TestCase):
 
     def test_status_strip_samples_even_between_visible_refreshes(self):
         monitor=Mock(enabled=True,count=1,spike_count=0,peak=None)
-        monitor.poll.return_value=None
+        monitor.poll.return_value=None;monitor.due.return_value=True
         app=SimpleNamespace(resource_monitor=monitor,running=True,pending=0,
                             jobs=Mock(),hud_config={'visible':True,'show_vitals':True,'vital_style':'Globes'},
-                            pause_gate=SimpleNamespace(paused=True),capture_state='CHAT HIDDEN')
+                            pause_gate=Mock(),capture_state='CHAT HIDDEN')
         app.jobs.qsize.return_value=2
+        app.pause_gate.snapshot.return_value=(True,1)
         strip=SimpleNamespace(app=app,next_sample=12)
         with patch('status_strip.performance') as stats,patch('status_strip.working_set') as mem:
             StatusStrip.refresh(strip,now=10)
             monitor.poll.assert_called_once_with(stats,dict(capture_state='CHAT HIDDEN',state='paused',
                              hud_enabled=True,globes_configured=True,queue_batches=2),wall=10,memory=mem)
             stats.operation.assert_not_called()
-        monitor.enabled=False;monitor.poll.reset_mock()
+        monitor.enabled=False;monitor.due.return_value=False;monitor.poll.reset_mock()
         StatusStrip.refresh(strip,now=10)
         monitor.poll.assert_not_called()
+
+    def test_status_strip_does_not_read_context_before_due_sample(self):
+        monitor=Mock(enabled=True)
+        monitor.due.return_value=False
+        app=SimpleNamespace(resource_monitor=monitor,running=True,pending=0,
+                            jobs=Mock(),hud_enabled=Mock(),pause_gate=Mock())
+        strip=SimpleNamespace(app=app,next_sample=12)
+        StatusStrip.refresh(strip,now=10)
+        monitor.due.assert_called_once_with(10)
+        monitor.poll.assert_not_called()
+        app.jobs.qsize.assert_not_called()
+        app.hud_enabled.get.assert_not_called()
+        app.pause_gate.snapshot.assert_not_called()
+
+    def test_state_summary_uses_weighted_intervals_and_marks_transitions(self):
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        for wall,cpu,state,ram in ((0,0,'idle',100),(1,.1,'idle',101),
+                                    (2,.5,'tracking',105),(4,1.1,'tracking',110),
+                                    (5,1.2,'paused',111),(6,1.25,'paused',109)):
+            monitor.poll(stats,dict(state=state),wall=wall,cpu=cpu,memory=lambda:ram)
+        report=monitor.report();b=report['state_summary']
+        self.assertEqual(set(b),{'idle','mixed','tracking','paused'})
+        self.assertEqual(b['idle']['average_cpu_core_pct'],10)
+        self.assertEqual(b['mixed']['samples'],2)
+        self.assertEqual(b['mixed']['average_cpu_core_pct'],25)
+        self.assertEqual(b['tracking']['observed_seconds'],2)
+        self.assertEqual(b['tracking']['average_cpu_core_pct'],30)
+        self.assertEqual(b['tracking']['peak_ram_bytes'],110)
+        self.assertEqual(b['paused']['average_cpu_core_pct'],5)
+        self.assertEqual(report['longest_interval_ms'],2000)
+        self.assertEqual(report['delayed_samples'],1)
+        self.assertEqual(sum(x['samples'] for x in b.values()),report['samples_total'])
+        monitor.reset()
+        self.assertEqual(monitor.report()['state_summary'],{})
+
+    def test_four_hour_synthetic_recording_remains_bounded(self):
+        from resource_monitor import LIMIT,SPIKE_LIMIT
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        monitor.poll(stats,dict(state='tracking'),wall=0,cpu=0,memory=lambda:100,stamp='baseline')
+        cpu=0.
+        for i in range(1,28801):
+            cpu+=.4 if i==1 else .2 if i%10==0 else .025
+            monitor.poll(stats,dict(state='tracking'),wall=i*.5,cpu=cpu,memory=lambda:100,stamp=str(i))
+        report=monitor.report()
+        self.assertEqual(report['samples_total'],28800)
+        self.assertEqual(report['retained_samples'],LIMIT)
+        self.assertEqual(report['dropped_old_samples'],28800-LIMIT)
+        self.assertEqual(report['spikes_total'],2881)
+        self.assertEqual(len(report['recent_spikes']),SPIKE_LIMIT)
+        self.assertEqual(report['peak']['cpu_core_pct'],80)
+        self.assertEqual(report['peak']['at'],'1')
+        self.assertEqual(report['state_summary']['tracking']['observed_seconds'],14400)
+        self.assertEqual(report['state_summary']['tracking']['samples'],28800)
+        self.assertEqual(report['delayed_samples'],0)
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'resource.json';monitor.save(path)
+            self.assertLess(path.stat().st_size,3*1024*1024)
+            self.assertEqual(json.loads(path.read_text()),report)
