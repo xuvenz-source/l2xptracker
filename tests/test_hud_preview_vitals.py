@@ -35,3 +35,35 @@ class HudVitalsPreviewTests(unittest.TestCase):
                 texts=[c.kwargs.get('text') for c in a.hud_preview.create_text.call_args_list]
                 for k,v in (('hp','449/505 - 89%'),('mp','58/187 - 31%')):
                     if k in enabled:self.assertIn(v,texts)
+
+    def test_preview_skips_unchanged_geometry_and_rebuilds_changed_settings(self):
+        a=self.app();a.hud_config=clean(dict(enabled=['hp','mp','ad','xp']))
+        cv=a.hud_preview
+        a.preview_hud();cv.delete.assert_called_once_with('all')
+        a.preview_hud()
+        cv.winfo_width.return_value=1000
+        a.preview_hud();self.assertEqual(cv.delete.call_count,1)
+        a.hud_opacity=80;a.preview_hud()
+        self.assertEqual(cv.delete.call_count,2)
+        a.hud_net_adena=True;a.preview_hud()
+        self.assertEqual(cv.delete.call_count,3)
+        a.hud_config['vital_modes']['hp']='Percent'
+        a.preview_hud();self.assertEqual(cv.delete.call_count,4)
+        cv.winfo_width.return_value=100;a.preview_hud()
+        self.assertEqual(cv.delete.call_count,5)
+        a.hud_config['visible']=False;a.preview_hud();a.preview_hud()
+        self.assertEqual(cv.delete.call_count,6)
+        a.hud_config['visible']=True;a.preview_hud()
+        self.assertEqual(cv.delete.call_count,7)
+
+    def test_preview_failed_redraw_retries_even_after_settings_revert(self):
+        a=self.app();a.hud_config=clean(dict(enabled=['xp']))
+        cv=a.hud_preview;a.preview_hud()
+        a.hud_opacity=80
+        cv.create_rectangle.side_effect=RuntimeError('preview write failed')
+        with self.assertRaises(RuntimeError):a.preview_hud()
+        self.assertIsNone(a._hud_preview_key)
+        cv.create_rectangle.side_effect=None
+        a.hud_opacity=92;a.preview_hud()
+        self.assertEqual(cv.delete.call_count,3)
+        a.preview_hud();self.assertEqual(cv.delete.call_count,3)
