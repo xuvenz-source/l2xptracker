@@ -122,15 +122,17 @@ class RecentLoot(ttk.Frame):
     def update_events(self,events):
         # Snapshot the bounded lookback so corrections also invalidate it.
         key=tuple(tuple(e) for e in events[-256:])
-        if key==self.last:return
+        if key==self.last and not getattr(self,'_redraw_pending',False):return
         rows=tuple(recent_loot(key))
         # XP/SP and consumable events can change the source snapshot without
         # changing any visible loot row. Skip even Tcl reads in that case.
-        if rows!=getattr(self,'last_rows',None):
+        if rows!=getattr(self,'last_rows',None) or getattr(self,'_redraw_pending',False):
+            self._redraw_pending=True
             for i,(name,amount) in enumerate(self.rows):
                 item,q=rows[i] if i<len(rows) else ('No recent loot' if i==0 else '',None)
                 set_text(name,item);set_text(amount,f'× {q:,}' if q is not None else '')
             self.last_rows=rows
+            self._redraw_pending=False
         # Commit only after successful widget writes, so a failed redraw is
         # retried by the presentation guard rather than silently frozen.
         self.last=key
