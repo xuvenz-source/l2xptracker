@@ -72,6 +72,14 @@ def centered(draw,text,n,y,size,maximum,stroke):
 def liquid_layer(kind,d,steps):
     # Cached supersampled background, independent of numerical text.
     x,y,r,base,alpha,cavity,gloss=art_layers(d)
+    if steps==0:
+        # Empty glass needs only the small reflection patch. Keep the rest
+        # of the already byte-valued background out of floating-point work.
+        rgb=base.copy()
+        reflected=gloss>0
+        colour=base[reflected].astype(np.float32)
+        rgb[reflected]=np.clip(colour+(255-colour)*gloss[reflected,None],0,255).astype(np.uint8)
+        return Image.fromarray(np.dstack((rgb,alpha)),'RGBA')
     rgb=base.astype(np.float32)
     if steps is None:
         rgb[cavity]=rgb[cavity]*.77+np.array((13,13,15))
@@ -81,8 +89,12 @@ def liquid_layer(kind,d,steps):
         surface=.784-1.568*steps/100
         # The horizontal wave is identical on every row. Broadcast one
         # scanline rather than evaluating sine across the supersampled grid.
-        wave=.045*np.sin((x[0]+.15)*3.8)*min(1,steps/10,(100-steps)/10)
-        liquid=cavity & ((y>=surface+wave) if steps<100 else True)
+        if steps<100:
+            wave=.045*np.sin((x[0]+.15)*3.8)*min(1,steps/10,(100-steps)/10)
+            liquid=cavity & (y>=surface+wave)
+        else:
+            # A full globe has no surface edge or wave.
+            liquid=cavity
         # Shade only the pixels that will actually be copied into the
         # liquid. Keep the original arithmetic order and precision, but
         # avoid allocating full-image RGB float arrays for empty glass.
@@ -94,8 +106,9 @@ def liquid_layer(kind,d,steps):
         colour=top+(bottom-top)*depth[...,None]**1.4+hotspot[...,None]*highlight
         colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
         rgb[liquid]=colour
-        edge=liquid & (y<surface+wave+.012) & (steps<100)
-        rgb[edge]=rgb[edge]*.82+np.array((30,25,23))
+        if steps<100:
+            edge=liquid & (y<surface+wave+.012)
+            rgb[edge]=rgb[edge]*.82+np.array((30,25,23))
     # Reflection has zero contribution outside the small elliptical patch.
     # In-place sparse blending avoids two full RGB floating intermediates.
     reflected=gloss>0
