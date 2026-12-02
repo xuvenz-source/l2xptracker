@@ -54,3 +54,12 @@ class GlobeSparseShadingTests(unittest.TestCase):
             self.assertTrue(np.shares_memory(x,y))
             self.assertFalse(x.flags.writeable)
             self.assertFalse(y.flags.writeable)
+
+    def test_every_fill_step_matches_full_grid_reference(self):
+        # All quantized steps at the minimum supported size; the existing
+        # wider-size matrix also covers different coordinate rounding.
+        for kind in ('hp','mp'):
+            for steps in range(101):
+                with self.subTest(kind=kind,steps=steps):
+                    self.assertEqual(liquid_layer(kind,80,steps).tobytes(),
+                                     reference_liquid(kind,80,steps).tobytes())
