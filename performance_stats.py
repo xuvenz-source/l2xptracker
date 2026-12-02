@@ -47,6 +47,11 @@ class PerformanceStats:
         def percentile(p):return round(values[max(0,math.ceil(n*p)-1)],3) if n else None
         return dict(calls=total,errors=errors,recent_samples=n,p50_ms=percentile(.5),p95_ms=percentile(.95),total_wall_ms=round(wall*1000,3),total_thread_cpu_ms=round(cpu*1000,3) if cpu_samples else None,thread_cpu_samples=cpu_samples)
 
+    def cpu_snapshot(self):
+        """Cheap cumulative counters for resource sampling; no histogram sort."""
+        with self.lock:
+            return {k:(self.cpu_seconds[k],self.counts[k]) for k in self.samples}
+
     def operation(self,name):
         """Snapshot one operation for the status strip, not every timer."""
         with self.lock:
