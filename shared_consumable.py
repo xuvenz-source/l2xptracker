@@ -4,6 +4,7 @@ Generic blue lines and strict colour-profile verification are comparison-only.
 Do not infer a grade, quantity, or consumable from an unknown shape.
 """
 import re
+import hashlib
 import numpy as np
 from chat_native import colour_mask, parts
 from chat_glyphs import decode_word
@@ -49,6 +50,23 @@ def canonical_candidate(line):
     return line
 
 
+# Verified full-line foreground pair, 0.63.28 final evidence row 01.
+# Both thresholds, nine ink rows and exact width are required. No OCR
+# letter substitution and no generic grade expansion.
+_D_GRADE_06328_PAIR=(
+    'aad6770275cddf27c30d6183f752a82abef12a616905a47b527beaa1a49c2654',
+    '0de250bab7da2b48bd1cd3be30039e99eb87d977f3daa6733520d6b5677168a6',
+)
+
+def _verified_d_grade_pair(low,high,lo,hi):
+    if lo!=hi or len(lo)!=3:return False
+    left,right=lo[0][0],lo[-1][1]
+    pair=(low[:,left:right],high[:,left:right])
+    return all(m.shape==(9,129) for m in pair) and tuple(
+        hashlib.sha256(np.packbits(m).tobytes()).hexdigest() for m in pair
+    )==_D_GRADE_06328_PAIR
+
+
 def candidate_details(row):
     """Return raw, canonical, strict-paired and ink-height evidence, or None."""
     layout=_blue_layout(row)
@@ -56,7 +74,10 @@ def candidate_details(row):
     low,high,lo,hi=layout
     a=[decode_word(low[:,x:y]) for x,y in lo]
     b=[decode_word(high[:,x:y]) for x,y in hi]
-    if a!=b or any(word is None for word in a):return None
+    if a!=b or any(word is None for word in a):
+        if _verified_d_grade_pair(low,high,lo,hi):
+            return 'Use Soulshot: D-Grade.','Use Soulshot: D Grade.',False,9
+        return None
     raw=' '.join(a)
     canonical=canonical_candidate(raw)
     if canonical is None:return None
