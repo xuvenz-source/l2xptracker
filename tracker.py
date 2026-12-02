@@ -52,7 +52,7 @@ from drop_targets import load as load_drop_targets
 from drop_ui import DropEditor,CropWindow,OverlayCropWindow
 import monster_library as monsters
 from monster_ui import MonsterLibraryWindow,KillReviewWindow
-from preferences import write_preference,load_ocr_evidence
+from preferences import write_preference,load_ocr_evidence,read_bool
 from vitals import DISPLAY_MODES,display_value
 from vital_globes import globe_rectangles
 from ornate_globe import render_globe
@@ -1118,6 +1118,8 @@ class App(DiagnosticActions):
         except Exception as e: messagebox.showerror("Session storage",f"Could not open session history: {e}")
         header=ttk.Frame(root,padding=(20,15,20,6));header.pack(fill='x')
         ttk.Label(header,text='SESSION INTELLIGENCE',style='Eyebrow.TLabel').pack(side='left')
+        self.sidebar_hint=tk.StringVar(value='')
+        ttk.Label(header,textvariable=self.sidebar_hint,style='Muted.TLabel').pack(side='left',padx=12)
         self.header_status=tk.StringVar(value=self.header_text(self.appearance.theme))
         ttk.Label(header,textvariable=self.header_status,style='Muted.TLabel').pack(side='right')
         self.dark_mode=tk.BooleanVar(value=self.appearance.mode=='dark')
@@ -1132,40 +1134,50 @@ class App(DiagnosticActions):
         ttk.Label(actions,textvariable=self.party_status,style='Muted.TLabel').pack(side='right')
         self.workspace=ttk.Frame(root)
         self.sidebar=ttk.Frame(self.workspace,style='Sidebar.TFrame',padding=(8,12));self.sidebar.pack(side='left',fill='y',padx=(0,12))
-        brand=ttk.Frame(self.sidebar,style='Sidebar.TFrame');brand.pack(fill='x',pady=(3,18))
+        self.sidebar_collapsed=read_bool('sidebar_collapsed',False)
+        self.sidebar_toggle=ttk.Button(self.sidebar,style='Compact.TButton',command=self.toggle_sidebar);self.sidebar_toggle.pack(fill='x',pady=(0,6))
+        brand=self.sidebar_brand=ttk.Frame(self.sidebar,style='Sidebar.TFrame');brand.pack(fill='x',pady=(3,10))
         PrestigeMark(brand,self.appearance).pack(side='left',padx=(3,7))
         identity=ttk.Frame(brand,style='Sidebar.TFrame');identity.pack(side='left')
         ttk.Label(identity,text='L2 Tool',style='SidebarBrand.TLabel').pack(anchor='w')
         ttk.Label(identity,text='LINEAGE II TRACKER',style='SidebarSub.TLabel').pack(anchor='w')
-        ttk.Label(self.sidebar,text='WORKSPACE',style='SidebarCaption.TLabel',padding=(8,4)).pack(anchor='w',pady=(0,6))
+        self.sidebar_caption=ttk.Label(self.sidebar,text='WORKSPACE',style='SidebarCaption.TLabel',padding=(8,4));self.sidebar_caption.pack(anchor='w',pady=(0,4))
         self.tabs=ttk.Notebook(self.workspace,style='Workspace.TNotebook')
         self.pages={};self.nav_buttons={};self.nav_labels={}
+        self.nav_icons={'dashboard':'▦','progression':'↗','loot':'◇','monsters':'♧','party':'♙','history':'◷','review':'☷','activity':'≡','settings':'⚙'}
         for key,label in [('dashboard','Dashboard'),('progression','Progression'),('loot','Loot & Adena'),('monsters','Monster Library'),('party','Party'),('history','Session History'),('review','Reviews (0)'),('activity','Activity Log'),('settings','Settings'),('kill_review','Monster Reviews')]:
             page=ttk.Frame(self.tabs,padding=(8,5,12,8));self.pages[key]=page;self.tabs.add(page,text=label)
             if key!='kill_review':
                 self.nav_labels[key]=label
-                icons={'dashboard':'▦','progression':'↗','loot':'◇','monsters':'♧','party':'♙','history':'◷','review':'☷','activity':'≡','settings':'⚙'}
-                button=ttk.Button(self.sidebar,text=icons[key]+'   '+label,width=21,style='Nav.TButton',command=lambda k=key:self.navigate(k))
+                button=ttk.Button(self.sidebar,text=self.nav_caption(key),width=18,style='Nav.TButton',command=lambda k=key:self.navigate(k))
+                button.bind('<Enter>',lambda e,k=key:self.sidebar_hint.set(self.nav_labels[k]))
+                button.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
+                button.bind('<FocusIn>',lambda e,k=key:self.sidebar_hint.set(self.nav_labels[k]))
+                button.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
                 button.pack(fill='x',pady=1);self.nav_buttons[key]=button
         self.nav_buttons['dashboard'].state(['selected'])
         self.session_state=tk.StringVar(value='Idle');self.session_clock=tk.StringVar(value='00:00:00')
-        ttk.Label(self.sidebar,text='LOCAL TRACKING',style='SidebarSub.TLabel',padding=(8,7)).pack(side='bottom',anchor='w')
-        ttk.Label(self.sidebar,textvariable=self.session_state,style='SidebarCaption.TLabel',padding=(8,7),wraplength=180).pack(side='bottom',anchor='w')
-        SidebarOrnament(self.sidebar,self.appearance).pack(side='bottom',fill='x',pady=(8,0))
-        ttk.Button(self.sidebar,text='Search commands  Ctrl+K',style='Nav.TButton',command=self.open_command_search).pack(fill='x',pady=(12,0))
+        self.sidebar_local=ttk.Label(self.sidebar,text='LOCAL TRACKING',style='SidebarSub.TLabel',padding=(8,7));self.sidebar_local.pack(side='bottom',anchor='w')
+        self.sidebar_state=ttk.Label(self.sidebar,textvariable=self.session_state,style='SidebarCaption.TLabel',padding=(8,7),wraplength=180);self.sidebar_state.pack(side='bottom',anchor='w')
+        self.sidebar_ornament=SidebarOrnament(self.sidebar,self.appearance);self.sidebar_ornament.pack(side='bottom',fill='x',pady=(8,0))
+        self.sidebar_search=ttk.Button(self.sidebar,text='Search commands  Ctrl+K',style='Nav.TButton',command=self.open_command_search);self.sidebar_search.pack(fill='x',pady=(8,0))
+        self.sidebar_search.bind('<Enter>',lambda e:self.sidebar_hint.set('Search commands (Ctrl+K)'))
+        self.sidebar_search.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
+        self.sidebar_search.bind('<FocusIn>',lambda e:self.sidebar_hint.set('Search commands (Ctrl+K)'))
+        self.sidebar_search.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
+        self.apply_sidebar_layout()
         root.bind('<Control-k>',lambda e:self.open_command_search())
         self.dashboard_scroll=ScrollPage(self.pages['dashboard']);self.dashboard_scroll.pack(fill='both',expand=True)
         overview=self.dashboard_scroll.content
-        top=ttk.Frame(overview);top.pack(fill='x',pady=(0,14))
+        top=ttk.Frame(overview);top.pack(fill='x',pady=(0,6))
         intro=ttk.Frame(top);intro.pack(side='left')
         ttk.Label(intro,text='Dashboard',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(intro,text='Live tracking, session progress and performance overview.',style='Muted.TLabel').pack(anchor='w')
         ttk.Label(top,textvariable=self.session_state,style='Live.TLabel').pack(side='right')
-        self.dashboard=PrestigeCards(overview);self.dashboard.pack(fill='x',pady=(0,10))
-        middle=ttk.Frame(overview);middle.pack(fill='x',pady=(0,10))
+        self.dashboard=PrestigeCards(overview);self.dashboard.pack(fill='x',pady=(0,6))
+        middle=ttk.Frame(overview);middle.pack(fill='x',pady=(0,6))
         middle.columnconfigure(0,weight=3);middle.columnconfigure(1,weight=1,minsize=224)
         main=ttk.Frame(middle);main.grid(row=0,column=0,sticky='nsew',padx=(0,8))
-        self.trend=PrestigeTrend(main,self.appearance);self.trend.pack(fill='x',pady=(0,8))
+        self.trend=PrestigeTrend(main,self.appearance);self.trend.pack(fill='x',pady=(0,6))
         pair=ttk.Frame(main);pair.pack(fill='both',expand=True);pair.columnconfigure(0,weight=1,uniform='pair');pair.columnconfigure(1,weight=1,uniform='pair')
         self.progress_ring=ProgressRing(pair,self.appearance);self.progress_ring.grid(row=0,column=0,sticky='nsew',padx=(0,4))
         self.recent_loot=RecentLoot(pair,lambda:self.navigate('loot'));self.recent_loot.grid(row=0,column=1,sticky='nsew',padx=(4,0))
@@ -1178,7 +1190,7 @@ class App(DiagnosticActions):
             main.grid_configure(row=0,column=0,padx=(0,0 if narrow else 8))
             self.session_panel.grid_configure(row=1 if narrow else 0,column=0 if narrow else 1,pady=(8,0) if narrow else 0)
         middle.bind('<Configure>',reflow_dashboard)
-        lower=ttk.Frame(overview);lower.pack(fill='x',pady=(0,10));lower.columnconfigure(0,weight=1,uniform='lower');lower.columnconfigure(1,weight=1,uniform='lower')
+        lower=ttk.Frame(overview);lower.pack(fill='x',pady=(0,6));lower.columnconfigure(0,weight=1,uniform='lower');lower.columnconfigure(1,weight=1,uniform='lower')
         farm=ttk.Frame(lower,style='Card.TFrame',padding=12);farm.grid(row=0,column=0,sticky='nsew',padx=(0,5))
         ttk.Label(farm,text='CURRENT FARM',style='CardLabel.TLabel').pack(anchor='w')
         self.current_farm=tk.StringVar(value='No default monster selected')
@@ -1265,6 +1277,32 @@ class App(DiagnosticActions):
         self.appearance.restyle(root)
         root.after(100,self.tick);root.after(25,self.hud_tick);root.protocol('WM_DELETE_WINDOW',self.close)
         if self.archive:root.after(1500,self.schedule_archive_backup)
+    def nav_caption(self,key):
+        icon=self.nav_icons[key]
+        if not self.sidebar_collapsed:return icon+'   '+self.nav_labels[key]
+        if key=='review':
+            count=len(self.reviews.pending)
+            return icon+(' '+str(min(count,99))+('+' if count>99 else '') if count else '')
+        return icon
+    def apply_sidebar_layout(self):
+        collapsed=self.sidebar_collapsed
+        self.sidebar_toggle.configure(text='»' if collapsed else '«  Collapse sidebar',width=5 if collapsed else 18)
+        for key,button in self.nav_buttons.items():
+            button.configure(text=self.nav_caption(key),width=5 if collapsed else 18,style='Rail.TButton' if collapsed else 'Nav.TButton')
+        self.sidebar_search.configure(text='⌕' if collapsed else 'Search commands  Ctrl+K',width=5 if collapsed else 18,style='Rail.TButton' if collapsed else 'Nav.TButton')
+        for widget in (self.sidebar_brand,self.sidebar_caption,self.sidebar_local,self.sidebar_state,self.sidebar_ornament):widget.pack_forget()
+        if not collapsed:
+            first=self.nav_buttons['dashboard']
+            self.sidebar_brand.pack(fill='x',pady=(3,10),before=first)
+            self.sidebar_caption.pack(anchor='w',pady=(0,4),before=first)
+            self.sidebar_local.pack(side='bottom',anchor='w')
+            self.sidebar_state.pack(side='bottom',anchor='w')
+            self.sidebar_ornament.pack(side='bottom',fill='x',pady=(8,0))
+    def toggle_sidebar(self):
+        self.sidebar_collapsed=not self.sidebar_collapsed
+        self.apply_sidebar_layout()
+        try:write_preference('sidebar_collapsed',self.sidebar_collapsed)
+        except OSError as exc:self.status.set('Sidebar preference not saved: '+str(exc))
     def open_command_search(self):
         if self.update_busy or self.selecting:return
         old=getattr(self,'command_window',None)
@@ -2610,7 +2648,9 @@ class App(DiagnosticActions):
         label=f'Reviews ({len(self.reviews.pending)})'
         if hasattr(self,'tabs') and self.tabs.tab(self.pages['review'],'text')!=label:self.tabs.tab(self.pages['review'],text=label)
         if hasattr(self,'nav_buttons'):
-            button=self.nav_buttons['review'];label='☷   '+label
+            button=self.nav_buttons['review']
+            self.nav_labels['review']=label
+            label=self.nav_caption('review')
             if button.cget('text')!=label:button.configure(text=label)
         if not self.review_win or not self.review_win.winfo_exists(): return
         # Preserve current selection and any unsaved manual edit as new OCR arrives.
