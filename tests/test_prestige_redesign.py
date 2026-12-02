@@ -37,8 +37,15 @@ class PrestigeRedesignTests(unittest.TestCase):
             cards.reflow(SimpleNamespace(width=900));self.assertEqual(cards.cards[3].grid_info()['column'],3)
             session.update_metrics(60,200,12,100,2,2,20,1)
             self.assertEqual(session.values['net'].get(),'4,800*')
-            self.assertTrue(session.buttons['start_btn'].instate(['disabled']))
-            app.pause_btn.configure(text='Resume');session.sync();self.assertEqual(session.buttons['pause_btn'].cget('text'),'Resume')
+            def descendants(widget):
+                for child in widget.winfo_children():
+                    yield child
+                    yield from descendants(child)
+            self.assertFalse(any(isinstance(widget,ttk.Button) for widget in descendants(session)))
+            self.assertTrue(app.start_btn.instate(['disabled']))
+            app.pause_btn.configure(text='Resume')
+            self.assertEqual(app.pause_btn.cget('text'),'Resume')
+            self.assertEqual(session.values['xp'].get(),'200')
             trend.sample('a',1,1,True,2,3,4,5);trend.sample('a',31,10,True,20,30,40,50)
             self.assertEqual(len(trend.points[-1]),6)
             for i in range(5):trend.select(i)
