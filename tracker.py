@@ -787,7 +787,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if evidence is not None:
                 if kind=='line' and engine=='ocr' and event and event[0]=='item':
                     evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]))
-                elif kind=='line' and engine=='ocr' and event and event[0]=='adena':
+                elif (kind=='line' and engine=='ocr' or kind=='template_line') and event and event[0]=='adena':
                     evidence.record(row,group,passes,kind,text,accepted_adena=(event[1],event[3]))
                 else:evidence.record(row,group,passes,kind,text)
             return kind,text
@@ -1483,7 +1483,7 @@ class App(DiagnosticActions):
         ttk.Label(advancedpage,text='OCR troubleshooting',style='Section.TLabel').pack(anchor='w')
         self.ocr_evidence_var=tk.BooleanVar(value=load_ocr_evidence())
         ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var,command=self.change_ocr_evidence_preference).pack(anchor='w')
-        ttk.Label(advancedpage,text='Optional: retains up to 28 sampled chat rows (12 review/partial, 4 other, 8 accepted OCR item and 4 accepted OCR Adena) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+        ttk.Label(advancedpage,text='Optional: retains up to 36 sampled chat rows (12 review/partial, 4 other, 8 accepted OCR item, 4 accepted OCR Adena and 8 native Adena) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
         ttk.Button(advancedpage,text='Open OCR diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
         if TAHOMA_EXPERIMENT:

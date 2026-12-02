@@ -61,6 +61,30 @@ def small_reward_replay(iterations):
     out['scope']='Strict-only versus paired fixed-word path on identical labelled replay masks; CPU timing excludes OCR, capture and UI.'
     return out
 
+def capture_palette_benchmark(iterations):
+    """Compare original and direct foreground union on identical synthetic crops."""
+    from chat_style import palette_union,pixel_masks,CUSTOM_COLOURS,DEFAULT_COLOURS
+    rng=np.random.default_rng(6329)
+    results=[]
+    for h,w in ((113,345),(300,600)):
+        for label,colours in (('custom',CUSTOM_COLOURS),('default',DEFAULT_COLOURS)):
+            targets=np.array([[int(c[i:i+2],16) for i in (1,3,5)] for c in colours.values()],np.int16)
+            rgb=np.clip(targets[rng.integers(0,len(targets),(h,w))]+rng.integers(-60,61,(h,w,3)),0,255).astype(np.uint8)
+            args=(rgb,colours,25)
+            baseline=lambda rgb,colours,tolerance:np.logical_or.reduce(list(pixel_masks(rgb,colours,tolerance).values()))
+            expected=baseline(*args)
+            actual=palette_union(*args)
+            if not np.array_equal(actual,expected):raise AssertionError('Capture foreground mask parity')
+            samples=[[],[]]
+            for i in range(3):
+                for j,fn in enumerate((baseline,palette_union)):
+                    _,elapsed=measure(fn,args,iterations)
+                    samples[j].append(elapsed)
+            results.append(dict(palette=label,height=h,width=w,baseline_ms=round(float(np.median(samples[0])),4),
+                                optimized_ms=round(float(np.median(samples[1])),4),identical=True))
+    return results
+
+
 def run(iterations=10):
     sys.path.insert(0,str(Path(__file__).parent/'tests'))
     from test_vital_digits import sample,SAMPLES
@@ -83,7 +107,7 @@ def run(iterations=10):
             chat.extend([((np.zeros_like(row),kind),None),((row[:,4:],kind),None)])
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()

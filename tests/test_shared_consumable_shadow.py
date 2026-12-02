@@ -67,3 +67,33 @@ class SharedConsumableShadowTests(unittest.TestCase):
         row=row_from_masks(SHOTS[0],True)
         with patch('paired_glyphs.paired_word',side_effect=RuntimeError('diagnostic failure')):
             self.assertEqual(recognise_d_grade(row),'Use Soulshot: D Grade.')
+
+    def test_final_06328_d_grade_review_exact_pair(self):
+        import base64,zlib
+        from shared_consumable import _blue_layout,_verified_d_grade_pair
+        # Cropped nine-row foreground masks only; no raw screenshot or chat history.
+        encoded=(
+            'eJxrYWCwYWBiZGBhqGAoYGBicGJgUGBgZGhgYlBkaAAyFGUMBHhc+iKMTwgwNAS3twlMYOFgVPJQYmnhUHBQUHDo8FBi7AhUEVR0YBFQniCkwqI8n0FEY+KJCQuYuCd4eAo/EtBg4BLxEPEIYGTgUHHpZGQQYGAQUuFS8HBoYRJScmksKHhgYXDJUuCwQgXDR14pmQYAj9semw==',
+            'eJxrYWCQYWBiZGBhqGAoYGBicGJgUGBgZGhgYlBkaAAyFGUMBHhc+iKMTwgwMAQ3twlMYOFgUPJQYmjhUHBQUHDo8FBg7AhUEVR0YBFQniCkwqI8n4FFY+KJCQuYuCd4eAo/EtBg4BLxEPEIYGTgUHHpZGQAmsOkwqXA4dDCJKTkwmiQcMDC4JKhwGGFCoZCXimJBgAoFRwU',
+        )
+        row=np.zeros((16,345,3),np.uint8)
+        for value,threshold in zip(encoded,(230,250)):
+            mask=np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(value)),np.uint8),count=9*129).reshape(9,129).astype(bool)
+            row[4:13,24:153][mask]=(0,170,threshold)
+        self.assertTrue(_verified_d_grade_pair(*_blue_layout(row)))
+        self.assertEqual(recognise_d_grade(row),'Use Soulshot: D Grade.')
+        with patch('shared_consumable.decode_word',return_value=None):
+            self.assertEqual(recognise_d_grade(row),'Use Soulshot: D Grade.')
+            # An altered grade, a one-threshold change, or edge clipping
+            # must not pass the exact evidence fallback.
+            damaged=row.copy();damaged[:,105:112]=0
+            self.assertIsNone(recognise_d_grade(damaged))
+            different=row.copy()
+            y,x=np.argwhere(different[:,:,2]==250)[0]
+            different[y,x,2]=230
+            self.assertIsNone(recognise_d_grade(different))
+            self.assertIsNone(recognise_d_grade(row[:,30:]))
+            edge=row.copy();edge[0,100]=(0,170,255)
+            self.assertIsNone(recognise_d_grade(edge))
+        with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('verified native D grade')):
+            self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('template_line','Use Soulshot: D Grade.')])
