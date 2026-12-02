@@ -1,0 +1,70 @@
+"""Second 0.63.30 archive: paired foreground bits only, visually annotated."""
+import base64,zlib,unittest
+from unittest.mock import patch
+import numpy as np
+from chat_style import CUSTOM_COLOURS
+from tracker import configured_ocr_rows,parse
+from verified_rewards_06330 import recognise
+
+DATA='eNrtWE1PG0cYfmd2wJPWMbMLqRKEYDxZJVHVg4k4EMmtBjqiawkp2iqReiQRh/Tm5tRUOexCgLUapdi5BKlSBcmpJ37Cony0uVUoP4CoqOqRohzKrbNrG69tbEFTFFrVJ2tHLM/HPON53kUADtUPST0ATwKYALT2CBlcFhlA71LZeLr8vbF05sbT8B4byH91I3xsy8Ca9pdt9XI5S3rMy4rmFphIV7g6ZwpFJ7HtlHtJVtEV+8+Ry+pqGf3h7fVvT/vUxfYUJ7RsEQmhUL7FP7XD0uh9NDerNhieYW5OldjXOyJ/Yyt/xxzOp0ZI/0/lQbmYRJtpQ4u5zMVoTdwBLbP1iyO0GiCroT0VowWNFjejhW5ozfsI28rXaMHl+qXFX8SYRvtlDe1nGq23j5YCRkYvpPRXeTY1LgAY1EEjT/qW/sI5ZTit3s9M5jLpO5a75E0OcJeNr+8AoQtIEOkR8EiJc5l9j40HWNEPMJnQ8HhBgCNUGXO2QKlEmg7chHuXfNMeQbYpnD1GB8cy46QsCO8JJwdkyaTIomWtCQHoYURTZ9jjFldBCAFxKqAwwsTRFmoSEyynycHW2OjjQu+gsZgGApvnZS7DvTqLfTqtH9ppgbQ+OLpaUFfriuXO19UqHqQWa1KLd1CLt6uFYrXYyVMrmQQjRJoqxE9YoEWrv41KQDAE8ZNs9plc374Ir59/Udzh17Zvh5d+vC3WXz/dmHJ0LFYM7pQqXD4+RaRrVgr93Il2Pn8pyETZsqWvLOpb4szn9oRmv0amK3f7VsTFn30cnC8b2+rDJ1dXRBSf8lmPCeWYuIfJNeIE151lrfBsYIpRL6eCRwJbOV+Be840c82xMZ5dyQd8bUiI/K1d79D80gfxG6jy4xE/FfHTdjslq8pvwrQKVo1fQe+UOj8v5icPyQ9V+bkNfqA3xHKCX/OxMJbkt3l0/1a3E/xevYn4fXOc/p1u8u+ReSHpH6v7Vzukq/593PBv8cj+rXbyr8HPavCzGvz+Of9yx+pfkt+r48/f6XeZv+T50pa/pH/vKH+7b3l+/i3/vH+Pfyfw/Gzitzl34v37//evm39veX5e+4+fn22/fyf5/pLKo+j2nrin65s2CjWpwaHohl7MDF1f6sPcW/3120zPOY24Mpv2xQXHX/Xchxp70qjijNI8Q30f77d/MH5zSrtcsU/UXj+Pe0tQbV2CmkLfy7OVGRW8gA1LzARmGuLaWNyJEce1MU8vfifGvORhkRo6ACxEYK1OYBX1he34vudaNbB11YucRKYcFqzW9xnoXSgDk7a2xjEN9kIEtqkHGfNpyETlaCZTVA0WgEH3GydaYFzSUfbRFRqOj24XpobBcXHgP1/yKVeXTjFBPE7ALiCsF4zAiwhojLr6kgonc3aBCQhcRHX99WlaRgv2wy1bL4wIMFzjAdKl5hYqRgvqJqjqX4CJg7jtIMn0/1AzugHZhUhUr1qDWK0GybgGpQZTL9JA0ZMpLxya2O8wvFPbOfTC0bWCSCsIx3Naq0xNq/l9raChFaKH0mq+oRWuagVVrfCRtapXxmPSqimxqfZJj4Bi6+xkAVonPSx7N570sMSkJ+3OtU163vC22QmiydnJnB1NemZrkU3MTvqiSc+w9LqjxQKiSQ85AO1ahNapTXru7k96SH3S43ptk55uaBsxxnZ7ZjMHTHoa+3C4ZR86LfuwY2aXOcEHZxaifWh2yWyqltnf0dvtw5OW2RatqplFXTMLHTJrtGW2m1aoq1bhsWr1F0jFnmQ='
+# kind, top, height, width, exact expected parser event
+ARROW=('item','You','Orcish Arrowhead',1,0)
+SAMPLES=(
+('adena',5,9,154,('adena','You','Adena',92,0)),
+('xp',5,12,201,('xp','You','XP / SP',199,6)),
+('adena',5,9,199,ARROW),
+('adena',4,9,199,ARROW),
+('adena',5,9,199,ARROW),
+('adena',5,9,199,ARROW),
+('adena',5,9,199,ARROW),
+('adena',5,9,199,ARROW),
+('adena',5,9,153,('adena','You','Adena',83,0)),
+('xp',5,12,200,('xp','You','XP / SP',290,9)),
+('adena',4,9,154,('adena','You','Adena',96,0)),
+('xp',5,12,200,('xp','You','XP / SP',290,9)),
+)
+
+def rows():
+    raw=zlib.decompress(base64.b64decode(DATA));offset=0
+    for kind,y,h,w,event in SAMPLES:
+        row=np.zeros((17,345,3),np.uint8)
+        for t in ((235,255) if kind=='xp' else (180,255)):
+            size=(h*w+7)//8
+            mask=np.unpackbits(np.frombuffer(raw[offset:offset+size],np.uint8),count=h*w).reshape(h,w).astype(bool)
+            offset+=size
+            row[y:y+h,23:23+w][mask]=(t,0,t) if kind=='xp' else (t,t,0)
+        yield kind,event,row
+    assert offset==len(raw)
+
+class VerifiedRewards06330Tests(unittest.TestCase):
+    def test_witnesses_and_live_pipeline(self):
+        for i,(kind,event,row) in enumerate(rows(),1):
+            with self.subTest(row=i):
+                self.assertEqual(parse(recognise(row,kind)),event)
+                with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('verified row')):
+                    result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+                self.assertEqual(len(result),1)
+                self.assertEqual(result[0][0],'template_line')
+                self.assertEqual(parse(result[0][1]),event)
+
+    def test_damaged_or_wrong_colour_rows_abstain(self):
+        for i,(kind,event,row) in enumerate(rows(),1):
+            with self.subTest(row=i):
+                self.assertIsNone(recognise(row[:,25:],kind))
+                changed=row.copy()
+                y,x=np.argwhere(changed[:,120:160,0]>0)[0];changed[y,x+120]=0
+                self.assertIsNone(recognise(changed,kind))
+                edge=row.copy();edge[0,100]=(255,0,255) if kind=='xp' else (255,255,0)
+                self.assertIsNone(recognise(edge,kind))
+                self.assertIsNone(recognise(row,'adena' if kind=='xp' else 'xp'))
+                # The complete paired witness must not accept a changed
+                # high threshold even if the low threshold is unchanged.
+                changed=row.copy();y,x=np.argwhere(changed[:,:,0]==255)[0]
+                changed[y,x]=(235,0,235) if kind=='xp' else (180,180,0)
+                self.assertIsNone(recognise(changed,kind))
+
+    def test_experimental_opt_in_still_required(self):
+        kind,event,row=next(x for x in rows() if x[1]==ARROW)
+        with patch('tracker.tahoma_active',return_value=False),patch('tracker.single_ocr',return_value='') as ocr:
+            list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        self.assertGreater(ocr.call_count,0)
