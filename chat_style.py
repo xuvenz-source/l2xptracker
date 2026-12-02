@@ -73,9 +73,41 @@ def row_group(rgb,colours):
     if not counts or counts[0][0]<20 or (len(counts)>1 and counts[0][0]<2*counts[1][0]):return ()
     return counts[0][1]
 
+def palette_union(rgb,colours,tolerance=40):
+    """Union of palette matches, without computing nearest-colour ownership.
+
+    Each eligible pixel always belongs to exactly one colour group, so
+    the union does not depend on distances or ties. Capture overlap needs
+    only this binary mask; row classification still uses pixel_masks.
+    """
+    rgb=np.asarray(rgb)
+    if rgb.dtype!=np.uint8 or rgb.ndim!=3 or rgb.shape[2]!=3 or not colours or not 0<=tolerance<=255:
+        return np.logical_or.reduce(list(pixel_masks(rgb,colours,tolerance).values()))
+    channels=tuple(np.moveaxis(rgb,-1,0))
+    result=np.zeros(rgb.shape[:2],dtype=bool)
+    for colour in palette_groups(colours):
+        target=tuple(int(colour[i:i+2],16) for i in (1,3,5))
+        hi=max(range(3),key=target.__getitem__)
+        lo=min(range(3),key=target.__getitem__)
+        bright=max(100,int(target[hi]*.68))
+        chroma=target[hi]-target[lo]
+        close=np.ones(rgb.shape[:2],dtype=bool)
+        for channel,value in zip(channels,target):
+            if value-tolerance>0:close &= channel>=value-tolerance
+            if value+tolerance<255:close &= channel<=value+tolerance
+        # The channel bounds may already imply brightness/chroma. Only
+        # evaluate the additional conditions when they can reject pixels.
+        if target[hi]>=100 and target[hi]-tolerance<bright:
+            close &= (channels[0]>=bright)|(channels[1]>=bright)|(channels[2]>=bright)
+        minimum=max(12,int(chroma*.42))
+        if chroma>=30 and chroma-2*tolerance<minimum:
+            close &= np.subtract(channels[hi],channels[lo],dtype=np.int16)>=minimum
+        result |= close
+    return result
+
+
 def styled_rows(rgb,pitch,colours,tolerance=40):
-    m=np.zeros(rgb.shape[:2],dtype=bool)
-    for mask in pixel_masks(rgb,colours,tolerance).values():m|=mask
+    m=palette_union(rgb,colours,tolerance)
     n=len(m)//pitch
     return m[:n*pitch].reshape(n,pitch,m.shape[1])
 
