@@ -7,6 +7,7 @@ from datetime import datetime
 from sp_forecast import parse_balance,reward_stats,project,kills_label
 from PIL import Image,ImageTk
 from vital_monitor import VitalMonitor
+from performance_stats import performance
 from vitals import display_value
 from leveling import Progress,load_status,save_status,binding_for,read_number,eta,XP,manual_values,xp_after
 from hud_layout import WIDGETS,PRESETS,SIZES,clean,load,save,geometry
@@ -287,21 +288,22 @@ class PlayerStatus:
             def work():
                 level=percent=None;outcome=None;detail=None
                 try:
-                    import mss
-                    from window_focus import Windows,capture_region,capture_interruption
-                    api=Windows()
-                    with mss.mss() as screen:
-                        images={}
-                        for k,r in regions.items():
-                            rect,reason=capture_region(api,target,r,screen.monitors[0],pause_on_blur=focus_only)
-                            if not rect:detail=capture_interruption(reason);break
-                            shot=screen.grab(rect)
-                            after,reason=capture_region(api,target,r,screen.monitors[0],pause_on_blur=focus_only)
-                            if after!=rect:detail=capture_interruption(reason);break
-                            images[k]=Image.frombytes('RGB',(rect['width'],rect['height']),shot.rgb)
-                        if len(images)==2:
-                            level=read_number(images['level'],'level');percent=read_number(images['percent'],'percent')
-                        else:outcome='capture_unavailable'
+                    with performance.timed('player_status_worker'):
+                        import mss
+                        from window_focus import Windows,capture_region,capture_interruption
+                        api=Windows()
+                        with mss.mss() as screen:
+                            images={}
+                            for k,r in regions.items():
+                                rect,reason=capture_region(api,target,r,screen.monitors[0],pause_on_blur=focus_only)
+                                if not rect:detail=capture_interruption(reason);break
+                                shot=screen.grab(rect)
+                                after,reason=capture_region(api,target,r,screen.monitors[0],pause_on_blur=focus_only)
+                                if after!=rect:detail=capture_interruption(reason);break
+                                images[k]=Image.frombytes('RGB',(rect['width'],rect['height']),shot.rgb)
+                            if len(images)==2:
+                                level=read_number(images['level'],'level');percent=read_number(images['percent'],'percent')
+                            else:outcome='capture_unavailable'
                 except Exception:
                     outcome='capture_error'
                     diagnostic('Player status capture failed',exc_info=True)
