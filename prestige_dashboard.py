@@ -6,11 +6,18 @@ numbers derive from the tracker; no sample data is used in the application.
 import tkinter as tk
 from tkinter import ttk
 from history import rate
+from decimal import getcontext
 from appearance import RateTrend
 from prestige_art import MetricSigil,CardTrim
 
 def set_text(var,value):
     if var.get()!=value:var.set(value)
+
+def metric_key(*values):
+    """Exact display arguments, including Decimal formatting policy."""
+    ctx=getcontext()
+    return (values,ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
+
 
 def compact_number(n):
     # Full values are retained in the session panel.
@@ -56,12 +63,19 @@ class PrestigeCards(ttk.Frame):
             if theme=='classic':sigil.pack_forget()
             elif not sigil.winfo_manager():sigil.pack(anchor='w',before=sigil.title_widget)
     def update_metrics(self,seconds,adena,xp,kills,cost=None,unpriced=0,eta='—',kills_left='—',sp=0,loot=0,types=0):
-        # Existing callers can reset with the original four-argument API.
-        for i,n in enumerate((xp,sp,adena,loot)):
-            set_text(self.values[i],compact_number(n))
-        for i,n in enumerate((xp,sp,adena)):
-            set_text(self.totals[i],rate(n,seconds)+' / h' if seconds>0 else '— / h')
-        set_text(self.totals[3],f'{types:,} item types')
+        # Separate totals from rates: a moving clock does not change totals.
+        # Only commit the snapshot after successful widget operations.
+        totals_key=metric_key(xp,sp,adena,loot,types)
+        if totals_key!=getattr(self,'_totals_key',None):
+            for i,n in enumerate((xp,sp,adena,loot)):
+                set_text(self.values[i],compact_number(n))
+            set_text(self.totals[3],f'{types:,} item types')
+            self._totals_key=totals_key
+        rates_key=metric_key(seconds,xp,sp,adena)
+        if rates_key!=getattr(self,'_rates_key',None):
+            for i,n in enumerate((xp,sp,adena)):
+                set_text(self.totals[i],rate(n,seconds)+' / h' if seconds>0 else '— / h')
+            self._rates_key=rates_key
 
 class SessionPanel(ttk.Frame):
     def __init__(self,parent,app):
@@ -89,8 +103,17 @@ class SessionPanel(ttk.Frame):
             if button.cget('state')!=state:button.configure(state=state)
             if button.cget('text')!=label:button.configure(text=label)
     def update_metrics(self,seconds,xp,sp,adena,loot,kills,cost=0,unpriced=0):
-        data=dict(xp=f'{xp:,}',sp=f'{sp:,}',adena=f'{adena:,}',loot=f'{loot:,}',xp_rate=rate(xp,seconds),sp_rate=rate(sp,seconds),adena_rate=rate(adena,seconds),net=rate(adena-cost,seconds)+('*' if unpriced else ''),kills=rate(kills,seconds))
-        for k,v in data.items():set_text(self.values[k],v)
+        totals_key=metric_key(xp,sp,adena,loot)
+        if totals_key!=getattr(self,'_totals_key',None):
+            for k,v in zip(('xp','sp','adena','loot'),(xp,sp,adena,loot)):
+                set_text(self.values[k],f'{v:,}')
+            self._totals_key=totals_key
+        rates_key=metric_key(seconds,xp,sp,adena,kills,cost,unpriced)
+        if rates_key!=getattr(self,'_rates_key',None):
+            data=dict(xp_rate=rate(xp,seconds),sp_rate=rate(sp,seconds),adena_rate=rate(adena,seconds),
+                      net=rate(adena-cost,seconds)+('*' if unpriced else ''),kills=rate(kills,seconds))
+            for k,v in data.items():set_text(self.values[k],v)
+            self._rates_key=rates_key
 
 class RecentLoot(ttk.Frame):
     def __init__(self,parent,command):
