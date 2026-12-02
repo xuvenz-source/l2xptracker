@@ -68,3 +68,25 @@ class VerifiedRewards06330Tests(unittest.TestCase):
         with patch('tracker.tahoma_active',return_value=False),patch('tracker.single_ocr',return_value='') as ocr:
             list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
         self.assertGreater(ocr.call_count,0)
+
+    def test_06331_wooden_arrow_stack(self):
+        # The exact paired foreground from row 01, no background or player data.
+        pair=(
+            'eJxrY2BQYIAAFv4+Dhcw1wHIa3DogDBAgENAhQPMZTzAwMDE4LjwicOGJ+oMD49GFHxQcBGa+Ph4nw5T1/JFKhaNbh6NAiozmRU8OicrVHSoqvnMNHJhFZRUmdDYyBHIpHBSicVxopCKg6SAl0fAIpcOQSXFUEVGJoFFLD6TavhnKqmfaBBScBVY6PJTwM7FaZXjIRZFF46JEg0CSi4eggwqDscUnTqZFFw6WkMaXDhSZggqGTYYuHTMUGLoZOxJOSnM4sgqOFGQoVOg4oKSSeIDm0xBORs+PmaJio+PTzRxKT5SkjNiwAGY4L7FACwMDTilmBgAybZCVw==',
+            'eJxrYmBQYIAAFv4+DgcwF0gyNDh0QBggwCGgwgHhHmBgYGJwVDzisOGJOsPDoxEFHxRchAQPt/fpMHUtV1KxaHTzaBRQmcmk4NEppFDRoarmM9HIhVVQUmVCQyNHIJOCpxKLw0QhFQdJAS+OgEUuHYxKiqGKjEwCi1h8JtXwz1RSP9EgpOAqsNDlp4Cdi9Mqx0Msii4cEyUaBJRcPAQZVBwOKTp1Mim4dLSKNLhwpHQIKhkyAHkTlBg6GXtSTgqxOLAKThRk6BQouKBkkvjAJlNQzoaPj1mi4OHjE01cioeU5IQYcAAmuG8xAAtDA04pJgYA/IE9pA==',
+        )
+        row=np.zeros((17,345,3),np.uint8)
+        for packed,t in zip(pair,(180,255)):
+            bits=np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(packed)),np.uint8),count=12*215).reshape(12,215).astype(bool)
+            row[5:17,23:238][bits]=(t,t,0)
+        line='You have earned 50 Wooden Arrow.'
+        self.assertEqual(recognise(row,'adena'),line)
+        with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('verified stack')):
+            self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('template_line',line)])
+        self.assertEqual(parse(line),('item','You','Wooden Arrow',50,0))
+        self.assertIsNone(recognise(row[:-1],'adena'))
+        self.assertIsNone(recognise(row[:,25:],'adena'))
+        changed=row.copy();changed[:,120:127]=0
+        self.assertIsNone(recognise(changed,'adena'))
+        changed=row.copy();y,x=np.argwhere(row[:,:,0]==255)[0];changed[y,x]=(180,180,0)
+        self.assertIsNone(recognise(changed,'adena'))
