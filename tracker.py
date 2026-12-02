@@ -737,15 +737,17 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         shot_shadow=None
         reads=[]
         suffix_name=None
+        suffix_recipient=None
         suffix_checked=False
         def verified_item_suffix():
-            nonlocal suffix_name,suffix_checked
+            nonlocal suffix_name,suffix_recipient,suffix_checked
             if not suffix_checked:
                 suffix_checked=True
                 if use_templates and tahoma_active() and group==('item',) and colours['item'].upper()=='#00FF00':
                     try:
-                        from party_item_suffix import recognise
-                        suffix_name=recognise(row)
+                        from party_item_suffix import recognise_details
+                        details=recognise_details(row)
+                        if details:suffix_name,suffix_recipient=details
                     except Exception:diagnostic('Party item suffix comparison failed',exc_info=True)
             return suffix_name
         def read(im,nearest=False):
@@ -1045,7 +1047,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     if adena_conflict is not None:continue
                 if valid[0][0]=='item':
                     suffix=verified_item_suffix()
-                    if suffix and (valid[0][2]!=suffix or valid[0][3]!=1):continue
+                    if suffix and (valid[0][2]!=suffix or valid[0][3]!=1 or (suffix_recipient and valid[0][1].casefold()!=suffix_recipient.casefold())):continue
                     if item_fields_conflict(valid[0]):continue
                     reason=item_name_review_reason(valid[0])
                     if reason:
@@ -1101,7 +1103,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             # unknown character name. Keep all recipient readings in review.
             suffix=verified_item_suffix()
             if suffix and not any(currency_message(x) for x in reads):
-                review=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])} | native partial words: {suffix}]'
+                recipient_note=f' | native partial recipient: {suffix_recipient}' if suffix_recipient else ''
+                review=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])} | native partial words: {suffix}{recipient_note}]'
                 yield report('uncertain:item',review);continue
             # Shared yellow and green loot candidates require independent
             # text corroboration, and must not override an OCR cash claim.

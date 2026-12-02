@@ -4,6 +4,7 @@ No recipient pixels or name labels are retained. These witnesses can verify
 the item only; they never independently authorize an acquisition.
 """
 import hashlib
+import re
 import numpy as np
 from chat_native import parts
 
@@ -13,10 +14,21 @@ PAIRS={
 }
 
 def recognise(row):
+    details=recognise_details(row)
+    return details[0] if details else None
+
+
+def recognise_details(row):
+    """Return (verified item, independently verified recipient or None).
+
+    The recipient is compared only after the entire acquisition suffix
+    matches; unknown glyphs abstain. No character-name dictionary or
+    session-specific templates are added to the persistent library.
+    """
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None
     r,g,b=row.transpose(2,0,1)
-    bounds=None;pair=[]
+    bounds=None;pair=[];recipient_masks=[]
     for t in (230,250):
         mask=(g>=t)&(r<90)&(b<90)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
@@ -27,10 +39,22 @@ def recognise(row):
         ys=np.flatnonzero(mask[:,left:right].any(1))
         if not len(ys):return None
         top,bottom=int(ys[0]),int(ys[-1])+1
-        current=(top,bottom,left,right,tuple(spans[1:]))
+        current=(top,bottom,left,right,tuple(spans))
         if bounds is not None and bounds!=current:return None
         bounds=current
         h,w=bottom-top,right-left
         if (h,w) not in ((12,151),(9,118)):return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
-    return PAIRS.get((h,w,*pair))
+        # Use the common line baseline, not a separately shifted first word.
+        ys_all=np.flatnonzero(mask.any(1));a,b=spans[0]
+        recipient_masks.append((int(ys_all[0]),int(ys_all[-1])+1,mask[ys_all[0]:ys_all[-1]+1,a:b]))
+    item=PAIRS.get((h,w,*pair))
+    if item is None:return None
+    recipient=None
+    (y1,z1,low),(y2,z2,high)=recipient_masks
+    if (y1,z1)==(y2,z2) and low.shape==high.shape:
+        from paired_glyphs import paired_word
+        candidate=paired_word(low,high,'item')
+        if candidate and re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,31}',candidate) and candidate.casefold()!='you':
+            recipient=candidate
+    return item,recipient

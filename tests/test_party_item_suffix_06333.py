@@ -54,3 +54,33 @@ class PartySuffixTests(unittest.TestCase):
         line='Visitor has obtained Silver Nugget.'
         with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',return_value=line):
             self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('line',line)])
+
+    def test_recipient_pixels_checked_only_after_exact_suffix(self):
+        from party_item_suffix import recognise_details
+        name,row=next(rows())
+        with patch('paired_glyphs.paired_word',return_value='Guest') as decode:
+            self.assertEqual(recognise_details(row),(name,'Guest'))
+            lo,hi,profile=decode.call_args.args
+            self.assertEqual(profile,'item')
+            self.assertEqual(lo.shape,(12,45))
+            np.testing.assert_array_equal(lo,hi)
+            damaged=row.copy();damaged[0,100]=(0,255,0)
+            self.assertIsNone(recognise_details(damaged))
+            decode.assert_called_once()
+        for value in (None,'You','?Guest','Guest.'):
+            with patch('paired_glyphs.paired_word',return_value=value):
+                self.assertEqual(recognise_details(row),(name,None))
+
+    def test_recipient_conflict_veto_never_rewrites_ocr(self):
+        name,row=next(rows())
+        line='Visitor has obtained Silver Nugget.'
+        with patch('party_item_suffix.recognise_details',return_value=(name,'Guest')),patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',return_value=line) as ocr:
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        self.assertEqual(ocr.call_count,3)
+        self.assertEqual(result[0][0],'uncertain:item')
+        self.assertIn('native partial recipient: Guest',result[0][1])
+        self.assertIn(line,result[0][1])
+        q=ReviewQueue();r=q.add('t',result[0][1],category='item')
+        self.assertEqual(review_fields(r,parse,xp_numeric_candidate)['full'],'')
+        with patch('party_item_suffix.recognise_details',return_value=(name,'VISITOR')),patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',return_value=line):
+            self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('line',line)])
