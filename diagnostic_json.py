@@ -1,0 +1,39 @@
+"""Atomic JSON export for local diagnostics with bounded list encoding.
+
+Reports are acyclic dictionaries with string keys and JSON-compatible values.
+Encode long timelines in batches rather than materializing an entire formatted
+document or issuing a separate Python write for each scalar.
+"""
+import json,os,tempfile
+from pathlib import Path
+
+BATCH=128
+
+def write_report(report,out):
+    encoder=json.JSONEncoder(separators=(',',':'),allow_nan=False)
+    def write(value):
+        if isinstance(value,dict):
+            out.write('{')
+            for i,(key,item) in enumerate(value.items()):
+                if not isinstance(key,str):raise TypeError('Diagnostic keys must be strings')
+                if i:out.write(',')
+                out.write(encoder.encode(key));out.write(':')
+                write(item)
+            out.write('}')
+        elif isinstance(value,list):
+            out.write('[')
+            for i in range(0,len(value),BATCH):
+                if i:out.write(',')
+                out.write(encoder.encode(value[i:i+BATCH])[1:-1])
+            out.write(']')
+        else:out.write(encoder.encode(value))
+    write(report)
+
+def save_report(report,path):
+    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    fd,name=tempfile.mkstemp(prefix='.diagnostic-',suffix='.tmp',dir=path.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as out:write_report(report,out)
+        os.replace(name,path)
+    finally:
+        Path(name).unlink(missing_ok=True)
