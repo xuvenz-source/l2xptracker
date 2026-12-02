@@ -29,6 +29,7 @@ class OcrEvidence:
         # of identical drops that evicts other names and quantities.
         self.accepted_items=OrderedDict()
         self.accepted_adena=OrderedDict()
+        self.native_adena=OrderedDict()
         self.context=None
     def frame(self,rgb,alignment,pitch):
         # Only the already selected chat region, never the full desktop.
@@ -62,19 +63,24 @@ class OcrEvidence:
                     self.accepted_adena[accepted_adena]=sample
                     self.accepted_adena.move_to_end(accepted_adena)
                     if len(self.accepted_adena)>4:self.accepted_adena.popitem(last=False)
+                elif kind=='template_line' and accepted_adena is not None:
+                    sample[2]['sample_class']='accepted_native_adena'
+                    self.native_adena[accepted_adena]=sample
+                    self.native_adena.move_to_end(accepted_adena)
+                    if len(self.native_adena)>8:self.native_adena.popitem(last=False)
                 else:
                     bucket=self.failures if kind.startswith('uncertain') or kind in ('xp_partial','sp_partial') else self.successes
                     bucket.append(sample)
         except Exception:pass
     def count(self):
-        with self.lock:return len(self.failures),len(self.successes)+len(self.accepted_items)+len(self.accepted_adena)
+        with self.lock:return len(self.failures),len(self.successes)+len(self.accepted_items)+len(self.accepted_adena)+len(self.native_adena)
     def export(self,path,metadata):
         with performance.timed('evidence_export'):
             self._export(path,metadata)
 
     def _export(self,path,metadata):
         with self.lock:
-            entries=list(self.failures)+list(self.successes)+list(self.accepted_items.values())+list(self.accepted_adena.values());context=self.context
+            entries=list(self.failures)+list(self.successes)+list(self.accepted_items.values())+list(self.accepted_adena.values())+list(self.native_adena.values());context=self.context
         if not entries:raise ValueError('No OCR evidence yet. Enable collection, start a session and generate chat messages.')
         manifest=dict(version=VERSION,**metadata,samples=[],context=None)
         with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_DEFLATED) as archive:
