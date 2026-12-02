@@ -55,6 +55,7 @@ def remember_party(members,path=None):
 
 def remember_contact(name,path=None):
     """Explicitly save one contact, without changing the active/next roster."""
+    if not isinstance(name,str) or not re.fullmatch(r'[\w-]{1,40}',name):raise ValueError('Choose one valid character name.')
     names=roster(name)
     if len(names)!=1:raise ValueError('Choose one valid character name.')
     choices=sorted(saved_names(load_party_choices(path)+names),key=str.casefold)
@@ -80,9 +81,9 @@ class PartyRewards:
 
     def add(self,events):
         for ts,typ,who,item,q,sp,raw in events:
-            if typ not in ('adena','item') or q is None or q<=0:continue
+            if typ not in ('adena','item') or q is None:continue
             key=who.casefold()
-            if key!='you' and re.fullmatch(r'[\w-]{1,40}',who):
+            if q>0 and key!='you' and re.fullmatch(r'[\w-]{1,40}',who):
                 self.recipient_names.setdefault(key,who)
                 if typ=='item':self.item_units[key]+=q
             if typ!='adena':continue
@@ -110,7 +111,7 @@ def summarize_rewards(parts):
         seconds=max(0,seconds);configured=False
         for key,name in rewards.names.items():names.setdefault(key,name)
         observed.update(rewards.observed)
-        for key,name in rewards.recipient_names.items():recipients.setdefault(key,names.get(key,name))
+        for key,name in rewards.recipient_names.items():recipients.setdefault(key,names[key] if key in configured_names else name)
         item_units.update(rewards.item_units)
         for i,period in enumerate(periods):
             members=roster(','.join(period['members']))

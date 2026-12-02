@@ -72,13 +72,13 @@ class PartySetup:
 
     def observed_selection(self):
         selected=self.observed.selection()
-        name=self.observed.item(selected[0],'values')[0] if selected else ''
+        name=str(self.observed.item(selected[0],'values')[0]) if selected else ''
         self.save_contact_btn.configure(state='normal' if name and name.casefold() not in self.saved_contacts else 'disabled')
 
     def save_observed_contact(self):
         selected=self.observed.selection()
         if not selected:return
-        name=self.observed.item(selected[0],'values')[0]
+        name=str(self.observed.item(selected[0],'values')[0])
         try:remember_contact(name)
         except (OSError,ValueError) as e:
             messagebox.showwarning('Remember contact',str(e),parent=self.win);return

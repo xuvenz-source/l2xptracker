@@ -1,6 +1,7 @@
 """Settings diagnostic actions, separate from the tracker lifecycle."""
 import os
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from tkinter import messagebox,filedialog
 import pytesseract
@@ -11,6 +12,25 @@ from diagnostics import diagnostic
 from managed_backups import daily_backup
 from ocr_evidence import evidence_directory
 from preferences import save_ocr_evidence
+
+@contextmanager
+def diagnostic_memory(operation):
+    """Measure working set around optional diagnostic stages, including dialogs.
+
+    These are endpoint observations, not peak allocation or leak detection.
+    The memory query must never interfere with the export.
+    """
+    from status_telemetry import working_set
+    def sample():
+        try:return working_set()
+        except Exception:return None
+    before=sample()
+    try:
+        with performance.timed(operation):yield
+    finally:
+        after=sample()
+        diagnostic('Diagnostic stage %s: working set before=%s after=%s bytes',operation,before,after)
+
 
 class DiagnosticActions:
     def change_resource_monitor(self):
@@ -38,18 +58,20 @@ class DiagnosticActions:
         monitor=self.resource_monitor
         if not monitor.count:
             messagebox.showinfo('Resource diagnostics','Enable recording and allow samples to accumulate first.',parent=self.root);return
-        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-resource-diagnostics.json')
+        with diagnostic_memory('resource_export_dialog'):
+            path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-resource-diagnostics.json')
         if not path:return
         try:
-            with performance.timed('resource_export'):monitor.save(path)
+            with diagnostic_memory('resource_export'):monitor.save(path)
             messagebox.showinfo('Resource diagnostics','Saved '+path,parent=self.root)
         except (OSError,ValueError) as e:messagebox.showerror('Resource diagnostics',str(e),parent=self.root)
 
     def export_tahoma_report(self):
-        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-tahoma-diagnostics.json')
+        with diagnostic_memory('tahoma_export_dialog'):
+            path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-tahoma-diagnostics.json')
         if not path:return
         try:
-            with performance.timed('tahoma_export'):
+            with diagnostic_memory('tahoma_export'):
                 from diagnostic_json import save_report
                 from ornate_globe import cache_summary
                 from status_telemetry import working_set
@@ -105,10 +127,12 @@ class DiagnosticActions:
         if data is None or not any(data.count()):
             messagebox.showinfo('OCR evidence','Enable collection in Settings → Advanced, start a new session and generate chat messages first.',parent=self.root);return
         if not messagebox.askokcancel('Export OCR evidence','This ZIP contains selected game chat images, OCR results and capture settings. Review its contents before sharing. Export now?',parent=self.root):return
-        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialfile='l2-ocr-evidence.zip')
+        with diagnostic_memory('evidence_export_dialog'):
+            path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialfile='l2-ocr-evidence.zip')
         if not path:return
         try:
-            data.export(path,self.ocr_evidence_metadata())
+            with diagnostic_memory('evidence_manual_export'):
+                data.export(path,self.ocr_evidence_metadata())
             messagebox.showinfo('OCR evidence','Saved '+path,parent=self.root)
         except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
     def check_session_archive(self):

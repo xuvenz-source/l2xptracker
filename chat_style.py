@@ -1,5 +1,6 @@
 """User-selected chat palette and row pitch; passive pixel matching only."""
 import re
+from functools import lru_cache
 import numpy as np
 from preferences import read_preferences, write_preference
 
@@ -73,34 +74,49 @@ def row_group(rgb,colours):
     if not counts or counts[0][0]<20 or (len(counts)>1 and counts[0][0]<2*counts[1][0]):return ()
     return counts[0][1]
 
-def palette_union(rgb,colours,tolerance=40):
-    """Union of palette matches, without computing nearest-colour ownership.
+@lru_cache(maxsize=32)
+def _union_plan(colours,tolerance):
+    """Cache only palette thresholds, never frame pixels."""
+    result=[]
+    for colour in colours:
+        target=tuple(int(colour[i:i+2],16) for i in (1,3,5))
+        hi=max(range(3),key=target.__getitem__);lo=min(range(3),key=target.__getitem__)
+        bright=max(100,int(target[hi]*.68));chroma=target[hi]-target[lo]
+        checks=[]
+        for i,value in enumerate(target):
+            if value-tolerance>0:checks.append((i,True,value-tolerance))
+            if value+tolerance<255:checks.append((i,False,value+tolerance))
+        minimum=max(12,int(chroma*.42))
+        result.append((tuple(checks),
+                       bright if target[hi]>=100 and target[hi]-tolerance<bright else None,
+                       (hi,lo,minimum) if chroma>=30 and chroma-2*tolerance<minimum else None))
+    return tuple(result)
 
-    Each eligible pixel always belongs to exactly one colour group, so
-    the union does not depend on distances or ties. Capture overlap needs
-    only this binary mask; row classification still uses pixel_masks.
+
+def palette_union(rgb,colours,tolerance=40):
+    """Exact palette union; reuse shared channel comparisons within a frame.
+
+    Capture overlap needs membership, not nearest-colour ownership. The
+    per-frame comparison cache never retains pixel data between captures.
     """
     rgb=np.asarray(rgb)
     if rgb.dtype!=np.uint8 or rgb.ndim!=3 or rgb.shape[2]!=3 or not colours or not 0<=tolerance<=255:
         return np.logical_or.reduce(list(pixel_masks(rgb,colours,tolerance).values()))
     channels=tuple(np.moveaxis(rgb,-1,0))
-    result=np.zeros(rgb.shape[:2],dtype=bool)
-    for colour in palette_groups(colours):
-        target=tuple(int(colour[i:i+2],16) for i in (1,3,5))
-        hi=max(range(3),key=target.__getitem__)
-        lo=min(range(3),key=target.__getitem__)
-        bright=max(100,int(target[hi]*.68))
-        chroma=target[hi]-target[lo]
-        close=np.ones(rgb.shape[:2],dtype=bool)
-        for channel,value in zip(channels,target):
-            if value-tolerance>0:close &= channel>=value-tolerance
-            if value+tolerance<255:close &= channel<=value+tolerance
-        # The channel bounds may already imply brightness/chroma. Only
-        # evaluate the additional conditions when they can reject pixels.
-        if target[hi]>=100 and target[hi]-tolerance<bright:
-            close &= (channels[0]>=bright)|(channels[1]>=bright)|(channels[2]>=bright)
-        minimum=max(12,int(chroma*.42))
-        if chroma>=30 and chroma-2*tolerance<minimum:
+    result=np.zeros(rgb.shape[:2],dtype=bool);cache={}
+    for checks,bright,chroma in _union_plan(tuple(dict.fromkeys(colours.values())),tolerance):
+        close=None
+        for key in checks:
+            mask=cache.get(key)
+            if mask is None:
+                i,lower,limit=key
+                mask=cache[key]=channels[i]>=limit if lower else channels[i]<=limit
+            if close is None:close=mask.copy()
+            else:close &= mask
+        if close is None:close=np.ones(rgb.shape[:2],dtype=bool)
+        if bright is not None:close &= (channels[0]>=bright)|(channels[1]>=bright)|(channels[2]>=bright)
+        if chroma is not None:
+            hi,lo,minimum=chroma
             close &= np.subtract(channels[hi],channels[lo],dtype=np.int16)>=minimum
         result |= close
     return result
