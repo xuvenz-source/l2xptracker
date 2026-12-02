@@ -18,7 +18,7 @@ from review import ReviewQueue, ReviewGroups, candidates, review_fields, correct
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from live_statistics import LiveStatistics, live_periods
 from item_quantity import item_name_review_reason
-from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail
+from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
 from table_updates import sync_rows, row_id
 from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
@@ -671,9 +671,45 @@ def recover_blue_diamond_recipe(reads):
     if normalized.count(good)==2 and normalized.count(bad)==1:return canonical
     return None
 
+def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
+    """Decode an already witnessed adjacent pair, preserving both raw rows."""
+    votes=[[],[]];passes=[]
+    for row,reads in zip((prefix,continuation),votes):
+        for tolerance,nearest in ((40,False),(55,True),(30,False)):
+            mask=pixel_masks(row,colours,tolerance).get(('item',))
+            if mask is None:
+                reads.append('');continue
+            im=np.where(mask,0,255).astype(np.uint8)
+            text=single_ocr(im,nearest=nearest)
+            reads.append(text)
+            if evidence is not None:
+                try:passes.append((evidence_png(padded(im,nearest=nearest)),text,nearest))
+                except Exception:pass
+    line=wrapped_consensus(*votes)
+    event=sweep_claim(line) if line else None
+    if event is not None and not item_name_review_reason(event):
+        kind='line';performance.record_recognition('ocr')
+    else:
+        kind='uncertain:item';performance.record_recognition('review')
+        joined=[(p or '(blank)')+' '+(c or '(blank)') for p,c in zip(*votes)]
+        line=f'{joined[0]} [colour OCR: {" | ".join(joined[1:])} | native Sweeper suffix: adjacent verified rows]'
+    if evidence is not None:
+        # A two-row raw image is explicitly distinguishable by its height;
+        # all six OCR images retain their original row-major order.
+        kwargs={'accepted_item':tuple(event[1:4])} if kind=='line' else {}
+        evidence.record(np.concatenate((prefix,continuation),axis=0),('item',),passes,kind,line,**kwargs)
+    return kind,line
+
+
 def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
-    """Respect shared colours: classify by text where a hue is not unique."""
-    for row in rows:
+    """Respect shared colours: classify by text where a hue is not unique.
+
+    Adjacent wrapped Sweeper rows may be paired only inside this capture.
+    """
+    rows=list(rows);skip_next=False
+    for index,row in enumerate(rows):
+        if skip_next:
+            skip_next=False;continue
         group=row_group(row,colours)
         if not group or group==('other',):continue
         passes=[]
@@ -948,6 +984,19 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         if group==('item',) and colours['item'].upper()=='#00FF00':
             try:sweep_pixel=sweep_tail(row)
             except Exception:diagnostic('Sweeper suffix comparison failed',exc_info=True)
+        if sweep_pixel=='by using' and index+1<len(rows):
+            next_row=rows[index+1]
+            try:
+                adjacent=(next_row.shape==row.shape and row_group(next_row,colours)==('item',)
+                          and sweep_tail(next_row)=='continuation')
+            except Exception:
+                diagnostic('Wrapped Sweeper adjacency check failed',exc_info=True);adjacent=False
+            if adjacent:
+                # Consume both physical rows once even if recognition is uncertain.
+                # Do not carry a pending prefix across batches, pauses or gaps.
+                skip_next=True
+                yield _wrapped_sweeper_rows(row,next_row,colours,evidence)
+                continue
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
             m=pixel_masks(row,colours,tolerance).get(group)
             if m is None:break
@@ -2438,10 +2487,17 @@ class App(DiagnosticActions):
             try:
                 performance.observe_queue(jobs.qsize()+(deferred is not None))
                 colours=getattr(self,'session_colours',None)
-                batch=group[0] if len(group)==1 else np.concatenate(group)
                 evidence=getattr(self,'ocr_evidence',None)
-                if colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
-                else:results=(configured_ocr_rows(batch,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
+                def capture_results():
+                    # Coalesced jobs still retain original capture boundaries:
+                    # equal timestamps alone do not prove physical adjacency.
+                    for batch in group:
+                        if colours and evidence is not None:
+                            yield from configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
+                        elif colours:
+                            yield from (configured_ocr_rows(batch,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours))
+                        else:yield from ocr_rows(batch)
+                results=capture_results()
                 for kind,line in results:
                     # Legacy/unconfigured OCR uses separate acceptance
                     # functions. Keep the same name safety veto at the

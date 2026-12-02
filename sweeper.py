@@ -41,6 +41,19 @@ def consensus(reads):
     values=[claim(text) for text in reads]
     return values[0] if values[0] is not None and all(v==values[0] for v in values) else None
 
+def wrapped_consensus(prefix_reads,continuation_reads):
+    """A wrapped reward needs three complete matching claims.
+
+    Call only after verifying adjacent physical rows in one capture.
+    Neither partial row can independently authorize an acquisition.
+    """
+    if len(prefix_reads)!=3 or len(continuation_reads)!=3:return None
+    if any(not re.fullmatch(r'.+ by using',re.sub(r'\s+',' ',x).strip(),re.I) for x in prefix_reads):return None
+    if any(not re.fullmatch(r'sweeper\.',x.strip(),re.I) for x in continuation_reads):return None
+    joined=[p.strip()+' '+c.strip() for p,c in zip(prefix_reads,continuation_reads)]
+    return joined[0] if consensus(joined) is not None else None
+
+
 # Only final words, not character names or full reward rows. Exact paired
 # masks from visually checked 0.63.31 rows 03–11,19. Hints route to review;
 # they never independently authorize a loot event.
