@@ -81,7 +81,7 @@ class PrestigeCards(ttk.Frame):
 class SessionPanel(ttk.Frame):
     def __init__(self,parent,app):
         super().__init__(parent,style='Prestige.Card.TFrame',padding=12)
-        self.app=app;self.values={}
+        self.values={}
         CardTrim(self).pack(fill='x',pady=(0,5))
         ttk.Label(self,text='Current session',style='Prestige.Heading.TLabel').pack(anchor='w')
         ttk.Label(self,textvariable=app.session_clock,style='Prestige.Clock.TLabel').pack(anchor='center',pady=(12,12))
@@ -91,18 +91,6 @@ class SessionPanel(ttk.Frame):
             ttk.Label(row,text=label,style='CardLabel.TLabel').pack(side='left')
             var=tk.StringVar(master=self,value='—');self.values[key]=var
             ttk.Label(row,textvariable=var,style='Prestige.SessionValue.TLabel').pack(side='right')
-        ttk.Separator(self).pack(fill='x',pady=10)
-        self.buttons={}
-        for key,label,command,style in (('start_btn','Start session',app.start,'Primary.TButton'),('pause_btn','Pause',app.toggle_pause,'Primary.TButton'),('stop_btn','Stop',app.stop,'Danger.TButton'),('reset_btn','Reset session',app.reset_session,'TButton')):
-            btn=ttk.Button(self,text=label,command=command,style=style);btn.pack(fill='x',pady=3);self.buttons[key]=btn
-        self.sync()
-    def sync(self):
-        for key,button in self.buttons.items():
-            source=getattr(self.app,key)
-            state='disabled' if source.instate(['disabled']) else 'normal'
-            label=source.cget('text')
-            if button.cget('state')!=state:button.configure(state=state)
-            if button.cget('text')!=label:button.configure(text=label)
     def update_metrics(self,seconds,xp,sp,adena,loot,kills,cost=0,unpriced=0):
         totals_key=metric_key(xp,sp,adena,loot)
         if totals_key!=getattr(self,'_totals_key',None):
