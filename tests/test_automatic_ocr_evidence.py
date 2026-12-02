@@ -242,6 +242,28 @@ class AutomaticEvidenceTests(unittest.TestCase):
             self.assertEqual(len(samples[0]['passes']),2)
 
 
+    def test_native_adena_samples_are_bounded_and_independent(self):
+        evidence=self.app.ocr_evidence
+        row=np.zeros((16,100,3),np.uint8)
+        for i in range(1,11):
+            evidence.record(row,('adena',),[],'template_line',f'You have earned {i} Adena.',
+                            accepted_adena=('You',i))
+        evidence.record(row,('adena',),[],'template_line','updated amount 3',
+                        accepted_adena=('You',3))
+        for i in range(20):
+            evidence.record(row,('xp',),[],'template_line',f'XP {i}')
+        evidence.record(row,('adena',),[],'line','You have obtained 10 Adena.',
+                        accepted_adena=('You',10))
+        self.assertEqual(evidence.count(),(1,13))
+        path=evidence.export_automatic(self.folder,{})
+        with zipfile.ZipFile(path) as archive:
+            samples=json.loads(archive.read('manifest.json'))['samples']
+            native=[s for s in samples if s.get('sample_class')=='accepted_native_adena']
+            self.assertEqual(len(native),8)
+            self.assertEqual(native[-1]['text'],'updated amount 3')
+            self.assertEqual(len([s for s in samples if s.get('sample_class')=='accepted_ocr_adena']),1)
+
+
 class DiagnosticsUpdateTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
