@@ -12,9 +12,9 @@ def _position(p):
 def load_position(key):
     return _position(read_preferences().get(key))
 
-def load_positions(keys):
+def load_positions(keys,*,values=None):
     """Load all startup HUD positions from one consistent preference snapshot."""
-    data=read_preferences()
+    data=read_preferences() if values is None else values
     return {key:_position(data.get(key)) for key in keys}
 def load_loot_position():return load_position('loot_hud_position')
 def load_main_position():return load_position('main_hud_position')
