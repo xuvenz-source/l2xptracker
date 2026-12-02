@@ -5,6 +5,7 @@ from version import VERSION,BUILD_CHANNEL
 from preferences import load_auto_update,failed_update
 from updater import check_release,stage_update,launch_helper,prune_backups
 from diagnostics import diagnostic
+from performance_stats import performance
 from updater_view import UpdateView
 
 class StartupUpdater:
@@ -28,7 +29,10 @@ class StartupUpdater:
                 removed,warnings=prune_backups(Path(sys.executable).resolve().parent)
                 if removed or warnings:diagnostic('Backup cleanup: removed=%s warnings=%s',len(removed),warnings)
             except Exception:diagnostic('Backup cleanup failed',exc_info=True)
-        try:self.q.put(('checked',check_release()))
+        try:
+            with performance.timed('startup_update_check'):
+                result=check_release()
+            self.q.put(('checked',result))
         except Exception as e:self.q.put(('error',str(e)))
     def continue_tracker(self):
         if self.state in ('installing','handoff','closed'):return
