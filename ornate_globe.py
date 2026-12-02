@@ -143,7 +143,10 @@ def _render(kind,d,steps,value):
 def render_globe(kind,d,fraction,value):
     if kind not in ('hp','mp') or type(d) is not int or not 80<=d<=240:raise ValueError('Invalid globe dimensions or resource')
     # The cached image is read-only by convention; callers copy before edits.
-    return _render(kind,d,fill_steps(fraction),str(value))
+    steps=fill_steps(fraction)
+    # Empty and unavailable glass is colour-independent, including text.
+    # Share one cached image instead of retaining duplicate HP/MP art.
+    return _render('hp' if steps in (None,0) else kind,d,steps,str(value))
 
 def cache_summary():
     """Counters only; never retain extra images or expose displayed values."""
