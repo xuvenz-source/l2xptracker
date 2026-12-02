@@ -689,6 +689,18 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         shared_kind=None
         shot_shadow=None
         reads=[]
+        suffix_name=None
+        suffix_checked=False
+        def verified_item_suffix():
+            nonlocal suffix_name,suffix_checked
+            if not suffix_checked:
+                suffix_checked=True
+                if use_templates and tahoma_active() and group==('item',) and colours['item'].upper()=='#00FF00':
+                    try:
+                        from party_item_suffix import recognise
+                        suffix_name=recognise(row)
+                    except Exception:diagnostic('Party item suffix comparison failed',exc_info=True)
+            return suffix_name
         def read(im,nearest=False):
             result=single_ocr(im,nearest=nearest)
             if evidence is not None:
@@ -972,6 +984,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                             count('shared_adena_pixel_conflict')
                     if adena_conflict is not None:continue
                 if valid[0][0]=='item':
+                    suffix=verified_item_suffix()
+                    if suffix and (valid[0][2]!=suffix or valid[0][3]!=1):continue
                     if item_fields_conflict(valid[0]):continue
                     reason=item_name_review_reason(valid[0])
                     if reason:
@@ -1023,6 +1037,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if recovered is not None:
                     yield report('line',recovered,'recovery')
                     continue
+            # An independently witnessed item suffix cannot repair an
+            # unknown character name. Keep all recipient readings in review.
+            suffix=verified_item_suffix()
+            if suffix and not any(currency_message(x) for x in reads):
+                review=f'{reads[0] or "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in reads[1:])} | native partial words: {suffix}]'
+                yield report('uncertain:item',review);continue
             # Shared yellow and green loot candidates require independent
             # text corroboration, and must not override an OCR cash claim.
             if shared_item is not None and not any(currency_message(x) for x in reads):
