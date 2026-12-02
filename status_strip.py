@@ -19,7 +19,7 @@ class StatusStrip(ttk.Frame):
         self.next_sample=now+2
         queue=getattr(self.app,'jobs',None)
         depth=queue.qsize() if queue is not None and (self.app.running or self.app.pending) else 0
-        stats=performance.report()['operations']['chat_ocr_call']
+        stats=performance.operation('chat_ocr_call')
         values=telemetry_values(self.sampler.sample(wall=now),working_set(),depth,stats['p50_ms'])
         for label,value in zip(self.labels,values):
             if label.cget('text')!=value:label.configure(text=value)

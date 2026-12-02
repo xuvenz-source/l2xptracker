@@ -14,6 +14,10 @@ from hud import rate_text
 from diagnostics import diagnostic
 from experimental_tahoma import ENABLED as TAHOMA_EXPERIMENT,count as diagnostic_count
 
+def set_changed(variable,value):
+    """Avoid firing Tcl variable traces for unchanged display values."""
+    if variable.get()!=value:variable.set(value)
+
 class PlayerStatus:
     def __init__(self,app):
         self.app=app;self.config=load_status();self.progress=Progress();self.vital_monitor=VitalMonitor()
@@ -83,22 +87,22 @@ class PlayerStatus:
         r=self.sp_cache
         avg='—' if r['average_sp'] is None else f"{r['average_sp']:,.2f}"
         balance='Not entered' if r['current'] is None else f"~{r['current']:,}"
-        self.sp_summary.set(f"Recorded session SP: {r['earned']:,}  •  Avg SP/kill: {avg}  •  Estimated current SP: {balance}")
+        set_changed(self.sp_summary,f"Recorded session SP: {r['earned']:,}  •  Avg SP/kill: {avg}  •  Estimated current SP: {balance}")
         live=getattr(a,'sp_live',False)
         cap=self.progress.level is not None and self.progress.level>=self.config['cap']
         f=project(r,remaining,cap) if live else None
         if f is not None:
             suffix=' (last known XP %; stale)' if stale else ''
             total='Set current SP to see total' if f['total'] is None else f"Estimated SP at next level: {f['total']:,}"
-            self.sp_projection.set(f"~{f['kills']:,} kills remaining  •  Expected additional SP: {f['gain']:,}  •  {total}"+suffix)
+            set_changed(self.sp_projection,f"~{f['kills']:,} kills remaining  •  Expected additional SP: {f['gain']:,}  •  {total}"+suffix)
         else:
-            self.sp_projection.set('At configured level cap.' if cap and live else 'Next-level forecast needs verified level, XP % and paired session rewards.' if live else 'Start a new session for a live next-level forecast.')
+            set_changed(self.sp_projection,'At configured level cap.' if cap and live else 'Next-level forecast needs verified level, XP % and paired session rewards.' if live else 'Start a new session for a live next-level forecast.')
         note=f"{r['sample']:,}/{r['kills']:,} recorded kills have paired XP/SP values. Uses the same farming mix; excludes partial rewards from the average."
         if r['unknown']:note+=f" {r['unknown']} unverified SP rewards after the balance entry."
         if self.sp_next is not None:note+=f" Next session balance set to {self.sp_next:,} SP."
         elif not a.running:note+=" Enter your actual SP for the next session."
         else:note+=" Update the balance after spending SP."
-        self.sp_context.set(note)
+        set_changed(self.sp_context,note)
         self.widgets['killsnext']=('KILLS LEFT',kills_label(r,remaining,cap,stale) if live else '—')
         self.widgets['sp']=('SP GAINED',f"{r['earned']:,}")
         self.widgets['spnext']=('SP NEXT',f"{f['total']:,}"+('*' if stale else '') if f and f['total'] is not None else '—')
@@ -322,7 +326,7 @@ class PlayerStatus:
             source='Automatic: '+('waiting for confirmation' if lv is not None and pct is not None and lv<=self.config['cap'] else 'unreadable or outside configured level cap')+' (level: '+(str(lv) if lv is not None else 'unreadable')+', XP: '+(str(pct)+'%' if pct is not None else 'unreadable')+').'
         else:source='Automatic: verified reading'
         if self.source.get()!=source:self.source.set(source)
-        self.summary.set(f'Level {p.level}{flag}  •  {p.percent:.2f}%  •  Next level: {label}{flag}  •  Remaining XP: {remaining:,}' if p.level is not None else 'Player progress: not calibrated')
+        set_changed(self.summary,f'Level {p.level}{flag}  •  {p.percent:.2f}%  •  Next level: {label}{flag}  •  Remaining XP: {remaining:,}' if p.level is not None else 'Player progress: not calibrated')
         self.update_sp(remaining,stale)
         if hasattr(self,'vital_monitor'):
             values=self.vital_monitor.tick(a,self.config,self.generation,now)
@@ -336,5 +340,5 @@ class PlayerStatus:
                 self.widgets[k+'_fill']=fraction
             summary='  •  '.join(label+' '+value for label,value in values.values())
             if self.vital_summary.get()!=summary:self.vital_summary.set(summary)
-        self.percent_var.set(float(p.percent) if p.percent is not None else 0)
-        self.details.set(f'XP in level: {round(XP[p.level-1]*p.percent/100):,} / {XP[p.level-1]:,}  |  XP/hr: {rate_text(a.totals["You","XP / SP"],a.active_seconds)}  |  {self.source.get()}' if p.level is not None else 'Configure level and XP regions in Settings → Player status.')
+        set_changed(self.percent_var,float(p.percent) if p.percent is not None else 0)
+        set_changed(self.details,f'XP in level: {round(XP[p.level-1]*p.percent/100):,} / {XP[p.level-1]:,}  |  XP/hr: {rate_text(a.totals["You","XP / SP"],a.active_seconds)}  |  {self.source.get()}' if p.level is not None else 'Configure level and XP regions in Settings → Player status.')

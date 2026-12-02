@@ -31,7 +31,7 @@ from presentation_guard import PresentationGuard
 from worker_lifecycle import signal_end
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
-from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot
+from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot,set_text
 from status_strip import StatusStrip
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
 from party_setup_ui import PartySetup
@@ -1920,7 +1920,8 @@ class App(DiagnosticActions):
             if self.current_farm.get()!=farm_name:self.current_farm.set(farm_name)
             farm_text=f'{counts_by_monster[default]:,} identified kills · Default' if p else 'Choose a monster in your library'
             if self.farm_kills.get()!=farm_text:self.farm_kills.set(farm_text)
-        rows=monsters.forecasts(self.monster_library,counts_by_monster,self.active_seconds)
+        if not hasattr(self,'overview_forecast_cache'):self.overview_forecast_cache=monsters.OverviewForecastCache()
+        rows=self.overview_forecast_cache.get(self.monster_library,counts_by_monster,self.active_seconds)
         if hasattr(self,'overview_drops'):
             for i,(name,wait) in enumerate(self.overview_drops):
                 drop_name,drop_wait=rows[i] if i<len(rows) else ('No targets selected' if i==0 else '','')
@@ -2443,7 +2444,8 @@ class App(DiagnosticActions):
             else:self.lifecycle_ui(self.status.set,'Close cancelled — export OCR evidence manually before closing.')
         if hasattr(self,'player'):self.present('Player status',self.player.tick)
         self.record_monster_context()
-        self.present('Live overview',self.refresh_live_presentation)
+        with performance.timed('dashboard_refresh'):
+            self.present('Live overview',self.refresh_live_presentation)
     def present(self,name,callback,*args,**kwargs):
         if not hasattr(self,'presentation_guard'):
             def failed(component,error):
@@ -2479,8 +2481,8 @@ class App(DiagnosticActions):
         elif hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,0,0,0,0,0,0)
         if self.started is not None:
             if hasattr(self,'progress_ring'):self.progress_ring.update_metrics(widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
-            if hasattr(self,'cost_status'):self.cost_status.set(cost_summary(self.consumable_report,ad,dur))
-            if hasattr(self,'loot_status'):self.loot_status.set(loot_summary(self.loot_report,dur))
+            if hasattr(self,'cost_status'):set_text(self.cost_status,cost_summary(self.consumable_report,ad,dur))
+            if hasattr(self,'loot_status'):set_text(self.loot_status,loot_summary(self.loot_report,dur))
             status=f'{"PAUSED  |  " if self.running and self.pause_gate.snapshot()[0] else ""}Active {int(dur)//3600:02}:{int(dur)%3600//60:02}:{int(dur)%60:02}  |  SP {sp:,}  |  Capture/OCR warnings {self.gaps}  |  Pending review {len(self.reviews.pending)}'
             extra=party_summary(self.current_party_report())
             if extra:status+='\n'+extra
@@ -2802,13 +2804,18 @@ class App(DiagnosticActions):
         ttk.Button(buttons,text='Save position',command=save).pack(side='right')
         ttk.Button(buttons,text='Cancel',command=win.destroy).pack(side='right',padx=8)
     def hud_tick(self):
+        active=False
         if self.hud and self.api:
             try:
                 report=getattr(self,'consumable_report',{})
                 net=getattr(self,'hud_net_adena',False)
                 player=getattr(self,'player',None)
-                widgets=dict(getattr(player,'widgets',{}),loot=('LOOT/H',rate_text(getattr(self,'loot_report',{}).get('value',0),self.active_seconds)),cost=('COST/H',rate_text(report.get('cost',0),self.active_seconds)))
-                self.hud.update(self.api,self.target,self.region,self.running and self.hud_enabled.get() and not getattr(self,'selecting',False),self.active_seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
+                seconds=self.active_seconds
+                def widgets():
+                    return dict(getattr(player,'widgets',{}),loot=('LOOT/H',rate_text(getattr(self,'loot_report',{}).get('value',0),seconds)),cost=('COST/H',rate_text(report.get('cost',0),seconds)))
+                active=self.running and self.hud_enabled.get() and not getattr(self,'selecting',False)
+                with performance.timed('hud_update'):
+                    self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
             except Exception as e:
                 diagnostic('HUD update exception',exc_info=True)
                 hud,self.hud=self.hud,None
@@ -2817,8 +2824,9 @@ class App(DiagnosticActions):
                 except Exception:diagnostic('HUD close exception',exc_info=True)
         label='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game'
         if self.move_btn.cget('text')!=label:self.move_btn.config(text=label)
-        # Keep native input and position polling at full rate in active sessions.
-        self.root.after(25 if self.running and self.hud else 150,self.hud_tick)
+        # Full-rate input/position polling matters only for enabled overlays.
+        # A hidden HUD still receives a periodic update and resumes promptly.
+        self.root.after(25 if active and self.hud else 150,self.hud_tick)
     def export(self):
         if getattr(self,'update_busy',False):return
         if self.pending: messagebox.showinfo('Export','Stop tracking and allow the OCR queue to finish first.');return
@@ -2998,7 +3006,8 @@ if __name__=='__main__':
         try:configure_ocr()
         except Exception as e:
             root.withdraw();messagebox.showerror('OCR setup',str(e));root.destroy();return
-        App(root)
+        with performance.timed('startup_ui'):
+            App(root)
     if getattr(sys,'frozen',False) and '--after-update' not in sys.argv:
         from startup_update import StartupUpdater
         startup=StartupUpdater(root,open_tracker)

@@ -30,7 +30,7 @@ def reference_liquid(kind,d,steps):
 
 class GlobeSparseShadingTests(unittest.TestCase):
     def test_full_pixel_equivalence(self):
-        for d in (80,120,240):
+        for d in (80,81,120,179,240):
             for kind in ('hp','mp'):
                 for steps in (None,0,1,9,31,50,89,99,100):
                     with self.subTest(d=d,kind=kind,steps=steps):
@@ -40,3 +40,17 @@ class GlobeSparseShadingTests(unittest.TestCase):
                         # Ensure even the final downsampled alpha bytes match.
                         self.assertEqual(premultiplied_bgra(actual.resize((d,d),Image.Resampling.LANCZOS)),
                                          premultiplied_bgra(expected.resize((d,d),Image.Resampling.LANCZOS)))
+
+    def test_coordinate_cache_uses_readonly_scanline_views(self):
+        for d in (80,120,240):
+            x,y,*_=art_layers(d)
+            n=d*3
+            axis=(np.arange(n,dtype=np.float32)+.5)*2/n-1
+            old_x,old_y=np.meshgrid(axis,axis)
+            np.testing.assert_array_equal(x,old_x)
+            np.testing.assert_array_equal(y,old_y)
+            self.assertEqual(x.strides[0],0)
+            self.assertEqual(y.strides[1],0)
+            self.assertTrue(np.shares_memory(x,y))
+            self.assertFalse(x.flags.writeable)
+            self.assertFalse(y.flags.writeable)

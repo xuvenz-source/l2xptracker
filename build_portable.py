@@ -53,7 +53,7 @@ def copy_python_notices(dest):
 
 
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument('--tesseract'); parser.add_argument('--embedded-only',action='store_true',help='Omit legacy top-level helper (requires bridge-aware updater)'); args=parser.parse_args()
+    parser=argparse.ArgumentParser(); parser.add_argument('--tesseract'); parser.add_argument('--embedded-only',action='store_true',help=argparse.SUPPRESS); args=parser.parse_args()
     if os.name!='nt' or struct.calcsize('P')!=8 or os.environ.get('PROCESSOR_ARCHITECTURE','').upper() not in ('AMD64','X86_64'):
         raise RuntimeError('Run this builder on 64-bit x86 Windows using 64-bit Python.')
     ocr=find_tesseract(args.tesseract)
@@ -94,13 +94,11 @@ def main():
         print('Frozen tracker and updater self-tests passed.',flush=True)
         shutil.copy2(report,app/'Build self-test.json')
         (app/'diagnostics').mkdir(exist_ok=True)
-        # Verify the clean layout first, even in the transitional bridge build.
+        # Package only the internal updater. The running application extracts
+        # a temporary helper outside the installation before replacing it.
         (app/MARKER).write_text(json.dumps(install_manifest(app,VERSION),indent=2),encoding='utf-8')
         validate_install(app,VERSION)
-        if not args.embedded_only:
-            # Pre-bridge updaters require this top-level file in their target.
-            shutil.copy2(embedded,app/HELPER_NAME)
-            (app/MARKER).write_text(json.dumps(install_manifest(app,VERSION),indent=2),encoding='utf-8')
+        if (app/HELPER_NAME).exists():raise RuntimeError('Unexpected duplicate top-level updater')
         output=ROOT/'Share with friends'; output.mkdir(exist_ok=True)
         final=output/ZIPNAME; partial=output/(ZIPNAME+'.tmp')
         try:

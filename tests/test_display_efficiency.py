@@ -49,8 +49,23 @@ class DisplayEfficiencyTests(unittest.TestCase):
     def test_active_hud_retains_poll_cadence(self):
         app=App.__new__(App)
         app.hud=Mock();app.hud.placement=None
-        app.api=None;app.running=True;app.root=Mock();app.move_btn=Mock()
+        # A genuinely active HUD needs a native API and enabled setting.
+        from collections import Counter
+        app.api=Mock();app.running=True;app.root=Mock();app.move_btn=Mock()
+        app.hud_enabled=Mock();app.hud_enabled.get.return_value=True
+        app.selecting=False;app.active_seconds=60;app.totals=Counter();app.kills=0
+        app.target=None;app.region=None;app.pause_gate=Mock()
+        app.pause_gate.snapshot.return_value=(False,0)
         app.move_btn.cget.return_value='Cancel HUD move'
         app.hud_tick()
         app.move_btn.config.assert_called_once_with(text='Move HUD in game')
         app.root.after.assert_called_once_with(25,app.hud_tick)
+
+    def test_running_without_native_api_is_not_an_active_overlay(self):
+        app=App.__new__(App)
+        app.hud=Mock();app.hud.placement=None
+        app.api=None;app.running=True;app.root=Mock();app.move_btn=Mock()
+        app.move_btn.cget.return_value='Move HUD in game'
+        app.hud_tick()
+        app.hud.update.assert_not_called()
+        app.root.after.assert_called_once_with(150,app.hud_tick)

@@ -20,7 +20,10 @@ def text_lines(value):
 def art_layers(d):
     n=d*SS
     axis=(np.arange(n,dtype=np.float32)+.5)*2/n-1
-    x,y=np.meshgrid(axis,axis)
+    # Coordinates are immutable broadcast views of one scanline, not two
+    # retained n-by-n float arrays. Downstream arithmetic is unchanged.
+    x=np.broadcast_to(axis[None,:],(n,n))
+    y=np.broadcast_to(axis[:,None],(n,n))
     r=np.sqrt(x*x+y*y)
     # Directional metal gradient plus concentric bevels.
     light=np.clip(.52-.32*x-.38*y,0,1)
@@ -76,7 +79,9 @@ def liquid_layer(kind,d,steps):
         # Fill height is proportional to the measured fraction, not guessed
         # from text. At full and empty the wave never leaves a false gap.
         surface=.784-1.568*steps/100
-        wave=.045*np.sin((x+.15)*3.8)*min(1,steps/10,(100-steps)/10)
+        # The horizontal wave is identical on every row. Broadcast one
+        # scanline rather than evaluating sine across the supersampled grid.
+        wave=.045*np.sin((x[0]+.15)*3.8)*min(1,steps/10,(100-steps)/10)
         liquid=cavity & ((y>=surface+wave) if steps<100 else True)
         # Shade only the pixels that will actually be copied into the
         # liquid. Keep the original arithmetic order and precision, but
@@ -91,8 +96,13 @@ def liquid_layer(kind,d,steps):
         rgb[liquid]=colour
         edge=liquid & (y<surface+wave+.012) & (steps<100)
         rgb[edge]=rgb[edge]*.82+np.array((30,25,23))
-    rgb=rgb+(255-rgb)*gloss[...,None]
-    rgba=np.dstack((np.clip(rgb,0,255).astype(np.uint8),alpha))
+    # Reflection has zero contribution outside the small elliptical patch.
+    # In-place sparse blending avoids two full RGB floating intermediates.
+    reflected=gloss>0
+    colour=rgb[reflected]
+    rgb[reflected]=colour+(255-colour)*gloss[reflected,None]
+    np.clip(rgb,0,255,out=rgb)
+    rgba=np.dstack((rgb.astype(np.uint8),alpha))
     return Image.fromarray(rgba,'RGBA')
 
 @lru_cache(maxsize=24)
@@ -111,6 +121,15 @@ def render_globe(kind,d,fraction,value):
     if kind not in ('hp','mp') or type(d) is not int or not 80<=d<=240:raise ValueError('Invalid globe dimensions or resource')
     # The cached image is read-only by convention; callers copy before edits.
     return _render(kind,d,fill_steps(fraction),str(value))
+
+def cache_summary():
+    """Counters only; never retain extra images or expose displayed values."""
+    result={}
+    for name,cache in (('art',art_layers),('liquid',liquid_layer),('rendered',_render),('font',font_at)):
+        info=cache.cache_info()
+        result[name]=dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
+    return result
+
 
 def premultiplied_bgra(image):
     # Native globe renders are already RGBA. Avoid a redundant PIL copy,

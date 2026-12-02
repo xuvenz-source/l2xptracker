@@ -60,6 +60,40 @@ class HudPlacementEfficiencyTests(unittest.TestCase):
         self.assertEqual(hud_position(geo,chat,size=size,extra=extra,additional=True),(144,568))
 
 
+    def test_cached_position_invalidates_each_relevant_geometry_input(self):
+        from hud import Hud
+        h=Hud.__new__(Hud)
+        h.preferred=None;h.protected_regions=()
+        h.layout=dict(width=120,height=120)
+        geo=(0,0,1000,700)
+        chat=dict(left=0,top=0,width=400,height=180)
+        desktop=dict(left=0,top=0,width=1920,height=1080)
+        def compare():
+            expected=hud_position(geo,chat,desktop,h.preferred,h.dimensions(),h.protected(),additional=getattr(h,'standalone_globe',False))
+            self.assertEqual(h.cached_position(geo,chat,desktop),expected)
+        with patch('hud.hud_position',wraps=hud_position) as compute:
+            compare()
+            calls=compute.call_count
+            for _ in range(20):h.cached_position(geo,dict(chat),dict(desktop))
+            self.assertEqual(compute.call_count,calls)
+            for change in (
+                lambda:chat.update(width=1000),
+                lambda:setattr(h,'preferred',(40,400)),
+                lambda:setattr(h,'protected_regions',(dict(left=0,top=350,width=200,height=200),)),
+                lambda:h.protected_regions[0].update(height=250),
+                lambda:h.layout.update(width=130),
+                lambda:desktop.update(width=800),
+                lambda:setattr(h,'standalone_globe',True),
+            ):
+                change()
+                calls=compute.call_count
+                compare()
+                self.assertEqual(compute.call_count,calls+1)
+            geo=(100,0,1000,700)
+            compare()
+
+
+
 def reference_bgra(image):
     rgba=np.asarray(image.convert('RGBA'),dtype=np.uint16)
     a=rgba[:,:,3:4]

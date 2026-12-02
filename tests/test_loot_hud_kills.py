@@ -116,10 +116,45 @@ class LootHudKillsTests(unittest.TestCase):
         lib=library();hud=HudPair(Mock(),Mock());hud.loot.hwnd=None
         app=SimpleNamespace(drop_config={},monster_library=lib,
             monster_counts_cache=(Counter({'pincher|16':10}),{'pincher|16':'Pincher'},0),active_seconds=30,hud=hud)
-        with patch('monster_library.hud_forecasts',wraps=hud_forecasts) as static,patch('monster_library.forecasts',wraps=forecasts) as dynamic:
+        from monster_library import OverviewForecastCache
+        app.overview_forecast_cache=OverviewForecastCache()
+        with patch('monster_library.hud_forecasts',wraps=hud_forecasts) as static,patch.object(app.overview_forecast_cache,'get',wraps=app.overview_forecast_cache.get) as dynamic:
             App.update_drop_targets(app)
             app.active_seconds=60
             App.update_drop_targets(app)
             static.assert_called_once()
             self.assertEqual(dynamic.call_count,2)
             self.assertEqual(dynamic.call_args.args[2],60)
+
+    def test_overview_probability_cache_preserves_exact_dynamic_waits(self):
+        from monster_library import OverviewForecastCache
+        from decimal import localcontext
+        from drop_targets import chance
+        lib=library();cache=OverviewForecastCache()
+        counts=Counter({'pincher|16':10,'wolf|20':2})
+        with patch('monster_library.chance',wraps=chance) as calculate:
+            for seconds in (0,29.9,30,31.5,60,1800):
+                self.assertEqual(cache.get(lib,counts,seconds),forecasts(lib,counts,seconds))
+            self.assertEqual(calculate.call_count,6)
+            counts['pincher|16']+=5
+            lib['profiles']['wolf|20']['drop']['rate']='1234'
+            self.assertEqual(cache.get(lib,counts,60),forecasts(lib,counts,60))
+            self.assertEqual(calculate.call_count,6)
+            cache.get(lib,counts,60).clear()
+            self.assertEqual(cache.get(lib,counts,60),forecasts(lib,counts,60))
+            drop=lib['profiles']['pincher|16']['drop']
+            drop['rows'][0]['chance']='30'
+            self.assertEqual(cache.get(lib,counts,60),forecasts(lib,counts,60))
+            self.assertEqual(calculate.call_count,12)
+            drop['rows'][0].pop('group_id')
+            self.assertEqual(cache.get(lib,counts,60),forecasts(lib,counts,60))
+            self.assertIn(('Pincher Lv.16 · Any selected','Verify groups'),cache.get(lib,counts,60))
+            drop['selected']=[1,1,2]
+            self.assertEqual(cache.get(lib,counts,60),forecasts(lib,counts,60))
+            drop['monster']='Renamed Lv.16'
+            lib['active'].reverse()
+            self.assertEqual(cache.get(lib,counts,60),forecasts(lib,counts,60))
+            with localcontext() as ctx:
+                ctx.prec=8
+                self.assertEqual(cache.get(lib,counts,60),forecasts(lib,counts,60))
+            self.assertEqual(cache.get(lib,counts,60),forecasts(lib,counts,60))

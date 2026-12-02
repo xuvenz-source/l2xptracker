@@ -4,7 +4,7 @@ from unittest.mock import Mock,patch
 import numpy as np
 from PIL import Image
 from ornate_globe import render_globe,text_lines,premultiplied_bgra
-from layered_globe import present,Blend
+from layered_globe import present,Blend,LayeredSurface
 from globe_hud import GlobeHud
 from hud_layout import geometry
 
@@ -59,3 +59,85 @@ class OrnateGlobeTests(unittest.TestCase):
             self.assertEqual(show.call_count,1)
             h.opacity=100;h.present_surface()
             self.assertEqual(show.call_count,2)
+
+    def test_native_surface_reuses_allocation_but_updates_pixels_and_alpha(self):
+        u,g=Mock(),Mock()
+        g.CreateCompatibleDC.return_value=10
+        g.CreateDIBSection.return_value=20
+        g.SelectObject.return_value=30
+        memory=c.create_string_buffer(24)
+        def dib(dc,header,usage,data,section,offset):
+            c.cast(data,c.POINTER(c.c_void_p))[0]=c.addressof(memory)
+            return 20
+        g.CreateDIBSection.side_effect=dib
+        u.UpdateLayeredWindow.return_value=True
+        surface=LayeredSurface(g)
+        first=Image.new('RGBA',(2,2),(200,100,50,128))
+        second=Image.new('RGBA',(2,2),(255,100,20,255))
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        with patch('layered_globe.performance',stats):
+            surface.present(u,3,first,80)
+            self.assertEqual(memory.raw[:16],bytes((25,50,100,128))*4)
+            surface.present(u,3,second,100)
+        self.assertEqual(stats.operation('hud_alpha_alloc')['calls'],1)
+        self.assertEqual(memory.raw[:16],bytes((20,100,255,255))*4)
+        g.CreateCompatibleDC.assert_called_once_with(None)
+        g.CreateDIBSection.assert_called_once()
+        self.assertEqual(u.UpdateLayeredWindow.call_count,2)
+        g.DeleteDC.assert_not_called()
+        surface.present(u,3,Image.new('RGBA',(3,2)),90)
+        self.assertEqual(g.CreateCompatibleDC.call_count,2)
+        g.DeleteDC.assert_called_once_with(10)
+        surface.release();surface.release()
+        self.assertEqual(g.DeleteDC.call_count,2)
+        self.assertEqual(g.DeleteObject.call_count,2)
+
+    def test_native_surface_releases_on_failed_presentation_or_restore(self):
+        for failure in ('present','restore'):
+            with self.subTest(failure=failure):
+                u,g=Mock(),Mock()
+                g.CreateCompatibleDC.return_value=10
+                memory=c.create_string_buffer(16)
+                def dib(dc,header,usage,data,section,offset):
+                    c.cast(data,c.POINTER(c.c_void_p))[0]=c.addressof(memory)
+                    return 20
+                g.CreateDIBSection.side_effect=dib
+                g.SelectObject.side_effect=[30,0 if failure=='restore' else 20]
+                u.UpdateLayeredWindow.return_value=failure!='present'
+                surface=LayeredSurface(g)
+                with self.assertRaises(RuntimeError):
+                    surface.present(u,3,Image.new('RGBA',(2,2)),100)
+                self.assertIsNone(surface.buffer)
+                g.DeleteDC.assert_called_once_with(10)
+                g.DeleteObject.assert_called_once_with(20)
+                self.assertLess(g.mock_calls.index(unittest.mock.call.DeleteDC(10)),
+                                g.mock_calls.index(unittest.mock.call.DeleteObject(20)))
+
+    def test_globe_surface_lifecycle_releases_resources(self):
+        h=GlobeHud.__new__(GlobeHud)
+        h.alpha_surface=Mock();h.shown=True;h.surface_key=('visible',)
+        with patch('hud.Hud.hide'),patch('hud.Hud.close'),patch('hud.Hud.wndproc',return_value=0):
+            h.hide()
+            self.assertIsNone(h.surface_key)
+            h.alpha_surface.release.assert_called_once()
+            h.surface_key=('visible',)
+            h.wndproc(3,0x7e,0,0)
+            self.assertIsNone(h.surface_key)
+            self.assertEqual(h.alpha_surface.release.call_count,2)
+            h.close()
+            self.assertEqual(h.alpha_surface.release.call_count,3)
+
+    def test_cache_diagnostics_count_reuse_without_creating_images(self):
+        from ornate_globe import cache_summary,art_layers,liquid_layer,_render
+        before=cache_summary()
+        self.assertEqual(set(before),{'art','liquid','rendered','font'})
+        self.assertEqual(before,cache_summary())
+        render_globe('hp',83,.37,'37%')
+        first=cache_summary()
+        render_globe('hp',83,.37,'37%')
+        after=cache_summary()
+        self.assertEqual(after['rendered']['hits'],first['rendered']['hits']+1)
+        self.assertEqual(after['art'],first['art'])
+        for stats in after.values():
+            self.assertLessEqual(stats['entries'],stats['capacity'])

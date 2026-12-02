@@ -29,3 +29,40 @@ class TelemetryTests(unittest.TestCase):
             self.assertEqual(int(trim.cget('height')),1)
             self.assertEqual(len(trim.find_all()),1)
         finally:root.destroy()
+
+    def test_targeted_operation_summary_matches_full_report(self):
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        self.assertEqual(stats.operation('chat_ocr_call'),stats.report()['operations']['chat_ocr_call'])
+        for i in range(300):
+            stats.record('chat_ocr_call',i/1000,i%3==0)
+        stats.record('recognition_shared_stack_partial',.001)
+        stats.record('hud_update',.002)
+        stats.record('dashboard_refresh',.003)
+        stats.record('startup_ui',.004)
+        stats.record('startup_update_check',.005)
+        summary=stats.operation('chat_ocr_call')
+        self.assertEqual(summary,stats.report()['operations']['chat_ocr_call'])
+        self.assertEqual(summary['recent_samples'],256)
+        self.assertEqual(summary['calls'],300)
+        self.assertEqual(summary['errors'],100)
+        self.assertEqual(stats.operation('recognition_shared_stack_partial')['calls'],1)
+        self.assertEqual(stats.operation('hud_update')['p50_ms'],2)
+        self.assertEqual(stats.operation('dashboard_refresh')['p50_ms'],3)
+        self.assertEqual(stats.operation('startup_ui')['p50_ms'],4)
+        self.assertEqual(stats.operation('startup_update_check')['p50_ms'],5)
+
+    def test_status_strip_queries_only_ocr_operation(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from status_strip import StatusStrip
+        strip=SimpleNamespace(next_sample=0,app=SimpleNamespace(jobs=None,running=False,pending=0),
+                              sampler=Mock(),labels=[Mock() for _ in range(4)])
+        strip.sampler.sample.return_value=10
+        with patch('status_strip.performance') as stats,patch('status_strip.working_set',return_value=10485760):
+            stats.operation.return_value={'p50_ms':42}
+            StatusStrip.refresh(strip,now=10)
+            StatusStrip.refresh(strip,now=11)
+            stats.operation.assert_called_once_with('chat_ocr_call')
+            stats.report.assert_not_called()
+            strip.labels[-1].configure.assert_called_once_with(text='OCR 42 ms')

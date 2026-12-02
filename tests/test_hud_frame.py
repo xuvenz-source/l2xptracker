@@ -94,3 +94,56 @@ class HudFrameTests(unittest.TestCase):
         self.assertEqual(h.widget_values,{'xp':('EXP/H','6,000')})
         h.u.InvalidateRect.assert_not_called()
         self.assertEqual(api.foreground.call_count,2)
+
+    def test_supplemental_rates_are_lazy_and_shared_within_frame(self):
+        frame=HudFrame()
+        widgets=Mock(return_value={'loot':('LOOT/H','3,000'),'hp':('HP','89%')})
+        self.assertEqual(frame.metrics(60,200,100,3,None,0,widgets)[2]['loot'],('LOOT/H','3,000'))
+        self.assertEqual(frame.metrics(60,200,100,3,None,0,widgets)[2]['hp'],('HP','89%'))
+        widgets.assert_called_once()
+        widgets.return_value={'loot':('LOOT/H','4,000')}
+        self.assertEqual(HudFrame().metrics(60,200,100,3,None,0,widgets)[2]['loot'],('LOOT/H','4,000'))
+        self.assertEqual(widgets.call_count,2)
+    
+    def test_panel_input_poll_does_not_evaluate_supplemental_widgets(self):
+        h=self.panel()
+        api=Mock()
+        api.usable.return_value=True;api.pid.return_value=7;api.foreground.return_value=1
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        widgets=Mock(return_value={})
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=5):
+            h.update(api,target,{},True,60,200,100,3,widgets=widgets,frame=HudFrame())
+        widgets.assert_not_called()
+        self.assertEqual(api.foreground.call_count,2)
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=10):
+            h.update(api,target,{},True,60,200,100,3,widgets=widgets,frame=HudFrame())
+        widgets.assert_called_once()
+
+    def test_hidden_hud_uses_idle_poll_interval_and_active_hud_keeps_40hz(self):
+        from collections import Counter
+        from tracker import App
+        app=Mock()
+        app.hud.placement=None
+        app.player=None
+        app.consumable_report={}
+        app.hud_net_adena=False
+        app.active_seconds=60
+        app.totals=Counter()
+        app.kills=0
+        app.pause_gate.snapshot.return_value=(False,0)
+        app.move_btn.cget.return_value='Move HUD in game'
+        for running,enabled,selecting,active,interval in (
+            (True,True,False,True,25),
+            (True,False,False,False,150),
+            (True,True,True,False,150),
+            (False,True,False,False,150),
+            (True,True,False,True,25),
+        ):
+            with self.subTest(running=running,enabled=enabled,selecting=selecting):
+                app.running=running
+                app.hud_enabled.get.return_value=enabled
+                app.selecting=selecting
+                App.hud_tick(app)
+                self.assertEqual(app.hud.update.call_args.args[3],active)
+                app.root.after.assert_called_with(interval,app.hud_tick)
