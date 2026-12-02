@@ -1,8 +1,8 @@
 """Opt-in local resource recorder; invoked by the existing UI tick."""
 from collections import deque
 from datetime import datetime,timezone
-import json,math,os,tempfile,time
-from pathlib import Path
+import math,os,time
+from diagnostic_json import save_report
 from status_telemetry import working_set
 from version import VERSION
 
@@ -98,11 +98,4 @@ class ResourceMonitor:
 
     def save(self,path):
         """Atomic replace: one latest report, no unbounded file accumulation."""
-        path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
-        fd,name=tempfile.mkstemp(prefix='.resources-',suffix='.tmp',dir=path.parent)
-        try:
-            with os.fdopen(fd,'w',encoding='utf-8') as out:
-                json.dump(self.report(),out,separators=(',',':'),allow_nan=False)
-            os.replace(name,path)
-        finally:
-            Path(name).unlink(missing_ok=True)
+        save_report(self.report(),path)
