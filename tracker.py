@@ -667,8 +667,10 @@ def recover_blue_diamond_recipe(reads):
     if normalized.count(good)==2 and normalized.count(bad)==1:return canonical
     return None
 
-def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
-    """Respect shared colours: classify by text where a hue is not unique."""
+def configured_ocr_rows(rows,colours,use_templates=False,evidence=None,*,verify_native_adena=False):
+    """Respect shared colours. Live experimental worker requests Adena verification;
+    offline template replays can still exercise the uncorroborated decoder.
+    """
     for row in rows:
         group=row_group(row,colours)
         if not group or group==('other',):continue
@@ -729,6 +731,29 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             # Defence in depth for every recovery path. A matching native
             # candidate cannot authorize a known damaged spelling either.
             event=parse(text) if kind in ('line','template_line') else None
+            # Temporary experimental safeguard for reported 2/8 ambiguity.
+            # Both masks may agree on the same wrong glyph. Independently
+            # parsed text must corroborate the amount, never replace it.
+            if (verify_native_adena and kind=='template_line' and event
+                    and event[:3]==('adena','You','Adena')
+                    and any(d in str(event[3]) for d in '28')):
+                from experimental_tahoma import count
+                checks=list(reads)
+                if len(checks)<2:
+                    try:
+                        for tolerance,nearest in ((40,False),(55,True)):
+                            m=pixel_masks(row,colours,tolerance).get(group)
+                            if m is None:break
+                            checks.append(read(np.where(m,0,255).astype(np.uint8),nearest=nearest))
+                    except Exception:
+                        diagnostic('Native Adena verification failed; retaining review',exc_info=True)
+                votes=[parse(value) for value in checks]
+                if len(votes)>=2 and all(v==event for v in votes):
+                    count('native_adena_ocr_verified')
+                else:
+                    count('native_adena_ocr_review')
+                    kind='uncertain:adena'
+                    text=f'{checks[0] or "(blank)" if checks else "(blank)"} [colour OCR: {" | ".join(x or "(blank)" for x in checks[1:])} | native pixel candidate: {text}]'
             reason=item_name_review_reason(event)
             if item_fields_conflict(event):
                 kind='uncertain:item'
@@ -787,7 +812,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if evidence is not None:
                 if kind=='line' and engine=='ocr' and event and event[0]=='item':
                     evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]))
-                elif kind=='line' and engine=='ocr' and event and event[0]=='adena':
+                elif (kind=='line' and engine=='ocr' or kind=='template_line') and event and event[0]=='adena':
                     evidence.record(row,group,passes,kind,text,accepted_adena=(event[1],event[3]))
                 else:evidence.record(row,group,passes,kind,text)
             return kind,text
@@ -1483,7 +1508,7 @@ class App(DiagnosticActions):
         ttk.Label(advancedpage,text='OCR troubleshooting',style='Section.TLabel').pack(anchor='w')
         self.ocr_evidence_var=tk.BooleanVar(value=load_ocr_evidence())
         ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var,command=self.change_ocr_evidence_preference).pack(anchor='w')
-        ttk.Label(advancedpage,text='Optional: retains up to 28 sampled chat rows (12 review/partial, 4 other, 8 accepted OCR item and 4 accepted OCR Adena) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+        ttk.Label(advancedpage,text='Optional: retains up to 36 sampled chat rows (12 review/partial, 4 other, 8 accepted OCR item, 4 accepted OCR Adena and 8 native Adena) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
         ttk.Button(advancedpage,text='Open OCR diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
         if TAHOMA_EXPERIMENT:
@@ -2363,8 +2388,11 @@ class App(DiagnosticActions):
                 colours=getattr(self,'session_colours',None)
                 batch=group[0] if len(group)==1 else np.concatenate(group)
                 evidence=getattr(self,'ocr_evidence',None)
-                if colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
-                else:results=(configured_ocr_rows(batch,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
+                templates=getattr(self,'session_templates',False)
+                if colours and templates and BUILD_CHANNEL=='experimental':
+                    results=configured_ocr_rows(batch,colours,use_templates=True,evidence=evidence,verify_native_adena=True)
+                elif colours and evidence is not None:results=configured_ocr_rows(batch,colours,use_templates=templates,evidence=evidence)
+                else:results=(configured_ocr_rows(batch,colours,use_templates=True) if templates else configured_ocr_rows(batch,colours)) if colours else ocr_rows(batch)
                 for kind,line in results:
                     # Legacy/unconfigured OCR uses separate acceptance
                     # functions. Keep the same name safety veto at the
