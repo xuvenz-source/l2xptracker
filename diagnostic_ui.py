@@ -50,16 +50,16 @@ class DiagnosticActions:
         if not path:return
         try:
             with performance.timed('tahoma_export'):
-                import json
+                from diagnostic_json import save_report
                 from ornate_globe import cache_summary
                 from status_telemetry import working_set
                 report=tahoma_report();report['performance']=performance.report()
                 report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
                 monitor=getattr(self,'resource_monitor',None)
                 if monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
-                Path(path).write_text(json.dumps(report,indent=2),encoding='utf-8')
+                save_report(report,path)
             messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
-        except OSError as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
+        except (OSError,ValueError,TypeError) as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
     def ocr_evidence_metadata(self):
         metadata=dict(colours=getattr(self,'session_colours',None),pitch=getattr(self,'session_pitch',None),templates=getattr(self,'session_templates',False))
         try:metadata['tesseract']=str(pytesseract.get_tesseract_version())
