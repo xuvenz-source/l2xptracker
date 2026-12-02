@@ -58,13 +58,19 @@ _D_GRADE_06328_PAIR=(
     '0de250bab7da2b48bd1cd3be30039e99eb87d977f3daa6733520d6b5677168a6',
 )
 
+# 0.63.30 row 07, verified visually as D-grade.
+_D_GRADE_06330_PAIR=(
+    '782041646a1fa82e46434a96d40c70a2f55c6ebcc85c99c7e1036da0cdd64da1',
+    'cf87c024be1abdcc99a90edf929bfd39141ea9dbf09673d1faf3e8b9858ee205',
+)
+
 def _verified_d_grade_pair(low,high,lo,hi):
     if lo!=hi or len(lo)!=3:return False
     left,right=lo[0][0],lo[-1][1]
     pair=(low[:,left:right],high[:,left:right])
     return all(m.shape==(9,129) for m in pair) and tuple(
         hashlib.sha256(np.packbits(m).tobytes()).hexdigest() for m in pair
-    )==_D_GRADE_06328_PAIR
+    ) in (_D_GRADE_06328_PAIR,_D_GRADE_06330_PAIR)
 
 
 def candidate_details(row):

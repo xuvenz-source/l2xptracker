@@ -13,6 +13,37 @@ from ocr_evidence import evidence_directory
 from preferences import save_ocr_evidence
 
 class DiagnosticActions:
+    def change_resource_monitor(self):
+        monitor=self.resource_monitor
+        monitor.enable(self.resource_monitor_var.get())
+        self.resource_summary.set('Recording — collecting samples…' if monitor.enabled else 'Recording disabled; captured samples retained.')
+        try:
+            from preferences import write_preference
+            write_preference('resource_monitor_opt_in',monitor.enabled)
+        except OSError:
+            messagebox.showwarning('Resource diagnostics','Choice applies to this launch, but could not be saved.',parent=self.root)
+        if not monitor.enabled:self.save_resource_diagnostics()
+
+    def save_resource_diagnostics(self):
+        monitor=getattr(self,'resource_monitor',None)
+        if monitor is None or not monitor.count:return
+        # Never let optional diagnostics prevent saving sessions or closing.
+        try:monitor.save(evidence_directory()/'l2-resource-diagnostics.json')
+        except Exception:
+            diagnostic('Automatic resource diagnostics export failed',exc_info=True)
+            self.lifecycle_ui(self.resource_summary.set,'Automatic resource export failed — export manually in Advanced settings.')
+
+    def export_resource_diagnostics(self):
+        monitor=self.resource_monitor
+        if not monitor.count:
+            messagebox.showinfo('Resource diagnostics','Enable recording and allow samples to accumulate first.',parent=self.root);return
+        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-resource-diagnostics.json')
+        if not path:return
+        try:
+            monitor.save(path)
+            messagebox.showinfo('Resource diagnostics','Saved '+path,parent=self.root)
+        except (OSError,ValueError) as e:messagebox.showerror('Resource diagnostics',str(e),parent=self.root)
+
     def export_tahoma_report(self):
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-tahoma-diagnostics.json')
         if not path:return
@@ -22,6 +53,8 @@ class DiagnosticActions:
             from status_telemetry import working_set
             report=tahoma_report();report['performance']=performance.report()
             report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
+            monitor=getattr(self,'resource_monitor',None)
+            if monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
             Path(path).write_text(json.dumps(report,indent=2),encoding='utf-8')
             messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
         except OSError as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)

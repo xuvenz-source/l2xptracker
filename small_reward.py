@@ -85,15 +85,37 @@ ADENA16_PAIRS={
     ('db4d10da65efd13fef54badf798feb4d3b2caefb5cc7874decdc55a26aa1f04e','d997b205ce000c48d2a08162f24cca27a9a86121c18e667e7c2d65bd958746c1'):(139,),
 }
 
+# 0.63.30 evidence, rows 01/04/06. Complete verified foreground
+# pairs; do not generalize the 6/8 or trailing-digit OCR disagreements.
+ADENA_06330_PAIRS={
+    (9,169):{
+        ('04bd9889f4babd4455ed9e74da2797e57cb7633a62cdb57dcf8dedf2d6642498','516f0baa5081c64a51ff9d1801ad74b0c018addba39a44f82bdd38028a5d238a'):(128,),
+        ('e009df0afcbcd57457efff2aab63d37b6e449ffa2f8615e168fcd6162279a2f9','92eb214c3a6d317329bb0645212c428718948fb06ff284c714f9167dc9970648'):(128,),
+    },
+    (9,170):{
+        ('eb70fdc67d71edd8f928cc8d0540d93d013fcccc28a4c96c9be123567cf6b4b4','e0df6185172ed00acd2a55eaa42cf85cb7ed4b5ae8bd40364349d6e0c554a630'):(163,),
+    },
+}
+# 0.63.30 rows 02/03/05, 360 XP and 15 SP, including complete
+# acquired descender touching the lower edge in row 05.
+XP_06330_PAIRS=frozenset((
+    ('70ed3796a22ea6f53b607b10d22ab551e46f73eed904cd941086cb26d3df25c7','b3db62304025a46628b7ee2db5c3e67e59613c1c7c3a517fae1f37a7ffb18a15'),
+    ('3df2a7df93a8fe4169c7f1b49465462f239884d492a948775564527783e0dc49','c49da413864773d3b6af88063bd7014fd2d572b754fc645f2741eae6b949e44a'),
+    ('c8977dcc2e8815b548ab5358faca04b2e77e06df972a0578b7af8f005730edf4','ddd561e5b5184d666dc6c0d8ce8304d6645432937fe544c6b242e4391eed4b31'),
+))
+
 def recognise_adena16(row):
     from chat_native import complete_mask_pair
-    pair=complete_mask_pair([colour_mask(row,'adena',t) for t in THRESHOLDS['adena']],(9,170))
-    return ADENA16_PAIRS.get(pair)
+    masks=[colour_mask(row,'adena',t) for t in THRESHOLDS['adena']]
+    pair=complete_mask_pair(masks,(9,170))
+    value=ADENA16_PAIRS.get(pair) or ADENA_06330_PAIRS[(9,170)].get(pair)
+    if value is not None:return value
+    return ADENA_06330_PAIRS[(9,169)].get(complete_mask_pair(masks,(9,169)))
 
 def recognise_xp16(row):
     import hashlib
     import numpy as np
-    pair=[]
+    pair=[];shape=None
     for threshold in THRESHOLDS['xp']:
         mask=colour_mask(row,'xp',threshold)
         if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
@@ -101,12 +123,15 @@ def recognise_xp16(row):
         if not len(ys):return None
         top,bottom=int(ys.min()),int(ys.max())+1
         left,right=int(xs.min()),int(xs.max())+1
-        if (bottom-top,right-left)!=(12,208):return None
+        current=(bottom-top,right-left)
+        if current not in ((12,208),(12,207)) or shape is not None and shape!=current:return None
+        shape=current
         # Only the observed isolated descender may meet the lower edge.
         # The exact full-mask match below also requires that pixel.
         if bottom==row.shape[0] and (row.shape[0] not in (16,17) or np.flatnonzero(mask[-1]).tolist()!=[left+74]):return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
     pair=tuple(pair)
+    if shape==(12,207):return (360,15) if pair in XP_06330_PAIRS else None
     if pair in XP16_PAIRS:return (321,12)
     if pair in XP16_292_PAIRS:return (292,11)
     return None

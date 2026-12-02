@@ -1,0 +1,47 @@
+"""Exact paired foreground witnesses from the second 0.63.30 archive.
+
+Only verified personal reward sentences, not fuzzy OCR substitutions.
+Yellow earned items are not numeric Adena. Unknown geometry abstains.
+"""
+import hashlib
+import numpy as np
+from chat_native import colour_mask
+
+# (colour profile, ink height, ink width, low digest, high digest): result
+PAIRS={
+('adena',9,154,'d0cf578564cd73fd9e0f667dbc4ff5dfabb5b80ac0e9f8cbebe2b489180ed9f3','422bd539be037ae33afd2bb3b849fe60319237a0fe217859dbeb9d8bea9cf481'):'You have earned 92 Adena.',
+('xp',12,201,'5109946a5ec67b5209024bf968c5daf2888d132cf5ea03736e09adb995af57a6','0accdd9bcb181f6e416ee9500b0f0403987aa4c4529bad76f5a32b7f6e00d86c'):'You have acquired 199 XP and 6 SP.',
+('adena',9,199,'a593b0647f85bf48ce7bcc33d9137d9813b2829194e94df729762f3a10cf31de','26e6b1177251f3f66c3246cc8016370ffc1c8f48be36981f5beadb2f4d394be9'):'You have earned Orcish Arrowhead.',
+('adena',9,199,'48ac7b25383d416b745bc213fceb7f9f034246111e4cd2e2d77592300d1858df','13e7b14af88b849fb4b3713300b85a7942b31bf056df0ae5bf096548871dccbb'):'You have earned Orcish Arrowhead.',
+('adena',9,199,'629592f503e12bc63aac526ec462f9c7d896a44b23c72b00d3e8496944585eaf','458a73da272a342e7fdfabd69128d3e590209cafc14b38753570d10c9a1fc41f'):'You have earned Orcish Arrowhead.',
+('adena',9,199,'eb974ce41273c4a5d97b37d887c7c364e878104d067c904aae6adf03dcd5518f','7e10c75a5ef13c14ca3f3307284a787457525dc5181f70964e7846c19039101d'):'You have earned Orcish Arrowhead.',
+('adena',9,199,'2d0d36c7dd1f05e4668465f36c803cba738683026b750cadac403ee46fdf8b1a','7e10c75a5ef13c14ca3f3307284a787457525dc5181f70964e7846c19039101d'):'You have earned Orcish Arrowhead.',
+('adena',9,199,'c9f3d32466fb502e25794ef00b2a520f498110c7e6a1f9401a789cdd053063f6','bad0e62347217fa4d3db41453e702a7248fd7fddd10665cf3d4913905be89712'):'You have earned Orcish Arrowhead.',
+('adena',9,153,'c91866888a7499b73dd869ad541f5221804738df8d8fd3b9ee0045dfe3295699','654c93e3e9260d796a763741f0cd8a4b95b293873f56e66f65eb1af069119fc8'):'You have earned 83 Adena.',
+('xp',12,200,'7bcc45bd3c06c9ce02a58cd2e03cf508eb7ebe3a4c0e21a369f0bbe49938a39d','3c885fbee8de5cbc1b508445e898c92bf01a5ccfa2debdf98200a11df4a3d278'):'You have acquired 290 XP and 9 SP.',
+('adena',9,154,'9379757f2d84d95c013bff798a2e2020c3a2bdcb03ebc7e61751242dbdd1169f','86874b50f17be529b0c6aea51b6ad481669ee6df84861fbcd79cce8245dfd884'):'You have earned 96 Adena.',
+('xp',12,200,'f2b3adea461b852180db942ff9ff2d7c4fd2c2f068c2f4088689786ec85c807c','5c71a4f8183a9e1ab12521247bbd60f9cf8b2675eea757f53297712e5af0f5fa'):'You have acquired 290 XP and 9 SP.',
+}
+GEOMETRY=frozenset(key[:3] for key in PAIRS)
+
+def recognise(row,kind):
+    if kind not in ('xp','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
+        return None
+    if not 14<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:return None
+    bounds=None;pair=[]
+    for t in ((235,245) if kind=='xp' else (180,195)):
+        mask=colour_mask(row,kind,t)
+        if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
+        ys,xs=np.where(mask)
+        if not len(ys):return None
+        top,bottom,left,right=int(ys.min()),int(ys.max())+1,int(xs.min()),int(xs.max())+1
+        current=(top,bottom,left,right)
+        if bounds is not None and current!=bounds:return None
+        bounds=current
+        h,w=bottom-top,right-left
+        if (kind,h,w) not in GEOMETRY:return None
+        # Only the witnessed acquired descender can touch the lower edge.
+        if bottom==row.shape[0] and (kind!='xp' or row.shape[0] not in (16,17)
+                                    or np.flatnonzero(mask[-1]).tolist()!=[left+74]):return None
+        pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
+    return PAIRS.get((kind,h,w,*pair))

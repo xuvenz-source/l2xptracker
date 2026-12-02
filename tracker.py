@@ -33,6 +33,7 @@ from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
 from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot,set_text
 from status_strip import StatusStrip
+from resource_monitor import ResourceMonitor
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
 from party_setup_ui import PartySetup
 from update_ui import UpdateUI
@@ -821,6 +822,19 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if small is not None:
                     line=f'You have acquired {small[0]} XP and {small[1]} SP.' if small_kind=='xp' else f'You have earned {small[0]} Adena.'
                     yield report('template_line',line,'small');continue
+                if tahoma_active():
+                    try:
+                        from verified_rewards_06330 import recognise as verified_reward
+                        with performance.timed('recognition_small'):
+                            witnessed=verified_reward(row,small_kind)
+                    except Exception:
+                        diagnostic('Verified reward replay failed; using established OCR',exc_info=True);witnessed=None
+                    if witnessed is not None:
+                        event=parse(witnessed)
+                        if event and event[1]=='You' and event[3]>0 and (event[0]==small_kind or small_kind=='adena' and event[0]=='item'):
+                            from experimental_tahoma import count
+                            count('verified_reward_06330_'+event[0])
+                            yield report('template_line',witnessed,'small');continue
         # Fast path is restricted to the exact calibrated reward colours and
         # verified word shapes. Any uncertainty uses the established OCR path.
         if use_templates:
@@ -1283,6 +1297,7 @@ class App(DiagnosticActions):
         log_scroll=ttk.Scrollbar(log_frame,orient='vertical',command=self.log.yview);self.log.configure(yscrollcommand=log_scroll.set)
         log_scroll.pack(side='right',fill='y');self.log.pack(fill='both',expand=True)
         self.filter_activity_log()
+        self.resource_monitor=ResourceMonitor(read_bool('resource_monitor_opt_in',False))
         self.telemetry=StatusStrip(root,self);self.telemetry.pack(side='bottom',fill='x')
         bottom=ttk.Frame(root,padding=(12,3,12,7));bottom.pack(side='bottom',fill='x')
         self.workspace.pack(fill='both',expand=True,padx=(12,8),pady=(0,4))
@@ -1480,12 +1495,19 @@ class App(DiagnosticActions):
         backup_picker=ttk.Combobox(backup_row,textvariable=self.backup_retention_var,values=('1 previous version','2 previous versions','Keep all'),state='readonly',width=22);backup_picker.pack(side='left');backup_picker.bind('<<ComboboxSelected>>',self.change_backup_retention)
         ttk.Label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
         ttk.Label(updatepage,text='Preferences are saved automatically.',style='Muted.TLabel').pack(anchor='w',pady=(10,0))
-        ttk.Label(advancedpage,text='OCR troubleshooting',style='Section.TLabel').pack(anchor='w')
+        ttk.Label(advancedpage,text='Resource diagnostics',style='Section.TLabel').pack(anchor='w')
+        self.resource_monitor_var=tk.BooleanVar(value=self.resource_monitor.enabled)
+        ttk.Checkbutton(advancedpage,text='Record CPU spikes and memory automatically',variable=self.resource_monitor_var,command=self.change_resource_monitor).pack(anchor='w')
+        self.resource_summary=tk.StringVar(value='Recording — collecting samples…' if self.resource_monitor.enabled else 'Recording disabled.')
+        ttk.Label(advancedpage,textvariable=self.resource_summary,style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,3))
+        ttk.Label(advancedpage,text='Samples roughly twice per second, retains the latest 7,200 samples and 128 spikes plus lifetime peak. CPU is relative to one logical core; OCR subprocesses excluded. Saves the latest report locally when a session ends, recording is disabled or the application closes. No chat, images or uploads.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+        ttk.Button(advancedpage,text='Export resource diagnostics…',command=self.export_resource_diagnostics).pack(anchor='w',pady=(5,0))
+        ttk.Label(advancedpage,text='OCR troubleshooting',style='Section.TLabel').pack(anchor='w',pady=(12,4))
         self.ocr_evidence_var=tk.BooleanVar(value=load_ocr_evidence())
         ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var,command=self.change_ocr_evidence_preference).pack(anchor='w')
         ttk.Label(advancedpage,text='Optional: retains up to 36 sampled chat rows (12 review/partial, 4 other, 8 accepted OCR item, 4 accepted OCR Adena and 8 native Adena) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
-        ttk.Button(advancedpage,text='Open OCR diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
+        ttk.Button(advancedpage,text='Open evidence and resource diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
         if TAHOMA_EXPERIMENT:
             ttk.Button(advancedpage,text='Export Tahoma diagnostic report…',command=self.export_tahoma_report).pack(anchor='w',pady=(6,0))
             ttk.Label(advancedpage,text='Aggregate recognition, font, performance and resource statistics. No screenshots, player names, chat or session history.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
@@ -2524,6 +2546,7 @@ class App(DiagnosticActions):
             except Exception:
                 diagnostic('OCR evidence finalization failed',exc_info=True)
                 evidence_ok=False
+        if finished:self.save_resource_diagnostics()
         if self.session_id and (finished or (self.running and time.monotonic()-self.last_archive_save>=15)):
             saved=self.save_session(quiet=not finished)
             if saved and finished:
@@ -3016,6 +3039,7 @@ class App(DiagnosticActions):
         if self.hud:
             try:self.hud.close()
             except Exception:diagnostic('HUD close failed during application shutdown',exc_info=True)
+        self.save_resource_diagnostics()
         self.root.destroy();return True
 
 def portable_self_test(report):

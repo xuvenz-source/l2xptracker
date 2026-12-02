@@ -1,0 +1,111 @@
+import json,tempfile,unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock,patch
+from resource_monitor import ResourceMonitor
+from performance_stats import PerformanceStats
+from diagnostic_ui import DiagnosticActions
+from status_strip import StatusStrip
+
+class ResourceMonitorTests(unittest.TestCase):
+    def test_cpu_spike_and_operation_deltas(self):
+        monitor=ResourceMonitor(True);monitor.logical_cpus=8
+        stats=PerformanceStats();memory=Mock(return_value=128*1048576)
+        context=dict(state='tracking',hud_enabled=True,globes_configured=True,queue_batches=1)
+        self.assertIsNone(monitor.poll(stats,context,wall=10,cpu=1,memory=memory))
+        self.assertIsNone(monitor.poll(stats,context,wall=10.25,cpu=1.1,memory=memory))
+        memory.assert_not_called()
+        stats.record('chat_row_masks',.3,cpu=.2)
+        stats.record('hud_globe_render',.05,cpu=.03)
+        sample=monitor.poll(stats,context,wall=10.5,cpu=1.25,memory=memory,stamp='sample')
+        self.assertEqual(sample['cpu_core_pct'],50)
+        self.assertEqual(sample['cpu_total_pct'],6.25)
+        report=monitor.report()
+        self.assertEqual(report['spikes_total'],1)
+        self.assertEqual(report['peak']['top_operations'],[
+            dict(operation='chat_row_masks',cpu_ms=200.,calls=1),
+            dict(operation='hud_globe_render',cpu_ms=30.,calls=1)])
+        self.assertEqual(report['peak_ram_bytes'],128*1048576)
+        # A delayed UI callback uses actual elapsed time, not a fictitious 500ms.
+        monitor.poll(stats,dict(context,state='paused'),wall=12.5,cpu=1.45,memory=memory)
+        self.assertEqual(monitor.samples[-1]['interval_ms'],2000)
+        self.assertEqual(monitor.samples[-1]['cpu_core_pct'],10)
+        self.assertAlmostEqual(monitor.report()['average_cpu_core_pct'],18)
+        self.assertEqual(monitor.peak['at'],'sample')
+
+    def test_disabled_no_sampling_and_resume_excludes_gap(self):
+        monitor=ResourceMonitor()
+        stats=Mock();memory=Mock()
+        monitor.poll(stats,{},wall=0,cpu=0,memory=memory)
+        stats.cpu_snapshot.assert_not_called();memory.assert_not_called()
+        stats.cpu_snapshot.return_value={}
+        memory.return_value=None
+        monitor.enable(True);monitor.poll(stats,{},wall=10,cpu=1,memory=memory)
+        monitor.poll(stats,{},wall=11,cpu=1.1,memory=memory)
+        monitor.enable(False);monitor.poll(stats,{},wall=20,cpu=5,memory=memory)
+        monitor.enable(True);monitor.poll(stats,{},wall=30,cpu=10,memory=memory)
+        monitor.poll(stats,{},wall=31,cpu=10.1,memory=memory)
+        self.assertEqual(monitor.count,2)
+        self.assertEqual(monitor.report()['average_cpu_core_pct'],10)
+        self.assertIsNone(monitor.peak_ram)
+
+    def test_bounded_history_preserves_early_peak(self):
+        with patch('resource_monitor.LIMIT',3),patch('resource_monitor.SPIKE_LIMIT',2):
+            monitor=ResourceMonitor(True)
+        stats=PerformanceStats()
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:None)
+        cpu=0
+        for i in range(1,6):
+            cpu+=.8 if i==1 else .4
+            monitor.poll(stats,{},wall=i,cpu=cpu,memory=lambda:None)
+        report=monitor.report()
+        self.assertEqual(report['retained_samples'],3)
+        self.assertEqual(report['dropped_old_samples'],2)
+        self.assertEqual(report['spikes_total'],5)
+        self.assertEqual(len(report['recent_spikes']),2)
+        self.assertEqual(report['peak']['cpu_core_pct'],80)
+
+    def test_atomic_latest_report_preserves_previous_on_failure(self):
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:None)
+        monitor.poll(stats,{},wall=1,cpu=.46,memory=lambda:100)
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'l2-resource-diagnostics.json'
+            monitor.save(path)
+            self.assertEqual(json.loads(path.read_text())['peak']['cpu_core_pct'],46)
+            before=path.read_bytes()
+            monitor.poll(stats,{},wall=2,cpu=1,memory=lambda:100)
+            with patch('resource_monitor.os.replace',side_effect=OSError('disk')):
+                with self.assertRaises(OSError):monitor.save(path)
+            self.assertEqual(path.read_bytes(),before)
+            self.assertEqual(list(Path(d).iterdir()),[path])
+
+    def test_automatic_export_is_optional_and_nonblocking_on_error(self):
+        app=DiagnosticActions()
+        app.resource_monitor=Mock(count=0)
+        app.resource_summary=Mock();app.lifecycle_ui=Mock()
+        with tempfile.TemporaryDirectory() as d,patch('diagnostic_ui.evidence_directory',return_value=Path(d)) as folder:
+            app.save_resource_diagnostics();folder.assert_not_called()
+            app.resource_monitor.count=2
+            app.save_resource_diagnostics()
+            app.resource_monitor.save.assert_called_once_with(Path(d)/'l2-resource-diagnostics.json')
+            app.resource_monitor.save.side_effect=OSError('disk')
+            app.save_resource_diagnostics()
+            app.lifecycle_ui.assert_called_once()
+
+    def test_status_strip_samples_even_between_visible_refreshes(self):
+        monitor=Mock(enabled=True,count=1,spike_count=0,peak=None)
+        monitor.poll.return_value=None
+        app=SimpleNamespace(resource_monitor=monitor,running=True,pending=0,
+                            jobs=Mock(),hud_config={'visible':True,'show_vitals':True,'vital_style':'Globes'},
+                            pause_gate=SimpleNamespace(paused=True),capture_state='CHAT HIDDEN')
+        app.jobs.qsize.return_value=2
+        strip=SimpleNamespace(app=app,next_sample=12)
+        with patch('status_strip.performance') as stats,patch('status_strip.working_set') as mem:
+            StatusStrip.refresh(strip,now=10)
+            monitor.poll.assert_called_once_with(stats,dict(capture_state='CHAT HIDDEN',state='paused',
+                             hud_enabled=True,globes_configured=True,queue_batches=2),wall=10,memory=mem)
+            stats.operation.assert_not_called()
+        monitor.enabled=False;monitor.poll.reset_mock()
+        StatusStrip.refresh(strip,now=10)
+        monitor.poll.assert_not_called()
