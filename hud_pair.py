@@ -6,12 +6,12 @@ from preferences import read_preferences
 from diagnostics import diagnostic
 from presentation_guard import PresentationGuard
 
-def load_position(key):
-    p=read_preferences().get(key)
+def load_position(key,*,snapshot=None):
+    p=(read_preferences() if snapshot is None else snapshot).get(key)
     return tuple(p) if isinstance(p,list) and len(p)==2 and all(type(v) is int and v>=0 for v in p) else None
-def load_loot_position():return load_position('loot_hud_position')
-def load_main_position():return load_position('main_hud_position')
-def load_vitals_position():return load_position('vitals_hud_position')
+def load_loot_position(*,snapshot=None):return load_position('loot_hud_position',snapshot=snapshot)
+def load_main_position(*,snapshot=None):return load_position('main_hud_position',snapshot=snapshot)
+def load_vitals_position(*,snapshot=None):return load_position('vitals_hud_position',snapshot=snapshot)
 def local_rect(hud,geo):
     if not hud.shown or not hud.position or not geo:return ()
     w,h=hud.dimensions()
