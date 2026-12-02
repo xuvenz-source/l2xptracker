@@ -1611,17 +1611,30 @@ class App(DiagnosticActions):
         self.preview_hud()
     def preview_hud(self):
         if not hasattr(self,'hud_preview'):return
-        cv=self.hud_preview;cv.delete('all');c=self.hud_config
-        self.hud_preview_images=[]
+        cv=self.hud_preview;c=self.hud_config
         if not c['visible']:
-            cv.configure(height=32);cv.create_text(10,16,text='HUD hidden',anchor='w',fill='white');return
+            key=(cv,False)
+            if getattr(self,'_hud_preview_key',None)==key:return
+            self._hud_preview_key=None
+            cv.delete('all');self.hud_preview_images=[]
+            if int(cv.cget('height'))!=32:cv.configure(height=32)
+            cv.create_text(10,16,text='HUD hidden',anchor='w',fill='white')
+            self._hud_preview_key=key;return
         panels=[hud_geometry(main_config(c),'MAIN HUD',main_controls=True)]
         if c['show_xp']:panels.append(hud_geometry(panel_config(c,'progression'),'XP / SP'))
         if c['show_loot']:panels.append(hud_geometry(panel_config(c,'loot'),'ADENA / LOOT',select_loot=True))
         if c['show_vitals']:
             if c['vital_style']=='Globes':panels.extend(hud_geometry(c,k.upper()+' GLOBE') for k in VITALS if k in c['enabled'])
             else:panels.append(hud_geometry(panel_config(c,'vitals'),'HP / MP'))
-        scale=min(1,max(1,cv.winfo_width()-8)/max(g['width'] for g in panels)) if cv.winfo_width()>10 else 1
+        width=cv.winfo_width()
+        scale=min(1,max(1,width-8)/max(g['width'] for g in panels)) if width>10 else 1
+        # Configure also fires when changing the canvas height. Only rebuild
+        # if the actual preview geometry or displayed settings have changed.
+        key=(cv,True,panels,scale,self.hud_opacity,self.hud_net_adena,
+             tuple(c['vital_modes'].items()),c['show_xp'],c['show_loot'])
+        if getattr(self,'_hud_preview_key',None)==key:return
+        self._hud_preview_key=None
+        cv.delete('all');self.hud_preview_images=[]
         height=round(sum(g['height']+6 for g in panels)*scale)+6
         if int(cv.cget('height'))!=height:cv.configure(height=height)
         sample={'ad':'12,500','xp':'35,000','kills':'120','eta':'3h 48m','level':'19','progress':'16.91%','loot':'4,500','cost':'3,200','sp':'2,500','spnext':'8,400','killsnext':'~367','hp':'449/505','mp':'58/187','session_kills':'127','session_adena':'18,450','session_xp':'36,820'}
@@ -1673,6 +1686,7 @@ class App(DiagnosticActions):
                     if g[k]:
                         l,t,r,b=g[k];rect(l,t,r,b,'#30291F');text((l+r)//2,(t+b)//2,k.title(),anchor='center')
             y0+=g['height']+6
+        self._hud_preview_key=key
     def select_text_size(self,*_):
         size=self.text_size.get()
         self.pitch_entry.configure(state='normal')
