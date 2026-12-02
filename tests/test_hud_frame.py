@@ -51,7 +51,7 @@ class HudFrameTests(unittest.TestCase):
         self.assertTrue(h.paused)
         h.u.InvalidateRect.assert_called_once()
         self.assertEqual(api.foreground.call_count,2)
-        self.assertEqual(h.key_down.call_count,2)
+        h.key_down.assert_called_once_with(0x01)
         with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=10):
             h.update(api,target,{},True,60,200,100,3,paused=True,frame=HudFrame())
         self.assertEqual(h.widget_values,{'xp':('EXP/H','6,000')})
