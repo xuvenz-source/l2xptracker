@@ -43,3 +43,35 @@ class CaptureHotfixTests(unittest.TestCase):
         h,api,tick=test_v08.DragTests().make_hud()
         h.wndproc=Mock(side_effect=RuntimeError('test'));h.u.DefWindowProcW.return_value=0
         self.assertEqual(h.safe_wndproc(33,0x201,0,0),0)
+
+    def test_optimized_overlap_matches_original_exhaustive_scoring(self):
+        import numpy as np
+        from tracker import overlap
+        def reference(old,new):
+            n=len(old);scores=[]
+            if n!=len(new) or n<3:return None
+            for shift in range(n-1):
+                a,b=old[shift:],new[:n-shift]
+                ca=a.sum(axis=(1,2));cb=b.sum(axis=(1,2));shared=(a&b).sum(axis=(1,2))
+                active=(ca+cb)>24
+                if active.sum()<2:continue
+                dice=2*shared[active]/(ca[active]+cb[active])
+                score=float(np.mean(dice))
+                if score>=.68 and (dice>=.55).mean()>=.75:scores.append((shift,score))
+            if not scores:return None
+            best=max(s for _,s in scores)
+            return min(k for k,s in scores if s>=best-.07)
+        rng=np.random.default_rng(1927)
+        for n in (2,3,8,16,24):
+            old=rng.random((n,16,345))<.13
+            for shift in range(n):
+                new=np.concatenate((old[shift:],rng.random((shift,16,345))<.13))
+                for noise in (0,.001,.01,.03,.10):
+                    noisy=new^(rng.random(new.shape)<noise)
+                    self.assertEqual(overlap(old,noisy),reference(old,noisy),(n,shift,noise))
+            for rows in (0,1,2):
+                sparse=np.zeros_like(old);sparse[:rows]=old[:rows]
+                self.assertEqual(overlap(sparse,sparse.copy()),reference(sparse,sparse.copy()))
+            repeated=np.repeat(old[:1],n,axis=0)
+            self.assertEqual(overlap(repeated,repeated.copy()),reference(repeated,repeated.copy()))
+        self.assertIsNone(overlap(old,old[:-1]))
