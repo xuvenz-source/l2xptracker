@@ -4,7 +4,7 @@ from collections import deque
 from contextlib import contextmanager
 
 LIMIT=256
-NAMES=('chat_ocr_call','chat_batch','history_table','history_detail','ui_tick','recognition_small','recognition_numeric','recognition_native','recognition_fallback','recognition_shared_item','recognition_shared_shadow','recognition_shared_item_strict','recognition_shared_consumable','recognition_shared_item_diagnosis','hud_paint','hud_buffer_alloc','hud_globe_render','hud_globe_present','evidence_frame','evidence_export','recognition_shared_stack_partial','hud_update','hud_alpha_alloc','dashboard_refresh','startup_ui','startup_update_check')
+NAMES=('chat_ocr_call','chat_batch','history_table','history_detail','ui_tick','recognition_small','recognition_numeric','recognition_native','recognition_fallback','recognition_shared_item','recognition_shared_shadow','recognition_shared_item_strict','recognition_shared_consumable','recognition_shared_item_diagnosis','hud_paint','hud_buffer_alloc','hud_globe_render','hud_globe_present','evidence_frame','evidence_export','recognition_shared_stack_partial','hud_update','hud_alpha_alloc','dashboard_refresh','startup_ui','startup_update_check','chat_overlap')
 ENGINES=('small','numeric','native','ocr','recovery','review','partial')
 class PerformanceStats:
     def __init__(self):
