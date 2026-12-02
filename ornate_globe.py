@@ -122,6 +122,15 @@ def render_globe(kind,d,fraction,value):
     # The cached image is read-only by convention; callers copy before edits.
     return _render(kind,d,fill_steps(fraction),str(value))
 
+def cache_summary():
+    """Counters only; never retain extra images or expose displayed values."""
+    result={}
+    for name,cache in (('art',art_layers),('liquid',liquid_layer),('rendered',_render),('font',font_at)):
+        info=cache.cache_info()
+        result[name]=dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
+    return result
+
+
 def premultiplied_bgra(image):
     # Native globe renders are already RGBA. Avoid a redundant PIL copy,
     # keep the source and destination at 8 bits, and use a single 16-bit
