@@ -5,6 +5,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch, call
 from types import SimpleNamespace
 from hud import Hud
+from hud_pair import load_positions
+from history import Archive
+from performance_stats import PerformanceStats
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from package_inventory import package_inventory
@@ -111,6 +114,35 @@ class HudKeyPollingTests(unittest.TestCase):
         self.run_update(panel)
         self.assertEqual(panel.key_down.call_args_list, [call(0x01), call(0x10)])
         panel.placement_position.assert_called_once()
+
+
+class StartupPositionTests(unittest.TestCase):
+    def test_one_read_preserves_validation_and_missing_defaults(self):
+        with patch('hud_pair.read_preferences', return_value={
+                'loot': [10, 20], 'main': [True, 0], 'hp': [-1, 2],
+                'mp': [0, 0]}) as read:
+            self.assertEqual(load_positions(('loot', 'main', 'hp', 'mp', 'vitals')),
+                {'loot': (10, 20), 'main': None, 'hp': None,
+                 'mp': (0, 0), 'vitals': None})
+            read.assert_called_once_with()
+
+
+class CheckpointTimingTests(unittest.TestCase):
+    def test_checkpoint_measures_both_phases_without_changing_payload(self):
+        stats = PerformanceStats()
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Archive(Path(directory) / 'sessions.sqlite3')
+            payload = {'events': [[1, 'xp', 'You', 'XP / SP', 100, 10, 'raw']]}
+            with patch('history.performance', stats):
+                archive.save('session', 'Session', payload)
+                with self.assertRaises(TypeError):
+                    archive.save('session', 'Session', {'invalid': object()})
+            self.assertEqual(archive.records()['session']['data'], payload)
+        operations = stats.report()['operations']
+        self.assertEqual(operations['checkpoint_encode']['calls'], 2)
+        self.assertEqual(operations['checkpoint_encode']['errors'], 1)
+        self.assertEqual(operations['checkpoint_commit']['calls'], 1)
+        self.assertEqual(operations['checkpoint_commit']['errors'], 0)
 
 
 if __name__ == '__main__':
