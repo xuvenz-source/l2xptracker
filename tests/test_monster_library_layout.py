@@ -69,6 +69,7 @@ class MonsterLibraryLayoutTests(unittest.TestCase):
         self.assertEqual(library.draft_active,['pincher','eye'])
         library.apply()
         self.assertEqual(self.app.monster_library['active'],['pincher','eye'])
+        self.app.set_monster_library.assert_not_called()
         library.search.set('')
         library.tree.selection_set('eye')
         library.change_active(False)
@@ -88,3 +89,21 @@ class MonsterLibraryLayoutTests(unittest.TestCase):
         self.assertEqual(retained_targets([a,b],[0,1],[changed,a]),[1])
         self.assertEqual(retained_targets([a,b],[0],[a,a,b]),[])
         self.assertEqual(retained_targets([a,a],[0],[a]),[])
+
+    def test_editing_saved_inactive_profile_does_not_activate_it(self):
+        from tracker import App
+        from copy import deepcopy
+        app=App.__new__(App)
+        app.monster_library=deepcopy(self.app.monster_library)
+        app.monster_library['active']=['pincher']
+        def persist(lib):app.monster_library=lib
+        app.set_monster_library=Mock(side_effect=persist)
+        original=deepcopy(app.monster_library['profiles']['eye'])
+        app.save_monster_profile(original)
+        app.set_monster_library.assert_not_called()
+        app.save_monster_profile(dict(original,xp=1300))
+        self.assertEqual(app.monster_library['active'],['pincher'])
+        self.assertEqual(app.monster_library['profiles']['eye']['xp'],1300)
+        app.save_monster_profile(dict(original,id='new'))
+        self.assertEqual(app.monster_library['active'],['pincher','new'])
+        self.assertEqual(app.monster_library['default'],'pincher')
