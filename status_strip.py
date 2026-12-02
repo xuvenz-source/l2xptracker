@@ -23,9 +23,12 @@ class StatusStrip(ttk.Frame):
             running=self.app.running
             pending=self.app.pending
             queue=getattr(self.app,'jobs',None)
-            context=dict(state='paused' if running and getattr(gate,'paused',False) else
+            hud_choice=getattr(self.app,'hud_enabled',None)
+            capture=getattr(self.app,'capture_state',None)
+            if capture not in ('WAITING FOR CHAT','CHAT HIDDEN','CHAT READY','SYNCING CHAT','SESSION ACTIVE'):capture=None
+            context=dict(capture_state=capture if running else None,state='paused' if running and getattr(gate,'paused',False) else
                          'tracking' if running else 'draining' if pending else 'idle',
-                         hud_enabled=bool(cfg.get('visible',False)),
+                         hud_enabled=bool(hud_choice.get()) if hud_choice is not None else bool(cfg.get('visible',False)),
                          globes_configured=bool(cfg.get('show_vitals',False) and cfg.get('vital_style')=='Globes'),
                          queue_batches=queue.qsize() if queue is not None and (running or pending) else 0)
             recorded=monitor.poll(performance,context,wall=now,memory=working_set)
@@ -38,8 +41,8 @@ class StatusStrip(ttk.Frame):
         if monitor is not None and monitor.enabled:
             summary=getattr(self.app,'resource_summary',None)
             if summary is not None:
-                peak=monitor.peak['cpu_core_pct'] if monitor.peak else 0
-                value=f'Recording · {monitor.count:,} samples · peak {peak:.1f}% of one core · {monitor.spike_count:,} spikes'
+                peak=f"{monitor.peak['cpu_core_pct']:.1f}%" if monitor.peak else '—'
+                value=f'Recording · {monitor.count:,} samples · peak {peak} of one core · {monitor.spike_count:,} spikes'
                 if summary.get()!=value:summary.set(value)
         for label,value in zip(self.labels,values):
             if label.cget('text')!=value:label.configure(text=value)
