@@ -1326,6 +1326,19 @@ class App(DiagnosticActions):
         self.apply_sidebar_layout()
         try:write_preference('sidebar_collapsed',self.sidebar_collapsed)
         except OSError as exc:self.status.set('Sidebar preference not saved: '+str(exc))
+    def navigation_commands(self):
+        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]
+        commands.append(('Monster reviews',self.open_monster_reviews))
+        for section in self.settings_scroll:
+            commands.append((section+' settings',lambda s=section:self.open_settings_section(s)))
+        commands.append(('Game capture settings',lambda:self.open_settings_section('Tracking')))
+        commands.append(('Chat recognition settings',lambda:self.open_settings_section('Recognition')))
+        commands.append(('Expand sidebar' if self.sidebar_collapsed else 'Collapse sidebar',self.toggle_sidebar))
+        return commands
+    @staticmethod
+    def matching_commands(commands,query):
+        words=query.casefold().split()
+        return [(label,cmd) for label,cmd in commands if all(word in label.casefold() for word in words)]
     def open_command_search(self):
         if self.update_busy or self.selecting:return
         old=getattr(self,'command_window',None)
@@ -1335,16 +1348,9 @@ class App(DiagnosticActions):
         query=tk.StringVar();entry=ttk.Entry(frame,textvariable=query);entry.pack(fill='x',pady=(0,8))
         items=tk.Listbox(frame,exportselection=False,activestyle='none');items.pack(fill='both',expand=True)
         matches=[]
-        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]
-        commands.append(('Monster reviews',self.open_monster_reviews))
-        for section in self.settings_scroll:
-            commands.append((section+' settings',lambda s=section:self.open_settings_section(s)))
-        commands.append(('Game capture settings',lambda:self.open_settings_section('Tracking')))
-        commands.append(('Chat recognition settings',lambda:self.open_settings_section('Recognition')))
-        commands.append(('Expand sidebar' if self.sidebar_collapsed else 'Collapse sidebar',self.toggle_sidebar))
+        commands=self.navigation_commands()
         def search(*_):
-            words=query.get().casefold().split()
-            matches[:]=[(label,cmd) for label,cmd in commands if all(word in label.casefold() for word in words)];items.delete(0,'end')
+            matches[:]=self.matching_commands(commands,query.get());items.delete(0,'end')
             for label,_ in matches:items.insert('end',label)
             if matches:items.selection_set(0)
         def choose(*_):
