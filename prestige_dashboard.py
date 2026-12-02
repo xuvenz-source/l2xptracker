@@ -6,7 +6,7 @@ numbers derive from the tracker; no sample data is used in the application.
 import tkinter as tk
 from tkinter import ttk
 from history import rate
-from decimal import getcontext
+from decimal import Decimal,getcontext
 from appearance import RateTrend
 from prestige_art import MetricSigil,CardTrim
 
@@ -16,7 +16,8 @@ def set_text(var,value):
 def metric_key(*values):
     """Exact display arguments, including Decimal formatting policy."""
     ctx=getcontext()
-    return (values,ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
+    exact=tuple((type(v),v.as_tuple() if isinstance(v,Decimal) else v.hex() if isinstance(v,float) else v) for v in values)
+    return (exact,ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
 
 
 def compact_number(n):
