@@ -2343,16 +2343,20 @@ class App(DiagnosticActions):
         revision=None; old=None; failures=0; last_active=None; last_status=None
         frames=0; batches=0; last_report=time.monotonic()
         alignment=None; last_alignment_check=0; state=None; old_rgb=None; clipped=False; obscured_since=None
+        last_rect=None
         sweep_buffer=SweepCaptureBuffer()
         def enqueue_captured(entries):
             nonlocal batches
+            dropped=False
             for stamp,rows in entries:
                 try:
                     jobs.put_nowait((stamp,rows));batches+=1
                     performance.observe_queue(jobs.qsize())
                 except queue.Full:
+                    dropped=True
                     performance.observe_queue(jobs.maxsize);performance.record_drop(len(rows))
                     self.inbox.put(('gap','OCR backlog full; some lines dropped.'))
+            return not dropped
         def capture_state(value):
             nonlocal state
             if value!=state:self.inbox.put(('capture_state',value));state=value
@@ -2408,6 +2412,9 @@ class App(DiagnosticActions):
                         if not pause_on_blur and reason and reason.startswith(BACKGROUND_WAIT):wait_background(reason)
                         else:pause(reason or 'Paused — window moved during capture; resynchronising.')
                         halt.wait(.05); continue
+                    if last_rect is not None and rect!=last_rect:
+                        enqueue_captured(sweep_buffer.flush())
+                    last_rect=dict(rect)
                     with performance.timed('chat_row_masks'):
                         rgb=np.asarray(shot)[:,:,:3][:,:,::-1]; colours=getattr(self,'session_colours',None)
                         if colours:
@@ -2465,11 +2472,19 @@ class App(DiagnosticActions):
                                 failures=0;capture_state('SESSION ACTIVE' if batches else 'CHAT READY')
                                 if shift or sweep_buffer.pending is not None:
                                     stamp=datetime.now().isoformat(timespec='microseconds') if shift else None
+                                    # Recheck clipping for a possible cross-frame pair rather
+                                    # than rely on the periodic alignment sample.
+                                    if continuous and sweep_buffer.pending is not None:
+                                        continuous=not bottom_clipped(rgb,*alignment[:2],colours)
                                     entries=sweep_buffer.observe(stamp,now,row_rgb,old,new,shift,colours,continuous)
                                     before=batches
-                                    enqueue_captured(entries)
-                                    if shift and getattr(self,'ocr_evidence',None) is not None:self.ocr_evidence.frame(rgb,alignment,pitch)
-                                    if batches!=before:capture_state('SESSION ACTIVE')
+                                    if not enqueue_captured(entries):
+                                        # Never bridge a queue-overflow gap; report any
+                                        # subsequent dropped prefix through the same path.
+                                        enqueue_captured(sweep_buffer.flush())
+                                    if batches!=before:
+                                        if shift and getattr(self,'ocr_evidence',None) is not None:self.ocr_evidence.frame(rgb,alignment,pitch)
+                                        capture_state('SESSION ACTIVE')
                                 old=new;old_rgb=rgb.copy() if colours else None
                     halt.wait(max(0,.05-(time.monotonic()-tick)))
         except Exception as e:

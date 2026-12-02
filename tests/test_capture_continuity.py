@@ -75,3 +75,25 @@ class CaptureContinuityTests(unittest.TestCase):
         jobs=self.feed('second',.1,self.prefix,self.complete)
         self.assertEqual(len(jobs),1)
         np.testing.assert_array_equal(jobs[0][1],[self.b])
+
+    def test_zero_shift_change_flushes_even_before_deadline(self):
+        self.hold()
+        changed=self.prefix.copy();changed[0,3,10]=0
+        jobs=self.feed(None,.1,self.prefix,changed,0)
+        self.assertEqual(len(jobs),1)
+        np.testing.assert_array_equal(jobs[0][1],[self.a])
+        self.assertIsNone(self.buffer.pending)
+
+    def test_unconfirmed_capture_does_not_hold_prefix(self):
+        jobs=self.feed('first',0,self.old,self.prefix,continuous=False)
+        self.assertEqual(len(jobs),1)
+        np.testing.assert_array_equal(jobs[0][1],[self.a])
+        self.assertIsNone(self.buffer.pending)
+
+    def test_different_immediate_next_row_releases_prefix(self):
+        self.hold()
+        new=np.array([*self.prefix[1:],row(60)])
+        jobs=self.feed('second',.1,self.prefix,new)
+        self.assertEqual([j[0] for j in jobs],['first','second'])
+        np.testing.assert_array_equal(jobs[0][1],[self.a])
+        np.testing.assert_array_equal(jobs[1][1],[new[-1]])
