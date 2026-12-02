@@ -141,3 +141,19 @@ class OrnateGlobeTests(unittest.TestCase):
         self.assertEqual(after['art'],first['art'])
         for stats in after.values():
             self.assertLessEqual(stats['entries'],stats['capacity'])
+
+    def test_neutral_globes_share_cache_without_sharing_coloured_fill(self):
+        from ornate_globe import cache_summary,liquid_layer,_render
+        _render.cache_clear();liquid_layer.cache_clear()
+        for fraction,label in ((None,'—'),(0,'0%')):
+            hp=render_globe('hp',240,fraction,label)
+            first=cache_summary()
+            mp=render_globe('mp',240,fraction,label)
+            second=cache_summary()
+            self.assertIs(hp,mp)
+            self.assertEqual(second['liquid'],first['liquid'])
+            self.assertEqual(second['rendered']['hits'],first['rendered']['hits']+1)
+            self.assertEqual(second['rendered']['entries'],first['rendered']['entries'])
+        self.assertEqual(cache_summary()['liquid']['entries'],2)
+        self.assertNotEqual(render_globe('hp',120,.5,'50%').tobytes(),
+                            render_globe('mp',120,.5,'50%').tobytes())
