@@ -674,23 +674,27 @@ def recover_blue_diamond_recipe(reads):
 
 def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
     """Decode an already witnessed adjacent pair, preserving both raw rows."""
-    votes=[[],[]];passes=[]
-    for row,reads in zip((prefix,continuation),votes):
-        for tolerance,nearest in ((40,False),(55,True),(30,False)):
+    votes=[[],[]];passes=[];locations=[];failed_attempts=[]
+    for physical,(row,reads) in enumerate(zip((prefix,continuation),votes),1):
+        for attempt,(tolerance,nearest) in enumerate(((40,False),(55,True),(30,False)),1):
             try:
                 mask=pixel_masks(row,colours,tolerance).get(('item',))
                 if mask is None:
+                    failed_attempts.append((physical,attempt,'no_mask'))
                     reads.append('');continue
                 im=np.where(mask,0,255).astype(np.uint8)
                 text=single_ocr(im,nearest=nearest)
             except Exception:
                 # One failed pass must not discard this pair or later rewards.
                 diagnostic('Wrapped Sweeper OCR pass failed',exc_info=True)
+                failed_attempts.append((physical,attempt,'ocr_error'))
                 reads.append('');continue
             reads.append(text)
             if evidence is not None:
-                try:passes.append((evidence_png(padded(im,nearest=nearest)),text,nearest))
-                except Exception:pass
+                try:
+                    passes.append((evidence_png(padded(im,nearest=nearest)),text,nearest))
+                    locations.append((physical,attempt))
+                except Exception:failed_attempts.append((physical,attempt,'image_error'))
     line=wrapped_consensus(*votes)
     event=sweep_claim(line) if line else None
     if event is not None and not item_name_review_reason(event):
@@ -703,7 +707,8 @@ def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
         # A two-row raw image is explicitly distinguishable by its height;
         # all six OCR images retain their original row-major order.
         kwargs={'accepted_item':tuple(event[1:4])} if kind=='line' else {}
-        evidence.record(np.concatenate((prefix,continuation),axis=0),('item',),passes,kind,line,sweeper=True,row_count=2,**kwargs)
+        evidence.record(np.concatenate((prefix,continuation),axis=0),('item',),passes,kind,line,sweeper=True,row_count=2,
+                        pass_locations=locations,failed_attempts=failed_attempts,**kwargs)
     return kind,line
 
 

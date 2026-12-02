@@ -50,11 +50,15 @@ class OcrEvidence:
                 info=dict(configured_pitch=pitch,alignment=list(alignment) if alignment else None)
                 with self.lock:self.context=(data,size,info)
         except Exception:pass
-    def record(self,row,group,passes,kind,text,*,accepted_item=None,accepted_adena=None,sweeper=False,row_count=1):
+    def record(self,row,group,passes,kind,text,*,accepted_item=None,accepted_adena=None,sweeper=False,row_count=1,pass_locations=None,failed_attempts=()):
         if row.shape[0]*row.shape[1]>180000:return
         try:
             sample=(png(Image.fromarray(row)),tuple(passes),dict(group=list(group),kind=kind,text=text,row_shape=list(row.shape)))
             if row_count!=1:sample[2]['physical_rows']=row_count
+            if pass_locations is not None and len(pass_locations)==len(sample[1]):
+                sample[2]['pass_locations']=tuple(tuple(x) for x in pass_locations)
+            if failed_attempts:
+                sample[2]['failed_attempts']=[dict(physical_row=r,attempt=a,reason=reason) for r,a,reason in failed_attempts]
             with self.lock:
                 if sweeper and kind=='line' and accepted_item is not None:
                     sample[2]['sample_class']='accepted_ocr_sweeper'
@@ -107,10 +111,13 @@ class OcrEvidence:
                 prefix=f'row-{i:02d}'
                 archive.writestr(prefix+'/raw.png',raw)
                 entry=dict(info,folder=prefix,passes=[])
+                locations=entry.pop('pass_locations',None)
                 for j,(data,result,nearest) in enumerate(passes,1):
                     name=f'ocr-{j:02d}.png'
                     archive.writestr(prefix+'/'+name,data)
-                    entry['passes'].append(dict(image=name,text=result,nearest=nearest))
+                    item=dict(image=name,text=result,nearest=nearest)
+                    if locations is not None:item.update(physical_row=locations[j-1][0],attempt=locations[j-1][1])
+                    entry['passes'].append(item)
                 manifest['samples'].append(entry)
             archive.writestr('manifest.json',json.dumps(manifest,indent=2,ensure_ascii=False))
 

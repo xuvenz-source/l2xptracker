@@ -40,3 +40,17 @@ class SweeperRetentionTests(unittest.TestCase):
         self.assertEqual(sample['physical_rows'],2)
         self.assertEqual(len(sample['passes']),6)
         self.assertEqual(sample['row_shape'],[34,345,3])
+        self.assertEqual([(p['physical_row'],p['attempt']) for p in sample['passes']],[(r,a) for r in (1,2) for a in (1,2,3)])
+
+    def test_failed_pass_retains_physical_row_and_attempt_identity(self):
+        evidence=OcrEvidence()
+        with patch('tracker.single_ocr',side_effect=[RuntimeError('timeout'),PREFIX,PREFIX,TAIL,TAIL,TAIL]):
+            result=list(configured_ocr_rows(pair(),CUSTOM_COLOURS,evidence=evidence))
+        self.assertEqual(result[0][0],'uncertain:item')
+        with tempfile.TemporaryDirectory() as d:
+            path=evidence.export_automatic(Path(d),{})
+            with zipfile.ZipFile(path) as z:
+                sample=json.loads(z.read('manifest.json'))['samples'][0]
+        self.assertEqual(sample['sample_class'],'sweeper_review')
+        self.assertEqual(sample['failed_attempts'],[dict(physical_row=1,attempt=1,reason='ocr_error')])
+        self.assertEqual([(p['physical_row'],p['attempt']) for p in sample['passes']],[(1,2),(1,3),(2,1),(2,2),(2,3)])

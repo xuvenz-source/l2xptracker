@@ -97,3 +97,11 @@ class CaptureContinuityTests(unittest.TestCase):
         self.assertEqual([j[0] for j in jobs],['first','second'])
         np.testing.assert_array_equal(jobs[0][1],[self.a])
         np.testing.assert_array_equal(jobs[1][1],[new[-1]])
+
+    def test_nonexact_initial_overlap_never_holds_prefix(self):
+        changed=self.prefix.copy()
+        changed[0,3,10]=0
+        jobs=self.feed('first',0,self.old,changed)
+        self.assertEqual(len(jobs),1)
+        np.testing.assert_array_equal(jobs[0][1],[self.a])
+        self.assertIsNone(self.buffer.pending)
