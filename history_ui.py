@@ -245,6 +245,7 @@ class HistoryWindow:
         ids=self.selected_records()
         view=(tuple(ids),not bool(self.row_records) and self.filtering())
         if getattr(self,'_detail_view',None)==view:return
+        self._detail_view=None
         self.loot.delete(*self.loot.get_children())
         if not ids:
             self.details.set('No matching entries.' if self.filtering() and not self.row_records else 'Select a saved session to inspect its details.');self._detail_view=view;return
