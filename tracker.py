@@ -821,6 +821,19 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if small is not None:
                     line=f'You have acquired {small[0]} XP and {small[1]} SP.' if small_kind=='xp' else f'You have earned {small[0]} Adena.'
                     yield report('template_line',line,'small');continue
+                if tahoma_active():
+                    try:
+                        from verified_rewards_06330 import recognise as verified_reward
+                        with performance.timed('recognition_small'):
+                            witnessed=verified_reward(row,small_kind)
+                    except Exception:
+                        diagnostic('Verified reward replay failed; using established OCR',exc_info=True);witnessed=None
+                    if witnessed is not None:
+                        event=parse(witnessed)
+                        if event and event[1]=='You' and event[3]>0 and (event[0]==small_kind or small_kind=='adena' and event[0]=='item'):
+                            from experimental_tahoma import count
+                            count('verified_reward_06330_'+event[0])
+                            yield report('template_line',witnessed,'small');continue
         # Fast path is restricted to the exact calibrated reward colours and
         # verified word shapes. Any uncertainty uses the established OCR path.
         if use_templates:
