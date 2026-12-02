@@ -184,3 +184,23 @@ class WorkerLifecycleTests(unittest.TestCase):
         self.assertIsNone(app.reset_request)
         self.assertEqual(app.session_id,'session')
 
+    def test_live_experimental_worker_enables_adena_verification_without_evidence(self):
+        from unittest.mock import patch
+        from test_final_evidence_06317 import rows
+        from chat_style import CUSTOM_COLOURS
+        app=App.__new__(App)
+        app.inbox=queue.Queue()
+        app.session_colours=CUSTOM_COLOURS
+        app.session_templates=True
+        app.ocr_evidence=None
+        jobs=queue.Queue()
+        jobs.put(('t',[dict(rows())[8]]))
+        jobs.put(None)
+        with patch('tracker.BUILD_CHANNEL','experimental'),patch('tracker.single_ocr',return_value='You have obtained 102 Adena.'):
+            app._worker_loop(jobs)
+        kind,(stamp,line)=app.inbox.get_nowait()
+        self.assertEqual(kind,'uncertain:adena')
+        self.assertEqual(stamp,'t')
+        self.assertIn('102 Adena',line)
+        self.assertIn('108 Adena',line)
+        self.assertTrue(app.inbox.empty())

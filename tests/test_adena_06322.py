@@ -52,3 +52,35 @@ class Adena06322Tests(unittest.TestCase):
             library.setdefault('d:6',set()).update(library['d:8'])
         with patch('small_reward.small_adena_library',side_effect=lambda t:data[t]):
             self.assertIsNone(recognise_small_adena(row))
+
+    def test_live_native_adena_requires_corroboration_for_2_or_8(self):
+        from test_final_evidence_06317 import rows as historical
+        from performance_stats import PerformanceStats
+        from ocr_evidence import OcrEvidence
+        row=dict(historical())[8]  # Verified native candidate: 108
+        evidence=OcrEvidence()
+        stats=PerformanceStats()
+        for reads in (
+                ('You have obtained 102 Adena.','You have obtained 102 Adena.'),
+                ('You have obtained 108 Adena.','You have obtained 102 Adena.'),
+                ('You have obtained 108 Adena.',''),
+                ('','')):
+            with patch('tracker.performance',stats),patch('tracker.single_ocr',side_effect=reads) as ocr:
+                result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True,
+                            evidence=evidence,verify_native_adena=True))
+            self.assertEqual(len(result),1)
+            self.assertEqual(result[0][0],'uncertain:adena')
+            self.assertIn('native pixel candidate: You have earned 108 Adena.',result[0][1])
+            self.assertEqual(ocr.call_count,2)
+        with patch('tracker.single_ocr',return_value='You have obtained 108 Adena.') as ocr:
+            self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True,
+                             evidence=evidence,verify_native_adena=True)),
+                             [('template_line','You have earned 108 Adena.')])
+            self.assertEqual(ocr.call_count,2)
+        self.assertEqual(evidence.count(),(4,1))
+
+    def test_live_guard_leaves_unaffected_amounts_native(self):
+        row=dict(rows())[57]
+        with patch('tracker.single_ocr',side_effect=AssertionError('no additional OCR')):
+            self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True,
+                             verify_native_adena=True)),[('template_line','You have earned 57 Adena.')])
