@@ -41,8 +41,8 @@ class MonsterLibraryWindow:
         ttk.Label(card,textvariable=self.detail_stats,style='CardBody.TLabel',wraplength=700).pack(anchor='w',pady=(3,0))
         self.tree.bind('<<TreeviewSelect>>',self.show_profile)
         self.tree.bind('<Double-1>',lambda e:self.edit() if self.tree.identify_row(e.y) else None)
-        ttk.Checkbutton(self.win,text='Enable exact reward matching: solo, full stamina, normal rewards',variable=self.full).pack(anchor='w',padx=10)
-        ttk.Checkbutton(self.win,text='Use learned party signatures (same configured roster and player level)',variable=self.party_match).pack(anchor='w',padx=10)
+        ttk.Checkbutton(self.win,text='Enable exact reward matching: solo, full stamina, normal rewards',variable=self.full,command=self.render_profiles).pack(anchor='w',padx=10)
+        ttk.Checkbutton(self.win,text='Use learned party signatures (same configured roster and player level)',variable=self.party_match,command=self.render_profiles).pack(anchor='w',padx=10)
         default_row=ttk.Frame(self.win,padding=8);default_row.pack(fill='x')
         ttk.Label(default_row,text='Default monster for kills:').pack(side='left')
         self.default_choice=ttk.Combobox(default_row,state='readonly',width=30);self.default_choice.pack(side='left',padx=6)
@@ -109,6 +109,8 @@ class MonsterLibraryWindow:
         signatures=', '.join(f"Lv.{x['level']}: {x['xp']:,} XP / {x['sp']:,} SP" for x in saved[-3:])
         self.detail_stats.set(f"Base XP: {p['xp'] if p['xp'] is not None else '—'}   ·   Base SP: {p['sp'] if p['sp'] is not None else '—'}   ·   Desired: "+(', '.join(targets) or 'None')+f"\nLearned solo: {len(saved)} · Party: {len(party_saved)}"+(' · '+signatures if signatures else ''))
     def apply(self):
+        if not self.dirty():
+            self.status.set('No roster changes to apply.');return
         lib=deepcopy(self.app.monster_library);lib['active']=list(self.draft_active);lib['full_solo']=bool(self.full.get());lib['party_matching']=bool(self.party_match.get())
         idx=self.default_choice.current();lib['default']=self.default_ids[idx] if idx>=0 else None
         if lib['default'] and lib['default'] not in lib['active']:lib['active'].append(lib['default'])
