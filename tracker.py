@@ -53,7 +53,7 @@ from drop_targets import load as load_drop_targets
 from drop_ui import DropEditor,CropWindow,OverlayCropWindow
 import monster_library as monsters
 from monster_ui import MonsterLibraryWindow,KillReviewWindow
-from preferences import write_preference,load_ocr_evidence,read_bool
+from preferences import write_preference,load_ocr_evidence,read_bool,read_preferences
 from vitals import DISPLAY_MODES,display_value
 from vital_globes import globe_rectangles
 from ornate_globe import render_globe
@@ -1101,9 +1101,10 @@ class App(DiagnosticActions):
     def __init__(self,root):
         self.root=root; root.title(f'L2 Legacy Farming Tracker — v{VERSION} {BUILD_CHANNEL.title()} Portable'); root.geometry('1320x840'); root.minsize(1040,660)
         self.appearance=Appearance(root)
-        self.pause_on_blur=load_focus_pause();self.auto_update=load_auto_update();self.settings_win=None
-        self.hud_opacity=load_hud_opacity();self.hud_opacity_save_job=None
-        self.hud_net_adena=load_hud_net_adena();self.hud_config=load_hud();self.drop_config=load_drop_targets();self.monster_library=monsters.load();self.monster_kills={};self.monster_contexts=[];self.monster_counts_cache=None;self.monster_tracking=False
+        startup_preferences=read_preferences()
+        self.pause_on_blur=load_focus_pause(values=startup_preferences);self.auto_update=load_auto_update(values=startup_preferences);self.settings_win=None
+        self.hud_opacity=load_hud_opacity(values=startup_preferences);self.hud_opacity_save_job=None
+        self.hud_net_adena=load_hud_net_adena(values=startup_preferences);self.hud_config=load_hud();self.drop_config=load_drop_targets();self.monster_library=monsters.load();self.monster_kills={};self.monster_contexts=[];self.monster_counts_cache=None;self.monster_tracking=False
         self.default_prices=load_prices();self.session_prices=dict(self.default_prices);self.consumable_report=cost_report([])
         self.default_loot_prices=load_loot_prices();self.session_loot_prices=dict(self.default_loot_prices);self.loot_report=loot_report([]);self.loot_rows={}
         self.region=None; self.target=None; self.active_seconds=0.0; self.selecting=False; self.pitch=tk.StringVar(value='18'); self.status=tk.StringVar(value='Select the system-message panel and use Auto-fit chat.'); self.stats=tk.StringVar(value='No session'); self.events=[]; self.totals=Counter(); self.inbox=queue.Queue(); self.running=False; self.started=None; self.ended=None; self.gaps=0; self.pending=0; self.raw=[]; self.run_id=0
@@ -1124,7 +1125,7 @@ class App(DiagnosticActions):
         except Exception as e: self.hud_enabled.set(False); self.status.set(self.status.get()+f' HUD unavailable: {e}')
         if self.hud:
             try:
-                positions=load_positions(('loot_hud_position','main_hud_position','vitals_hud_position',*(kind+'_globe_position' for kind in VITALS)))
+                positions=load_positions(('loot_hud_position','main_hud_position','vitals_hud_position',*(kind+'_globe_position' for kind in VITALS)),values=startup_preferences)
                 loot=Hud(preferred=positions['loot_hud_position'],on_move=self.queue_loot_hud_move,opacity=self.hud_opacity,on_settings=lambda:self.queue_panel_settings('loot'),name_suffix='_loot',on_select_loot=self.queue_select_loot)
                 self.hud=HudPair(self.hud,loot)
                 self.hud.main=Hud(preferred=positions['main_hud_position'],on_move=lambda pos:self.inbox.put(('main_hud_move',pos)),on_pause=self.queue_hud_pause,opacity=self.hud_opacity,on_reset=self.queue_hud_reset,on_settings=self.queue_hud_settings,name_suffix='_main',on_panel_toggle=self.queue_panel_toggle)
@@ -1156,7 +1157,7 @@ class App(DiagnosticActions):
         ttk.Label(actions,textvariable=self.party_status,style='Muted.TLabel').pack(side='right')
         self.workspace=ttk.Frame(root)
         self.sidebar=ttk.Frame(self.workspace,style='Sidebar.TFrame',padding=(8,12));self.sidebar.pack(side='left',fill='y',padx=(0,12))
-        self.sidebar_collapsed=read_bool('sidebar_collapsed',False)
+        self.sidebar_collapsed=read_bool('sidebar_collapsed',False,values=startup_preferences)
         self.sidebar_toggle=ttk.Button(self.sidebar,style='Compact.TButton',command=self.toggle_sidebar);self.sidebar_toggle.pack(fill='x',pady=(0,6))
         self.sidebar_toggle.bind('<Enter>',lambda e:self.sidebar_hint.set('Expand sidebar' if self.sidebar_collapsed else 'Collapse sidebar'))
         self.sidebar_toggle.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
@@ -1298,7 +1299,7 @@ class App(DiagnosticActions):
         log_scroll=ttk.Scrollbar(log_frame,orient='vertical',command=self.log.yview);self.log.configure(yscrollcommand=log_scroll.set)
         log_scroll.pack(side='right',fill='y');self.log.pack(fill='both',expand=True)
         self.filter_activity_log()
-        self.resource_monitor=ResourceMonitor(read_bool('resource_monitor_opt_in',False))
+        self.resource_monitor=ResourceMonitor(read_bool('resource_monitor_opt_in',False,values=startup_preferences))
         self.telemetry=StatusStrip(root,self);self.telemetry.pack(side='bottom',fill='x')
         bottom=ttk.Frame(root,padding=(12,3,12,7));bottom.pack(side='bottom',fill='x')
         self.workspace.pack(fill='both',expand=True,padx=(12,8),pady=(0,4))
