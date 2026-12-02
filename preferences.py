@@ -12,8 +12,8 @@ def read_preferences(path=None):
         return value if isinstance(value,dict) else {}
     except (OSError,ValueError,TypeError):return {}
 
-def read_bool(key,default,path=None):
-    value=read_preferences(path).get(key,default)
+def read_bool(key,default,path=None,*,values=None):
+    value=(read_preferences(path) if values is None else values).get(key,default)
     return value if type(value) is bool else default
 
 def write_preference(key,value,path=None):
@@ -29,12 +29,12 @@ def write_preferences(values,path=None):
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
-def load_focus_pause(path=None):return read_bool('pause_on_blur',False,path)
+def load_focus_pause(path=None,*,values=None):return read_bool('pause_on_blur',False,path,values=values)
 def save_focus_pause(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
     write_preference('pause_on_blur',value,path)
 
-def load_auto_update(path=None):return read_bool('auto_update',True,path)
+def load_auto_update(path=None,*,values=None):return read_bool('auto_update',True,path,values=values)
 def save_auto_update(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
     write_preference('auto_update',value,path)
@@ -56,14 +56,14 @@ def validate_hud_opacity(value):
         raise ValueError('HUD opacity must be a whole percentage from 20 to 100.')
     return value
 
-def load_hud_opacity(path=None):
-    try:return validate_hud_opacity(read_preferences(path).get('hud_opacity',HUD_OPACITY_DEFAULT))
+def load_hud_opacity(path=None,*,values=None):
+    try:return validate_hud_opacity((read_preferences(path) if values is None else values).get('hud_opacity',HUD_OPACITY_DEFAULT))
     except ValueError:return HUD_OPACITY_DEFAULT
 
 def save_hud_opacity(value,path=None):
     write_preference('hud_opacity',validate_hud_opacity(value),path)
 
-def load_hud_net_adena(path=None):return read_bool('hud_net_adena',False,path)
+def load_hud_net_adena(path=None,*,values=None):return read_bool('hud_net_adena',False,path,values=values)
 
 def save_hud_net_adena(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
