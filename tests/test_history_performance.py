@@ -99,3 +99,27 @@ class HistoryPerformanceTests(unittest.TestCase):
                 self.assertNotIn('a',[p[-1] for p in result])
             self.assertEqual(filtered_history_paths(paths,records,summaries,'no match'),[])
             self.assertEqual(arc.path.read_bytes(),before)
+
+    def test_history_detail_summary_is_written_once_and_repeated_selection_is_noop(self):
+        from history_ui import HistoryWindow
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as d:
+            arc=Archive(Path(d)/'archive.sqlite3')
+            arc.save('a','Morning',data(100,20,30))
+            window=HistoryWindow.__new__(HistoryWindow)
+            window.archive=arc;window.records=arc.organised_records()
+            window.selected_records=Mock(return_value=['a'])
+            window.loot=Mock();window.details=Mock()
+            window.row_records={'row':'a'}
+            window.detail()
+            window.details.set.assert_called_once()
+            summary=window.details.set.call_args.args[0]
+            self.assertIn('Morning',summary)
+            self.assertIn('Kills:',summary)
+            window.detail()
+            window.details.set.assert_called_once()
+            window.loot.delete.assert_called_once()
+            # Refresh must invalidate the display, even for the same selection.
+            window._detail_view=None;window.detail_cache=None
+            window.detail()
+            self.assertEqual(window.details.set.call_count,2)
