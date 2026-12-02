@@ -256,6 +256,7 @@ class PrestigeRedesignTests(unittest.TestCase):
         self.assertIn('Expand sidebar',dict(app.navigation_commands()))
 
     def test_recent_loot_repairs_partial_redraw_on_reverted_source(self):
+        from types import SimpleNamespace
         panel=SimpleNamespace(rows=[(Mock(),Mock()) for _ in range(4)],last=None)
         old=[('t','item','You','Suede',2,0,'old')]
         new=[('t','item','You','Thread',3,0,'new')]
