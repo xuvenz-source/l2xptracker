@@ -17,7 +17,7 @@ class StatusStrip(ttk.Frame):
         now=time.monotonic() if now is None else now
         monitor=getattr(self.app,'resource_monitor',None)
         recorded=None
-        if monitor is not None and monitor.enabled:
+        if monitor is not None and monitor.due(now):
             cfg=getattr(self.app,'hud_config',{})
             gate=getattr(self.app,'pause_gate',None)
             running=self.app.running
@@ -26,7 +26,8 @@ class StatusStrip(ttk.Frame):
             hud_choice=getattr(self.app,'hud_enabled',None)
             capture=getattr(self.app,'capture_state',None)
             if capture not in ('WAITING FOR CHAT','CHAT HIDDEN','CHAT READY','SYNCING CHAT','SESSION ACTIVE'):capture=None
-            context=dict(capture_state=capture if running else None,state='paused' if running and getattr(gate,'paused',False) else
+            paused=running and gate is not None and gate.snapshot()[0]
+            context=dict(capture_state=capture if running else None,state='paused' if paused else
                          'tracking' if running else 'draining' if pending else 'idle',
                          hud_enabled=bool(hud_choice.get()) if hud_choice is not None else bool(cfg.get('visible',False)),
                          globes_configured=bool(cfg.get('show_vitals',False) and cfg.get('vital_style')=='Globes'),
