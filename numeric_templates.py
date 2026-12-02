@@ -16,15 +16,45 @@ def decode(value):
 def score(glyph,templates):
     return max((1-float(np.mean(glyph!=t)) for t in templates if t.shape==glyph.shape),default=0.)
 
+def center(m):
+    pad=7-m.shape[1];return np.pad(m,((0,0),(pad//2,pad-pad//2)))
+
+def packed_bits(mask):
+    return int.from_bytes(np.packbits(mask).tobytes(),'big')
+
+@lru_cache(maxsize=1)
+def digit_index():
+    """Immutable packed copy of the verified 12-row digit corpus."""
+    groups=[]
+    for digit,templates in library()['digits'].items():
+        if any(t.shape[0]!=12 or not 1<=t.shape[1]<=7 for t in templates):
+            return None
+        groups.append((digit,tuple((t.shape[1],packed_bits(t),packed_bits(center(t))) for t in templates)))
+    return tuple(groups)
+
+def classify_array(glyph,strict):
+    """Original scoring for unsupported geometry."""
+    scores=sorted(((score(glyph,v),k) for k,v in library()['digits'].items()),reverse=True)
+    best,digit=scores[0]
+    centered=center(glyph)
+    other=max((1-float(np.mean(centered!=center(t))) for k,v in library()['digits'].items() if k!=digit for t in v),default=0.)
+    return digit if best>=(.97 if strict else .90) and best-other>=(.17 if strict else .10) else None
+
 @lru_cache(maxsize=1024)
 def classify_digit(height,width,packed,strict=False):
     glyph=np.unpackbits(np.frombuffer(packed,dtype=np.uint8),count=height*width).reshape(height,width).astype(bool)
-    scores=sorted(((score(glyph,v),k) for k,v in library()['digits'].items()),reverse=True)
-    best,digit=scores[0]
-    def center(m):
-        pad=7-m.shape[1];return np.pad(m,((0,0),(pad//2,pad-pad//2)))
-    centered=center(glyph)
-    other=max((1-float(np.mean(centered!=center(t))) for k,v in library()['digits'].items() if k!=digit for t in v),default=0.)
+    index=digit_index()
+    if height!=12 or not 5<=width<=7 or index is None:
+        return classify_array(glyph,strict)
+    bits=packed_bits(glyph)
+    # XOR population count is exactly the former mean of unequal pixels.
+    # Preserve the two score denominators and the original descending tie rule.
+    best,digit=max((max((1-(bits^v).bit_count()/(height*width)
+                        for w,v,_ in variants if w==width),default=0.),k)
+                   for k,variants in index)
+    centered=packed_bits(center(glyph))
+    other=max((1-(centered^v).bit_count()/(height*7)
+               for k,variants in index if k!=digit for _,_,v in variants),default=0.)
     return digit if best>=(.97 if strict else .90) and best-other>=(.17 if strict else .10) else None
 
 def groups(mask,gap):
