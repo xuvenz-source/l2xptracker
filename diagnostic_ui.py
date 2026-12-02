@@ -18,7 +18,10 @@ class DiagnosticActions:
         if not path:return
         try:
             import json
+            from ornate_globe import cache_summary
+            from status_telemetry import working_set
             report=tahoma_report();report['performance']=performance.report()
+            report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
             Path(path).write_text(json.dumps(report,indent=2),encoding='utf-8')
             messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
         except OSError as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
