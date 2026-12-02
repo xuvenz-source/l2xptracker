@@ -80,9 +80,13 @@ def liquid_layer(kind,d,steps):
         colour=base[reflected].astype(np.float32)
         rgb[reflected]=np.clip(colour+(255-colour)*gloss[reflected,None],0,255).astype(np.uint8)
         return Image.fromarray(np.dstack((rgb,alpha)),'RGBA')
-    rgb=base.astype(np.float32)
+    # Keep unchanged metal/glass pixels in the original uint8 image.
+    # The previous float32 assignment was a precision boundary; preserve
+    # it before edge and reflection calculations, then quantize only once.
+    rgb=base.copy()
     if steps is None:
-        rgb[cavity]=rgb[cavity]*.77+np.array((13,13,15))
+        liquid=cavity
+        colour=(base[liquid].astype(np.float32)*.77+np.array((13,13,15))).astype(np.float32)
     elif steps>0:
         # Fill height is proportional to the measured fraction, not guessed
         # from text. At full and empty the wave never leaves a false gap.
@@ -105,18 +109,24 @@ def liquid_layer(kind,d,steps):
         else:top=np.array((25,88,179));bottom=np.array((5,19,68));highlight=np.array((81,146,120))
         colour=top+(bottom-top)*depth[...,None]**1.4+hotspot[...,None]*highlight
         colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
-        rgb[liquid]=colour
+        colour=colour.astype(np.float32)
         if steps<100:
-            edge=liquid & (y<surface+wave+.012)
-            rgb[edge]=rgb[edge]*.82+np.array((30,25,23))
-    # Reflection has zero contribution outside the small elliptical patch.
-    # In-place sparse blending avoids two full RGB floating intermediates.
-    reflected=gloss>0
-    colour=rgb[reflected]
-    rgb[reflected]=colour+(255-colour)*gloss[reflected,None]
-    np.clip(rgb,0,255,out=rgb)
-    rgba=np.dstack((rgb.astype(np.uint8),alpha))
-    return Image.fromarray(rgba,'RGBA')
+            edge=(liquid & (y<surface+wave+.012))[liquid]
+            colour[edge]=colour[edge]*.82+np.array((30,25,23))
+    else:
+        raise ValueError('Invalid fill steps')
+    # Reflection overlaps some liquid pixels. Blend there before converting
+    # to bytes, then blend the remaining reflection over the original base.
+    weights=gloss[liquid]
+    selected=weights>0
+    patch=colour[selected]
+    colour[selected]=patch+(255-patch)*weights[selected,None]
+    np.clip(colour,0,255,out=colour)
+    rgb[liquid]=colour.astype(np.uint8)
+    reflected=(gloss>0)&~liquid
+    patch=base[reflected].astype(np.float32)
+    rgb[reflected]=np.clip(patch+(255-patch)*gloss[reflected,None],0,255).astype(np.uint8)
+    return Image.fromarray(np.dstack((rgb,alpha)),'RGBA')
 
 @lru_cache(maxsize=24)
 def _render(kind,d,steps,value):
