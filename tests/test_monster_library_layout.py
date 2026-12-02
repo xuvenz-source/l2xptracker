@@ -77,3 +77,14 @@ class MonsterLibraryLayoutTests(unittest.TestCase):
         library.apply()
         self.assertEqual(self.app.monster_library['active'],['pincher'])
         self.assertEqual(self.app.monster_library['default'],'pincher')
+
+    def test_reconfirm_retains_only_unique_unchanged_drop_targets(self):
+        from drop_ui import retained_targets
+        a=dict(name='Iron Ore',group='50',chance='10',group_id=1)
+        b=dict(name='Coal',group='50',chance='20',group_id=1)
+        changed=dict(b,chance='21')
+        self.assertEqual(retained_targets([a,b],[0,1],[b,a]),[0,1])
+        self.assertEqual(retained_targets([a,b],[0],[b,a]),[1])
+        self.assertEqual(retained_targets([a,b],[0,1],[changed,a]),[1])
+        self.assertEqual(retained_targets([a,b],[0],[a,a,b]),[])
+        self.assertEqual(retained_targets([a,a],[0],[a]),[])
