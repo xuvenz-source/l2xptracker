@@ -53,7 +53,7 @@ from drop_targets import load as load_drop_targets
 from drop_ui import DropEditor,CropWindow,OverlayCropWindow
 import monster_library as monsters
 from monster_ui import MonsterLibraryWindow,KillReviewWindow
-from preferences import write_preference,load_ocr_evidence,read_bool
+from preferences import write_preference,load_ocr_evidence,read_bool,read_preferences
 from vitals import DISPLAY_MODES,display_value
 from vital_globes import globe_rectangles
 from ornate_globe import render_globe
@@ -1101,9 +1101,10 @@ class App(DiagnosticActions):
     def __init__(self,root):
         self.root=root; root.title(f'L2 Legacy Farming Tracker — v{VERSION} {BUILD_CHANNEL.title()} Portable'); root.geometry('1320x840'); root.minsize(1040,660)
         self.appearance=Appearance(root)
-        self.pause_on_blur=load_focus_pause();self.auto_update=load_auto_update();self.settings_win=None
-        self.hud_opacity=load_hud_opacity();self.hud_opacity_save_job=None
-        self.hud_net_adena=load_hud_net_adena();self.hud_config=load_hud();self.drop_config=load_drop_targets();self.monster_library=monsters.load();self.monster_kills={};self.monster_contexts=[];self.monster_counts_cache=None;self.monster_tracking=False
+        prefs=read_preferences()
+        self.pause_on_blur=load_focus_pause(snapshot=prefs);self.auto_update=load_auto_update(snapshot=prefs);self.settings_win=None
+        self.hud_opacity=load_hud_opacity(snapshot=prefs);self.hud_opacity_save_job=None
+        self.hud_net_adena=load_hud_net_adena(snapshot=prefs);self.hud_config=load_hud(snapshot=prefs);self.drop_config=load_drop_targets();self.monster_library=monsters.load();self.monster_kills={};self.monster_contexts=[];self.monster_counts_cache=None;self.monster_tracking=False
         self.default_prices=load_prices();self.session_prices=dict(self.default_prices);self.consumable_report=cost_report([])
         self.default_loot_prices=load_loot_prices();self.session_loot_prices=dict(self.default_loot_prices);self.loot_report=loot_report([]);self.loot_rows={}
         self.region=None; self.target=None; self.active_seconds=0.0; self.selecting=False; self.pitch=tk.StringVar(value='18'); self.status=tk.StringVar(value='Select the system-message panel and use Auto-fit chat.'); self.stats=tk.StringVar(value='No session'); self.events=[]; self.totals=Counter(); self.inbox=queue.Queue(); self.running=False; self.started=None; self.ended=None; self.gaps=0; self.pending=0; self.raw=[]; self.run_id=0
@@ -1124,12 +1125,12 @@ class App(DiagnosticActions):
         except Exception as e: self.hud_enabled.set(False); self.status.set(self.status.get()+f' HUD unavailable: {e}')
         if self.hud:
             try:
-                loot=Hud(preferred=load_loot_position(),on_move=self.queue_loot_hud_move,opacity=self.hud_opacity,on_settings=lambda:self.queue_panel_settings('loot'),name_suffix='_loot',on_select_loot=self.queue_select_loot)
+                loot=Hud(preferred=load_loot_position(snapshot=prefs),on_move=self.queue_loot_hud_move,opacity=self.hud_opacity,on_settings=lambda:self.queue_panel_settings('loot'),name_suffix='_loot',on_select_loot=self.queue_select_loot)
                 self.hud=HudPair(self.hud,loot)
-                self.hud.main=Hud(preferred=load_main_position(),on_move=lambda pos:self.inbox.put(('main_hud_move',pos)),on_pause=self.queue_hud_pause,opacity=self.hud_opacity,on_reset=self.queue_hud_reset,on_settings=self.queue_hud_settings,name_suffix='_main',on_panel_toggle=self.queue_panel_toggle)
-                self.hud.vitals=Hud(preferred=load_vitals_position(),on_move=lambda pos:self.inbox.put(('vitals_hud_move',pos)),opacity=self.hud_opacity,on_settings=lambda:self.queue_panel_settings('vitals'),name_suffix='_vitals')
+                self.hud.main=Hud(preferred=load_main_position(snapshot=prefs),on_move=lambda pos:self.inbox.put(('main_hud_move',pos)),on_pause=self.queue_hud_pause,opacity=self.hud_opacity,on_reset=self.queue_hud_reset,on_settings=self.queue_hud_settings,name_suffix='_main',on_panel_toggle=self.queue_panel_toggle)
+                self.hud.vitals=Hud(preferred=load_vitals_position(snapshot=prefs),on_move=lambda pos:self.inbox.put(('vitals_hud_move',pos)),opacity=self.hud_opacity,on_settings=lambda:self.queue_panel_settings('vitals'),name_suffix='_vitals')
                 for kind in VITALS:
-                    self.hud.globes[kind]=GlobeHud(preferred=load_position(kind+'_globe_position'),on_move=lambda pos,k=kind:self.inbox.put((k+'_globe_move',pos)),opacity=self.hud_opacity,name_suffix='_'+kind+'_globe')
+                    self.hud.globes[kind]=GlobeHud(preferred=load_position(kind+'_globe_position',snapshot=prefs),on_move=lambda pos,k=kind:self.inbox.put((k+'_globe_move',pos)),opacity=self.hud_opacity,name_suffix='_'+kind+'_globe')
                 self.hud.configure_layout(self.hud_config)
             except Exception as e:
                 self.hud.close();self.hud=None;self.hud_enabled.set(False);self.status.set('HUD layout unavailable: '+str(e))
@@ -1155,7 +1156,7 @@ class App(DiagnosticActions):
         ttk.Label(actions,textvariable=self.party_status,style='Muted.TLabel').pack(side='right')
         self.workspace=ttk.Frame(root)
         self.sidebar=ttk.Frame(self.workspace,style='Sidebar.TFrame',padding=(8,12));self.sidebar.pack(side='left',fill='y',padx=(0,12))
-        self.sidebar_collapsed=read_bool('sidebar_collapsed',False)
+        self.sidebar_collapsed=read_bool('sidebar_collapsed',False,snapshot=prefs)
         self.sidebar_toggle=ttk.Button(self.sidebar,style='Compact.TButton',command=self.toggle_sidebar);self.sidebar_toggle.pack(fill='x',pady=(0,6))
         self.sidebar_toggle.bind('<Enter>',lambda e:self.sidebar_hint.set('Expand sidebar' if self.sidebar_collapsed else 'Collapse sidebar'))
         self.sidebar_toggle.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
@@ -1297,7 +1298,7 @@ class App(DiagnosticActions):
         log_scroll=ttk.Scrollbar(log_frame,orient='vertical',command=self.log.yview);self.log.configure(yscrollcommand=log_scroll.set)
         log_scroll.pack(side='right',fill='y');self.log.pack(fill='both',expand=True)
         self.filter_activity_log()
-        self.resource_monitor=ResourceMonitor(read_bool('resource_monitor_opt_in',False))
+        self.resource_monitor=ResourceMonitor(read_bool('resource_monitor_opt_in',False,snapshot=prefs))
         self.telemetry=StatusStrip(root,self);self.telemetry.pack(side='bottom',fill='x')
         bottom=ttk.Frame(root,padding=(12,3,12,7));bottom.pack(side='bottom',fill='x')
         self.workspace.pack(fill='both',expand=True,padx=(12,8),pady=(0,4))
@@ -1306,7 +1307,7 @@ class App(DiagnosticActions):
         status_label.bind('<Configure>',lambda e:status_label.configure(wraplength=max(100,e.width-8)))
         self.updates=UpdateUI(self,bottom)
         self.pitch.trace_add('write',self.pitch_changed)
-        self.build_settings(self.pages['settings'])
+        self.build_settings(self.pages['settings'],snapshot=prefs)
         self.tabs.bind('<<NotebookTabChanged>>',self.page_changed)
         self.appearance.restyle(root)
         root.after(100,self.tick);root.after(25,self.hud_tick);root.protocol('WM_DELETE_WINDOW',self.close)
@@ -1412,7 +1413,8 @@ class App(DiagnosticActions):
     def open_settings_section(self,label):
         if self.update_busy:return
         self.navigate('settings');self.settings_tabs.select(self.settings_scroll[label])
-    def build_settings(self,win):
+    def build_settings(self,win,*,snapshot=None):
+        if snapshot is None:snapshot=read_preferences()
         ttk.Label(win,text='Settings',style='Title.TLabel').pack(anchor='w',pady=(0,3))
         ttk.Label(win,text='Capture, overlays, appearance and application preferences',style='Muted.TLabel').pack(anchor='w',pady=(0,8))
         settings_tabs=self.settings_tabs=ttk.Notebook(win);settings_tabs.pack(fill='both',expand=True)
@@ -1447,7 +1449,7 @@ class App(DiagnosticActions):
         ttk.Button(controls,text='L2 defaults',command=lambda:self.set_chat_palette(DEFAULT_COLOURS)).pack(side='left')
         ttk.Button(controls,text='Distinct colours',command=lambda:self.set_chat_palette(CUSTOM_COLOURS)).pack(side='left',padx=5)
         ttk.Button(controls,text='Apply chat settings',command=self.apply_chat_style).pack(side='left',padx=5)
-        self.numeric_templates_var=tk.BooleanVar(value=load_numeric_templates())
+        self.numeric_templates_var=tk.BooleanVar(value=load_numeric_templates(snapshot=snapshot))
         ttk.Checkbutton(recognitionpage,text='Native chat recognition — Large / Medium / Small (experimental)',variable=self.numeric_templates_var,command=self.change_numeric_templates).pack(anchor='w',pady=(3,0))
         ttk.Label(recognitionpage,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
         if TAHOMA_EXPERIMENT:
@@ -1486,12 +1488,12 @@ class App(DiagnosticActions):
         ttk.Label(updatepage,text='On by default. Checks GitHub on launch and every 30 minutes; installs published releases and restarts only when idle. Turn off to approve updates manually.',style='Muted.TLabel',wraplength=500).pack(anchor='w')
         channel_row=ttk.Frame(updatepage);channel_row.pack(fill='x',pady=(10,2))
         ttk.Label(channel_row,text='Update channel:').pack(side='left',padx=(0,8))
-        self.update_channel_var=tk.StringVar(value=load_update_channel().title())
+        self.update_channel_var=tk.StringVar(value=load_update_channel(snapshot=snapshot).title())
         channel_picker=ttk.Combobox(channel_row,textvariable=self.update_channel_var,values=('Stable','Experimental'),state='readonly',width=18);channel_picker.pack(side='left');channel_picker.bind('<<ComboboxSelected>>',self.change_update_channel)
         ttk.Label(updatepage,text=f'Installed: {BUILD_CHANNEL.title()} v{VERSION}. Experimental builds may contain bugs or inaccurate tracking. Switching channels requires confirmation; future updates follow your selected channel. Return to Dashboard to install.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
         backup_row=ttk.Frame(updatepage);backup_row.pack(fill='x',pady=(8,2))
         ttk.Label(backup_row,text='Keep installation backups:').pack(side='left',padx=(0,8))
-        self.backup_retention_var=tk.StringVar(value={1:'1 previous version',2:'2 previous versions',0:'Keep all'}[load_backup_retention()])
+        self.backup_retention_var=tk.StringVar(value={1:'1 previous version',2:'2 previous versions',0:'Keep all'}[load_backup_retention(snapshot=snapshot)])
         backup_picker=ttk.Combobox(backup_row,textvariable=self.backup_retention_var,values=('1 previous version','2 previous versions','Keep all'),state='readonly',width=22);backup_picker.pack(side='left');backup_picker.bind('<<ComboboxSelected>>',self.change_backup_retention)
         ttk.Label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
         ttk.Label(updatepage,text='Preferences are saved automatically.',style='Muted.TLabel').pack(anchor='w',pady=(10,0))
@@ -1503,7 +1505,7 @@ class App(DiagnosticActions):
         ttk.Label(advancedpage,text='Samples roughly twice per second, retains the latest 7,200 samples and 128 spikes plus lifetime peak. CPU is relative to one logical core; OCR subprocesses excluded. Saves the latest report locally when a session ends, recording is disabled or the application closes. No chat, images or uploads.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export resource diagnostics…',command=self.export_resource_diagnostics).pack(anchor='w',pady=(5,0))
         ttk.Label(advancedpage,text='OCR troubleshooting',style='Section.TLabel').pack(anchor='w',pady=(12,4))
-        self.ocr_evidence_var=tk.BooleanVar(value=load_ocr_evidence())
+        self.ocr_evidence_var=tk.BooleanVar(value=load_ocr_evidence(snapshot=snapshot))
         ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var,command=self.change_ocr_evidence_preference).pack(anchor='w')
         ttk.Label(advancedpage,text='Optional: retains up to 36 sampled chat rows (12 review/partial, 4 other, 8 accepted OCR item, 4 accepted OCR Adena and 8 native Adena) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
