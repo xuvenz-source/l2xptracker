@@ -1920,9 +1920,12 @@ class App(DiagnosticActions):
     def save_monster_profile(self,p):
         from copy import deepcopy
         lib=deepcopy(self.monster_library);key=p['id']
-        first=not lib['profiles']
+        first=not lib['profiles'];new=key not in lib['profiles']
+        if not new and lib['profiles'][key]==p:return
         lib['profiles'][key]=p
-        if key not in lib['active']:lib['active'].append(key)
+        # New imports retain the existing auto-activate behaviour; editing a
+        # saved inactive profile must not silently add it to the roster.
+        if new and key not in lib['active']:lib['active'].append(key)
         if first:lib['default']=key
         self.set_monster_library(lib)
     def open_monster_library(self):
