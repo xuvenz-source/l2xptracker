@@ -11,6 +11,25 @@ from loot_values import loot_summary, unit_label, write_loot_csv
 from scroll_ui import table_scroll
 from performance_stats import performance
 
+def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
+    """Keep matching rows and their exact ancestor paths, not unrelated children."""
+    words=query.casefold().split()
+    if not words and kind=='All entries':return paths
+    visible=set()
+    for path in paths:
+        record=records[path[-1]];summary=summaries.get(path[-1],{})
+        typ=record['kind']
+        matches_kind=(kind=='All entries' or
+                      kind=='Original sessions' and typ=='original' or
+                      kind=='Merged reports' and typ=='merged' or
+                      kind=='Needs review' and summary.get('pending',0)>0 or
+                      kind=='Checkpoints' and typ=='original' and not summary.get('complete',True))
+        haystack=(record['name']+' '+str(summary.get('start',''))).casefold()
+        if matches_kind and all(word in haystack for word in words):
+            visible.update(tuple(path[:n]) for n in range(1,len(path)+1))
+    return [path for path in paths if tuple(path) in visible]
+
+
 class FolderPicker(simpledialog.Dialog):
     def __init__(self,parent,records,title,current=''):
         self.options=folder_options(records);self.current=current
@@ -40,6 +59,13 @@ class HistoryWindow:
             ttk.Button(tools,text=title,command=cmd,style='Compact.TButton').pack(side='left',padx=(0,5))
         self.archive_count=tk.StringVar(value='')
         ttk.Label(tools,textvariable=self.archive_count,style='Page.Count.TLabel').pack(side='right',padx=4)
+        filters=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,4));filters.pack(fill='x',pady=(0,4))
+        ttk.Label(filters,text='Find:',style='Page.Caption.TLabel').pack(side='left')
+        self.search=tk.StringVar(master=self.win);entry=ttk.Entry(filters,textvariable=self.search,width=18);entry.pack(side='left',fill='x',expand=True,padx=5)
+        self.kind_filter=tk.StringVar(master=self.win,value='All entries')
+        ttk.Combobox(filters,textvariable=self.kind_filter,values=('All entries','Original sessions','Merged reports','Needs review','Checkpoints'),state='readonly',width=17).pack(side='left')
+        ttk.Button(filters,text='Clear',style='Compact.TButton',command=self.clear_filters).pack(side='left',padx=5)
+        self.search.trace_add('write',self.filter_changed);self.kind_filter.trace_add('write',self.filter_changed)
         self.destination=tk.StringVar(value='New sessions: History root')
         self.drag_hint=tk.StringVar(value='Drag to folders to organise; drag onto sessions to merge.')
         for var in (self.destination,self.drag_hint):
@@ -100,21 +126,33 @@ class HistoryWindow:
             self.archive_count.set(f'{sum(r["kind"]=="original" for r in records.values()):,} sessions')
             self.destination.set('New sessions: '+dict(folder_options(self.records)).get(self.archive.default_folder(),'History root'))
         except Exception as e:messagebox.showerror('History',str(e),parent=self.win);return
+        self.render_tree(select)
+    def clear_filters(self):
+        self.search.set('');self.kind_filter.set('All entries')
+    def filtering(self):
+        return bool(self.search.get().strip() or self.kind_filter.get()!='All entries') if hasattr(self,'search') else False
+    def filter_changed(self,*_):
+        if hasattr(self,'records'):
+            self.cancel_drag();self.render_tree()
+    def render_tree(self,select=None):
         old_paths=tuple(self.tree.selection())
         old_records=[self.row_records.get(i) for i in old_paths]
         opened={i for i in self.row_records if self.tree.exists(i) and self.tree.item(i,'open')}
         self.tree.delete(*self.tree.get_children());self.row_records={}
         preferred={}
-        for path in history_forest(self.records,self.summaries):
+        paths=list(history_forest(self.records,self.summaries))
+        visible=filtered_history_paths(paths,self.records,self.summaries,self.search.get(),self.kind_filter.get())
+        self.archive_count.set(f'{len(set(p[-1] for p in visible if self.records[p[-1]]["kind"]=="original")):,} / {sum(r["kind"]=="original" for r in self.records.values()):,} sessions' if self.filtering() else f'{sum(r["kind"]=="original" for r in self.records.values()):,} sessions')
+        for path in visible:
             i=path[-1];record=self.records[i]
             row=json.dumps(path,separators=(',',':'));parent=json.dumps(path[:-1],separators=(',',':')) if len(path)>1 else ''
             if record['kind']=='folder':
                 typ='Section' if not record.get('folder') else 'Folder'
-                self.tree.insert(parent,'end',iid=row,text=record['name'],open=row in opened or i in (select or []),values=(typ,'','','','','',''))
+                self.tree.insert(parent,'end',iid=row,text=record['name'],open=self.filtering() or row in opened or i in (select or []),values=(typ,'','','','','',''))
             else:
                 s=self.summaries[i];t=s['totals']
                 typ=f"Report ({len(s['sources'])})" if s['kind']=='merged' else ('Session' if s['complete'] else 'Checkpoint')
-                self.tree.insert(parent,'end',iid=row,text=s['name'],open=row in opened,
+                self.tree.insert(parent,'end',iid=row,text=s['name'],open=self.filtering() or row in opened,
                     values=(typ,s['start'].replace('T',' '),duration(s['seconds']),rate(t['You','XP / SP'],s['seconds']),rate(t['You','Adena'],s['seconds']),rate(s['kills'],s['seconds']),s['pending']))
             self.row_records[row]=i;preferred.setdefault(i,row)
         if select is None:
@@ -126,6 +164,7 @@ class HistoryWindow:
         self.detail()
     def drag_start(self,event):
         self.cancel_drag()
+        if self.filtering():return
         row=self.tree.identify_row(event.y)
         if row not in self.row_records or self.tree.identify_region(event.x,event.y) not in ('tree','cell'):return
         # Let disclosure-arrow clicks and modifier selection work normally.
@@ -174,7 +213,7 @@ class HistoryWindow:
         self.set_drop_target(None)
         self.drag_origin=None;self.drag_ids=[];self.dragging=False
         self.tree.configure(cursor='')
-        self.drag_hint.set('Drag to folders to organise, or to sessions/reports to merge.')
+        self.drag_hint.set('Clear filters to drag or reorganise entries.' if self.filtering() else 'Drag to folders to organise, or to sessions/reports to merge.')
     def drag_end(self,event):
         if not self.dragging:self.cancel_drag();return
         row=self.tree.identify_row(event.y) if 0<=event.x<self.tree.winfo_width() and 0<=event.y<self.tree.winfo_height() else ''
@@ -197,6 +236,8 @@ class HistoryWindow:
         return list(dict.fromkeys(self.row_records[r] for r in self.tree.selection() if r in self.row_records))
     def detail(self,*_):
         ids=self.selected_records();self.loot.delete(*self.loot.get_children())
+        if not ids:
+            self.details.set('No matching entries.' if self.filtering() and not self.row_records else 'Select a saved session to inspect its details.');return
         if len(ids)!=1:self.details.set(f'{len(ids)} selected. Select one to inspect loot, or merge two or more.');return
         record=self.records[ids[0]]
         if record['kind']=='folder':
