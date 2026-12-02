@@ -42,3 +42,39 @@ class ChatAutoFitTests(unittest.TestCase):
         sparse=np.zeros_like(rgb);sparse[8:17]=rgb[8:17];cases.append(sparse)
         for i,case in enumerate(cases):
             with self.subTest(case=i):self.assertIsNone(fit_chat_panel(case,17,CUSTOM_COLOURS))
+
+    def test_capture_union_matches_original_nearest_colour_masks(self):
+        from chat_style import palette_union,pixel_masks,DEFAULT_COLOURS,styled_rows
+        rng=np.random.default_rng(6329)
+        # Include shared colours, close colours, greys, and chroma/brightness
+        # thresholds, not merely the well-separated default palette.
+        palettes=(CUSTOM_COLOURS,DEFAULT_COLOURS,
+                  dict(xp='#647886',adena='#647887',item='#808080',other='#000000',consumable='#FFFFFF'),
+                  dict(xp='#63001D',adena='#64001E',item='#C8B4A9',consumable='#B09B79',other='#B09B79'))
+        for colours in palettes:
+            targets=np.array([[int(c[i:i+2],16) for i in (1,3,5)] for c in colours.values()],np.int16)
+            noisy=targets[rng.integers(0,len(targets),(73,89))]
+            noisy=np.clip(noisy+rng.integers(-60,61,noisy.shape),0,255).astype(np.uint8)
+            random=rng.integers(0,256,(73,89,3),dtype=np.uint8)
+            for rgb in (noisy,random,random[:,::-2,::-1],panel()):
+                for tolerance in (0,22,25,30,40,55,100,255):
+                    with self.subTest(colours=colours,tolerance=tolerance,shape=rgb.shape):
+                        expected=np.logical_or.reduce(list(pixel_masks(rgb,colours,tolerance).values()))
+                        actual=palette_union(rgb,colours,tolerance)
+                        np.testing.assert_array_equal(actual,expected)
+                        n=len(expected)//17
+                        np.testing.assert_array_equal(styled_rows(rgb,17,colours,tolerance),
+                                                      expected[:n*17].reshape(n,17,rgb.shape[1]))
+
+    def test_capture_union_preserves_top_padding_and_complete_bottom_rows(self):
+        from chat_style import pixel_masks,row_bounds
+        rgb=panel()
+        for pitch in (16,17,19):
+            for phase in range(pitch):
+                start,end=row_bounds(len(rgb),pitch,phase)
+                cropped=rgb[max(0,start):end]
+                if start<0:cropped=np.pad(cropped,((-start,0),(0,0),(0,0)))
+                expected=np.logical_or.reduce(list(pixel_masks(cropped,CUSTOM_COLOURS,25).values()))
+                masks,rows=aligned_rows(rgb,pitch,phase,CUSTOM_COLOURS)
+                np.testing.assert_array_equal(rows.reshape(cropped.shape),cropped)
+                np.testing.assert_array_equal(masks.reshape(expected.shape),expected)
