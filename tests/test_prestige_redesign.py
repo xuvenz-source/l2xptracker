@@ -254,3 +254,23 @@ class PrestigeRedesignTests(unittest.TestCase):
         self.assertEqual(app.matching_commands(commands,'not-a-command'),[])
         app.sidebar_collapsed=True
         self.assertIn('Expand sidebar',dict(app.navigation_commands()))
+
+    def test_recent_loot_repairs_partial_redraw_on_reverted_source(self):
+        panel=SimpleNamespace(rows=[(Mock(),Mock()) for _ in range(4)],last=None)
+        old=[('t','item','You','Suede',2,0,'old')]
+        new=[('t','item','You','Thread',3,0,'new')]
+        with patch('prestige_dashboard.set_text') as write:
+            RecentLoot.update_events(panel,old)
+            # First label write succeeds, the second fails. The original
+            # source returns before the next tick; both labels must repair.
+            write.side_effect=[None,RuntimeError('partial UI write')]
+            with self.assertRaises(RuntimeError):RecentLoot.update_events(panel,new)
+            self.assertTrue(panel._redraw_pending)
+            write.side_effect=None;write.reset_mock()
+            RecentLoot.update_events(panel,old)
+            self.assertEqual(write.call_count,8)
+            self.assertEqual(panel.last_rows,(('Suede',2),))
+            self.assertFalse(panel._redraw_pending)
+            write.reset_mock()
+            RecentLoot.update_events(panel,old)
+            write.assert_not_called()
