@@ -42,6 +42,8 @@ The portable updater checks on startup and every 30 minutes, installs published 
 
 Preferences and history are stored separately from the installation. Settings → Advanced includes diagnostic-folder access and optional OCR evidence collection. Nothing is uploaded automatically. Review exported evidence for private names before sharing.
 
+For hands-free performance investigation, enable Settings → Advanced → Record CPU spikes and memory automatically. Recording continues while the app is open, including idle and paused periods; the preference is remembered. The monitor aims for 500ms samples, records actual elapsed intervals, CPU relative to one core and total logical CPU capacity, working-set RAM, queue depth and tracking/HUD context. It retains up to 7,200 recent samples (roughly an hour), 128 recent spike intervals at or above 30% of one core, and the highest observed interval. The latest JSON is atomically saved to diagnostics/l2-resource-diagnostics.json after session drain, disabling recording or normal shutdown; manual export and the Tahoma report include the data too. Existing report is replaced, not accumulated. UI stalls can delay sampling, so very brief peaks may be averaged out. CPU excludes OCR subprocesses, operation deltas may overlap, and the report contains no chat or screenshots. No automatic upload.
+
 This tool estimates performance from visible messages; OCR, non-kill XP, shared damage, reward changes and missed messages affect accuracy. Test against in-game totals with staff permission before relying on results.
 
 
