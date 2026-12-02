@@ -75,3 +75,45 @@ class PrestigeRedesignTests(unittest.TestCase):
             RecentLoot.update_events(panel,[])
             self.assertEqual(panel.last_rows,())
             self.assertEqual(write.call_count,16)
+
+    def test_metric_snapshots_skip_idle_work_and_preserve_live_rates(self):
+        from types import SimpleNamespace
+        from history import rate
+        cards=SimpleNamespace(values=[Mock() for _ in range(4)],totals=[Mock() for _ in range(4)])
+        panel=SimpleNamespace(values={k:Mock() for k in ('xp','sp','adena','loot','xp_rate','sp_rate','adena_rate','net','kills')})
+        def update(seconds,loot=2):
+            PrestigeCards.update_metrics(cards,seconds,100,200,2,sp=12,loot=loot,types=1)
+            SessionPanel.update_metrics(panel,seconds,200,12,100,loot,2,20,1)
+        with patch('prestige_dashboard.rate',wraps=rate) as fmt,patch('prestige_dashboard.set_text') as write:
+            update(60)
+            self.assertEqual(fmt.call_count,8)
+            self.assertEqual(write.call_count,17)
+            for _ in range(10):update(60)
+            self.assertEqual(fmt.call_count,8)
+            self.assertEqual(write.call_count,17)
+            update(61)
+            self.assertEqual(fmt.call_count,16)
+            self.assertEqual(write.call_count,25)
+            update(61,loot=3)
+            self.assertEqual(fmt.call_count,16)
+            self.assertEqual(write.call_count,34)
+            # A partial rendering failure must not suppress a retry.
+            old=cards._rates_key
+            write.side_effect=RuntimeError('temporary UI fault')
+            with self.assertRaises(RuntimeError):update(62,loot=3)
+            self.assertEqual(cards._rates_key,old)
+            write.side_effect=None
+            update(62,loot=3)
+            self.assertNotEqual(cards._rates_key,old)
+            update(0,loot=0)
+            self.assertEqual(cards._rates_key[0][0][1],0)
+
+    def test_metric_keys_distinguish_decimal_formatting_context(self):
+        from decimal import Decimal,localcontext
+        from prestige_dashboard import metric_key
+        self.assertNotEqual(metric_key(Decimal('1.0')),metric_key(Decimal('1.00')))
+        self.assertNotEqual(metric_key(1),metric_key(1.0))
+        default=metric_key(Decimal('1.00'))
+        with localcontext() as ctx:
+            ctx.prec=8
+            self.assertNotEqual(default,metric_key(Decimal('1.00')))
