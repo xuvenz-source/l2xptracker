@@ -1503,6 +1503,7 @@ class App(DiagnosticActions):
         elif key=='review':self.build_reviews()
         elif key=='monsters':
             if not getattr(self,'monster_window',None):self.monster_window=MonsterLibraryWindow(self,self.pages['monsters'])
+            else:self.monster_window.sync_reward_mode()
         elif key=='kill_review':self.build_monster_reviews()
         elif key=='party':
             if not getattr(self,'party_setup_window',None):self.party_setup_window=PartySetup(self,self.pages['party'])
@@ -2052,9 +2053,23 @@ class App(DiagnosticActions):
         if p is None:return None
         if p.config['mode']=='auto' and (p.progress.seen is None or time.monotonic()-p.progress.seen>max(15,p.config['interval']*4) or p.progress.candidate is not None):return None
         return p.progress.level
+    def reduced_reward_mode(self):
+        # This control applies to the active session, or the next session
+        # when idle. Opening history never changes the next-session choice.
+        return getattr(self,'session_reduced_rewards' if self.running or self.pending else 'next_reduced_rewards',False) is True
+    def set_reduced_reward_mode(self,value):
+        if type(value) is not bool or getattr(self,'update_busy',False) or getattr(self,'reset_request',None) is not None or (self.pending and not self.running):return False
+        if self.running:
+            if value==getattr(self,'session_reduced_rewards',False):return True
+            self.session_reduced_rewards=value
+            self.record_monster_context()
+            self.save_session(quiet=True)
+        else:self.next_reduced_rewards=value
+        return True
     def record_monster_context(self,initial=False):
         if not hasattr(self,'monster_library') or not (self.running or initial):return
-        ctx=monsters.context(self.monster_library,self.monster_level(),not self.party_members,self.party_members)
+        ctx=monsters.context(self.monster_library,self.monster_level(),not self.party_members,self.party_members,
+                             reduced_rewards=getattr(self,'session_reduced_rewards',False))
         # Store only state changes. Use capture timestamps for delayed OCR.
         if not self.monster_contexts or self.monster_contexts[-1]['context']!=ctx:
             self.monster_contexts.append(dict(at='' if initial else datetime.now().isoformat(timespec='microseconds'),context=ctx))
@@ -2275,6 +2290,7 @@ class App(DiagnosticActions):
             messagebox.showerror('Session storage','History storage is unavailable. Restart the tracker after fixing storage.');return
         self.session_prices=dict(rollover['prices'] if rollover is not None else self.default_prices);self.consumable_report=cost_report([])
         self.session_loot_prices=dict(rollover.get('loot_prices',self.default_loot_prices) if rollover is not None else self.default_loot_prices);self.loot_report=loot_report([]);self.loot_rows={}
+        self.session_reduced_rewards=(rollover.get('reduced_rewards',False) if rollover is not None else getattr(self,'next_reduced_rewards',False)) is True
         self.party_members=list(rollover['party'] if rollover is not None else self.next_party_members)
         self.party_periods=[dict(at='',seconds=0,members=list(self.party_members))];self.party_cache=None
         self.lifecycle_ui(self.party_status.set,self.party_label('Session party',self.party_members))
@@ -2566,7 +2582,7 @@ class App(DiagnosticActions):
         if not self.running or self.closing or getattr(self,'selecting',False) or getattr(self,'update_busy',False) or getattr(self,'reset_request',None) is not None:return
         # Keep the active configuration, not unapplied edits in Settings.
         colours=getattr(self,'session_colours',None)
-        self.reset_request=dict(pitch=self.session_pitch, colours=dict(colours) if colours is not None else None, prices=dict(self.session_prices), loot_prices=dict(getattr(self,'session_loot_prices',{})), party=list(self.party_members), paused=self.pause_gate.snapshot()[0])
+        self.reset_request=dict(pitch=self.session_pitch, colours=dict(colours) if colours is not None else None, prices=dict(self.session_prices), loot_prices=dict(getattr(self,'session_loot_prices',{})), party=list(self.party_members), paused=self.pause_gate.snapshot()[0],reduced_rewards=getattr(self,'session_reduced_rewards',False))
         self.stop()
         self.status.set('Resetting — saving this session and finishing buffered OCR…')
     def lifecycle_ui(self,callback,*args,**kwargs):

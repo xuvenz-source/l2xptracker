@@ -73,11 +73,12 @@ def expected(p,level):
     factor=Decimal('1.1')**max(0,level-p['level'])
     return int(Decimal(p['xp'])/factor),int(Decimal(p['sp'])/factor)
 
-def context(lib,level,solo,party_members=()):
+def context(lib,level,solo,party_members=(),reduced_rewards=False):
     # Formula is a candidate model, not a proven rule for every server state.
-    enabled=bool(lib['full_solo'] and solo and type(level) is int)
+    reduced=reduced_rewards is True
+    enabled=bool(lib['full_solo'] and solo and type(level) is int and not reduced)
     party=party_key(party_members) if not solo else ()
-    party_enabled=bool(lib.get('party_matching') and party and type(level) is int)
+    party_enabled=bool(lib.get('party_matching') and party and type(level) is int and not reduced)
     candidates=[]
     for k in lib['active']:
         p=lib['profiles'][k];pair=expected(p,level) if enabled else None
@@ -88,7 +89,9 @@ def context(lib,level,solo,party_members=()):
             pairs.extend([x['xp'],x['sp']] for x in lib.get('party_learned',[]) if x['id']==k and x['level']==level and party_key(x['party'])==party)
         candidates.append(dict(id=k,name=p['drop']['monster'],pairs=pairs))
     default=next((dict(id=p['id'],name=p['name']) for p in candidates if p['id']==lib.get('default')),None)
-    return dict(level=level,normal=enabled,solo=bool(solo),party=list(party),party_matching=party_enabled,candidates=candidates,default=default)
+    result=dict(level=level,normal=enabled,solo=bool(solo),party=list(party),party_matching=party_enabled,candidates=candidates,default=default)
+    if reduced:result['reduced_rewards']=True
+    return result
 
 def at_context(timeline,ts):
     i=bisect_right([c['at'] for c in timeline],ts)-1
@@ -105,6 +108,7 @@ def suggestions(e,ctx):
     not a verified implementation of Reborn's damage-sharing mechanics.
     """
     xp,sp=e[4:6]
+    if ctx.get('reduced_rewards') is True:return []
     if type(xp) is not int or type(sp) is not int or xp<=0 or sp<0:return []
     exact=[];reduced=[]
     for p in ctx.get('candidates',[]):
@@ -121,7 +125,7 @@ def suggestions(e,ctx):
 def classify(e,ctx):
     xp,sp=e[4:6]
     result=dict(id=None,name=None,method='unknown',xp=xp,sp=sp,context=ctx)
-    if type(xp) is int and type(sp) is int and (ctx.get('normal') or ctx.get('party_matching')):
+    if ctx.get('reduced_rewards') is not True and type(xp) is int and type(sp) is int and (ctx.get('normal') or ctx.get('party_matching')):
         matches=[p for p in ctx['candidates'] if [xp,sp] in p['pairs']]
         # A verified unique signature takes priority over an assumed default.
         if len(matches)==1 and all(p['pairs'] for p in ctx['candidates']):
@@ -162,6 +166,8 @@ def learning_signature(records,indices,party=False):
     keys=set()
     for entry in entries:
         ctx=entry.get('context',{})
+        if ctx.get('reduced_rewards') is True:
+            raise ValueError('Cannot learn normal reward signatures from a marked reduced-reward period. Assign the monster without learning.')
         # Old archives only prove solo when normal matching was enabled.
         roster=party_key(ctx.get('party'))
         if party:

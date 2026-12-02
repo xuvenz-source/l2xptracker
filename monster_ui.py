@@ -47,11 +47,22 @@ class MonsterLibraryWindow:
         ttk.Label(default_row,text='Default monster for kills:').pack(side='left')
         self.default_choice=ttk.Combobox(default_row,state='readonly',width=30);self.default_choice.pack(side='left',padx=6)
         self.default_choice.bind('<<ComboboxSelected>>',lambda e:self.render_profiles())
-        ttk.Label(self.win,text='Default handles unmatched kills and is always active. No default leaves unmatched kills for review.',style='Muted.TLabel',wraplength=620,padding=(8,3)).pack(anchor='w')
+        self.reduced_mode=tk.BooleanVar(master=self.win,value=False)
+        self.reduced_button=ttk.Checkbutton(default_row,text='Reduced rewards',variable=self.reduced_mode,command=self.change_reward_mode)
+        self.reduced_button.pack(side='right')
+        ttk.Label(self.win,text='Default handles unmatched kills. Reduced rewards disables signature matching and learning, not actual reward tracking.',style='Muted.TLabel',wraplength=620,padding=(8,3)).pack(anchor='w')
         ttk.Label(self.win,textvariable=self.status,padding=(8,4)).pack(side='bottom',anchor='w')
         panel.pack(fill='both',expand=True)
         app.appearance.restyle(self.win);self.refresh()
+    def sync_reward_mode(self):
+        self.reduced_mode.set(self.app.reduced_reward_mode() is True)
+        self.reduced_button.configure(state='disabled' if self.app.pending and not self.app.running else 'normal')
+    def change_reward_mode(self):
+        self.app.set_reduced_reward_mode(bool(self.reduced_mode.get()))
+        self.sync_reward_mode()
+        self.status.set(('Reduced-reward mode' if self.reduced_mode.get() else 'Normal-reward mode')+' for '+('this session' if self.app.running else 'next session')+'. Actual rewards unchanged.')
     def refresh(self):
+        self.sync_reward_mode()
         lib=self.app.monster_library
         self.draft_active=list(lib['active'])
         self.full.set(lib['full_solo']);self.party_match.set(lib.get('party_matching',False))
@@ -176,7 +187,7 @@ class KillReviewWindow:
             if r.get('id') and not self.all.get():continue
             ctx=r.get('context',{});matches=suggestions(e,ctx)
             self.tree.insert('','end',iid=str(i),values=(e[0],e[4] if e[4] is not None else '?',e[5] if e[5] is not None else '?',ctx.get('level') or '?',(r['name']+' (default)' if r.get('method')=='default' else r.get('name')) or r.get('method','unknown'),', '.join(matches)))
-        self.status.set(f'{len(self.tree.get_children())} displayed kills. Reduced-share suggestions are approximate. XP/SP totals are unchanged.')
+        self.status.set(f'{len(self.tree.get_children())} displayed kills. Reduced-share suggestions are approximate. Marked reduced rewards cannot be learned. XP/SP totals are unchanged.')
     def apply_default(self):
         if not self.valid():return
         a=self.app;lib=a.monster_library;p=lib['profiles'].get(lib.get('default'))
@@ -256,7 +267,7 @@ class KillReviewWindow:
                 level,xp,sp=signature[:3]
                 scope='party reward with '+', '.join(signature[3]) if party else 'normal full-stamina solo reward'
                 matching='learned party matching' if party else 'exact solo matching (including predicted normal rewards)'
-                if not messagebox.askyesno('Remember and use signature',f'Confirm {xp:,} XP / {sp:,} SP at player level {level} is a repeatable {scope}, not shared damage or another modifier. Party rewards may change as member levels and proximity change.\n\nYes saves the signature, adds {p["drop"]["monster"]} to the active roster and enables {matching} across sessions. Use Monster Library to change these settings.',parent=self.win):return
+                if not messagebox.askyesno('Remember and use signature',f'Confirm {xp:,} XP / {sp:,} SP at player level {level} is a repeatable {scope}, not reduced stamina, shared damage or another modifier. Party rewards may change as member levels and proximity change.\n\nYes saves the signature, adds {p["drop"]["monster"]} to the active roster and enables {matching} across sessions. Use Monster Library to change these settings.',parent=self.win):return
                 learned=learn(lib,records,ids,p,party)
                 activate_learned_signature(lib,learned)
                 a.set_monster_library(lib)
