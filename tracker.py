@@ -2973,7 +2973,8 @@ class App(DiagnosticActions):
         self.last_archive_save=time.monotonic()
         try:
             if not self.archive:raise RuntimeError('Session archive is unavailable.')
-            self.archive.save(self.session_id,'Session '+self.session_date.replace('T',' '),snapshot(self))
+            with performance.timed('session_checkpoint'):
+                self.archive.save(self.session_id,'Session '+self.session_date.replace('T',' '),snapshot(self))
             return True
         except Exception as e:
             if quiet:
