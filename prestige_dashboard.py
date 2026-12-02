@@ -67,16 +67,20 @@ class PrestigeCards(ttk.Frame):
         # Separate totals from rates: a moving clock does not change totals.
         # Only commit the snapshot after successful widget operations.
         totals_key=metric_key(xp,sp,adena,loot,types)
-        if totals_key!=getattr(self,'_totals_key',None):
+        if totals_key!=getattr(self,'_totals_key',None) or getattr(self,'_totals_pending',False):
+            self._totals_pending=True
             for i,n in enumerate((xp,sp,adena,loot)):
                 set_text(self.values[i],compact_number(n))
             set_text(self.totals[3],f'{types:,} item types')
             self._totals_key=totals_key
+            self._totals_pending=False
         rates_key=metric_key(seconds,xp,sp,adena)
-        if rates_key!=getattr(self,'_rates_key',None):
+        if rates_key!=getattr(self,'_rates_key',None) or getattr(self,'_rates_pending',False):
+            self._rates_pending=True
             for i,n in enumerate((xp,sp,adena)):
                 set_text(self.totals[i],rate(n,seconds)+' / h' if seconds>0 else '— / h')
             self._rates_key=rates_key
+            self._rates_pending=False
 
 class SessionPanel(ttk.Frame):
     def __init__(self,parent,app):
@@ -93,16 +97,20 @@ class SessionPanel(ttk.Frame):
             ttk.Label(row,textvariable=var,style='Prestige.SessionValue.TLabel').pack(side='right')
     def update_metrics(self,seconds,xp,sp,adena,loot,kills,cost=0,unpriced=0):
         totals_key=metric_key(xp,sp,adena,loot)
-        if totals_key!=getattr(self,'_totals_key',None):
+        if totals_key!=getattr(self,'_totals_key',None) or getattr(self,'_totals_pending',False):
+            self._totals_pending=True
             for k,v in zip(('xp','sp','adena','loot'),(xp,sp,adena,loot)):
                 set_text(self.values[k],f'{v:,}')
             self._totals_key=totals_key
+            self._totals_pending=False
         rates_key=metric_key(seconds,xp,sp,adena,kills,cost,unpriced)
-        if rates_key!=getattr(self,'_rates_key',None):
+        if rates_key!=getattr(self,'_rates_key',None) or getattr(self,'_rates_pending',False):
+            self._rates_pending=True
             data=dict(xp_rate=rate(xp,seconds),sp_rate=rate(sp,seconds),adena_rate=rate(adena,seconds),
                       net=rate(adena-cost,seconds)+('*' if unpriced else ''),kills=rate(kills,seconds))
             for k,v in data.items():set_text(self.values[k],v)
             self._rates_key=rates_key
+            self._rates_pending=False
 
 class RecentLoot(ttk.Frame):
     def __init__(self,parent,command):
