@@ -8,7 +8,10 @@ PATTERNS={'xp':('You','have','acquired',None,'XP','and',None,'SP.'),
           'shot':('Use','Soulshot:','No','Grade.')}
 
 def colour_mask(row,kind,threshold):
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
+    # Red/yellow comparisons need no signed arithmetic on captured bytes.
+    # Retain signed conversion for other dtypes and blue subtraction.
+    channels=row if row.dtype==np.uint8 and kind in ('xp','adena') else row.astype(np.int16)
+    r,g,b=channels.transpose(2,0,1)
     if kind=='xp':return (r>=threshold)&(b>=threshold)&(g<100)
     if kind=='adena':return (r>=threshold)&(g>=threshold)&(b<100)
     return (r<90)&(g>=120)&(b>=threshold)&(b-r>=120)
