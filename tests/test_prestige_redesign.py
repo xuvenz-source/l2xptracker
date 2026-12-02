@@ -124,3 +124,27 @@ class PrestigeRedesignTests(unittest.TestCase):
         with localcontext() as ctx:
             ctx.prec=8
             self.assertNotEqual(default,metric_key(Decimal('1.00')))
+
+    def test_header_tracks_selected_theme_without_changing_release_identity(self):
+        from types import SimpleNamespace
+        from tracker import App
+        from version import VERSION,BUILD_CHANNEL
+        root=tk.Tcl()
+        app=App.__new__(App)
+        app.root=root
+        app.header_status=tk.StringVar(master=root,value=App.header_text('prestige'))
+        app.desktop_theme=tk.StringVar(master=root,value='Classic')
+        app.dark_mode=tk.BooleanVar(master=root,value=True)
+        app.appearance=SimpleNamespace(theme='prestige')
+        def apply(mode,theme):
+            app.appearance.theme=theme
+        app.appearance.apply=apply
+        with patch('tracker.save_appearance') as save:
+            app.toggle_appearance()
+            self.assertEqual(app.header_status.get(),f'CLASSIC  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}')
+            save.assert_called_once_with('dark','classic')
+            app.desktop_theme.set('Prestige')
+            app.dark_mode.set(False)
+            app.toggle_appearance()
+            self.assertEqual(app.header_status.get(),f'PRESTIGE  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}')
+            save.assert_called_with('light','prestige')
