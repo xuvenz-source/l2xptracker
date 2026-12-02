@@ -16,7 +16,9 @@ def text_lines(value):
         return (percent,exact.replace('/',' / '))
     return (value.replace('/',' / '),)
 
-@lru_cache(maxsize=6)
+# Two independently sized live globes plus one recent resize. Settings
+# preview uses the configured diameters, not a separate rendering size.
+@lru_cache(maxsize=3)
 def art_layers(d):
     n=d*SS
     axis=(np.arange(n,dtype=np.float32)+.5)*2/n-1
