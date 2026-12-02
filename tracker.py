@@ -1259,11 +1259,17 @@ class App(DiagnosticActions):
         ttk.Label(dash,textvariable=self.cost_status,style='Muted.TLabel',wraplength=870).pack(fill='x',pady=(3,0))
         activity=self.pages['activity']
         ttk.Label(activity,text='Activity log',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(activity,text='Accepted messages, review warnings and ignored OCR lines.',style='Muted.TLabel').pack(anchor='w',pady=(3,10))
+        ttk.Label(activity,text='Filter displayed messages without changing recorded events or exports.',style='Muted.TLabel').pack(anchor='w',pady=(3,6))
+        log_controls=ttk.Frame(activity,style='Page.Toolbar.TFrame',padding=(8,5));log_controls.pack(fill='x',pady=(0,6))
+        ttk.Label(log_controls,text='Show:',style='Page.Caption.TLabel').pack(side='left',padx=(0,6))
+        self.activity_filter=tk.StringVar(value='All messages')
+        log_filter=ttk.Combobox(log_controls,textvariable=self.activity_filter,values=tuple(self.ACTIVITY_FILTERS),state='readonly',width=21);log_filter.pack(side='left')
+        log_filter.bind('<<ComboboxSelected>>',self.filter_activity_log)
         log_frame=ttk.Frame(activity);log_frame.pack(fill='both',expand=True)
         self.log=tk.Text(log_frame,height=12,wrap='word',state='disabled')
         log_scroll=ttk.Scrollbar(log_frame,orient='vertical',command=self.log.yview);self.log.configure(yscrollcommand=log_scroll.set)
         log_scroll.pack(side='right',fill='y');self.log.pack(fill='both',expand=True)
+        self.filter_activity_log()
         self.telemetry=StatusStrip(root,self);self.telemetry.pack(side='bottom',fill='x')
         bottom=ttk.Frame(root,padding=(12,3,12,7));bottom.pack(side='bottom',fill='x')
         self.workspace.pack(fill='both',expand=True,padx=(12,8),pady=(0,4))
@@ -1312,7 +1318,7 @@ class App(DiagnosticActions):
         query=tk.StringVar();entry=ttk.Entry(frame,textvariable=query);entry.pack(fill='x',pady=(0,8))
         items=tk.Listbox(frame,exportselection=False,activestyle='none');items.pack(fill='both',expand=True)
         matches=[]
-        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]+[('HUD settings',lambda:self.open_settings_section('HUD')),('Game capture settings',lambda:self.open_settings_section('Tracking')),('Player status settings',lambda:self.open_settings_section('Player status')),('Update settings',lambda:self.open_settings_section('Updates'))]
+        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]+[('HUD settings',lambda:self.open_settings_section('HUD')),('Game capture settings',lambda:self.open_settings_section('Tracking')),('Chat recognition settings',lambda:self.open_settings_section('Recognition')),('Player status settings',lambda:self.open_settings_section('Player status')),('Update settings',lambda:self.open_settings_section('Updates'))]
         def search(*_):
             matches[:]=[(label,cmd) for label,cmd in commands if query.get().casefold() in label.casefold()];items.delete(0,'end')
             for label,_ in matches:items.insert('end',label)
@@ -1359,13 +1365,15 @@ class App(DiagnosticActions):
         ttk.Label(win,text='Capture, overlays, appearance and application preferences',style='Muted.TLabel').pack(anchor='w',pady=(0,8))
         settings_tabs=self.settings_tabs=ttk.Notebook(win);settings_tabs.pack(fill='both',expand=True)
         self.settings_scroll={}
-        for label in ('Tracking','HUD','Player status','Appearance','Updates','Advanced'):
+        for label in ('Tracking','HUD','Player status','Appearance','Updates','Recognition','Advanced'):
             page=ScrollPage(settings_tabs,padding=8);settings_tabs.add(page,text=label);self.settings_scroll[label]=page
-        content,hudpage,playerpage,appearancepage,updatepage,advancedpage=(self.settings_scroll[k].content for k in ('Tracking','HUD','Player status','Appearance','Updates','Advanced'))
-        ttk.Label(content,text='Tracking settings',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(content,text='Game capture',style='Section.TLabel').pack(anchor='w',pady=(14,5))
-        calibration=ttk.Frame(content);calibration.pack(fill='x',pady=(0,6))
-        ttk.Button(calibration,text='View / edit bound areas',command=self.select).pack(side='left')
+        content,hudpage,playerpage,appearancepage,updatepage,recognitionpage,advancedpage=(self.settings_scroll[k].content for k in ('Tracking','HUD','Player status','Appearance','Updates','Recognition','Advanced'))
+        ttk.Label(content,text='Session tracking',style='Section.TLabel').pack(anchor='w')
+        ttk.Label(content,text='Game binding and pause behaviour.',style='Muted.TLabel').pack(anchor='w',pady=(2,10))
+        ttk.Button(content,text='View / edit bound areas',command=self.select).pack(anchor='w',pady=(0,8))
+        ttk.Button(content,text='Chat recognition settings →',command=lambda:self.open_settings_section('Recognition'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
+        ttk.Label(recognitionpage,text='Chat recognition',style='Section.TLabel').pack(anchor='w',pady=(0,5))
+        calibration=ttk.Frame(recognitionpage);calibration.pack(fill='x',pady=(0,6))
         ttk.Label(calibration,text='Text size:').pack(side='left',padx=(14,4))
         self.text_size=tk.StringVar(value=self.chat_style['size'])
         sizes=ttk.Combobox(calibration,textvariable=self.text_size,values=(*TEXT_SIZES,'Manual'),state='readonly',width=9);sizes.pack(side='left');sizes.bind('<<ComboboxSelected>>',self.select_text_size)
@@ -1375,7 +1383,7 @@ class App(DiagnosticActions):
         ttk.Button(hudtools,text='Position XP/SP…',command=self.open_position).pack(side='left')
         self.move_btn=ttk.Button(hudtools,text='Move HUD in game',command=self.arm_hud_move);self.move_btn.pack(side='left',padx=8)
         ttk.Label(hudtools,text='HUD: double-click lock to unlock; drag; click to lock.',style='Muted.TLabel').pack(side='left',padx=4)
-        palette=ttk.LabelFrame(content,text='In-game system message colours',padding=6);palette.pack(fill='x',pady=(0,6))
+        palette=ttk.LabelFrame(recognitionpage,text='In-game system message colours',padding=6);palette.pack(fill='x',pady=(0,6))
         self.colour_vars={};self.colour_swatches={}
         for i,(key,label) in enumerate(LABELS.items()):
             cell=ttk.Frame(palette);cell.grid(row=i//3,column=i%3,sticky='w',padx=(0,12),pady=2)
@@ -1388,13 +1396,13 @@ class App(DiagnosticActions):
         ttk.Button(controls,text='Distinct colours',command=lambda:self.set_chat_palette(CUSTOM_COLOURS)).pack(side='left',padx=5)
         ttk.Button(controls,text='Apply chat settings',command=self.apply_chat_style).pack(side='left',padx=5)
         self.numeric_templates_var=tk.BooleanVar(value=load_numeric_templates())
-        ttk.Checkbutton(content,text='Native chat recognition — Large / Medium / Small (experimental)',variable=self.numeric_templates_var,command=self.change_numeric_templates).pack(anchor='w',pady=(3,0))
-        ttk.Label(content,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
+        ttk.Checkbutton(recognitionpage,text='Native chat recognition — Large / Medium / Small (experimental)',variable=self.numeric_templates_var,command=self.change_numeric_templates).pack(anchor='w',pady=(3,0))
+        ttk.Label(recognitionpage,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
         if TAHOMA_EXPERIMENT:
             self.tahoma_var=tk.BooleanVar(value=tahoma_active())
-            ttk.Checkbutton(content,text='Enable experimental Tahoma candidates',variable=self.tahoma_var,command=self.change_tahoma).pack(anchor='w',pady=(3,0))
-            ttk.Label(content,text='Enables experimental Tahoma recognition paths, including eligible chat rewards when native chat recognition is enabled. Uncertain readings may require review; ~ marks provisional HP/MP values. Disable to use the existing recognition paths.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
-        ttk.Label(content,text='Match your game colours and text size; apply before starting a session.',style='Muted.TLabel').pack(anchor='w')
+            ttk.Checkbutton(recognitionpage,text='Enable experimental Tahoma candidates',variable=self.tahoma_var,command=self.change_tahoma).pack(anchor='w',pady=(3,0))
+            ttk.Label(recognitionpage,text='Enables experimental Tahoma recognition paths, including eligible chat rewards when native chat recognition is enabled. Uncertain readings may require review; ~ marks provisional HP/MP values. Disable to use the existing recognition paths.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
+        ttk.Label(recognitionpage,text='Match your game colours and text size; apply before starting a session.',style='Muted.TLabel').pack(anchor='w')
         ttk.Label(content,text='Tracking',style='Section.TLabel').pack(anchor='w',pady=(4,5))
         self.focus_pause_var=tk.BooleanVar(master=win,value=self.pause_on_blur)
         ttk.Checkbutton(content,text='Pause when Lineage 2 loses focus',variable=self.focus_pause_var,command=self.change_focus_policy).pack(anchor='w')
@@ -2364,6 +2372,13 @@ class App(DiagnosticActions):
         tree.delete(*tree.get_children())
     def clear_session_review_rows(self):
         if self.review_win and self.review_win.winfo_exists():self.clear_table_rows(self.review_tree)
+    ACTIVITY_FILTERS={'All messages':None,'Accepted rewards':'accepted','Reviews & warnings':'review','Other / ignored':'ignored'}
+    def filter_activity_log(self,*_):
+        selected=self.ACTIVITY_FILTERS.get(self.activity_filter.get())
+        follow=self.log.yview()[1]>=.999
+        for category in ('accepted','review','ignored'):
+            self.log.tag_configure(category,elide=selected is not None and category!=selected)
+        if follow:self.log.see('end')
     def clear_activity_log(self):
         self.log.config(state='normal')
         try:self.log.delete('1.0','end')
