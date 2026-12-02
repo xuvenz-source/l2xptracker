@@ -28,7 +28,8 @@ class DiagnosticActions:
         monitor=getattr(self,'resource_monitor',None)
         if monitor is None or not monitor.count:return
         # Never let optional diagnostics prevent saving sessions or closing.
-        try:monitor.save(evidence_directory()/'l2-resource-diagnostics.json')
+        try:
+            with performance.timed('resource_export'):monitor.save(evidence_directory()/'l2-resource-diagnostics.json')
         except Exception:
             diagnostic('Automatic resource diagnostics export failed',exc_info=True)
             self.lifecycle_ui(self.resource_summary.set,'Automatic resource export failed — export manually in Advanced settings.')
@@ -40,7 +41,7 @@ class DiagnosticActions:
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-resource-diagnostics.json')
         if not path:return
         try:
-            monitor.save(path)
+            with performance.timed('resource_export'):monitor.save(path)
             messagebox.showinfo('Resource diagnostics','Saved '+path,parent=self.root)
         except (OSError,ValueError) as e:messagebox.showerror('Resource diagnostics',str(e),parent=self.root)
 
@@ -48,14 +49,15 @@ class DiagnosticActions:
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-tahoma-diagnostics.json')
         if not path:return
         try:
-            import json
-            from ornate_globe import cache_summary
-            from status_telemetry import working_set
-            report=tahoma_report();report['performance']=performance.report()
-            report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
-            monitor=getattr(self,'resource_monitor',None)
-            if monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
-            Path(path).write_text(json.dumps(report,indent=2),encoding='utf-8')
+            with performance.timed('tahoma_export'):
+                import json
+                from ornate_globe import cache_summary
+                from status_telemetry import working_set
+                report=tahoma_report();report['performance']=performance.report()
+                report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
+                monitor=getattr(self,'resource_monitor',None)
+                if monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
+                Path(path).write_text(json.dumps(report,indent=2),encoding='utf-8')
             messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
         except OSError as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
     def ocr_evidence_metadata(self):
