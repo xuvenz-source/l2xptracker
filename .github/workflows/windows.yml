@@ -59,7 +59,7 @@ jobs:
           } else { Write-Host 'Tahoma unavailable; calibration skipped.' }
         continue-on-error: true
   build:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'integration/'))
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && github.head_ref == 'perf/hud-globe-render-audit')))
     needs: test
     runs-on: windows-2022
     steps:
