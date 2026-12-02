@@ -18,8 +18,7 @@ def add_variants(index,labels,height):
             n=h*w
             raw=bytes.fromhex(bits)
             size=(n+7)//8
-            if len(raw)<size:raise ValueError('Incomplete packed glyph')
-            key=raw[:size]
+            key=raw[:size].ljust(size,b'\x00')
             if n%8:key=key[:-1]+bytes((key[-1] & (255 << (8-n%8)),))
             key=key.ljust((height*w+7)//8,b'\x00')
             index.setdefault(w,{}).setdefault(key,set()).add(label)
