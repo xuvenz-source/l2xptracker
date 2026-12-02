@@ -24,6 +24,10 @@ The timer normally continues while the game loses focus. Capture only reads safe
 
 Press Ctrl+K for quick navigation to pages and common settings.
 
+Use the sidebar collapse button to switch between full navigation and the compact icon rail; the selection is remembered. Hover or focus a navigation button to see its name in the header. Session Start, Pause, Stop and Reset are in the top toolbar; the dashboard's Current session panel displays statistics only. The chart selectors run XP, SP, Adena, Loot and Kills from left to right; hover for full hourly values.
+
+Settings → Tracking contains binding and pause behaviour; Settings → Recognition contains chat text size, line spacing, colour calibration and experimental recognition options. Activity Log → Show filters accepted rewards, reviews/warnings or other messages without removing retained log entries, recorded rewards or exported data.
+
 ## Floating HUDs
 
 The compact main HUD contains Pause/Resume, Reset, lock and gear. Its cog includes tracker visibility. XP/SP, Adena/Loot and optional HP/MP panels each have a toolbar and scoped settings. Hiding a panel does not pause tracking.
