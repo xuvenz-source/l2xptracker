@@ -74,9 +74,13 @@ class OrnateGlobeTests(unittest.TestCase):
         surface=LayeredSurface(g)
         first=Image.new('RGBA',(2,2),(200,100,50,128))
         second=Image.new('RGBA',(2,2),(255,100,20,255))
-        surface.present(u,3,first,80)
-        self.assertEqual(memory.raw[:16],bytes((25,50,100,128))*4)
-        surface.present(u,3,second,100)
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        with patch('layered_globe.performance',stats):
+            surface.present(u,3,first,80)
+            self.assertEqual(memory.raw[:16],bytes((25,50,100,128))*4)
+            surface.present(u,3,second,100)
+        self.assertEqual(stats.operation('hud_alpha_alloc')['calls'],1)
         self.assertEqual(memory.raw[:16],bytes((20,100,255,255))*4)
         g.CreateCompatibleDC.assert_called_once_with(None)
         g.CreateDIBSection.assert_called_once()
@@ -123,3 +127,17 @@ class OrnateGlobeTests(unittest.TestCase):
             self.assertEqual(h.alpha_surface.release.call_count,2)
             h.close()
             self.assertEqual(h.alpha_surface.release.call_count,3)
+
+    def test_cache_diagnostics_count_reuse_without_creating_images(self):
+        from ornate_globe import cache_summary,art_layers,liquid_layer,_render
+        before=cache_summary()
+        self.assertEqual(set(before),{'art','liquid','rendered','font'})
+        self.assertEqual(before,cache_summary())
+        render_globe('hp',83,.37,'37%')
+        first=cache_summary()
+        render_globe('hp',83,.37,'37%')
+        after=cache_summary()
+        self.assertEqual(after['rendered']['hits'],first['rendered']['hits']+1)
+        self.assertEqual(after['art'],first['art'])
+        for stats in after.values():
+            self.assertLessEqual(stats['entries'],stats['capacity'])
