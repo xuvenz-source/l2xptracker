@@ -231,3 +231,26 @@ class PrestigeRedesignTests(unittest.TestCase):
         page.canvas.yview_scroll.assert_called_with(-3,'units')
         self.assertEqual(wheel(0,5),'break')
         page.canvas.yview_scroll.assert_called_with(3,'units')
+
+    def test_command_search_covers_every_settings_section_and_accepts_word_order(self):
+        from tracker import App
+        app=App.__new__(App)
+        app.nav_labels={'dashboard':'Dashboard','review':'Reviews (0)'}
+        app.settings_scroll=dict.fromkeys(('Tracking','HUD','Player status','Appearance','Updates','Recognition','Advanced'))
+        app.sidebar_collapsed=False
+        app.navigate=Mock();app.open_settings_section=Mock()
+        app.open_monster_reviews=Mock();app.toggle_sidebar=Mock()
+        commands=app.navigation_commands()
+        by_label=dict(commands)
+        for section in app.settings_scroll:
+            by_label[section+' settings']()
+            app.open_settings_section.assert_called_with(section)
+        by_label['Dashboard']()
+        app.navigate.assert_called_with('dashboard')
+        by_label['Monster reviews']()
+        app.open_monster_reviews.assert_called_once()
+        self.assertIn('Collapse sidebar',by_label)
+        self.assertEqual([label for label,_ in app.matching_commands(commands,'  settings appearance ')],['Appearance settings'])
+        self.assertEqual(app.matching_commands(commands,'not-a-command'),[])
+        app.sidebar_collapsed=True
+        self.assertIn('Expand sidebar',dict(app.navigation_commands()))
