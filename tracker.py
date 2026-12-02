@@ -1118,7 +1118,8 @@ class App(DiagnosticActions):
         except Exception as e: messagebox.showerror("Session storage",f"Could not open session history: {e}")
         header=ttk.Frame(root,padding=(20,15,20,6));header.pack(fill='x')
         ttk.Label(header,text='SESSION INTELLIGENCE',style='Eyebrow.TLabel').pack(side='left')
-        ttk.Label(header,text=f'PRESTIGE  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}',style='Muted.TLabel').pack(side='right')
+        self.header_status=tk.StringVar(value=self.header_text(self.appearance.theme))
+        ttk.Label(header,textvariable=self.header_status,style='Muted.TLabel').pack(side='right')
         self.dark_mode=tk.BooleanVar(value=self.appearance.mode=='dark')
         self.desktop_theme=tk.StringVar(value=self.appearance.theme.title())
         self.party_status=tk.StringVar(value=self.party_label('Next session',self.next_party_members))
@@ -1334,7 +1335,7 @@ class App(DiagnosticActions):
         self.pitch_entry=ttk.Entry(calibration,textvariable=self.pitch,width=5,state='normal' if self.text_size.get()=='Manual' else 'readonly');self.pitch_entry.pack(side='left')
         hudtools=ttk.Frame(hudpage);hudtools.pack(fill='x',pady=(0,8))
         ttk.Button(hudtools,text='Position XP/SP…',command=self.open_position).pack(side='left')
-        self.move_btn=ttk.Button(hudtools,text='Move XP/SP in game',command=self.arm_hud_move);self.move_btn.pack(side='left',padx=8)
+        self.move_btn=ttk.Button(hudtools,text='Move HUD in game',command=self.arm_hud_move);self.move_btn.pack(side='left',padx=8)
         ttk.Label(hudtools,text='HUD: double-click lock to unlock; drag; click to lock.',style='Muted.TLabel').pack(side='left',padx=4)
         palette=ttk.LabelFrame(content,text='In-game system message colours',padding=6);palette.pack(fill='x',pady=(0,6))
         self.colour_vars={};self.colour_swatches={}
@@ -1354,7 +1355,7 @@ class App(DiagnosticActions):
         if TAHOMA_EXPERIMENT:
             self.tahoma_var=tk.BooleanVar(value=tahoma_active())
             ttk.Checkbutton(content,text='Enable experimental Tahoma candidates',variable=self.tahoma_var,command=self.change_tahoma).pack(anchor='w',pady=(3,0))
-            ttk.Label(content,text='Provisional HP/MP values use ~; chat candidates are compared locally without changing reward totals. Disable to use the existing verified recognition immediately.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
+            ttk.Label(content,text='Enables experimental Tahoma recognition paths, including eligible chat rewards when native chat recognition is enabled. Uncertain readings may require review; ~ marks provisional HP/MP values. Disable to use the existing recognition paths.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
         ttk.Label(content,text='Match your game colours and text size; apply before starting a session.',style='Muted.TLabel').pack(anchor='w')
         ttk.Label(content,text='Tracking',style='Section.TLabel').pack(anchor='w',pady=(4,5))
         self.focus_pause_var=tk.BooleanVar(master=win,value=self.pause_on_blur)
@@ -1399,12 +1400,12 @@ class App(DiagnosticActions):
         ttk.Label(advancedpage,text='OCR troubleshooting',style='Section.TLabel').pack(anchor='w')
         self.ocr_evidence_var=tk.BooleanVar(value=load_ocr_evidence())
         ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var,command=self.change_ocr_evidence_preference).pack(anchor='w')
-        ttk.Label(advancedpage,text='Optional, saved preference: retains up to 12 failed and 4 successful chat rows and the latest chat crop. When checked at session start and stop, saves a local ZIP in the application diagnostics folder after buffered OCR finishes. Chat may contain player names. Nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+        ttk.Label(advancedpage,text='Optional: retains up to 28 sampled chat rows (12 review/partial, 4 other, 8 accepted OCR item and 4 accepted OCR Adena) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
         ttk.Button(advancedpage,text='Open OCR diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
         if TAHOMA_EXPERIMENT:
             ttk.Button(advancedpage,text='Export Tahoma diagnostic report…',command=self.export_tahoma_report).pack(anchor='w',pady=(6,0))
-            ttk.Label(advancedpage,text='Aggregate recognition counters and font profiles only. No screenshots, names, chat or session history.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+            ttk.Label(advancedpage,text='Aggregate recognition, font, performance and resource statistics. No screenshots, player names, chat or session history.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Label(advancedpage,text='Session archive',style='Section.TLabel').pack(anchor='w',pady=(12,4))
         ttk.Button(advancedpage,text='Check session archive integrity…',command=self.check_session_archive).pack(anchor='w')
         ttk.Button(advancedpage,text='Export session archive backup…',command=self.export_session_archive).pack(anchor='w',pady=(5,0))
@@ -1655,10 +1656,14 @@ class App(DiagnosticActions):
         self.pause_on_blur=value;self.pause_gate.set_focus_policy(value)
         try:save_focus_pause(value)
         except OSError as e:messagebox.showwarning('Settings',f'Changed for this run, but could not save: {e}',parent=self.root)
+    @staticmethod
+    def header_text(theme):
+        return f'{theme.upper()}  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}'
     def toggle_appearance(self):
         mode='dark' if self.dark_mode.get() else 'light'
         theme=self.desktop_theme.get().lower()
         self.appearance.apply(mode,theme)
+        if hasattr(self,'header_status'):set_text(self.header_status,self.header_text(self.appearance.theme))
         try:save_appearance(mode,theme)
         except OSError as e:messagebox.showwarning('Appearance',f'Theme changed, but preference could not be saved: {e}',parent=self.root)
     @staticmethod
