@@ -12,12 +12,16 @@ def add_variants(index,labels,height):
     for label,variants in labels.items():
         for h,w,bits in variants:
             if h>height:continue
-            # Corpus bit strings are packed row-major. Repack to normalize
-            # unused tail bits just as the original shared readers did.
-            mask=np.unpackbits(np.frombuffer(bytes.fromhex(bits),np.uint8),
-                               count=h*w).reshape(h,w)
-            if h<height:mask=np.pad(mask,((0,height-h),(0,0)))
-            key=np.packbits(mask).tobytes()
+            # Bottom padding appends zero bits to a row-major packed mask.
+            # Clear unused bits in the original final byte before extending.
+            # This is exactly unpack/pad/repack, without intermediate arrays.
+            n=h*w
+            raw=bytes.fromhex(bits)
+            size=(n+7)//8
+            if len(raw)<size:raise ValueError('Incomplete packed glyph')
+            key=raw[:size]
+            if n%8:key=key[:-1]+bytes((key[-1] & (255 << (8-n%8)),))
+            key=key.ljust((height*w+7)//8,b'\x00')
             index.setdefault(w,{}).setdefault(key,set()).add(label)
 
 
