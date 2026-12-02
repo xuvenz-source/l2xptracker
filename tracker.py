@@ -2463,7 +2463,6 @@ class App(DiagnosticActions):
             if self.session_state.get()!=state:self.session_state.set(state)
             d=int(self.active_seconds);clock=f'{d//3600:02}:{d//60%60:02}:{d%60:02}'
             if self.session_clock.get()!=clock:self.session_clock.set(clock)
-        if hasattr(self,'session_panel'):self.present('Session controls',self.session_panel.sync)
         loot,loot_types=personal_loot(self.totals) if hasattr(self,'session_panel') else (0,0)
         if hasattr(self,'recent_loot'):self.present('Recent loot',self.recent_loot.update_events,self.events)
         if hasattr(self,'trend'):
