@@ -122,22 +122,29 @@ class HistoryWindow:
         try:
             with performance.timed('history_table'):
                 records=self.archive.organised_records();summaries=self.archive.table_summaries(records)
-            self.records=records;self.summaries=summaries;self.detail_cache=None
+            self.records=records;self.summaries=summaries;self.detail_cache=None;self._detail_view=None
             self.archive_count.set(f'{sum(r["kind"]=="original" for r in records.values()):,} sessions')
             self.destination.set('New sessions: '+dict(folder_options(self.records)).get(self.archive.default_folder(),'History root'))
         except Exception as e:messagebox.showerror('History',str(e),parent=self.win);return
         self.render_tree(select)
     def clear_filters(self):
-        self.search.set('');self.kind_filter.set('All entries')
+        self._clearing_filters=True
+        try:self.search.set('');self.kind_filter.set('All entries')
+        finally:self._clearing_filters=False
+        self.filter_changed()
     def filtering(self):
         return bool(self.search.get().strip() or self.kind_filter.get()!='All entries') if hasattr(self,'search') else False
     def filter_changed(self,*_):
-        if hasattr(self,'records'):
+        if hasattr(self,'records') and not getattr(self,'_clearing_filters',False):
             self.cancel_drag();self.render_tree()
     def render_tree(self,select=None):
         old_paths=tuple(self.tree.selection())
         old_records=[self.row_records.get(i) for i in old_paths]
         opened={i for i in self.row_records if self.tree.exists(i) and self.tree.item(i,'open')}
+        filtering=self.filtering()
+        if not getattr(self,'_was_filtering',False):self._normal_opened=opened
+        if getattr(self,'_was_filtering',False) and not filtering:opened=self._normal_opened
+        self._was_filtering=filtering
         self.tree.delete(*self.tree.get_children());self.row_records={}
         preferred={}
         paths=list(history_forest(self.records,self.summaries))
@@ -235,15 +242,18 @@ class HistoryWindow:
     def selected_records(self):
         return list(dict.fromkeys(self.row_records[r] for r in self.tree.selection() if r in self.row_records))
     def detail(self,*_):
-        ids=self.selected_records();self.loot.delete(*self.loot.get_children())
+        ids=self.selected_records()
+        view=(tuple(ids),not bool(self.row_records) and self.filtering())
+        if getattr(self,'_detail_view',None)==view:return
+        self.loot.delete(*self.loot.get_children())
         if not ids:
-            self.details.set('No matching entries.' if self.filtering() and not self.row_records else 'Select a saved session to inspect its details.');return
-        if len(ids)!=1:self.details.set(f'{len(ids)} selected. Select one to inspect loot, or merge two or more.');return
+            self.details.set('No matching entries.' if self.filtering() and not self.row_records else 'Select a saved session to inspect its details.');self._detail_view=view;return
+        if len(ids)!=1:self.details.set(f'{len(ids)} selected. Select one to inspect loot, or merge two or more.');self._detail_view=view;return
         record=self.records[ids[0]]
         if record['kind']=='folder':
             children=[r for r in self.records.values() if r.get('folder')==record['id']]
             self.details.set(f"{record['name']}  |  {sum(r['kind']=='folder' for r in children)} folders  |  {sum(r['kind']!='folder' for r in children)} sessions/reports\nOrganisational folder — statistics are not merged.")
-            return
+            self._detail_view=view;return
         try:
             if getattr(self,'detail_cache',None) is None or self.detail_cache[0]!=ids[0]:
                 with performance.timed('history_detail'):
@@ -251,8 +261,8 @@ class HistoryWindow:
             s=self.detail_cache[1];t=s['totals']
         except Exception as e:
             self.details.set('Could not load session details: '+str(e));return
-        self.details.set(f"{s['name']}  |  {len(s['sources'])} original session(s)  |  Active {duration(s['seconds'])}  |  EXP {t['You','XP / SP']:,}  |  SP {t['You','SP']:,}  |  Adena {t['You','Adena']:,}\nPending reviews: {s['pending']}  |  Capture/OCR warnings: {s['gaps']}"+('\nExpand the group above to inspect individual sessions.' if s['kind']=='merged' else ''))
-        self.details.set(self.details.get()+f"\nKills: {s['kills']:,} ({rate(s['kills'],s['seconds'])}/h; XP events)")
+        summary=f"{s['name']}  |  {len(s['sources'])} original session(s)  |  Active {duration(s['seconds'])}  |  EXP {t['You','XP / SP']:,}  |  SP {t['You','SP']:,}  |  Adena {t['You','Adena']:,}\nPending reviews: {s['pending']}  |  Capture/OCR warnings: {s['gaps']}"+('\nExpand the group above to inspect individual sessions.' if s['kind']=='merged' else '')
+        summary+=f"\nKills: {s['kills']:,} ({rate(s['kills'],s['seconds'])}/h; XP events)"
         valued={(r['who'],r['item']):r for r in s['loot_report']['rows']}
         for (who,item),q in sorted(t.items()):
             if item in ('XP / SP','SP'):continue
@@ -260,18 +270,19 @@ class HistoryWindow:
             suffix='' if r is None else (f" | {money(r['value'])} est." if r['priced'] else ' | unpriced')
             if r and r['priced'] and r['unpriced']:suffix+=f" ({r['unpriced']:,} unpriced)"
             self.loot.insert('','end',values=(who,item,f'{q:,}'+suffix))
-        self.details.set(self.details.get()+'\n'+loot_summary(s['loot_report'],s['seconds']))
+        summary+='\n'+loot_summary(s['loot_report'],s['seconds'])
         for r in s['consumable_report']['rows']:
             suffix=f" | {money(r['cost'])} Adena known" if r['priced'] else ' | unpriced'
             if r['priced'] and r['unpriced']:suffix+=f" ({r['unpriced']:,} unpriced)"
             self.loot.insert('','end',values=('You','Used: '+r['item'],f"{r['uses']:,} uses"+suffix))
-        self.details.set(self.details.get()+'\n'+cost_summary(s['consumable_report'],t['You','Adena'],s['seconds']))
+        summary+='\n'+cost_summary(s['consumable_report'],t['You','Adena'],s['seconds'])
         for row in party_rows(s['party']):self.loot.insert('','end',values=row)
         m=s.get('monsters',{})
         if m.get('counts') or m.get('unknown'):
-            self.details.set(self.details.get()+'\nMonster kills: '+', '.join(f'{name}: {n:,}' for name,n in m.get('counts',{}).items())+f" | Unidentified: {m.get('unknown',0):,}")
+            summary+='\nMonster kills: '+', '.join(f'{name}: {n:,}' for name,n in m.get('counts',{}).items())+f" | Unidentified: {m.get('unknown',0):,}"
         extra=party_summary(s['party'])
-        if extra:self.details.set(self.details.get()+'\n'+extra)
+        if extra:summary+='\n'+extra
+        self.details.set(summary);self._detail_view=view
     def single(self):
         ids=self.selected_records()
         if len(ids)!=1:messagebox.showinfo('History','Select exactly one entry.',parent=self.win);return None
