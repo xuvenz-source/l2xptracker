@@ -2,6 +2,7 @@
 import ctypes as c
 from ctypes import wintypes as w
 from ornate_globe import premultiplied_bgra
+from performance_stats import performance
 
 class BitmapInfoHeader(c.Structure):
     _fields_=[('size',w.DWORD),('width',w.LONG),('height',w.LONG),('planes',w.WORD),('bits',w.WORD),('compression',w.DWORD),('image_size',w.DWORD),('xppm',w.LONG),('yppm',w.LONG),('used',w.DWORD),('important',w.DWORD)]
@@ -33,6 +34,10 @@ class LayeredSurface:
 
     def allocate(self,size):
         if self.buffer is not None and self.buffer[0]==size:return self.buffer
+        with performance.timed('hud_alpha_alloc'):
+            return self._allocate(size)
+
+    def _allocate(self,size):
         self.release()
         width,height=size
         g=self.gdi
