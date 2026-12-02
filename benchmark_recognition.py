@@ -85,6 +85,59 @@ def capture_palette_benchmark(iterations):
     return results
 
 
+def packed_recognition_benchmark():
+    """Same-run cold digit scoring and glyph-index construction parity."""
+    from numeric_templates import classify_array,classify_digit,digit_index,library
+    from chat_glyphs import inventory
+    from glyph_core import add_variants
+    rng=np.random.default_rng(6332)
+    glyphs=[]
+    for templates in library()['digits'].values():
+        for mask in templates:
+            glyphs.append(mask)
+            changed=mask.copy()
+            changed.flat[int(rng.integers(mask.size))]^=True
+            glyphs.append(changed)
+    args=[(*mask.shape,np.packbits(mask).tobytes(),True) for mask in glyphs]
+    assert digit_index() is not None
+    expected=[classify_array(mask,True) for mask in glyphs]
+    assert [classify_digit(*a) for a in args]==expected
+    def original_digits():
+        return [classify_array(mask,True) for mask in glyphs]
+    def packed_digits():
+        classify_digit.cache_clear()
+        return [classify_digit(*a) for a in args]
+    labels=[labels for thresholds in inventory().values() for labels in thresholds.values()]
+    def original_index():
+        index={}
+        for group in labels:
+            for label,variants in group.items():
+                for h,w,raw in variants:
+                    if h>12:continue
+                    mask=np.unpackbits(np.frombuffer(bytes.fromhex(raw),np.uint8),count=h*w).reshape(h,w)
+                    key=np.packbits(np.pad(mask,((0,12-h),(0,0)))).tobytes()
+                    index.setdefault(w,{}).setdefault(key,set()).add(label)
+        return index
+    def packed_index():
+        index={}
+        for group in labels:add_variants(index,group,12)
+        return index
+    results=[]
+    for name,baseline,optimized,units in (
+            ('digit_scoring',original_digits,packed_digits,len(args)),
+            ('glyph_index',original_index,packed_index,1)):
+        assert baseline()==optimized()
+        times=[[],[]]
+        for i in range(5):
+            for j in ((0,1) if i%2==0 else (1,0)):
+                start=time.perf_counter()
+                (baseline,optimized)[j]()
+                times[j].append((time.perf_counter()-start)*1000/units)
+        results.append(dict(operation=name,units=units,baseline_ms=round(float(np.median(times[0])),5),
+                            optimized_ms=round(float(np.median(times[1])),5),identical=True))
+    return results
+
+
 def run(iterations=10):
     sys.path.insert(0,str(Path(__file__).parent/'tests'))
     from test_vital_digits import sample,SAMPLES
@@ -107,7 +160,7 @@ def run(iterations=10):
             chat.extend([((np.zeros_like(row),kind),None),((row[:,4:],kind),None)])
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark())
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()
