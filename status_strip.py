@@ -15,11 +15,31 @@ class StatusStrip(ttk.Frame):
         ttk.Label(self,text='CPU / RAM exclude OCR subprocesses',style='Telemetry.Caption.TLabel').pack(side='right')
     def refresh(self,now=None):
         now=time.monotonic() if now is None else now
+        monitor=getattr(self.app,'resource_monitor',None)
+        recorded=None
+        if monitor is not None and monitor.enabled:
+            cfg=getattr(self.app,'hud_config',{})
+            gate=getattr(self.app,'pause_gate',None)
+            running=self.app.running
+            pending=self.app.pending
+            queue=getattr(self.app,'jobs',None)
+            context=dict(state='paused' if running and getattr(gate,'paused',False) else
+                         'tracking' if running else 'draining' if pending else 'idle',
+                         hud_enabled=bool(cfg.get('visible',False)),
+                         globes_configured=bool(cfg.get('show_vitals',False) and cfg.get('vital_style')=='Globes'),
+                         queue_batches=queue.qsize() if queue is not None and (running or pending) else 0)
+            recorded=monitor.poll(performance,context,wall=now,memory=working_set)
         if now<self.next_sample:return
         self.next_sample=now+2
         queue=getattr(self.app,'jobs',None)
         depth=queue.qsize() if queue is not None and (self.app.running or self.app.pending) else 0
         stats=performance.operation('chat_ocr_call')
-        values=telemetry_values(self.sampler.sample(wall=now),working_set(),depth,stats['p50_ms'])
+        values=telemetry_values(self.sampler.sample(wall=now),recorded['ram_bytes'] if recorded is not None else working_set(),depth,stats['p50_ms'])
+        if monitor is not None and monitor.enabled:
+            summary=getattr(self.app,'resource_summary',None)
+            if summary is not None:
+                peak=monitor.peak['cpu_core_pct'] if monitor.peak else 0
+                value=f'Recording · {monitor.count:,} samples · peak {peak:.1f}% of one core · {monitor.spike_count:,} spikes'
+                if summary.get()!=value:summary.set(value)
         for label,value in zip(self.labels,values):
             if label.cget('text')!=value:label.configure(text=value)
