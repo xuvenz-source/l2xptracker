@@ -1,5 +1,5 @@
 """Persisted, pure HUD layout geometry."""
-from preferences import read_preferences,write_preference,preference_values
+from preferences import read_preferences,write_preference
 from vitals import DISPLAY_MODES
 WIDGETS={'ad':('Adena/hr','ADENA/H',(228,193,139)),'xp':('Experience/hr','EXP/H',(155,223,192)),'kills':('Kills/hr','KILLS/H',(214,224,245)),'eta':('Time to next level','NEXT LVL',(177,193,239)),'level':('Current level','LEVEL',(177,193,239)),'progress':('Experience percentage','EXP %',(177,193,239)),'loot':('Estimated loot value/hr','LOOT/H',(194,169,228)),'cost':('Consumable costs/hr','COST/H',(255,165,165)),'sp':('Session SP gained','SP GAINED',(177,193,239)),'spnext':('Estimated SP at next level','SP NEXT',(177,193,239)),'killsnext':('Kills until next level','KILLS LEFT',(177,193,239)),'hp':('Health (HP)','HP',(241,134,134)),'mp':('Mana (MP)','MP',(135,175,241))}
 # Compact totals are exclusive to the main control HUD.
@@ -35,7 +35,7 @@ def clean(raw=None):
     diameters=diameters if isinstance(diameters,dict) else {}
     diameters={k:diameters[k] if type(diameters.get(k)) is int and 80<=diameters[k]<=240 else 120 for k in ('hp','mp')}
     return dict(globe_sizes=diameters,vital_modes=modes,vital_style=r.get('vital_style') if r.get('vital_style') in ('Numbers','Globes') else 'Numbers',panel_rows=overrides,show_vitals=r['show_vitals'] if type(r.get('show_vitals')) is bool else any(k in enabled for k in ('hp','mp')),show_xp=r.get('show_xp') if type(r.get('show_xp')) is bool else True,show_loot=r.get('show_loot') if type(r.get('show_loot')) is bool else True,order=order,enabled=enabled,widgets_per_row=n,size=r.get('size') if r.get('size') in SIZES else 'compact',layout=r.get('layout') if r.get('layout') in ('single','double') else 'single',**{k:r[k] if type(r.get(k)) is bool else True for k in ('status','pause','reset','visible')})
-def load(path=None,*,snapshot=None):return clean(preference_values(path,snapshot).get('hud_layout'))
+def load(path=None,*,snapshot=None):return clean((read_preferences(path) if snapshot is None else snapshot).get('hud_layout'))
 def save(value,path=None):write_preference('hud_layout',clean(value),path)
 
 PROGRESSION=('xp','kills','eta','level','progress','sp','spnext','killsnext')
