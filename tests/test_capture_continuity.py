@@ -1,0 +1,77 @@
+import unittest
+import numpy as np
+from capture_continuity import SweepCaptureBuffer,exact_unique_overlap,MAX_WAIT
+from chat_style import CUSTOM_COLOURS,palette_union
+from test_wrapped_sweeper import pair
+
+def masks(rows):return np.array([palette_union(row,CUSTOM_COLOURS,25) for row in rows])
+
+def row(marker):
+    rgb=np.zeros((17,345,3),np.uint8)
+    rgb[3:11,10:10+marker]=(255,0,255)
+    return rgb
+
+class CaptureContinuityTests(unittest.TestCase):
+    def setUp(self):
+        self.a,self.b=pair()
+        self.old=np.array([row(20),row(30),row(40),row(50)])
+        self.prefix=np.array([*self.old[1:],self.a])
+        self.complete=np.array([*self.prefix[1:],self.b])
+        self.buffer=SweepCaptureBuffer()
+
+    def feed(self,stamp,time,old,new,shift=1,continuous=True):
+        return self.buffer.observe(stamp,time,new,masks(old),masks(new),shift,CUSTOM_COLOURS,continuous)
+
+    def hold(self):
+        self.assertEqual(self.feed('first',0,self.old,self.prefix),[])
+        self.assertIsNotNone(self.buffer.pending)
+
+    def test_continuous_frames_join_once_and_preserve_original_timestamp(self):
+        self.hold()
+        self.assertEqual(self.feed(None,.1,self.prefix,self.prefix,0),[])
+        jobs=self.feed('second',.2,self.prefix,self.complete)
+        self.assertEqual(len(jobs),1);self.assertEqual(jobs[0][0],'first')
+        np.testing.assert_array_equal(jobs[0][1],[self.a,self.b])
+        self.assertEqual(self.buffer.flush(),[])
+
+    def test_two_new_rows_preserve_remaining_reward_timestamp(self):
+        self.hold()
+        last=row(60)
+        new=np.array([*self.prefix[2:],self.b,last])
+        jobs=self.feed('second',.1,self.prefix,new,2)
+        self.assertEqual([j[0] for j in jobs],['first','second'])
+        np.testing.assert_array_equal(jobs[0][1],[self.a,self.b])
+        np.testing.assert_array_equal(jobs[1][1],[last])
+
+    def test_timeout_and_discontinuity_release_independently(self):
+        for time,continuous in ((MAX_WAIT+.1,True),(.1,False)):
+            self.buffer=SweepCaptureBuffer();self.hold()
+            jobs=self.feed('second',time,self.prefix,self.complete,continuous=continuous)
+            self.assertEqual([j[0] for j in jobs],['first','second'])
+            np.testing.assert_array_equal(jobs[0][1],[self.a])
+            np.testing.assert_array_equal(jobs[1][1],[self.b])
+
+    def test_changed_predecessor_even_with_same_binary_mask_is_not_linked(self):
+        self.hold()
+        changed=self.complete.copy()
+        changed[-2,0,0]=(1,1,1)
+        self.assertTrue(np.array_equal(masks(changed),masks(self.complete)))
+        jobs=self.feed('second',.1,self.prefix,changed)
+        self.assertEqual(len(jobs),2)
+        self.assertEqual([len(j[1]) for j in jobs],[1,1])
+
+    def test_nonunique_overlap_abstains(self):
+        old=np.ones((4,2,2),bool)
+        self.assertFalse(exact_unique_overlap(old,old,1))
+        self.assertFalse(exact_unique_overlap(old,old,0))
+        self.assertTrue(exact_unique_overlap(masks(self.prefix),masks(self.complete),1))
+
+    def test_pause_or_stop_flushes_once_and_copies_pixels(self):
+        self.hold()
+        self.prefix[-1]=0
+        jobs=self.buffer.flush()
+        np.testing.assert_array_equal(jobs[0][1],[self.a])
+        self.assertEqual(self.buffer.flush(),[])
+        jobs=self.feed('second',.1,self.prefix,self.complete)
+        self.assertEqual(len(jobs),1)
+        np.testing.assert_array_equal(jobs[0][1],[self.b])

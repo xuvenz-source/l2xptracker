@@ -19,6 +19,7 @@ from history import Archive, new_id, now, snapshot, totals_for, review_queue, ra
 from live_statistics import LiveStatistics, live_periods
 from item_quantity import item_name_review_reason
 from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
+from capture_continuity import SweepCaptureBuffer
 from table_updates import sync_rows, row_id
 from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
@@ -2342,6 +2343,16 @@ class App(DiagnosticActions):
         revision=None; old=None; failures=0; last_active=None; last_status=None
         frames=0; batches=0; last_report=time.monotonic()
         alignment=None; last_alignment_check=0; state=None; old_rgb=None; clipped=False; obscured_since=None
+        sweep_buffer=SweepCaptureBuffer()
+        def enqueue_captured(entries):
+            nonlocal batches
+            for stamp,rows in entries:
+                try:
+                    jobs.put_nowait((stamp,rows));batches+=1
+                    performance.observe_queue(jobs.qsize())
+                except queue.Full:
+                    performance.observe_queue(jobs.maxsize);performance.record_drop(len(rows))
+                    self.inbox.put(('gap','OCR backlog full; some lines dropped.'))
         def capture_state(value):
             nonlocal state
             if value!=state:self.inbox.put(('capture_state',value));state=value
@@ -2352,6 +2363,7 @@ class App(DiagnosticActions):
                 diagnostic('capture status: %s',message.replace(target.title,'[game]') if target.title else message)
         def pause(message):
             nonlocal old, failures, last_active, alignment, old_rgb, obscured_since
+            enqueue_captured(sweep_buffer.flush())
             old=None; old_rgb=None; failures=0; last_active=None;alignment=None;obscured_since=None
             capture_state('WAITING FOR CHAT');status(message)
         def wait_background(message):
@@ -2361,7 +2373,8 @@ class App(DiagnosticActions):
                 now=time.monotonic()
                 if last_active is not None:self.active_seconds+=max(0,now-last_active)
                 last_active=now
-                if obscured_since is None:obscured_since=now
+                if obscured_since is None:
+                    enqueue_captured(sweep_buffer.flush());obscured_since=now
                 # Short interruptions may be recoverable via the usual row
                 # overlap. After a long interruption a fresh baseline is safer.
                 if old is not None and now-obscured_since>30:
@@ -2375,6 +2388,7 @@ class App(DiagnosticActions):
                     tick=time.monotonic()
                     manual,current,pause_on_blur,target,region=gate.capture_context(target,region)
                     if current!=revision:
+                        enqueue_captured(sweep_buffer.flush())
                         old=None;old_rgb=None; failures=0; last_active=None; revision=current;alignment=None;obscured_since=None
                         capture_state('WAITING FOR CHAT')
                     if manual:
@@ -2407,6 +2421,7 @@ class App(DiagnosticActions):
                                 # only a confident lattice may replace it.
                                 refine=alignment is not None and not alignment[2] and not measured[2] and measured[1]!=0 and measured[0]==alignment[0] and alignment[1]==0
                                 if alignment is None or refine or (measured[2] and measured[:2]!=alignment[:2]):
+                                    enqueue_captured(sweep_buffer.flush())
                                     if old_rgb is not None and old_rgb.shape==rgb.shape:
                                         old,_=aligned_rows(old_rgb,*measured[:2],colours)
                                     else:old=None
@@ -2421,6 +2436,7 @@ class App(DiagnosticActions):
                     # A pause/resume during screen capture discards the stale frame.
                     with gate.lock:
                         if halt.is_set() or not gate.accepts(revision):
+                            enqueue_captured(sweep_buffer.flush())
                             old=None;old_rgb=None; failures=0; last_active=None; alignment=None;obscured_since=None;continue
                         now=time.monotonic()
                         if last_active is not None: self.active_seconds+=max(0,now-last_active)
@@ -2439,26 +2455,28 @@ class App(DiagnosticActions):
                         else:
                             with performance.timed('chat_overlap'):shift=overlap(old,new)
                             if shift is None:
+                                enqueue_captured(sweep_buffer.flush())
                                 failures+=1;capture_state('SYNCING CHAT')
                                 if returning:failures=4
                                 if failures>=4:
                                     self.inbox.put(('gap','No reliable row overlap; resynchronised without counting ambiguous lines.')); old=new;old_rgb=rgb.copy() if colours else None; failures=0
                             else:
+                                continuous=bool(colours and alignment and alignment[2] and not clipped and not returning and not failures)
                                 failures=0;capture_state('SESSION ACTIVE' if batches else 'CHAT READY')
-                                if shift:
-                                    try:
-                                        jobs.put_nowait((datetime.now().isoformat(timespec='microseconds'),row_rgb[-shift:].copy()));batches+=1;capture_state('SESSION ACTIVE')
-                                        performance.observe_queue(jobs.qsize())
-                                        if getattr(self,'ocr_evidence',None) is not None:self.ocr_evidence.frame(rgb,alignment,pitch)
-                                    except queue.Full:
-                                        performance.observe_queue(jobs.maxsize);performance.record_drop(int(shift))
-                                        self.inbox.put(('gap','OCR backlog full; some lines dropped.'))
+                                if shift or sweep_buffer.pending is not None:
+                                    stamp=datetime.now().isoformat(timespec='microseconds') if shift else None
+                                    entries=sweep_buffer.observe(stamp,now,row_rgb,old,new,shift,colours,continuous)
+                                    before=batches
+                                    enqueue_captured(entries)
+                                    if shift and getattr(self,'ocr_evidence',None) is not None:self.ocr_evidence.frame(rgb,alignment,pitch)
+                                    if batches!=before:capture_state('SESSION ACTIVE')
                                 old=new;old_rgb=rgb.copy() if colours else None
                     halt.wait(max(0,.05-(time.monotonic()-tick)))
         except Exception as e:
             diagnostic('capture exception',exc_info=True)
             self.inbox.put(('gap',f'Capture stopped: {e}')); halt.set()
         finally:
+            enqueue_captured(sweep_buffer.flush())
             diagnostic('capture ended: frames=%d queued_batches=%d active_seconds=%.1f',frames,batches,self.active_seconds)
             signal_end(jobs,getattr(self,'ocr_exited',None))
             self.inbox.put(('done','capture'))
