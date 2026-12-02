@@ -110,6 +110,7 @@ class HistoryPerformanceTests(unittest.TestCase):
             window.archive=arc;window.records=arc.organised_records()
             window.selected_records=Mock(return_value=['a'])
             window.loot=Mock();window.details=Mock()
+            window.loot.get_children.return_value=()
             window.row_records={'row':'a'}
             window.detail()
             window.details.set.assert_called_once()
