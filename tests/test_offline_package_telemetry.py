@@ -6,6 +6,10 @@ from unittest.mock import Mock, patch, call
 from types import SimpleNamespace
 from hud import Hud
 from hud_pair import load_positions
+import preferences
+from ocr_evidence import png
+from PIL import Image
+from io import BytesIO
 from history import Archive
 from performance_stats import PerformanceStats
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -143,6 +147,39 @@ class CheckpointTimingTests(unittest.TestCase):
         self.assertEqual(operations['checkpoint_encode']['errors'], 1)
         self.assertEqual(operations['checkpoint_commit']['calls'], 1)
         self.assertEqual(operations['checkpoint_commit']['errors'], 0)
+
+
+class SharedStartupPreferencesTests(unittest.TestCase):
+    def test_snapshot_reuses_validation_without_disk_reads(self):
+        values = {'pause_on_blur': True, 'auto_update': 1,
+                  'hud_opacity': 999, 'hud_net_adena': 'true',
+                  'hp_globe_position': [12, 34]}
+        with patch('preferences.read_preferences', side_effect=AssertionError('extra read')), patch(
+                'hud_pair.read_preferences', side_effect=AssertionError('extra read')):
+            self.assertTrue(preferences.load_focus_pause(values=values))
+            self.assertTrue(preferences.load_auto_update(values=values))
+            self.assertEqual(preferences.load_hud_opacity(values=values), preferences.HUD_OPACITY_DEFAULT)
+            self.assertFalse(preferences.load_hud_net_adena(values=values))
+            self.assertFalse(preferences.read_bool('resource_monitor_opt_in', False, values=values))
+            self.assertEqual(load_positions(('hp_globe_position',), values=values),
+                             {'hp_globe_position': (12, 34)})
+            self.assertFalse(preferences.load_focus_pause(values={}))
+
+    def test_live_read_still_uses_disk(self):
+        with patch('preferences.read_preferences', return_value={'pause_on_blur': True}) as read:
+            self.assertTrue(preferences.load_focus_pause())
+            read.assert_called_once_with(None)
+
+
+class EvidenceCompressionTests(unittest.TestCase):
+    def test_exact_pixels_for_both_compression_settings(self):
+        for mode, data in [('L', bytes(range(256))), ('RGB', bytes(range(256))*3)]:
+            original = Image.frombytes(mode, (16, 16), data)
+            for level in (3, 6):
+                with Image.open(BytesIO(png(original, compress_level=level))) as restored:
+                    self.assertEqual(restored.mode, mode)
+                    self.assertEqual(restored.size, original.size)
+                    self.assertEqual(restored.tobytes(), data)
 
 
 if __name__ == '__main__':
