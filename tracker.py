@@ -2444,7 +2444,8 @@ class App(DiagnosticActions):
             else:self.lifecycle_ui(self.status.set,'Close cancelled — export OCR evidence manually before closing.')
         if hasattr(self,'player'):self.present('Player status',self.player.tick)
         self.record_monster_context()
-        self.present('Live overview',self.refresh_live_presentation)
+        with performance.timed('dashboard_refresh'):
+            self.present('Live overview',self.refresh_live_presentation)
     def present(self,name,callback,*args,**kwargs):
         if not hasattr(self,'presentation_guard'):
             def failed(component,error):
@@ -2813,7 +2814,8 @@ class App(DiagnosticActions):
                 def widgets():
                     return dict(getattr(player,'widgets',{}),loot=('LOOT/H',rate_text(getattr(self,'loot_report',{}).get('value',0),seconds)),cost=('COST/H',rate_text(report.get('cost',0),seconds)))
                 active=self.running and self.hud_enabled.get() and not getattr(self,'selecting',False)
-                self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
+                with performance.timed('hud_update'):
+                    self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
             except Exception as e:
                 diagnostic('HUD update exception',exc_info=True)
                 hud,self.hud=self.hud,None
@@ -3004,7 +3006,8 @@ if __name__=='__main__':
         try:configure_ocr()
         except Exception as e:
             root.withdraw();messagebox.showerror('OCR setup',str(e));root.destroy();return
-        App(root)
+        with performance.timed('startup_ui'):
+            App(root)
     if getattr(sys,'frozen',False) and '--after-update' not in sys.argv:
         from startup_update import StartupUpdater
         startup=StartupUpdater(root,open_tracker)
