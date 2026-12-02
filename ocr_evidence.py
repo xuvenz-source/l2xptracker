@@ -15,9 +15,10 @@ def evidence_directory():
     folder.mkdir(exist_ok=True)
     return folder
 
-def png(image):
+def png(image,*,compress_level=3):
+    # Lossless; favor worker latency over a slightly smaller diagnostic file.
     out=io.BytesIO()
-    image.save(out,format='PNG')
+    image.save(out,format='PNG',compress_level=compress_level)
     return out.getvalue()
 
 class OcrEvidence:
@@ -88,7 +89,7 @@ class OcrEvidence:
                 data,size,info=context
                 # Encoding the immutable snapshot outside the lock leaves
                 # the capture producer free to publish a newer snapshot.
-                archive.writestr('latest-queued-chat.png',png(Image.frombytes('RGB',size,data)))
+                archive.writestr('latest-queued-chat.png',png(Image.frombytes('RGB',size,data),compress_level=6))
                 manifest['context']=dict(info,note='Latest queued frame; may not correspond to individual review rows.')
             for i,(raw,passes,info) in enumerate(entries,1):
                 prefix=f'row-{i:02d}'
