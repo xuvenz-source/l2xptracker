@@ -47,6 +47,7 @@ class AlignmentTests(unittest.TestCase):
             return [('line','You have obtained 1 Adena.') for row in rows]
         with patch('tracker.configured_ocr_rows',side_effect=recognize):
             a.worker(jobs)
-        self.assertEqual(shapes,[(1,19,320,3),(2,18,320,3),(1,17,320,3)])
+        # Equal timestamps do not establish a shared physical capture.
+        self.assertEqual(shapes,[(1,19,320,3),(1,18,320,3),(1,18,320,3),(1,17,320,3)])
         results=list(a.inbox.queue)
         self.assertEqual([k for k,v in results],['line','line','line','line','done'])
