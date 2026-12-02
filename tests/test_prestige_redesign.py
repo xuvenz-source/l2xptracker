@@ -275,3 +275,32 @@ class PrestigeRedesignTests(unittest.TestCase):
             write.reset_mock()
             RecentLoot.update_events(panel,old)
             write.assert_not_called()
+
+    def test_dashboard_metric_recovery_after_partial_write_and_reversion(self):
+        from types import SimpleNamespace
+        for panel,update,totals_count,rates_count in (
+            (SimpleNamespace(values=[Mock() for _ in range(4)],totals=[Mock() for _ in range(4)]),
+             lambda p,s,x:PrestigeCards.update_metrics(p,s,100,x,2,sp=12,loot=2,types=1),5,3),
+            (SimpleNamespace(values={k:Mock() for k in ('xp','sp','adena','loot','xp_rate','sp_rate','adena_rate','net','kills')}),
+             lambda p,s,x:SessionPanel.update_metrics(p,s,x,12,100,2,2,20,1),4,5)):
+            with patch('prestige_dashboard.set_text') as write:
+                update(panel,60,200)
+                old=panel._totals_key
+                write.side_effect=[None,RuntimeError('partial totals write')]
+                with self.assertRaises(RuntimeError):update(panel,60,300)
+                self.assertEqual(panel._totals_key,old)
+                write.side_effect=None;write.reset_mock()
+                update(panel,60,200)
+                self.assertEqual(write.call_count,totals_count)
+                self.assertFalse(panel._totals_pending)
+                write.side_effect=[None,RuntimeError('partial rates write')]
+                old=panel._rates_key
+                with self.assertRaises(RuntimeError):update(panel,61,200)
+                self.assertEqual(panel._rates_key,old)
+                write.side_effect=None;write.reset_mock()
+                update(panel,60,200)
+                self.assertEqual(write.call_count,rates_count)
+                self.assertFalse(panel._rates_pending)
+                write.reset_mock()
+                update(panel,60,200)
+                write.assert_not_called()
