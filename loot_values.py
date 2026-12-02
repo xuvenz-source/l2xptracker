@@ -16,7 +16,8 @@ def accumulate_loot(rows,prices,events):
         if typ!='item' or qty is None or qty<=0:continue
         r=rows.setdefault((who,item),dict(who=who,item=item,qty=0,priced=0,unpriced=0,value=Decimal(0),prices=set()))
         r['qty']+=qty
-        swept=sweep_claim(raw)==('item',who,item,qty,0) if isinstance(raw,str) else False
+        swept=(isinstance(raw,str) and 'sweeper' in raw.casefold()
+               and sweep_claim(raw)==('item',who,item,qty,0))
         if swept:r['swept_qty']=r.get('swept_qty',0)+qty
         k=key(item)
         if k in prices:
@@ -28,10 +29,18 @@ def summarize_loot(rows):
     out=sorted((dict(r,prices=set(r['prices'])) for r in rows.values()),key=lambda r:(r['who'].casefold(),r['item'].casefold()))
     personal=[r for r in out if r['who'].casefold()=='you']
     party=[r for r in out if r['who'].casefold()!='you']
-    return dict(rows=out,value=sum((r['value'] for r in personal),Decimal(0)),
+    report=dict(rows=out,value=sum((r['value'] for r in personal),Decimal(0)),
                 unpriced=sum(r['unpriced'] for r in personal),
                 party_value=sum((r['value'] for r in party),Decimal(0)),
                 party_unpriced=sum(r['unpriced'] for r in party))
+    # Calculate the optional breakdown on report changes, not each UI tick.
+    swept=sum(r.get('swept_qty',0) for r in personal)
+    party_swept=sum(r.get('swept_qty',0) for r in party)
+    if swept or party_swept:
+        report.update(swept_qty=swept,party_swept_qty=party_swept,
+                      swept_value=sum((r.get('swept_value',Decimal(0)) for r in personal),Decimal(0)),
+                      party_swept_value=sum((r.get('swept_value',Decimal(0)) for r in party),Decimal(0)))
+    return report
 
 def loot_report(parts):
     rows={}
@@ -46,8 +55,7 @@ def unit_label(row):
 def loot_summary(report,seconds):
     value=report['value']
     hourly=f'{value*3600/Decimal(str(seconds)):,.0f}' if seconds>0 else '—'
-    swept=sum(r.get('swept_qty',0) for r in report['rows'] if r['who'].casefold()=='you')
-    party_swept=sum(r.get('swept_qty',0) for r in report['rows'] if r['who'].casefold()!='you')
+    swept=report.get('swept_qty',0);party_swept=report.get('party_swept_qty',0)
     return f"Personal estimated loot value: {money(value)} Adena ({hourly}/h)"+(f"  |  {report['unpriced']:,} unpriced items" if report['unpriced'] else '')+(f"  |  Other players: {money(report['party_value'])} estimated" if report['party_value'] or report['party_unpriced'] else '')+(f"  |  Swept: {swept:,} personal / {party_swept:,} other" if swept or party_swept else '')
 
 def write_loot_csv(path,report):
