@@ -23,12 +23,15 @@ jobs:
         run: python benchmark_live_statistics.py --output live-statistics-benchmark.json
       - name: Benchmark combined audit workload
         run: python benchmark_audit.py --output combined-audit-benchmark.json
+      - name: Benchmark synthetic session checkpoints
+        run: python benchmark_checkpoints.py > checkpoint-benchmark.json
       - uses: actions/upload-artifact@v4
         with:
           name: live-statistics-benchmark
           path: |
             live-statistics-benchmark.json
             combined-audit-benchmark.json
+            checkpoint-benchmark.json
           if-no-files-found: error
       - name: Replay recognition fixtures (experimental report)
         if: github.ref == 'refs/heads/experimental' || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository)
@@ -59,7 +62,7 @@ jobs:
           } else { Write-Host 'Tahoma unavailable; calibration skipped.' }
         continue-on-error: true
   build:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && github.head_ref == 'fix/final-06330-replays')))
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && (github.head_ref == 'fix/final-06330-replays' || github.head_ref == 'perf/offline-package-hud-telemetry'))))
     needs: test
     runs-on: windows-2022
     steps:
