@@ -3,6 +3,7 @@ from decimal import Decimal
 import csv
 from consumable_costs import key,clean_prices,money
 from preferences import read_preferences,write_preference
+from sweeper import claim as sweep_claim
 
 def load_loot_prices(path=None):
     return clean_prices(read_preferences(path).get('loot_prices',{}))
@@ -11,13 +12,16 @@ def save_loot_prices(prices,path=None):
     write_preference('loot_prices',clean_prices(prices),path)
 
 def accumulate_loot(rows,prices,events):
-    for _,typ,who,item,qty,_,_ in events:
+    for _,typ,who,item,qty,_,raw in events:
         if typ!='item' or qty is None or qty<=0:continue
         r=rows.setdefault((who,item),dict(who=who,item=item,qty=0,priced=0,unpriced=0,value=Decimal(0),prices=set()))
         r['qty']+=qty
+        swept=sweep_claim(raw)==('item',who,item,qty,0) if isinstance(raw,str) else False
+        if swept:r['swept_qty']=r.get('swept_qty',0)+qty
         k=key(item)
         if k in prices:
             unit=Decimal(prices[k]);r['priced']+=qty;r['value']+=unit*qty;r['prices'].add(unit)
+            if swept:r['swept_value']=r.get('swept_value',Decimal(0))+unit*qty
         else:r['unpriced']+=qty
 
 def summarize_loot(rows):
@@ -42,7 +46,9 @@ def unit_label(row):
 def loot_summary(report,seconds):
     value=report['value']
     hourly=f'{value*3600/Decimal(str(seconds)):,.0f}' if seconds>0 else '—'
-    return f"Personal estimated loot value: {money(value)} Adena ({hourly}/h)"+(f"  |  {report['unpriced']:,} unpriced items" if report['unpriced'] else '')+(f"  |  Other players: {money(report['party_value'])} estimated" if report['party_value'] or report['party_unpriced'] else '')
+    swept=sum(r.get('swept_qty',0) for r in report['rows'] if r['who'].casefold()=='you')
+    party_swept=sum(r.get('swept_qty',0) for r in report['rows'] if r['who'].casefold()!='you')
+    return f"Personal estimated loot value: {money(value)} Adena ({hourly}/h)"+(f"  |  {report['unpriced']:,} unpriced items" if report['unpriced'] else '')+(f"  |  Other players: {money(report['party_value'])} estimated" if report['party_value'] or report['party_unpriced'] else '')+(f"  |  Swept: {swept:,} personal / {party_swept:,} other" if swept or party_swept else '')
 
 def write_loot_csv(path,report):
     with open(path,'w',newline='',encoding='utf-8-sig') as f:

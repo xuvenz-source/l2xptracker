@@ -9,6 +9,8 @@ from chat_native import colour_mask
 
 # (colour profile, ink height, ink width, low digest, high digest): result
 PAIRS={
+# 0.63.31 row 02: visually confirmed 168 XP and 6 SP, complete acquired descender.
+('xp',12,200,'9c0a8b3a354f6d97dc84e4e56d159bff972df0b6c61f7ca2d6aff93b28ac1f72','bd639f32d541556af24d62ed0a3778d96a513dac4704927f0d2fbbf6864c6e7e'):'You have acquired 168 XP and 6 SP.',
 # 0.63.31 row 01: complete 50 Wooden Arrow(s) stack, including parentheses.
 ('adena',12,215,'274c6d8ca7045be5364a4361db4b27c3cf5d5cd148dd25fdc36a341994171b56','800a9e33d802625f742c094a039aa11bf45bc424a267676159f83bf3a2976bb8'):'You have earned 50 Wooden Arrow.',
 ('adena',9,154,'d0cf578564cd73fd9e0f667dbc4ff5dfabb5b80ac0e9f8cbebe2b489180ed9f3','422bd539be037ae33afd2bb3b849fe60319237a0fe217859dbeb9d8bea9cf481'):'You have earned 92 Adena.',

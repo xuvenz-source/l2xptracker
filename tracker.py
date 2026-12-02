@@ -18,6 +18,7 @@ from review import ReviewQueue, ReviewGroups, candidates, review_fields, correct
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from live_statistics import LiveStatistics, live_periods
 from item_quantity import item_name_review_reason
+from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail
 from table_updates import sync_rows, row_id
 from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
@@ -70,6 +71,8 @@ def parse(line):
     # Observed personal Adena prefix typo. Limit correction to the complete
     # currency sentence, preserving every digit and rejecting damaged amounts.
     s = re.sub(r'^You heave (?=(?:obtained|earned|eamed) [0-9]+(?:,[0-9]{3})* Adena$)', 'You have ', s, flags=re.I)
+    # Reserve the observed Sweeper syntax before the generic acquisition parser.
+    if sweep_hint(s):return sweep_claim(s)
     n = r'(\d[\d,]*)'
     def num(t): return int(t.replace(',', ''))
     m = re.fullmatch(r'You have acquired '+n+r' XP and '+n+r' SP', s, re.I)
@@ -929,11 +932,21 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         diagnostic('Strict item comparison failed; existing recognition unchanged',exc_info=True)
             except Exception:
                 diagnostic('Shared item candidate failed; using established OCR',exc_info=True)
+        sweep_pixel=None
+        if group==('item',) and colours['item'].upper()=='#00FF00':
+            try:sweep_pixel=sweep_tail(row)
+            except Exception:diagnostic('Sweeper suffix comparison failed',exc_info=True)
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
             m=pixel_masks(row,colours,tolerance).get(group)
             if m is None:break
             text=read(np.where(m,0,255).astype(np.uint8),nearest=nearest)
             reads.append(text)
+            if 'item' in allowed and (sweep_pixel or any(sweep_hint(x) for x in reads)):
+                # Source must agree as well as the quantity and recipient.
+                # A wrapped prefix/continuation is not a complete reward.
+                if sweep_pixel not in ('by using','continuation') and group==('item',) and sweep_consensus(reads):
+                    yield report('line',reads[0]);break
+                continue
             e=parse(text)
             # Default beige also includes ordinary skill and status messages.
             # Ignore clean, non-target lines instead of flooding the review queue.
@@ -982,6 +995,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 yield report('line',next(text for text in reads if parse(text)==valid[0]))
                 break
         else:
+            if 'item' in allowed and (sweep_pixel or any(sweep_hint(x) for x in reads)):
+                # Preserve OCR alternatives and the exact suffix hint. No
+                # joining across rows until capture continuity is verified.
+                note=' | native Sweeper suffix: '+sweep_pixel if sweep_pixel else ''
+                yield report('uncertain:item',f'{reads[0] if reads else "(blank)"} [colour OCR: {" | ".join(reads[1:])}{note}]');continue
             # This rule is limited to an unshared, configured consumable hue.
             # Shared beige chat and ordinary messages must never trigger it.
             if group==('consumable',) and colours['consumable'].upper()=='#00AAFF':
@@ -2407,7 +2425,7 @@ class App(DiagnosticActions):
                     # Legacy/unconfigured OCR uses separate acceptance
                     # functions. Keep the same name safety veto at the
                     # worker boundary before any event reaches accounting.
-                    if kind in ('line','template_line') and item_name_review_reason(parse(line)):
+                    if kind in ('line','template_line') and (item_name_review_reason(parse(line)) or (sweep_hint(line) and (not colours or not sweep_claim(line)))):
                         kind='uncertain:item'
                     if line.strip():self.inbox.put((kind,(ts,line)))
             except Exception as e:
