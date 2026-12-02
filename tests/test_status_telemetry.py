@@ -66,3 +66,23 @@ class TelemetryTests(unittest.TestCase):
             stats.operation.assert_called_once_with('chat_ocr_call')
             stats.report.assert_not_called()
             strip.labels[-1].configure.assert_called_once_with(text='OCR 42 ms')
+
+    def test_cumulative_cpu_timings_distinguish_waiting_and_unmeasured_samples(self):
+        from performance_stats import PerformanceStats,LIMIT
+        stats=PerformanceStats()
+        for _ in range(LIMIT+5):
+            stats.record('chat_overlap',.003,cpu=.001)
+        stats.record('chat_overlap',.002)
+        result=stats.operation('chat_overlap')
+        self.assertEqual(result['recent_samples'],LIMIT)
+        self.assertEqual(result['calls'],LIMIT+6)
+        self.assertEqual(result['thread_cpu_samples'],LIMIT+5)
+        self.assertAlmostEqual(result['total_thread_cpu_ms'],LIMIT+5)
+        self.assertAlmostEqual(result['total_wall_ms'],3*(LIMIT+5)+2)
+        self.assertIsNone(stats.operation('vital_ocr')['total_thread_cpu_ms'])
+        with patch('performance_stats.time.perf_counter',side_effect=[10,10.125]),patch('performance_stats.time.thread_time',side_effect=[2,2.015]):
+            with stats.timed('vital_decode'):pass
+        result=stats.operation('vital_decode')
+        self.assertEqual(result['total_thread_cpu_ms'],15)
+        self.assertEqual(result['total_wall_ms'],125)
+        self.assertEqual(result,stats.report()['operations']['vital_decode'])

@@ -141,14 +141,21 @@ def overlap(old,new):
     # independently when their movement can be observed.
     n=len(old); scores=[]
     if n != len(new) or n<3: return None
+    # Row populations do not depend on the candidate displacement.
+    old_counts=old.sum(axis=(1,2));new_counts=new.sum(axis=(1,2))
     for shift in range(n-1):
         a,b=old[shift:],new[:n-shift]
-        ca=a.sum(axis=(1,2)); cb=b.sum(axis=(1,2)); shared=(a&b).sum(axis=(1,2))
+        ca=old_counts[shift:]; cb=new_counts[:n-shift]; shared=(a&b).sum(axis=(1,2))
         active=(ca+cb)>24
         if active.sum()<2: continue
         dice=2*shared[active]/(ca[active]+cb[active])
         score=float(np.mean(dice))
-        if score>=.68 and (dice>=.55).mean()>=.75: scores.append((shift,score))
+        if score>=.68 and (dice>=.55).mean()>=.75:
+            # A valid zero shift within .07 of the theoretical maximum
+            # must win the existing smallest-shift tie rule. No later
+            # candidate can change that decision.
+            if shift==0 and score>=1-.07:return 0
+            scores.append((shift,score))
     if not scores: return None
     best=max(s for _,s in scores)
     return min(k for k,s in scores if s>=best-.07)
@@ -2241,40 +2248,44 @@ class App(DiagnosticActions):
                         capture_state('WAITING FOR CHAT')
                     if manual:
                         pause('Manually paused — click Resume to continue.'); halt.wait(.05); continue
-                    rect,reason=capture_region(api,target,region,s.monitors[0],pause_on_blur=pause_on_blur)
+                    with performance.timed('chat_capture_validate'):
+                        rect,reason=capture_region(api,target,region,s.monitors[0],pause_on_blur=pause_on_blur)
                     if rect is None:
                         if not pause_on_blur and reason and reason.startswith(BACKGROUND_WAIT):wait_background(reason)
                         else:pause(reason)
                         halt.wait(.05); continue
-                    shot=s.grab(rect)
+                    with performance.timed('chat_capture_grab'):
+                        shot=s.grab(rect)
                     # Discard frames if focus or geometry changed while capturing.
-                    after,reason=capture_region(api,target,region,s.monitors[0],pause_on_blur=pause_on_blur)
+                    with performance.timed('chat_capture_validate'):
+                        after,reason=capture_region(api,target,region,s.monitors[0],pause_on_blur=pause_on_blur)
                     if after!=rect:
                         if not pause_on_blur and reason and reason.startswith(BACKGROUND_WAIT):wait_background(reason)
                         else:pause(reason or 'Paused — window moved during capture; resynchronising.')
                         halt.wait(.05); continue
-                    rgb=np.asarray(shot)[:,:,:3][:,:,::-1]; colours=getattr(self,'session_colours',None)
-                    if colours:
-                        if alignment is None or tick-last_alignment_check>=2:
-                            measured=row_alignment(rgb,pitch,colours);last_alignment_check=tick
-                            # Reproject the last committed frame onto the new
-                            # lattice instead of dropping messages that scrolled
-                            # in while the detector was establishing confidence.
-                            # Refine an uncertain zero-phase baseline as soon
-                            # as a usable sparse anchor appears. Once confirmed,
-                            # only a confident lattice may replace it.
-                            refine=alignment is not None and not alignment[2] and not measured[2] and measured[1]!=0 and measured[0]==alignment[0] and alignment[1]==0
-                            if alignment is None or refine or (measured[2] and measured[:2]!=alignment[:2]):
-                                if old_rgb is not None and old_rgb.shape==rgb.shape:
-                                    old,_=aligned_rows(old_rgb,*measured[:2],colours)
-                                else:old=None
-                                failures=0;alignment=measured
-                                diagnostic('Chat row calibration: configured=%d detected=%d phase=%d confident=%s',pitch,*alignment)
-                            elif measured[2] and measured[:2]==alignment[:2]:alignment=measured
-                            clipped=bottom_clipped(rgb,*alignment[:2],colours)
-                        new,row_rgb=aligned_rows(rgb,*alignment[:2],colours)
-                    else:
-                        new=rows_of(rgb,pitch);row_rgb=rgb[:len(new)*pitch].reshape(len(new),pitch,rgb.shape[1],3)
+                    with performance.timed('chat_row_masks'):
+                        rgb=np.asarray(shot)[:,:,:3][:,:,::-1]; colours=getattr(self,'session_colours',None)
+                        if colours:
+                            if alignment is None or tick-last_alignment_check>=2:
+                                measured=row_alignment(rgb,pitch,colours);last_alignment_check=tick
+                                # Reproject the last committed frame onto the new
+                                # lattice instead of dropping messages that scrolled
+                                # in while the detector was establishing confidence.
+                                # Refine an uncertain zero-phase baseline as soon
+                                # as a usable sparse anchor appears. Once confirmed,
+                                # only a confident lattice may replace it.
+                                refine=alignment is not None and not alignment[2] and not measured[2] and measured[1]!=0 and measured[0]==alignment[0] and alignment[1]==0
+                                if alignment is None or refine or (measured[2] and measured[:2]!=alignment[:2]):
+                                    if old_rgb is not None and old_rgb.shape==rgb.shape:
+                                        old,_=aligned_rows(old_rgb,*measured[:2],colours)
+                                    else:old=None
+                                    failures=0;alignment=measured
+                                    diagnostic('Chat row calibration: configured=%d detected=%d phase=%d confident=%s',pitch,*alignment)
+                                elif measured[2] and measured[:2]==alignment[:2]:alignment=measured
+                                clipped=bottom_clipped(rgb,*alignment[:2],colours)
+                            new,row_rgb=aligned_rows(rgb,*alignment[:2],colours)
+                        else:
+                            new=rows_of(rgb,pitch);row_rgb=rgb[:len(new)*pitch].reshape(len(new),pitch,rgb.shape[1],3)
                     # Commit only if the same unpaused revision is still current.
                     # A pause/resume during screen capture discards the stale frame.
                     with gate.lock:
@@ -2295,7 +2306,7 @@ class App(DiagnosticActions):
                         if old is None:
                             old=new;old_rgb=rgb.copy() if colours else None;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
                         else:
-                            shift=overlap(old,new)
+                            with performance.timed('chat_overlap'):shift=overlap(old,new)
                             if shift is None:
                                 failures+=1;capture_state('SYNCING CHAT')
                                 if returning:failures=4

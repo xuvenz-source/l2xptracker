@@ -6,6 +6,7 @@ from leveling import binding_for
 from vital_digits import recognise_vital_pair
 from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
+from performance_stats import performance
 from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair
 
 CACHE_LIMIT=96
@@ -35,32 +36,33 @@ class VitalMonitor:
             if token!=key or key is None:continue
             if rgb is None:
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
-            bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
-            fractions={k:bar_fraction(b,k) for k,b in bars.items()}
-            # Keep the fill crop exact; the text reader needs one extra row
-            # on each side to preserve antialiased digit strokes.
-            numeric_bars={k:rgb[max(0,r['top']-1):r['top']+r['height']+1,r['left']:r['left']+r['width']] for k,r in layout['bars'].items()}
-            self.sample=(stamp,fractions)
-            self.latest={k:(stamp,bar,fractions[k],vital_signature(bar)) for k,bar in numeric_bars.items() if fractions[k] is not None}
-            # Native recognition runs on the newest pixels, even while an
-            # older Tesseract fallback is still in flight. No process launch.
-            self.native={};self.provisional={}
-            for k,(_,bar,fraction,_) in self.latest.items():
-                # Native decoder thresholds differ from the OCR signature.
-                # Cache only the exact luminance crop and measured fraction;
-                # never reuse a different visible digit or fill measurement.
-                width=bar.shape[1]
-                gray=np.asarray(Image.fromarray(bar[:,max(0,width//2-50):min(width,width//2+50)]).convert('L'))
-                identity=(bar.shape,gray.shape,gray.tobytes(),fraction,tahoma_active())
-                previous=self.native_attempts.get(k)
-                if previous is not None and previous[0]==identity:
-                    native,provisional=previous[1:]
-                else:
-                    native=recognise_vital_pair(bar,fraction)
-                    provisional=vital_candidate(bar,fraction) if tahoma_active() and native is None else None
-                    self.native_attempts[k]=(identity,native,provisional)
-                self.native[k]=native
-                self.provisional[k]=provisional
+            with performance.timed('vital_decode'):
+                bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
+                fractions={k:bar_fraction(b,k) for k,b in bars.items()}
+                # Keep the fill crop exact; the text reader needs one extra row
+                # on each side to preserve antialiased digit strokes.
+                numeric_bars={k:rgb[max(0,r['top']-1):r['top']+r['height']+1,r['left']:r['left']+r['width']] for k,r in layout['bars'].items()}
+                self.sample=(stamp,fractions)
+                self.latest={k:(stamp,bar,fractions[k],vital_signature(bar)) for k,bar in numeric_bars.items() if fractions[k] is not None}
+                # Native recognition runs on the newest pixels, even while an
+                # older Tesseract fallback is still in flight. No process launch.
+                self.native={};self.provisional={}
+                for k,(_,bar,fraction,_) in self.latest.items():
+                    # Native decoder thresholds differ from the OCR signature.
+                    # Cache only the exact luminance crop and measured fraction;
+                    # never reuse a different visible digit or fill measurement.
+                    width=bar.shape[1]
+                    gray=np.asarray(Image.fromarray(bar[:,max(0,width//2-50):min(width,width//2+50)]).convert('L'))
+                    identity=(bar.shape,gray.shape,gray.tobytes(),fraction,tahoma_active())
+                    previous=self.native_attempts.get(k)
+                    if previous is not None and previous[0]==identity:
+                        native,provisional=previous[1:]
+                    else:
+                        native=recognise_vital_pair(bar,fraction)
+                        provisional=vital_candidate(bar,fraction) if tahoma_active() and native is None else None
+                        self.native_attempts[k]=(identity,native,provisional)
+                    self.native[k]=native
+                    self.provisional[k]=provisional
         while True:
             try:token,stamp,k,signature,seen_fraction,result=self.numbers.get_nowait()
             except queue.Empty:break
@@ -81,7 +83,8 @@ class VitalMonitor:
             self.ocr_busy.add(k);self.attempts[k]=(signature,now)
             def read(token=key,stamp=stamp,k=k,bar=bar,fraction=fraction,signature=signature):
                 result=None
-                try:result=read_vital_pair(bar,fraction)
+                try:
+                    with performance.timed('vital_ocr'):result=read_vital_pair(bar,fraction)
                 except Exception:pass
                 finally:self.numbers.put((token,stamp,k,signature,fraction,result))
             threading.Thread(target=read,daemon=True).start()
@@ -91,17 +94,18 @@ class VitalMonitor:
             def capture(token=key,stamp=now,target=target,region=region,revision=revision,focus_only=focus_only):
                 rgb=None
                 try:
-                    import mss
-                    from window_focus import Windows,capture_region
-                    api=Windows()
-                    with mss.mss() as screen:
-                        rect,_=capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)
-                        if rect:
-                            shot=screen.grab(rect)
-                            if capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)[0]==rect:
-                                rgb=np.asarray(shot)[:,:,:3][:,:,::-1].copy()
-                    with gate.lock:
-                        if not gate.accepts_vital(revision):rgb=None
+                    with performance.timed('vital_capture'):
+                        import mss
+                        from window_focus import Windows,capture_region
+                        api=Windows()
+                        with mss.mss() as screen:
+                            rect,_=capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)
+                            if rect:
+                                shot=screen.grab(rect)
+                                if capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)[0]==rect:
+                                    rgb=np.asarray(shot)[:,:,:3][:,:,::-1].copy()
+                        with gate.lock:
+                            if not gate.accepts_vital(revision):rgb=None
                 except Exception:rgb=None
                 finally:self.frames.put((token,stamp,rgb))
             threading.Thread(target=capture,daemon=True).start()
