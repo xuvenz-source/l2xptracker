@@ -37,8 +37,15 @@ class PrestigeRedesignTests(unittest.TestCase):
             cards.reflow(SimpleNamespace(width=900));self.assertEqual(cards.cards[3].grid_info()['column'],3)
             session.update_metrics(60,200,12,100,2,2,20,1)
             self.assertEqual(session.values['net'].get(),'4,800*')
-            self.assertTrue(session.buttons['start_btn'].instate(['disabled']))
-            app.pause_btn.configure(text='Resume');session.sync();self.assertEqual(session.buttons['pause_btn'].cget('text'),'Resume')
+            def descendants(widget):
+                for child in widget.winfo_children():
+                    yield child
+                    yield from descendants(child)
+            self.assertFalse(any(isinstance(widget,ttk.Button) for widget in descendants(session)))
+            self.assertTrue(app.start_btn.instate(['disabled']))
+            app.pause_btn.configure(text='Resume')
+            self.assertEqual(app.pause_btn.cget('text'),'Resume')
+            self.assertEqual(session.values['xp'].get(),'200')
             trend.sample('a',1,1,True,2,3,4,5);trend.sample('a',31,10,True,20,30,40,50)
             self.assertEqual(len(trend.points[-1]),6)
             for i in range(5):trend.select(i)
@@ -117,3 +124,133 @@ class PrestigeRedesignTests(unittest.TestCase):
         with localcontext() as ctx:
             ctx.prec=8
             self.assertNotEqual(default,metric_key(Decimal('1.00')))
+
+    def test_header_tracks_selected_theme_without_changing_release_identity(self):
+        from types import SimpleNamespace
+        from tracker import App
+        from version import VERSION,BUILD_CHANNEL
+        root=tk.Tcl()
+        app=App.__new__(App)
+        app.root=root
+        app.header_status=tk.StringVar(master=root,value=App.header_text('prestige'))
+        app.desktop_theme=tk.StringVar(master=root,value='Classic')
+        app.dark_mode=tk.BooleanVar(master=root,value=True)
+        app.appearance=SimpleNamespace(theme='prestige')
+        def apply(mode,theme):
+            app.appearance.theme=theme
+        app.appearance.apply=apply
+        with patch('tracker.save_appearance') as save:
+            app.toggle_appearance()
+            self.assertEqual(app.header_status.get(),f'CLASSIC  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}')
+            save.assert_called_once_with('dark','classic')
+            app.desktop_theme.set('Prestige')
+            app.dark_mode.set(False)
+            app.toggle_appearance()
+            self.assertEqual(app.header_status.get(),f'PRESTIGE  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}')
+            save.assert_called_with('light','prestige')
+
+    def test_sidebar_collapse_preserves_navigation_and_review_count(self):
+        from tracker import App
+        from types import SimpleNamespace
+        app=App.__new__(App)
+        app.sidebar_collapsed=False
+        app.nav_icons={'dashboard':'▦','review':'☷'}
+        app.nav_labels={'dashboard':'Dashboard','review':'Reviews (3)'}
+        app.reviews=SimpleNamespace(pending={i:None for i in range(3)})
+        app.nav_buttons={k:Mock() for k in app.nav_labels}
+        for name in ('sidebar_toggle','sidebar_search','sidebar_brand','sidebar_caption','sidebar_local','sidebar_state','sidebar_ornament'):
+            setattr(app,name,Mock())
+        with patch('tracker.write_preference') as save:
+            app.apply_sidebar_layout()
+            self.assertEqual(app.nav_buttons['dashboard'].configure.call_args.kwargs['text'],'▦   Dashboard')
+            app.toggle_sidebar()
+            self.assertTrue(app.sidebar_collapsed)
+            self.assertEqual(app.nav_buttons['review'].configure.call_args.kwargs['text'],'☷ 3')
+            self.assertEqual(app.nav_buttons['dashboard'].configure.call_args.kwargs['style'],'Rail.TButton')
+            save.assert_called_with('sidebar_collapsed',True)
+            app.reviews.pending=dict.fromkeys(range(120))
+            self.assertEqual(app.nav_caption('review'),'☷ 99+')
+            app.toggle_sidebar()
+            self.assertFalse(app.sidebar_collapsed)
+            self.assertEqual(app.nav_buttons['review'].configure.call_args.kwargs['text'],'☷   Reviews (3)')
+            save.assert_called_with('sidebar_collapsed',False)
+
+    def test_chart_axis_labels_are_compact_but_preserve_scale(self):
+        from appearance import axis_rate,axis_time
+        self.assertEqual(axis_rate(0),'0')
+        self.assertEqual(axis_rate(850),'850')
+        self.assertEqual(axis_rate(56532),'56.53K')
+        self.assertEqual(axis_rate(1500000),'1.5M')
+        self.assertEqual(axis_rate(1e9),'1B')
+        self.assertEqual(axis_time(30),'0.5m')
+        self.assertEqual(axis_time(3900),'1h 05m')
+
+    def test_dashboard_pairs_stack_only_on_narrow_widths(self):
+        from tracker import App
+        container,first,second=Mock(),Mock(),Mock()
+        container._stacked_cards=None
+        App.reflow_card_pair(container,first,second,460)
+        self.assertTrue(container._stacked_cards)
+        self.assertEqual(second.grid_configure.call_args.kwargs['row'],1)
+        self.assertEqual(second.grid_configure.call_args.kwargs['column'],0)
+        App.reflow_card_pair(container,first,second,470)
+        second.grid_configure.assert_called_once()
+        App.reflow_card_pair(container,first,second,600)
+        self.assertFalse(container._stacked_cards)
+        self.assertEqual(second.grid_configure.call_args.kwargs['row'],0)
+        self.assertEqual(second.grid_configure.call_args.kwargs['column'],1)
+        self.assertEqual(second.grid_configure.call_args.kwargs['pady'],0)
+
+    def test_scroll_page_disables_bar_without_removing_layout_space(self):
+        from scroll_ui import ScrollPage
+        from types import SimpleNamespace
+        bar=Mock()
+        bar.instate.return_value=False
+        page=SimpleNamespace(bar=bar)
+        ScrollPage.scroll_changed(page,'0','1')
+        bar.set.assert_called_with('0','1')
+        bar.state.assert_called_with(['disabled'])
+        ScrollPage.scroll_changed(page,'0.1','0.8')
+        bar.state.assert_called_with(['!disabled'])
+        bar.pack_forget.assert_not_called()
+
+    def test_page_wheel_ignores_zero_delta_and_scroll_boundaries(self):
+        from scroll_ui import ScrollPage
+        from types import SimpleNamespace
+        page=ScrollPage.__new__(ScrollPage)
+        page.canvas=Mock()
+        page.canvas.yview.return_value=(0,1)
+        def wheel(delta,num=0):
+            return ScrollPage.dispatch_wheel(SimpleNamespace(widget=page,delta=delta,num=num))
+        self.assertIsNone(wheel(0))
+        self.assertIsNone(wheel(120))
+        self.assertIsNone(wheel(-120))
+        page.canvas.yview_scroll.assert_not_called()
+        page.canvas.yview.return_value=(.1,.8)
+        self.assertEqual(wheel(120),'break')
+        page.canvas.yview_scroll.assert_called_with(-3,'units')
+        self.assertEqual(wheel(0,5),'break')
+        page.canvas.yview_scroll.assert_called_with(3,'units')
+
+    def test_command_search_covers_every_settings_section_and_accepts_word_order(self):
+        from tracker import App
+        app=App.__new__(App)
+        app.nav_labels={'dashboard':'Dashboard','review':'Reviews (0)'}
+        app.settings_scroll=dict.fromkeys(('Tracking','HUD','Player status','Appearance','Updates','Recognition','Advanced'))
+        app.sidebar_collapsed=False
+        app.navigate=Mock();app.open_settings_section=Mock()
+        app.open_monster_reviews=Mock();app.toggle_sidebar=Mock()
+        commands=app.navigation_commands()
+        by_label=dict(commands)
+        for section in app.settings_scroll:
+            by_label[section+' settings']()
+            app.open_settings_section.assert_called_with(section)
+        by_label['Dashboard']()
+        app.navigate.assert_called_with('dashboard')
+        by_label['Monster reviews']()
+        app.open_monster_reviews.assert_called_once()
+        self.assertIn('Collapse sidebar',by_label)
+        self.assertEqual([label for label,_ in app.matching_commands(commands,'  settings appearance ')],['Appearance settings'])
+        self.assertEqual(app.matching_commands(commands,'not-a-command'),[])
+        app.sidebar_collapsed=True
+        self.assertIn('Expand sidebar',dict(app.navigation_commands()))

@@ -16,9 +16,9 @@ class PartySetup:
         self.feedback=tk.StringVar(master=win)
         footer=ttk.Frame(win,padding=(12,8));footer.pack(side='bottom',fill='x')
         ttk.Label(footer,textvariable=self.feedback,wraplength=650,style='Muted.TLabel').pack(fill='x',pady=(0,6))
-        actions=ttk.Frame(footer);actions.pack(fill='x')
-        ttk.Button(actions,text='Clear all slots',command=self.clear).pack(side='left')
-        ttk.Button(actions,text='Revert edits',command=self.sync).pack(side='left',padx=6)
+        actions=ttk.Frame(footer,style='Page.Toolbar.TFrame',padding=(6,5));actions.pack(fill='x')
+        ttk.Button(actions,text='Clear all slots',command=self.clear,style='Compact.TButton').pack(side='left')
+        ttk.Button(actions,text='Revert edits',command=self.sync,style='Compact.TButton').pack(side='left',padx=6)
         ttk.Button(actions,text='Apply party changes',command=self.apply,style='Primary.TButton').pack(side='right')
         self.scroll=ScrollPage(win,padding=12);self.scroll.pack(fill='both',expand=True)
         content=self.scroll.content

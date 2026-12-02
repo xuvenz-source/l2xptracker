@@ -44,14 +44,14 @@ class PrestigeCards(ttk.Frame):
         super().__init__(parent);self.values=[];self.totals=[];self.labels=[];self.sigils=[];self.cards=[];self.columns=4;self.bind('<Configure>',self.reflow)
         for i,(name,icon,style) in enumerate((('XP gained','XP','Gold'),('SP gained','SP','Violet'),('Adena','◇','Gold'),('Items looted','□','Blue'))):
             self.columnconfigure(i,weight=1,uniform='prestige')
-            card=ttk.Frame(self,style='Prestige.Card.TFrame',padding=(10,10))
-            card.grid(row=0,column=i,sticky='nsew',padx=4,pady=4);self.cards.append(card)
+            card=ttk.Frame(self,style='Prestige.Card.TFrame',padding=(8,6))
+            card.grid(row=0,column=i,sticky='nsew',padx=3,pady=3);self.cards.append(card)
             CardTrim(card).pack(fill='x',pady=(0,4))
             sigil=MetricSigil(card,('xp','sp','adena','loot')[i]);sigil.pack(anchor='w');self.sigils.append(sigil)
             label=tk.StringVar(master=self,value=name);value=tk.StringVar(master=self,value='0');detail=tk.StringVar(master=self,value='—')
             self.labels.append(label);self.values.append(value);self.totals.append(detail)
-            title=ttk.Label(card,textvariable=label,style='CardLabel.TLabel');title.pack(anchor='w',pady=(3,0));sigil.title_widget=title
-            ttk.Label(card,textvariable=value,style='Prestige.Value.TLabel').pack(anchor='w',pady=(2,4))
+            title=ttk.Label(card,textvariable=label,style='CardLabel.TLabel');title.pack(anchor='w',pady=(1,0));sigil.title_widget=title
+            ttk.Label(card,textvariable=value,style='Prestige.Value.TLabel').pack(anchor='w',pady=(1,2))
             ttk.Label(card,textvariable=detail,style='Prestige.Rate.TLabel').pack(anchor='w')
     def reflow(self,event):
         columns=2 if event.width<660 else 4
@@ -81,28 +81,16 @@ class PrestigeCards(ttk.Frame):
 class SessionPanel(ttk.Frame):
     def __init__(self,parent,app):
         super().__init__(parent,style='Prestige.Card.TFrame',padding=12)
-        self.app=app;self.values={}
+        self.values={}
         CardTrim(self).pack(fill='x',pady=(0,5))
         ttk.Label(self,text='Current session',style='Prestige.Heading.TLabel').pack(anchor='w')
-        ttk.Label(self,textvariable=app.session_clock,style='Prestige.Clock.TLabel').pack(anchor='center',pady=(12,12))
+        ttk.Label(self,textvariable=app.session_clock,style='Prestige.Clock.TLabel').pack(anchor='center',pady=(6,6))
         ttk.Separator(self).pack(fill='x',pady=(0,9))
         for key,label in (('xp','XP'),('sp','SP'),('adena','Adena'),('loot','Loot'),('xp_rate','XP / hour'),('sp_rate','SP / hour'),('adena_rate','Adena / hour'),('net','Net Adena / hour'),('kills','Kills / hour')):
-            row=ttk.Frame(self,style='Prestige.Inner.TFrame');row.pack(fill='x',pady=3)
+            row=ttk.Frame(self,style='Prestige.Inner.TFrame');row.pack(fill='x',pady=2)
             ttk.Label(row,text=label,style='CardLabel.TLabel').pack(side='left')
             var=tk.StringVar(master=self,value='—');self.values[key]=var
             ttk.Label(row,textvariable=var,style='Prestige.SessionValue.TLabel').pack(side='right')
-        ttk.Separator(self).pack(fill='x',pady=10)
-        self.buttons={}
-        for key,label,command,style in (('start_btn','Start session',app.start,'Primary.TButton'),('pause_btn','Pause',app.toggle_pause,'Primary.TButton'),('stop_btn','Stop',app.stop,'Danger.TButton'),('reset_btn','Reset session',app.reset_session,'TButton')):
-            btn=ttk.Button(self,text=label,command=command,style=style);btn.pack(fill='x',pady=3);self.buttons[key]=btn
-        self.sync()
-    def sync(self):
-        for key,button in self.buttons.items():
-            source=getattr(self.app,key)
-            state='disabled' if source.instate(['disabled']) else 'normal'
-            label=source.cget('text')
-            if button.cget('state')!=state:button.configure(state=state)
-            if button.cget('text')!=label:button.configure(text=label)
     def update_metrics(self,seconds,xp,sp,adena,loot,kills,cost=0,unpriced=0):
         totals_key=metric_key(xp,sp,adena,loot)
         if totals_key!=getattr(self,'_totals_key',None):
@@ -123,7 +111,7 @@ class RecentLoot(ttk.Frame):
         ttk.Label(self,text='Recent loot',style='Prestige.Heading.TLabel').pack(anchor='w',pady=(0,9))
         self.rows=[];self.last=None
         for _ in range(4):
-            line=ttk.Frame(self,style='Prestige.Inner.TFrame');line.pack(fill='x',pady=5)
+            line=ttk.Frame(self,style='Prestige.Inner.TFrame');line.pack(fill='x',pady=3)
             name=tk.StringVar(master=self);amount=tk.StringVar(master=self)
             ttk.Label(line,textvariable=amount,style='Prestige.SessionValue.TLabel').pack(side='right',padx=(6,0))
             label=ttk.Label(line,textvariable=name,style='CardBody.TLabel',wraplength=160);label.pack(side='left',fill='x',expand=True)
@@ -156,7 +144,7 @@ class PrestigeTrend(RateTrend):
 
 class SidebarOrnament(tk.Canvas):
     def __init__(self,parent,appearance):
-        super().__init__(parent,height=42,highlightthickness=0,borderwidth=0)
+        super().__init__(parent,width=1,height=30,highlightthickness=0,borderwidth=0)
         self.appearance=appearance;self.bind('<Configure>',lambda _:self.redraw())
     def redraw(self):
         p=self.appearance.palette;self.configure(background=p['field']);self.delete('all')

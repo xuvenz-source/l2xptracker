@@ -32,8 +32,10 @@ class MonsterLibraryLayoutTests(unittest.TestCase):
             self.assertGreater(widget.winfo_height(),5)
             self.assertLessEqual(widget.winfo_rooty()+widget.winfo_height(),
                                  self.page.winfo_rooty()+self.page.winfo_height())
-        library.tree.selection_set('eye')
         library.default_choice.current(library.default_ids.index('eye'))
+        library.tree.selection_set('pincher')
+        library.change_active(False)
+        library.tree.selection_set('eye')
         library.apply_button.invoke()
         self.app.set_monster_library.assert_called_once()
         self.assertEqual(self.app.monster_library['active'],['eye'])
@@ -52,7 +54,56 @@ class MonsterLibraryLayoutTests(unittest.TestCase):
         self.assertEqual(set(self.app.monster_library['active']),{'pincher','eye'})
         self.assertEqual(self.app.monster_library['default'],'pincher')
         library.default_choice.current(0)
+        library.tree.selection_set('pincher')
+        library.change_active(False)
         library.tree.selection_set('eye')
         library.apply_button.invoke()
         self.assertEqual(self.app.monster_library['active'],['eye'])
         self.assertIsNone(self.app.monster_library['default'])
+
+    def test_search_and_inspection_do_not_change_saved_roster(self):
+        library=MonsterLibraryWindow(self.app,self.page)
+        library.tree.selection_set('eye')
+        library.search.set('pincher')
+        self.assertEqual(library.tree.get_children(),('pincher',))
+        self.assertEqual(library.draft_active,['pincher','eye'])
+        library.apply()
+        self.assertEqual(self.app.monster_library['active'],['pincher','eye'])
+        self.app.set_monster_library.assert_not_called()
+        library.search.set('')
+        library.tree.selection_set('eye')
+        library.change_active(False)
+        self.assertTrue(library.dirty())
+        library.search.set('pincher')
+        library.apply()
+        self.assertEqual(self.app.monster_library['active'],['pincher'])
+        self.assertEqual(self.app.monster_library['default'],'pincher')
+
+    def test_reconfirm_retains_only_unique_unchanged_drop_targets(self):
+        from drop_ui import retained_targets
+        a=dict(name='Iron Ore',group='50',chance='10',group_id=1)
+        b=dict(name='Coal',group='50',chance='20',group_id=1)
+        changed=dict(b,chance='21')
+        self.assertEqual(retained_targets([a,b],[0,1],[b,a]),[0,1])
+        self.assertEqual(retained_targets([a,b],[0],[b,a]),[1])
+        self.assertEqual(retained_targets([a,b],[0,1],[changed,a]),[1])
+        self.assertEqual(retained_targets([a,b],[0],[a,a,b]),[])
+        self.assertEqual(retained_targets([a,a],[0],[a]),[])
+
+    def test_editing_saved_inactive_profile_does_not_activate_it(self):
+        from tracker import App
+        from copy import deepcopy
+        app=App.__new__(App)
+        app.monster_library=deepcopy(self.app.monster_library)
+        app.monster_library['active']=['pincher']
+        def persist(lib):app.monster_library=lib
+        app.set_monster_library=Mock(side_effect=persist)
+        original=deepcopy(app.monster_library['profiles']['eye'])
+        app.save_monster_profile(original)
+        app.set_monster_library.assert_not_called()
+        app.save_monster_profile(dict(original,xp=1300))
+        self.assertEqual(app.monster_library['active'],['pincher'])
+        self.assertEqual(app.monster_library['profiles']['eye']['xp'],1300)
+        app.save_monster_profile(dict(original,id='new'))
+        self.assertEqual(app.monster_library['active'],['pincher','new'])
+        self.assertEqual(app.monster_library['default'],'pincher')

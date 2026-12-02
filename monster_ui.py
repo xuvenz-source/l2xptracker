@@ -14,15 +14,22 @@ class MonsterLibraryWindow:
         self.status=tk.StringVar()
         ttk.Label(self.win,text='BESTIARY',style='Eyebrow.TLabel',padding=(8,0)).pack(anchor='w')
         ttk.Label(self.win,text='Monster Library',style='Title.TLabel',padding=(8,3)).pack(anchor='w')
-        ttk.Label(self.win,text='Select monsters you are farming (Ctrl / Shift for multiple). Click Apply changes to save the active roster and default. Import once; reuse later.',wraplength=780,padding=8).pack(anchor='w')
+        ttk.Label(self.win,text='Select profiles to inspect or edit. Add or remove them from the farming roster, then apply changes.',style='Muted.TLabel',wraplength=620,padding=(8,3)).pack(anchor='w')
         # Allocate essential controls before the expanding table, which must
         # yield space on short windows rather than clipping the action buttons.
-        row=ttk.Frame(self.win,padding=(8,4));row.pack(fill='x')
+        row=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,4));row.pack(fill='x',padx=8)
         self.apply_button=ttk.Button(row,text='Apply changes',style='Primary.TButton',command=self.apply)
         self.apply_button.pack(side='left')
         ttk.Button(row,text='Import monster…',command=self.import_new).pack(side='left',padx=(8,4))
         ttk.Button(row,text='Edit selected…',command=self.edit).pack(side='left',padx=4)
-        ttk.Button(row,text='Review kills…',command=app.open_monster_reviews).pack(side='left',padx=4)
+        ttk.Button(row,text='Review kills…',command=app.open_monster_reviews,style='Compact.TButton').pack(side='left',padx=4)
+        filters=ttk.Frame(self.win,padding=(8,3));filters.pack(fill='x')
+        self.search=tk.StringVar(master=self.win)
+        ttk.Label(filters,text='Find:').pack(side='left')
+        ttk.Entry(filters,textvariable=self.search,width=12).pack(side='left',fill='x',expand=True,padx=4)
+        ttk.Button(filters,text='Add active',command=lambda:self.change_active(True),style='Compact.TButton').pack(side='left',padx=2)
+        ttk.Button(filters,text='Remove active',command=lambda:self.change_active(False),style='Compact.TButton').pack(side='left',padx=2)
+        self.search.trace_add('write',lambda *_:self.render_profiles())
         panel=ttk.Frame(self.win,padding=8)
         self.tree=ttk.Treeview(panel,columns=('name','base','expected','targets','state'),show='headings',selectmode='extended',height=6)
         for k,title,w in [('name','Monster',220),('base','Base XP / SP',135),('expected','Predicted reward',145),('targets','Drops',75),('state','Status',105)]:
@@ -33,27 +40,64 @@ class MonsterLibraryWindow:
         ttk.Label(card,textvariable=self.detail_name,style='Gold.CardTitle.TLabel').pack(anchor='w')
         ttk.Label(card,textvariable=self.detail_stats,style='CardBody.TLabel',wraplength=700).pack(anchor='w',pady=(3,0))
         self.tree.bind('<<TreeviewSelect>>',self.show_profile)
-        ttk.Checkbutton(self.win,text='Enable exact reward matching: solo, full stamina, normal rewards',variable=self.full).pack(anchor='w',padx=10)
-        ttk.Checkbutton(self.win,text='Use learned party signatures (same configured roster and player level)',variable=self.party_match).pack(anchor='w',padx=10)
+        self.tree.bind('<Double-1>',lambda e:self.edit() if self.tree.identify_row(e.y) else None)
+        ttk.Checkbutton(self.win,text='Enable exact reward matching: solo, full stamina, normal rewards',variable=self.full,command=self.render_profiles).pack(anchor='w',padx=10)
+        ttk.Checkbutton(self.win,text='Use learned party signatures (same configured roster and player level)',variable=self.party_match,command=self.render_profiles).pack(anchor='w',padx=10)
         default_row=ttk.Frame(self.win,padding=8);default_row.pack(fill='x')
         ttk.Label(default_row,text='Default monster for kills:').pack(side='left')
-        self.default_choice=ttk.Combobox(default_row,state='readonly',width=36);self.default_choice.pack(side='left',padx=6)
-        ttk.Label(self.win,text='Unmatched personal rewards use the default, including in parties. A unique exact match takes priority. The default is added to the active roster when applied. Choose No default for review-only identification.',wraplength=780,padding=8).pack(anchor='w')
+        self.default_choice=ttk.Combobox(default_row,state='readonly',width=30);self.default_choice.pack(side='left',padx=6)
+        self.default_choice.bind('<<ComboboxSelected>>',lambda e:self.render_profiles())
+        ttk.Label(self.win,text='Default handles unmatched kills and is always active. No default leaves unmatched kills for review.',style='Muted.TLabel',wraplength=620,padding=(8,3)).pack(anchor='w')
         ttk.Label(self.win,textvariable=self.status,padding=(8,4)).pack(side='bottom',anchor='w')
         panel.pack(fill='both',expand=True)
         app.appearance.restyle(self.win);self.refresh()
     def refresh(self):
-        lib=self.app.monster_library;level=self.app.monster_level()
-        self.tree.delete(*self.tree.get_children())
-        for k,p in lib['profiles'].items():
-            pair=expected(p,level)
-            self.tree.insert('','end',iid=k,values=(p['drop']['monster'],f"{p['xp']} / {p['sp']}" if p['xp'] is not None else 'Not verified',f'{pair[0]} / {pair[1]}' if pair else '—',len(p['drop']['selected']),'Default' if k==lib.get('default') else 'Active' if k in lib['active'] else 'Saved'))
-        self.tree.selection_set(lib['active']);self.full.set(lib['full_solo']);self.party_match.set(lib.get('party_matching',False))
+        lib=self.app.monster_library
+        self.draft_active=list(lib['active'])
+        self.full.set(lib['full_solo']);self.party_match.set(lib.get('party_matching',False))
         self.default_ids=[None,*lib['profiles']]
         self.default_choice['values']=['No default',*[lib['profiles'][k]['drop']['monster'] for k in self.default_ids[1:]]]
         self.default_choice.current(self.default_ids.index(lib.get('default')) if lib.get('default') in self.default_ids else 0)
-        self.status.set(f'{len(lib["active"])} active monsters · player level {level or "unknown"}')
+        self.render_profiles()
+
+    def selected_default(self):
+        i=self.default_choice.current()
+        return self.default_ids[i] if 0<=i<len(self.default_ids) else None
+
+    def render_profiles(self):
+        lib=self.app.monster_library;level=self.app.monster_level()
+        selected=self.tree.selection()
+        self.tree.delete(*self.tree.get_children())
+        words=self.search.get().casefold().split()
+        default=self.selected_default()
+        for k,p in lib['profiles'].items():
+            if not all(w in p['drop']['monster'].casefold() for w in words):continue
+            pair=expected(p,level)
+            self.tree.insert('','end',iid=k,values=(p['drop']['monster'],f"{p['xp']} / {p['sp']}" if p['xp'] is not None else 'Not verified',f'{pair[0]} / {pair[1]}' if pair else '—',len(p['drop']['selected']),'Default' if k==default else 'Active' if k in self.draft_active else 'Saved'))
+        self.tree.selection_set([k for k in selected if self.tree.exists(k)])
+        self.status.set(f'{len(self.tree.get_children())}/{len(lib["profiles"])} profiles · {len(set(self.draft_active)|({default} if default else set()))} active · Lv. {level or "unknown"}'+(' · Unsaved changes' if self.dirty() else ''))
         self.show_profile()
+
+    def dirty(self):
+        lib=self.app.monster_library
+        default=self.selected_default()
+        active=set(self.draft_active)|({default} if default else set())
+        return (active!=set(lib['active']) or default!=lib.get('default') or bool(self.full.get())!=lib['full_solo'] or bool(self.party_match.get())!=lib.get('party_matching',False))
+
+    def change_active(self,add):
+        selected=self.tree.selection()
+        if not selected:return
+        default=self.selected_default()
+        if add:
+            self.draft_active=list(dict.fromkeys([*self.draft_active,*selected]))
+        else:
+            self.draft_active=[k for k in self.draft_active if k not in selected or k==default]
+        self.render_profiles()
+        if not add and default in selected:self.status.set(self.status.get()+' · Change default before removing it')
+
+    def confirm_discard(self):
+        return not self.dirty() or messagebox.askyesno('Unsaved roster changes','Discard unapplied roster changes? Apply changes first to keep them.',parent=self.win)
+
     def show_profile(self,*_):
         ids=self.tree.selection();lib=self.app.monster_library
         if len(ids)!=1 or ids[0] not in lib['profiles']:
@@ -65,7 +109,9 @@ class MonsterLibraryWindow:
         signatures=', '.join(f"Lv.{x['level']}: {x['xp']:,} XP / {x['sp']:,} SP" for x in saved[-3:])
         self.detail_stats.set(f"Base XP: {p['xp'] if p['xp'] is not None else '—'}   ·   Base SP: {p['sp'] if p['sp'] is not None else '—'}   ·   Desired: "+(', '.join(targets) or 'None')+f"\nLearned solo: {len(saved)} · Party: {len(party_saved)}"+(' · '+signatures if signatures else ''))
     def apply(self):
-        lib=deepcopy(self.app.monster_library);lib['active']=list(self.tree.selection());lib['full_solo']=bool(self.full.get());lib['party_matching']=bool(self.party_match.get())
+        if not self.dirty():
+            self.status.set('No roster changes to apply.');return
+        lib=deepcopy(self.app.monster_library);lib['active']=list(self.draft_active);lib['full_solo']=bool(self.full.get());lib['party_matching']=bool(self.party_match.get())
         idx=self.default_choice.current();lib['default']=self.default_ids[idx] if idx>=0 else None
         if lib['default'] and lib['default'] not in lib['active']:lib['active'].append(lib['default'])
         try:self.app.set_monster_library(lib)
@@ -73,11 +119,15 @@ class MonsterLibraryWindow:
         self.refresh()
         self.status.set(self.status.get()+' · Changes applied')
     def import_new(self):
+        if not self.confirm_discard():return
+        self.refresh()
         if not self.embedded:self.win.destroy()
         self.app.capture_drop_window()
     def edit(self):
         ids=self.tree.selection()
         if len(ids)!=1:messagebox.showinfo('Monster Library','Select one monster to edit.',parent=self.win);return
+        if not self.confirm_discard():return
+        self.refresh()
         if not self.embedded:self.win.destroy()
         self.app.edit_monster(ids[0])
 
