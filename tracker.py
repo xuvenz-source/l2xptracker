@@ -48,7 +48,7 @@ from player_ui import PlayerStatus
 from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data,verified_auto_reading
 from leveling import save_status,binding_for
 from sp_forecast import clean_anchor
-from hud_pair import HudPair,load_loot_position,load_main_position,load_vitals_position,load_position
+from hud_pair import HudPair,load_positions
 from drop_targets import load as load_drop_targets
 from drop_ui import DropEditor,CropWindow,OverlayCropWindow
 import monster_library as monsters
@@ -1124,12 +1124,13 @@ class App(DiagnosticActions):
         except Exception as e: self.hud_enabled.set(False); self.status.set(self.status.get()+f' HUD unavailable: {e}')
         if self.hud:
             try:
-                loot=Hud(preferred=load_loot_position(),on_move=self.queue_loot_hud_move,opacity=self.hud_opacity,on_settings=lambda:self.queue_panel_settings('loot'),name_suffix='_loot',on_select_loot=self.queue_select_loot)
+                positions=load_positions(('loot_hud_position','main_hud_position','vitals_hud_position',*(kind+'_globe_position' for kind in VITALS)))
+                loot=Hud(preferred=positions['loot_hud_position'],on_move=self.queue_loot_hud_move,opacity=self.hud_opacity,on_settings=lambda:self.queue_panel_settings('loot'),name_suffix='_loot',on_select_loot=self.queue_select_loot)
                 self.hud=HudPair(self.hud,loot)
-                self.hud.main=Hud(preferred=load_main_position(),on_move=lambda pos:self.inbox.put(('main_hud_move',pos)),on_pause=self.queue_hud_pause,opacity=self.hud_opacity,on_reset=self.queue_hud_reset,on_settings=self.queue_hud_settings,name_suffix='_main',on_panel_toggle=self.queue_panel_toggle)
-                self.hud.vitals=Hud(preferred=load_vitals_position(),on_move=lambda pos:self.inbox.put(('vitals_hud_move',pos)),opacity=self.hud_opacity,on_settings=lambda:self.queue_panel_settings('vitals'),name_suffix='_vitals')
+                self.hud.main=Hud(preferred=positions['main_hud_position'],on_move=lambda pos:self.inbox.put(('main_hud_move',pos)),on_pause=self.queue_hud_pause,opacity=self.hud_opacity,on_reset=self.queue_hud_reset,on_settings=self.queue_hud_settings,name_suffix='_main',on_panel_toggle=self.queue_panel_toggle)
+                self.hud.vitals=Hud(preferred=positions['vitals_hud_position'],on_move=lambda pos:self.inbox.put(('vitals_hud_move',pos)),opacity=self.hud_opacity,on_settings=lambda:self.queue_panel_settings('vitals'),name_suffix='_vitals')
                 for kind in VITALS:
-                    self.hud.globes[kind]=GlobeHud(preferred=load_position(kind+'_globe_position'),on_move=lambda pos,k=kind:self.inbox.put((k+'_globe_move',pos)),opacity=self.hud_opacity,name_suffix='_'+kind+'_globe')
+                    self.hud.globes[kind]=GlobeHud(preferred=positions[kind+'_globe_position'],on_move=lambda pos,k=kind:self.inbox.put((k+'_globe_move',pos)),opacity=self.hud_opacity,name_suffix='_'+kind+'_globe')
                 self.hud.configure_layout(self.hud_config)
             except Exception as e:
                 self.hud.close();self.hud=None;self.hud_enabled.set(False);self.status.set('HUD layout unavailable: '+str(e))
