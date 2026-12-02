@@ -676,11 +676,16 @@ def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
     votes=[[],[]];passes=[]
     for row,reads in zip((prefix,continuation),votes):
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
-            mask=pixel_masks(row,colours,tolerance).get(('item',))
-            if mask is None:
+            try:
+                mask=pixel_masks(row,colours,tolerance).get(('item',))
+                if mask is None:
+                    reads.append('');continue
+                im=np.where(mask,0,255).astype(np.uint8)
+                text=single_ocr(im,nearest=nearest)
+            except Exception:
+                # One failed pass must not discard this pair or later rewards.
+                diagnostic('Wrapped Sweeper OCR pass failed',exc_info=True)
                 reads.append('');continue
-            im=np.where(mask,0,255).astype(np.uint8)
-            text=single_ocr(im,nearest=nearest)
             reads.append(text)
             if evidence is not None:
                 try:passes.append((evidence_png(padded(im,nearest=nearest)),text,nearest))
@@ -697,7 +702,7 @@ def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
         # A two-row raw image is explicitly distinguishable by its height;
         # all six OCR images retain their original row-major order.
         kwargs={'accepted_item':tuple(event[1:4])} if kind=='line' else {}
-        evidence.record(np.concatenate((prefix,continuation),axis=0),('item',),passes,kind,line,**kwargs)
+        evidence.record(np.concatenate((prefix,continuation),axis=0),('item',),passes,kind,line,sweeper=True,row_count=2,**kwargs)
     return kind,line
 
 
@@ -838,10 +843,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     compare_chat(row,native_kind,expected)
             if evidence is not None:
                 if kind=='line' and engine=='ocr' and event and event[0]=='item':
-                    evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]))
+                    evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]),**({'sweeper':True} if sweep_claim(text)==event else {}))
                 elif (kind=='line' and engine=='ocr' or kind=='template_line') and event and event[0]=='adena':
                     evidence.record(row,group,passes,kind,text,accepted_adena=(event[1],event[3]))
-                else:evidence.record(row,group,passes,kind,text)
+                else:evidence.record(row,group,passes,kind,text,**({'sweeper':True} if kind=='uncertain:item' and (sweep_hint(text.split(' [',1)[0]) or 'native Sweeper suffix:' in text or any(sweep_hint(x) for x in reads)) else {}))
             return kind,text
         # Exact Small reward masks are restricted to the native configured
         # colours and the existing opt-in. No generated digits are trusted.

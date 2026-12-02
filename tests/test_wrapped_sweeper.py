@@ -42,9 +42,17 @@ class WrappedSweeperTests(unittest.TestCase):
         self.assertEqual(args[0].shape,(34,345,3))
         self.assertEqual(len(args[2]),6)
         self.assertEqual(evidence.record.call_args.kwargs['accepted_item'],('Visitor','Antidote',3))
+        self.assertTrue(evidence.record.call_args.kwargs['sweeper'])
+        self.assertEqual(evidence.record.call_args.kwargs['row_count'],2)
         events=[('t',*parse(result[0][1]),result[0][1])]
         self.assertEqual(totals_for(events)[('Visitor','Antidote')],3)
         self.assertEqual(count_kills(events),0)
+
+    def test_failed_ocr_pass_preserves_pair_and_later_rewards(self):
+        with patch('tracker.single_ocr',side_effect=[RuntimeError('timeout'),PREFIX,PREFIX,TAIL,TAIL,TAIL]+[PREFIX]*3+[TAIL]*3):
+            result=list(configured_ocr_rows(pair()+pair(),CUSTOM_COLOURS))
+        self.assertEqual([k for k,_ in result],['uncertain:item','line'])
+        self.assertEqual(result[1][1],COMPLETE)
 
     def test_repeated_adjacent_pairs_are_distinct_rewards(self):
         rows=pair()+pair()

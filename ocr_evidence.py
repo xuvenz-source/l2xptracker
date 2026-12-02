@@ -31,6 +31,9 @@ class OcrEvidence:
         self.accepted_items=OrderedDict()
         self.accepted_adena=OrderedDict()
         self.native_adena=OrderedDict()
+        # Keep scarce Sweeper evidence independent of frequent ordinary loot.
+        self.sweeper_items=OrderedDict()
+        self.sweeper_reviews=deque(maxlen=4)
         self.context=None
     def frame(self,rgb,alignment,pitch):
         # Only the already selected chat region, never the full desktop.
@@ -47,12 +50,21 @@ class OcrEvidence:
                 info=dict(configured_pitch=pitch,alignment=list(alignment) if alignment else None)
                 with self.lock:self.context=(data,size,info)
         except Exception:pass
-    def record(self,row,group,passes,kind,text,*,accepted_item=None,accepted_adena=None):
+    def record(self,row,group,passes,kind,text,*,accepted_item=None,accepted_adena=None,sweeper=False,row_count=1):
         if row.shape[0]*row.shape[1]>180000:return
         try:
             sample=(png(Image.fromarray(row)),tuple(passes),dict(group=list(group),kind=kind,text=text,row_shape=list(row.shape)))
+            if row_count!=1:sample[2]['physical_rows']=row_count
             with self.lock:
-                if kind=='line' and accepted_item is not None:
+                if sweeper and kind=='line' and accepted_item is not None:
+                    sample[2]['sample_class']='accepted_ocr_sweeper'
+                    self.sweeper_items[accepted_item]=sample
+                    self.sweeper_items.move_to_end(accepted_item)
+                    if len(self.sweeper_items)>4:self.sweeper_items.popitem(last=False)
+                elif sweeper and kind.startswith('uncertain'):
+                    sample[2]['sample_class']='sweeper_review'
+                    self.sweeper_reviews.append(sample)
+                elif kind=='line' and accepted_item is not None:
                     # The caller supplies the parsed recipient/name/qty
                     # tuple only for accepted OCR item events.
                     sample[2]['sample_class']='accepted_ocr_item'
@@ -74,14 +86,14 @@ class OcrEvidence:
                     bucket.append(sample)
         except Exception:pass
     def count(self):
-        with self.lock:return len(self.failures),len(self.successes)+len(self.accepted_items)+len(self.accepted_adena)+len(self.native_adena)
+        with self.lock:return len(self.failures)+len(self.sweeper_reviews),len(self.successes)+len(self.accepted_items)+len(self.accepted_adena)+len(self.native_adena)+len(self.sweeper_items)
     def export(self,path,metadata):
         with performance.timed('evidence_export'):
             self._export(path,metadata)
 
     def _export(self,path,metadata):
         with self.lock:
-            entries=list(self.failures)+list(self.successes)+list(self.accepted_items.values())+list(self.accepted_adena.values())+list(self.native_adena.values());context=self.context
+            entries=list(self.failures)+list(self.sweeper_reviews)+list(self.successes)+list(self.accepted_items.values())+list(self.sweeper_items.values())+list(self.accepted_adena.values())+list(self.native_adena.values());context=self.context
         if not entries:raise ValueError('No OCR evidence yet. Enable collection, start a session and generate chat messages.')
         manifest=dict(version=VERSION,**metadata,samples=[],context=None)
         with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_DEFLATED) as archive:
