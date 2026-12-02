@@ -148,3 +148,39 @@ class PrestigeRedesignTests(unittest.TestCase):
             app.toggle_appearance()
             self.assertEqual(app.header_status.get(),f'PRESTIGE  /  v{VERSION}  /  {BUILD_CHANNEL.upper()}')
             save.assert_called_with('light','prestige')
+
+    def test_sidebar_collapse_preserves_navigation_and_review_count(self):
+        from tracker import App
+        from types import SimpleNamespace
+        app=App.__new__(App)
+        app.sidebar_collapsed=False
+        app.nav_icons={'dashboard':'▦','review':'☷'}
+        app.nav_labels={'dashboard':'Dashboard','review':'Reviews (3)'}
+        app.reviews=SimpleNamespace(pending={i:None for i in range(3)})
+        app.nav_buttons={k:Mock() for k in app.nav_labels}
+        for name in ('sidebar_toggle','sidebar_search','sidebar_brand','sidebar_caption','sidebar_local','sidebar_state','sidebar_ornament'):
+            setattr(app,name,Mock())
+        with patch('tracker.write_preference') as save:
+            app.apply_sidebar_layout()
+            self.assertEqual(app.nav_buttons['dashboard'].configure.call_args.kwargs['text'],'▦   Dashboard')
+            app.toggle_sidebar()
+            self.assertTrue(app.sidebar_collapsed)
+            self.assertEqual(app.nav_buttons['review'].configure.call_args.kwargs['text'],'☷ 3')
+            self.assertEqual(app.nav_buttons['dashboard'].configure.call_args.kwargs['style'],'Rail.TButton')
+            save.assert_called_with('sidebar_collapsed',True)
+            app.reviews.pending=dict.fromkeys(range(120))
+            self.assertEqual(app.nav_caption('review'),'☷ 99+')
+            app.toggle_sidebar()
+            self.assertFalse(app.sidebar_collapsed)
+            self.assertEqual(app.nav_buttons['review'].configure.call_args.kwargs['text'],'☷   Reviews (3)')
+            save.assert_called_with('sidebar_collapsed',False)
+
+    def test_chart_axis_labels_are_compact_but_preserve_scale(self):
+        from appearance import axis_rate,axis_time
+        self.assertEqual(axis_rate(0),'0')
+        self.assertEqual(axis_rate(850),'850')
+        self.assertEqual(axis_rate(56532),'56.53K')
+        self.assertEqual(axis_rate(1500000),'1.5M')
+        self.assertEqual(axis_rate(1e9),'1B')
+        self.assertEqual(axis_time(30),'0.5m')
+        self.assertEqual(axis_time(3900),'1h 05m')
