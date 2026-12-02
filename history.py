@@ -12,6 +12,7 @@ from party import report as party_report
 from consumable_costs import cost_report, clean_prices
 from loot_values import loot_report
 from monster_library import history_counts
+from performance_stats import performance
 
 
 def now(): return datetime.now().isoformat(timespec='seconds')
@@ -84,15 +85,17 @@ class Archive:
         # Prepare the compact payload before acquiring the write lock.
         # Keep the existing JSON schema readable by earlier tracker versions.
         name=self._name(name)
-        payload=json.dumps(data,separators=(',',':'))
+        with performance.timed('checkpoint_encode'):
+            payload=json.dumps(data,separators=(',',':'))
         # Updates never overwrite a name assigned in the history window.
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
-            exists=db.execute('SELECT 1 FROM sessions WHERE id=?',(id,)).fetchone()
-            db.execute('INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE sessions.kind=\'original\' AND sessions.data<>excluded.data',(id,name,'original',payload))
-            if not exists:
-                folder=self._default_folder(db)
-                if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
+        with performance.timed('checkpoint_commit'):
+            with self.db() as db:
+                db.execute('BEGIN IMMEDIATE')
+                exists=db.execute('SELECT 1 FROM sessions WHERE id=?',(id,)).fetchone()
+                db.execute('INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE sessions.kind=\'original\' AND sessions.data<>excluded.data',(id,name,'original',payload))
+                if not exists:
+                    folder=self._default_folder(db)
+                    if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
     def inspect(self):
         from archive_health import inspect_archive
         return inspect_archive(self.path)

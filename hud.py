@@ -670,7 +670,6 @@ class Hud:
         if not geo or geo[2:]!=(target.width,target.height):self.cancel_placement();self.hide();return
         if frame is None:frame=HudFrame()
         desktop=frame.desktop(self.u)
-        shift=self.key_down(0x10)
         mouse_down=self.key_down(0x01)
         previous=getattr(self,'last_mouse_down',None)
         self.last_mouse_down=mouse_down
@@ -688,7 +687,7 @@ class Hud:
         if getattr(self,'placement',None) is not None:
             self.set_interactive(False)
             # No overlay clicks or mouse routing: move with pointer and tap Shift.
-            candidate=self.placement_position(geo,chat,desktop,shift,self.cursor())
+            candidate=self.placement_position(geo,chat,desktop,self.key_down(0x10),self.cursor())
             pos=candidate or hud_position(geo,chat,desktop,self.preferred,self.dimensions(),self.protected(),additional=bool(getattr(self,'standalone_globe',False)))
         else:
             point=self.cursor()
