@@ -147,3 +147,49 @@ class LiveStatisticsTests(unittest.TestCase):
             self.assertEqual(cache.get(prices),clean_prices(prices))
             ctx.prec=6
             self.assertEqual(cache.get(prices),clean_prices(prices))
+
+    def test_long_session_checkpoint_and_incremental_recovery(self):
+        from benchmark_live_statistics import event as synthetic_event
+        from history import Archive
+        from test_v016 import data
+        import tempfile
+        from pathlib import Path
+        self.events=[synthetic_event(i) for i in range(50000)]
+        self.seconds=14400.5
+        self.compare()
+        self.events.extend(synthetic_event(i) for i in range(50000,50025))
+        with patch('live_statistics.count_kills',wraps=count_kills) as scan,patch.object(self.stats.party,'add',wraps=self.stats.party.add) as party:
+            self.stats.update(self.events,self.costs,self.prices,self.periods)
+            self.assertEqual(len(scan.call_args.args[0]),25)
+            self.assertEqual(len(party.call_args.args[0]),25)
+        self.compare()
+        with tempfile.TemporaryDirectory() as d:
+            arc=Archive(Path(d)/'sessions.sqlite3')
+            checkpoint=data(self.seconds,0,0)
+            checkpoint.update(events=self.events,raw=[],complete=False,party_periods=self.periods,
+                              consumable_prices=self.costs,loot_prices=self.prices)
+            arc.save('long','Long session',checkpoint)
+            folder=arc.create_folder('Farming')
+            arc.move_entries(['long'],folder)
+            before=arc.organised_records()['long']
+            # Force a real SQLite rollback during an update, rather than
+            # simulate the whole storage API. Previous checkpoint survives.
+            with arc.db() as db:
+                db.execute("CREATE TRIGGER reject_checkpoint BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END")
+            self.events.append(event('adena','You','Adena',777))
+            checkpoint['seconds']+=1
+            import sqlite3
+            with self.assertRaises(sqlite3.IntegrityError):
+                arc.save('long','Ignored name',checkpoint)
+            self.assertEqual(arc.organised_records()['long'],before)
+            with arc.db() as db:db.execute("DROP TRIGGER reject_checkpoint")
+            checkpoint['complete']=True
+            arc.save('long','Ignored name',checkpoint)
+            after=arc.organised_records()['long']
+            self.assertEqual(after['name'],'Long session')
+            self.assertEqual(after['folder'],folder)
+            self.assertTrue(after['data']['complete'])
+            self.assertEqual(len(after['data']['events']),50026)
+            self.assertEqual(tuple(after['data']['events'][-1]),self.events[-1])
+            self.assertTrue(arc.inspect()['ok'])
+        self.compare()
