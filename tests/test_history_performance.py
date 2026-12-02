@@ -70,3 +70,32 @@ class HistoryPerformanceTests(unittest.TestCase):
         self.assertEqual(b['calls'],LIMIT+6);self.assertEqual(b['recent_samples'],LIMIT)
         self.assertEqual(b['errors'],1);self.assertEqual(r['chat_queue_peak_batches'],7)
         self.assertEqual(b['p95_ms'],10.)
+
+    def test_history_filters_keep_ancestors_and_do_not_modify_archive(self):
+        from history_ui import filtered_history_paths
+        from history import history_forest
+        with tempfile.TemporaryDirectory() as d:
+            arc=Archive(Path(d)/'archive.sqlite3')
+            arc.save('a','Pincher morning',data(100,20,30))
+            row=data(200,40,60);row['complete']=False
+            row['reviews']=[dict(id=1,timestamp='t',text='review')]
+            row['next_review']=2
+            arc.save('b','Wolf evening',row)
+            group=arc.merge(['a','b'],'Daily farm')
+            folder=arc.create_folder('Character')
+            arc.move_entries([group],folder)
+            records=arc.organised_records();summaries=arc.table_summaries(records)
+            paths=list(history_forest(records,summaries))
+            before=arc.path.read_bytes()
+            self.assertEqual(filtered_history_paths(paths,records,summaries,'','All entries'),paths)
+            result=filtered_history_paths(paths,records,summaries,'morning pincher','Original sessions')
+            self.assertIn('a',[p[-1] for p in result])
+            self.assertNotIn('b',[p[-1] for p in result])
+            self.assertIn(group,[p[-1] for p in result])
+            self.assertIn(folder,[p[-1] for p in result])
+            for kind in ('Needs review','Checkpoints'):
+                result=filtered_history_paths(paths,records,summaries,'',kind)
+                self.assertIn('b',[p[-1] for p in result])
+                self.assertNotIn('a',[p[-1] for p in result])
+            self.assertEqual(filtered_history_paths(paths,records,summaries,'no match'),[])
+            self.assertEqual(arc.path.read_bytes(),before)
