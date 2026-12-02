@@ -13,7 +13,7 @@ class RecognitionEfficiencyTests(unittest.TestCase):
                 for w in range(1,14):
                     raw=rng.integers(0,256,(h*w+7)//8+1,dtype=np.uint8).tobytes()
                     labels['a'].append((h,w,raw.hex()))
-                    labels['b'].append((h,w,raw[:-2].hex()))
+                    labels['b'].append((h,w,raw[:-1].hex()))
             actual={};expected={}
             add_variants(actual,labels,height)
             for label,variants in labels.items():
@@ -22,6 +22,11 @@ class RecognitionEfficiencyTests(unittest.TestCase):
                     packed=np.packbits(np.pad(mask,((0,height-h),(0,0)))).tobytes()
                     expected.setdefault(w,{}).setdefault(packed,set()).add(label)
             self.assertEqual(actual,expected)
+
+    def test_incomplete_glyph_records_are_rejected(self):
+        for raw in ('','00'):
+            with self.assertRaisesRegex(ValueError,'Incomplete packed glyph'):
+                add_variants({}, {'a':[(9,3,raw)]},12)
 
     def test_digit_scoring_matches_original_on_verified_and_damaged_masks(self):
         rng=np.random.default_rng(6332)
