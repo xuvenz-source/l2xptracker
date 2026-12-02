@@ -2,7 +2,9 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, call
+from types import SimpleNamespace
+from hud import Hud
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from package_inventory import package_inventory
@@ -69,6 +71,46 @@ class MemoryBindingTests(unittest.TestCase):
             self.assertIsNone(telemetry.working_set())
             self.assertIsNone(telemetry.working_set())
             self.assertEqual(dll.call_count, 3)
+
+
+class HudKeyPollingTests(unittest.TestCase):
+    def panel(self, placement):
+        panel = Mock()
+        panel.hwnd = 10
+        panel.placement = placement
+        panel.drag = None
+        panel.key_down.return_value = False
+        panel.cached_position.return_value = None
+        panel.placement_position.return_value = None
+        panel.cursor.return_value = (1, 2)
+        panel.dimensions.return_value = (100, 100)
+        panel.protected.return_value = ()
+        panel.standalone_globe = False
+        panel.preferred = None
+        return panel
+
+    def run_update(self, panel):
+        api = Mock()
+        api.usable.return_value = True
+        api.pid.return_value = 20
+        api.foreground.return_value = 30
+        api.geometry.return_value = (0, 0, 800, 600)
+        target = SimpleNamespace(hwnd=30, pid=20, width=800, height=600)
+        frame = Mock()
+        with patch('hud.hud_position', return_value=None):
+            Hud.update(panel, api, target, None, True, 0, 0, 0, frame=frame)
+        panel.hide.assert_called_once()
+
+    def test_normal_poll_checks_mouse_but_not_shift(self):
+        panel = self.panel(None)
+        self.run_update(panel)
+        self.assertEqual(panel.key_down.call_args_list, [call(0x01)])
+
+    def test_armed_placement_checks_shift(self):
+        panel = self.panel({'seen': False})
+        self.run_update(panel)
+        self.assertEqual(panel.key_down.call_args_list, [call(0x01), call(0x10)])
+        panel.placement_position.assert_called_once()
 
 
 if __name__ == '__main__':
