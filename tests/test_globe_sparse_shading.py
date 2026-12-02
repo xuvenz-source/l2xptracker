@@ -63,3 +63,17 @@ class GlobeSparseShadingTests(unittest.TestCase):
                 with self.subTest(kind=kind,steps=steps):
                     self.assertEqual(liquid_layer(kind,80,steps).tobytes(),
                                      reference_liquid(kind,80,steps).tobytes())
+
+    def test_static_art_cache_retains_two_active_sizes_with_recent_resize(self):
+        art_layers.cache_clear()
+        hp=art_layers(100);mp=art_layers(180)
+        for size in (110,120,130,140,150):
+            art_layers(size)
+            self.assertIs(art_layers(100),hp)
+            self.assertIs(art_layers(180),mp)
+            self.assertEqual(art_layers.cache_info().currsize,3)
+        before=art_layers.cache_info()
+        art_layers(110)
+        self.assertEqual(art_layers.cache_info().misses,before.misses+1)
+        self.assertEqual(art_layers.cache_info().currsize,3)
+        art_layers.cache_clear()
