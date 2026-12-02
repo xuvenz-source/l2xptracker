@@ -12,8 +12,12 @@ def read_preferences(path=None):
         return value if isinstance(value,dict) else {}
     except (OSError,ValueError,TypeError):return {}
 
-def read_bool(key,default,path=None):
-    value=read_preferences(path).get(key,default)
+def preference_values(path=None,snapshot=None):
+    """Use an explicitly supplied startup snapshot; never cache disk reads."""
+    return read_preferences(path) if snapshot is None else snapshot
+
+def read_bool(key,default,path=None,*,snapshot=None):
+    value=preference_values(path,snapshot).get(key,default)
     return value if type(value) is bool else default
 
 def write_preference(key,value,path=None):
@@ -29,12 +33,12 @@ def write_preferences(values,path=None):
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
-def load_focus_pause(path=None):return read_bool('pause_on_blur',False,path)
+def load_focus_pause(path=None,*,snapshot=None):return read_bool('pause_on_blur',False,path,snapshot=snapshot)
 def save_focus_pause(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
     write_preference('pause_on_blur',value,path)
 
-def load_auto_update(path=None):return read_bool('auto_update',True,path)
+def load_auto_update(path=None,*,snapshot=None):return read_bool('auto_update',True,path,snapshot=snapshot)
 def save_auto_update(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
     write_preference('auto_update',value,path)
@@ -56,22 +60,22 @@ def validate_hud_opacity(value):
         raise ValueError('HUD opacity must be a whole percentage from 20 to 100.')
     return value
 
-def load_hud_opacity(path=None):
-    try:return validate_hud_opacity(read_preferences(path).get('hud_opacity',HUD_OPACITY_DEFAULT))
+def load_hud_opacity(path=None,*,snapshot=None):
+    try:return validate_hud_opacity(preference_values(path,snapshot).get('hud_opacity',HUD_OPACITY_DEFAULT))
     except ValueError:return HUD_OPACITY_DEFAULT
 
 def save_hud_opacity(value,path=None):
     write_preference('hud_opacity',validate_hud_opacity(value),path)
 
-def load_hud_net_adena(path=None):return read_bool('hud_net_adena',False,path)
+def load_hud_net_adena(path=None,*,snapshot=None):return read_bool('hud_net_adena',False,path,snapshot=snapshot)
 
 def save_hud_net_adena(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
     write_preference('hud_net_adena',value,path)
 
 # Zero means unlimited; never automatically remove the last rollback copy.
-def load_backup_retention(path=None):
-    value=read_preferences(path).get('backup_retention',2)
+def load_backup_retention(path=None,*,snapshot=None):
+    value=preference_values(path,snapshot).get('backup_retention',2)
     return value if type(value) is int and value in (0,1,2) else 2
 
 def save_backup_retention(value,path=None):
@@ -79,9 +83,9 @@ def save_backup_retention(value,path=None):
     write_preference('backup_retention',value,path)
 
 
-def load_numeric_templates(path=None):
+def load_numeric_templates(path=None,*,snapshot=None):
     # New opt-in key deliberately resets the v0.44 experimental default.
-    return read_bool('numeric_templates_opt_in',False,path)
+    return read_bool('numeric_templates_opt_in',False,path,snapshot=snapshot)
 
 def save_numeric_templates(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
@@ -90,8 +94,8 @@ def save_numeric_templates(value,path=None):
 
 UPDATE_CHANNELS=('stable','experimental')
 
-def load_update_channel(path=None):
-    value=read_preferences(path).get('update_channel','stable')
+def load_update_channel(path=None,*,snapshot=None):
+    value=preference_values(path,snapshot).get('update_channel','stable')
     return value if value in UPDATE_CHANNELS else 'stable'
 
 def save_update_channel(value,path=None):
@@ -99,9 +103,9 @@ def save_update_channel(value,path=None):
     write_preference('update_channel',value,path)
 
 
-def load_ocr_evidence(path=None):
+def load_ocr_evidence(path=None,*,snapshot=None):
     # Existing installations and malformed values remain opted out.
-    return read_bool('ocr_evidence_opt_in',False,path)
+    return read_bool('ocr_evidence_opt_in',False,path,snapshot=snapshot)
 
 def save_ocr_evidence(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
