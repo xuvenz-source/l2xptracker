@@ -21,11 +21,12 @@ class ResourceMonitor:
         self.samples=deque(maxlen=LIMIT)
         self.spikes=deque(maxlen=SPIKE_LIMIT)
         self.previous=None;self.peak=None;self.peak_ram=None
-        self.count=0;self.spike_count=0;self.total_cpu=0.;self.total_wall=0.
+        self.count=0;self.spike_count=0;self.total_cpu=0.;self.total_wall=0.;self._peak_cpu=-1.
         self.started=None
 
     def enable(self,value):
-        self.enabled=bool(value);self.previous=None
+        if bool(value)!=self.enabled:
+            self.enabled=bool(value);self.previous=None
 
     def poll(self,stats,context,wall=None,cpu=None,memory=working_set,stamp=None):
         if not self.enabled:return None
@@ -46,7 +47,7 @@ class ResourceMonitor:
         self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
         if self.started is None:self.started=timestamp
         if ram is not None:self.peak_ram=max(self.peak_ram or 0,ram)
-        is_peak=self.peak is None or percent>self.peak['cpu_core_pct']
+        is_peak=percent>self._peak_cpu
         if percent>=SPIKE_CPU or is_peak:
             # Timers are cumulative and can overlap or finish across a sample
             # boundary. These deltas are leads, not exclusive attribution.
@@ -57,7 +58,7 @@ class ResourceMonitor:
                     work.append(dict(operation=name,cpu_ms=round((seconds-before)*1000,3),calls=max(0,calls-old_calls)))
             work.sort(key=lambda item:item['cpu_ms'],reverse=True)
             detail=dict(row,top_operations=work[:5])
-            if is_peak:self.peak=detail
+            if is_peak:self.peak=detail;self._peak_cpu=percent
             if percent>=SPIKE_CPU:
                 self.spikes.append(detail);self.spike_count+=1
         return row
