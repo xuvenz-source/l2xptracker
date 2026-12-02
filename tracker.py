@@ -1426,6 +1426,7 @@ class App(DiagnosticActions):
         elif key=='kill_review':self.build_monster_reviews()
         elif key=='party':
             if not getattr(self,'party_setup_window',None):self.party_setup_window=PartySetup(self,self.pages['party'])
+            else:self.party_setup_window.refresh_observed()
     def open_settings(self):
         self.navigate('settings')
     def open_settings_section(self,label):
@@ -1807,7 +1808,7 @@ class App(DiagnosticActions):
         except OSError as e:messagebox.showwarning('Appearance',f'Theme changed, but preference could not be saved: {e}',parent=self.root)
     @staticmethod
     def party_label(prefix,members):
-        return f'{prefix}: {len(members)+1}/12 members' if members else f'{prefix}: solo / no estimates'
+        return f'{prefix}: {len(members)+1}/12 members' if members else f'{prefix}: automatic loot / no estimates'
     def setup_party(self):
         if getattr(self,'update_busy',False):return
         self.navigate('party')
@@ -2657,6 +2658,7 @@ class App(DiagnosticActions):
         if hasattr(self,'consumable_tree'):self.consumable_report=stats.cost
         self._reward_table_dirty=True
         self.present('Reward tables',self.render_reward_tables)
+        if getattr(self,'party_setup_window',None):self.present('Observed party recipients',self.party_setup_window.refresh_observed)
     def render_reward_tables(self):
         # Derived reports above are mandatory; native widgets are not.
         if hasattr(self,'consumable_tree'):
@@ -2854,7 +2856,9 @@ class App(DiagnosticActions):
         fields=review_fields(r,parse,xp_numeric_candidate) if r else dict(kind='',xp='',sp='',adena='',who='',full='',options=[])
         for name in ('kind','xp','sp','adena','who'):
             getattr(self,'review_'+name).set(fields[name])
-        self.review_who_entry.configure(values=['You',*getattr(self,'party_members',[])])
+        from party import saved_names
+        observed=[x['name'] for x in self.current_party_report().get('observed_recipients',[])]
+        self.review_who_entry.configure(values=['You',*saved_names([*getattr(self,'party_members',[]),*observed])])
         self.review_edit.configure(values=fields['options'])
         self.review_input.set(fields['full'])
         self.review_mode()
