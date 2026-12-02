@@ -1136,6 +1136,10 @@ class App(DiagnosticActions):
         self.sidebar=ttk.Frame(self.workspace,style='Sidebar.TFrame',padding=(8,12));self.sidebar.pack(side='left',fill='y',padx=(0,12))
         self.sidebar_collapsed=read_bool('sidebar_collapsed',False)
         self.sidebar_toggle=ttk.Button(self.sidebar,style='Compact.TButton',command=self.toggle_sidebar);self.sidebar_toggle.pack(fill='x',pady=(0,6))
+        self.sidebar_toggle.bind('<Enter>',lambda e:self.sidebar_hint.set('Expand sidebar' if self.sidebar_collapsed else 'Collapse sidebar'))
+        self.sidebar_toggle.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
+        self.sidebar_toggle.bind('<FocusIn>',lambda e:self.sidebar_hint.set('Expand sidebar' if self.sidebar_collapsed else 'Collapse sidebar'))
+        self.sidebar_toggle.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
         brand=self.sidebar_brand=ttk.Frame(self.sidebar,style='Sidebar.TFrame');brand.pack(fill='x',pady=(3,10))
         PrestigeMark(brand,self.appearance).pack(side='left',padx=(3,7))
         identity=ttk.Frame(brand,style='Sidebar.TFrame');identity.pack(side='left')
@@ -1210,6 +1214,8 @@ class App(DiagnosticActions):
             label.bind('<Configure>',lambda e,w=label:w.configure(wraplength=max(60,e.width-4)))
             self.overview_drops.append((name,wait))
         ttk.Button(drops,text='All loot & targets →',style='Compact.TButton',command=lambda:self.navigate('loot')).pack(anchor='w',pady=(5,0))
+        lower.bind('<Configure>',lambda e:self.reflow_card_pair(lower,farm,drops,e.width))
+        pair.bind('<Configure>',lambda e:self.reflow_card_pair(pair,self.progress_ring,self.recent_loot,e.width))
         summary=ttk.Label(overview,textvariable=self.stats,wraplength=720,padding=(0,3,0,12),style='Muted.TLabel');summary.pack(fill='x')
         summary.bind('<Configure>',lambda e:summary.configure(wraplength=max(100,e.width-8)))
         progression_scroll=ScrollPage(self.pages['progression']);progression_scroll.pack(fill='both',expand=True)
@@ -1283,6 +1289,17 @@ class App(DiagnosticActions):
         self.appearance.restyle(root)
         root.after(100,self.tick);root.after(25,self.hud_tick);root.protocol('WM_DELETE_WINDOW',self.close)
         if self.archive:root.after(1500,self.schedule_archive_backup)
+    @staticmethod
+    def reflow_card_pair(container,first,second,width):
+        stacked=width<480
+        if getattr(container,'_stacked_cards',None)==stacked:return
+        container._stacked_cards=stacked
+        container.columnconfigure(0,weight=1,uniform='' if stacked else 'pair')
+        container.columnconfigure(1,weight=0 if stacked else 1,uniform='' if stacked else 'pair')
+        first.grid_configure(row=0,column=0,padx=(0,0 if stacked else 4))
+        second.grid_configure(row=1 if stacked else 0,column=0 if stacked else 1,
+                              padx=(0 if stacked else 4,0),pady=(6,0) if stacked else 0)
+
     def nav_caption(self,key):
         icon=self.nav_icons[key]
         if not self.sidebar_collapsed:return icon+'   '+self.nav_labels[key]
@@ -1318,9 +1335,16 @@ class App(DiagnosticActions):
         query=tk.StringVar();entry=ttk.Entry(frame,textvariable=query);entry.pack(fill='x',pady=(0,8))
         items=tk.Listbox(frame,exportselection=False,activestyle='none');items.pack(fill='both',expand=True)
         matches=[]
-        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]+[('HUD settings',lambda:self.open_settings_section('HUD')),('Game capture settings',lambda:self.open_settings_section('Tracking')),('Chat recognition settings',lambda:self.open_settings_section('Recognition')),('Player status settings',lambda:self.open_settings_section('Player status')),('Update settings',lambda:self.open_settings_section('Updates'))]
+        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]
+        commands.append(('Monster reviews',self.open_monster_reviews))
+        for section in self.settings_scroll:
+            commands.append((section+' settings',lambda s=section:self.open_settings_section(s)))
+        commands.append(('Game capture settings',lambda:self.open_settings_section('Tracking')))
+        commands.append(('Chat recognition settings',lambda:self.open_settings_section('Recognition')))
+        commands.append(('Expand sidebar' if self.sidebar_collapsed else 'Collapse sidebar',self.toggle_sidebar))
         def search(*_):
-            matches[:]=[(label,cmd) for label,cmd in commands if query.get().casefold() in label.casefold()];items.delete(0,'end')
+            words=query.get().casefold().split()
+            matches[:]=[(label,cmd) for label,cmd in commands if all(word in label.casefold() for word in words)];items.delete(0,'end')
             for label,_ in matches:items.insert('end',label)
             if matches:items.selection_set(0)
         def choose(*_):
