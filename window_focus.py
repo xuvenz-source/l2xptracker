@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import ctypes
 from ctypes import wintypes
 import os
+from functools import lru_cache
 
 @dataclass(frozen=True)
 class Target:
@@ -13,34 +14,45 @@ class Target:
     height: int
     window_class: str = ""
 
+@lru_cache(maxsize=1)
+def _user32_bindings():
+    """Only immutable API bindings; no HWND, pixels or capture state cached."""
+    user=ctypes.WinDLL('user32',use_last_error=True)
+    callback=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
+    for name, args, result in [
+        ('GetClassNameW', [wintypes.HWND,wintypes.LPWSTR,ctypes.c_int],ctypes.c_int),
+        ('EnumWindows', [self.enum_callback,wintypes.LPARAM],wintypes.BOOL),
+        ('GetForegroundWindow', [], wintypes.HWND),
+        ('GetWindowThreadProcessId', [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD),
+        ('GetWindowTextLengthW', [wintypes.HWND], ctypes.c_int),
+        ('GetWindowTextW', [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+        ('IsWindow', [wintypes.HWND], wintypes.BOOL),
+        ('IsWindowVisible', [wintypes.HWND], wintypes.BOOL),
+        ('IsIconic', [wintypes.HWND], wintypes.BOOL),
+        ('GetWindowRect', [wintypes.HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL),
+        ('GetWindow', [wintypes.HWND, wintypes.UINT], wintypes.HWND),
+        ('GetClientRect', [wintypes.HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL),
+        ('ClientToScreen', [wintypes.HWND, ctypes.POINTER(wintypes.POINT)], wintypes.BOOL),
+    ]:
+        f = getattr(user, name); f.argtypes = args; f.restype = result
+    return user,callback
+
+@lru_cache(maxsize=1)
+def _dwm_binding():
+    # Cache successful setup only; an unavailable optional DWM API can
+    # be retried by the next Windows instance.
+    dwm=ctypes.WinDLL('dwmapi',use_last_error=True).DwmGetWindowAttribute
+    dwm.argtypes=[wintypes.HWND,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD]
+    dwm.restype=ctypes.c_long
+    return dwm
+
 class Windows:
     def __init__(self):
         if os.name != 'nt':
             raise RuntimeError('Window tracking requires Windows.')
-        self.u = ctypes.WinDLL('user32', use_last_error=True)
-        self.enum_callback=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
-        try:
-            dwm=ctypes.WinDLL('dwmapi',use_last_error=True).DwmGetWindowAttribute
-            dwm.argtypes=[wintypes.HWND,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD]
-            dwm.restype=ctypes.c_long
-        except (OSError,AttributeError):dwm=None
-        self.dwm=dwm
-        for name, args, result in [
-            ('GetClassNameW', [wintypes.HWND,wintypes.LPWSTR,ctypes.c_int],ctypes.c_int),
-            ('EnumWindows', [self.enum_callback,wintypes.LPARAM],wintypes.BOOL),
-            ('GetForegroundWindow', [], wintypes.HWND),
-            ('GetWindowThreadProcessId', [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD),
-            ('GetWindowTextLengthW', [wintypes.HWND], ctypes.c_int),
-            ('GetWindowTextW', [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
-            ('IsWindow', [wintypes.HWND], wintypes.BOOL),
-            ('IsWindowVisible', [wintypes.HWND], wintypes.BOOL),
-            ('IsIconic', [wintypes.HWND], wintypes.BOOL),
-            ('GetWindowRect', [wintypes.HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL),
-            ('GetWindow', [wintypes.HWND, wintypes.UINT], wintypes.HWND),
-            ('GetClientRect', [wintypes.HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL),
-            ('ClientToScreen', [wintypes.HWND, ctypes.POINTER(wintypes.POINT)], wintypes.BOOL),
-        ]:
-            f = getattr(self.u, name); f.argtypes = args; f.restype = result
+        self.u,self.enum_callback=_user32_bindings()
+        try:self.dwm=_dwm_binding()
+        except (OSError,AttributeError):self.dwm=None
     def foreground(self):
         return self.u.GetForegroundWindow()
     def pid(self, hwnd):
