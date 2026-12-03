@@ -44,9 +44,13 @@ class VitalMonitor:
                 fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
                 # Keep the fill crop exact; the text reader needs one extra row
                 # on each side to preserve antialiased digit strokes.
-                numeric_bars={k:rgb[max(0,r['top']-1):r['top']+r['height']+1,r['left']:r['left']+r['width']] for k,r in layout['bars'].items()}
+                # Own just the valid numeric crops. A NumPy view would
+                # retain the entire captured player frame in self.latest
+                # and in a potentially slow fallback worker's closure.
+                numeric_bars={k:rgb[max(0,r['top']-1):r['top']+r['height']+1,r['left']:r['left']+r['width']].copy()
+                              for k,r in layout['bars'].items() if fractions[k] is not None}
                 self.sample=(stamp,fractions)
-                self.latest={k:(stamp,bar,fractions[k],self.signature_for(k,bar)) for k,bar in numeric_bars.items() if fractions[k] is not None}
+                self.latest={k:(stamp,bar,fractions[k],self.signature_for(k,bar)) for k,bar in numeric_bars.items()}
                 for k in tuple(self.signature_attempts):
                     if k not in self.latest:self.signature_attempts.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an

@@ -64,13 +64,23 @@ _D_GRADE_06330_PAIR=(
     'cf87c024be1abdcc99a90edf929bfd39141ea9dbf09673d1faf3e8b9858ee205',
 )
 
+# 0.63.37 final snapshot, rows 01, 08 and 09: visually confirmed D-Grade.
+_D_GRADE_06337_PAIRS=(
+    ('0f00c723bdc264b49da3327ae440ed46e6ceeb16fae541e14dc62e2624a7b1d4',
+     '43010d2f97a8c66219e6718a48370b8822bcb92d4cead4ae6e1ac93773967561'),
+    ('32399b1b693fdc956288f78fc5958f82602aa265a4f95207a7fdc934e39ed95f',
+     '1fba8679e044f1bf9232612574772d32d691978a1c9d8bd7b845a1014d902f5e'),
+    ('979fdd1db9b6dbfe4baece147e11570a86fe27397ba1927eda937290bc64c933',
+     '0ce22f59a11ed3ae57d57b16ae2777da585f15082e555bc9daf17efacc6a9781'),
+)
+
 def _verified_d_grade_pair(low,high,lo,hi):
     if lo!=hi or len(lo)!=3:return False
     left,right=lo[0][0],lo[-1][1]
     pair=(low[:,left:right],high[:,left:right])
     return all(m.shape==(9,129) for m in pair) and tuple(
         hashlib.sha256(np.packbits(m).tobytes()).hexdigest() for m in pair
-    ) in (_D_GRADE_06328_PAIR,_D_GRADE_06330_PAIR)
+    ) in (_D_GRADE_06328_PAIR,_D_GRADE_06330_PAIR,*_D_GRADE_06337_PAIRS)
 
 
 def candidate_details(row):
@@ -80,9 +90,12 @@ def candidate_details(row):
     low,high,lo,hi=layout
     a=[decode_word(low[:,x:y]) for x,y in lo]
     b=[decode_word(high[:,x:y]) for x,y in hi]
-    if a!=b or any(word is None for word in a):
+    # Preserve strict word diagnostics for successful pooled D-grade
+    # decoding. A verified full pair can also resolve a conflicting word.
+    if a!=b or any(word is None for word in a) or ' '.join(a)!='Use Soulshot: D-Grade.':
         if _verified_d_grade_pair(low,high,lo,hi):
             return 'Use Soulshot: D-Grade.','Use Soulshot: D Grade.',False,9
+    if a!=b or any(word is None for word in a):
         return None
     raw=' '.join(a)
     canonical=canonical_candidate(raw)

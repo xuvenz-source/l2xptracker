@@ -258,3 +258,34 @@ class VitalResponsivenessTests(unittest.TestCase):
             m.frames.put((key,12.75,changed))
             self.assertEqual(m.tick(a,config,1,12.75)['hp'][1],'— - ~61%')
             self.assertEqual(decode.call_count,3)
+
+    def test_numeric_crops_and_fallback_worker_do_not_retain_full_frame(self):
+        import weakref
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{
+            'hp':dict(left=100,top=40,width=246,height=10),
+            'mp':dict(left=100,top=60,width=246,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
+        rgb=np.zeros((512,1024,3),np.uint8)
+        rgb[40:50,100:223]=(180,20,20)
+        expected=rgb[39:51,100:346].copy()
+        original=weakref.ref(rgb)
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.recognise_vital_pair',return_value=None),patch('vital_monitor.tahoma_active',return_value=False):
+            m.frames.put((key,10,rgb))
+            self.assertEqual(m.tick(a,config,1,10)['hp'][1],'— - ~50%')
+            self.assertNotIn('mp',m.latest)
+            crop=m.latest['hp'][1]
+            np.testing.assert_array_equal(crop,expected)
+            self.assertTrue(crop.flags.owndata)
+            self.assertFalse(np.shares_memory(crop,rgb))
+            read=worker.call_args_list[0].kwargs['target']
+            self.assertIs(read.__defaults__[3],crop)
+            del rgb
+            self.assertIsNone(original())
+            # The old OCR job still owns its exact small crop, even after
+            # an invalid capture clears the monitor's current references.
+            m.frames.put((key,10.2,None))
+            m.tick(a,config,1,10.2)
+            self.assertFalse(m.latest)
+            np.testing.assert_array_equal(read.__defaults__[3],expected)

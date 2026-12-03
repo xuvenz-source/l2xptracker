@@ -3,7 +3,7 @@ import json,tempfile,unittest,zipfile
 from pathlib import Path
 from unittest.mock import Mock,patch
 import numpy as np
-from diagnostic_bundle import export_bundle
+from diagnostic_bundle import export_bundle,prepare_bundle,write_bundle
 from diagnostic_ui import DiagnosticActions
 from diagnostic_json import write_zip_report
 from ocr_evidence import OcrEvidence
@@ -70,10 +70,48 @@ class DiagnosticBundleTests(unittest.TestCase):
         app=DiagnosticActions();app.root=Mock();app.ocr_evidence=self.evidence;app.resource_monitor=self.monitor
         app.ocr_evidence_metadata=Mock(return_value={'pitch':12})
         app.build_tahoma_report=Mock(return_value={'performance':{}})
-        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_ui.messagebox.showinfo') as info,patch('diagnostic_ui.filedialog.asksaveasfilename') as picker:
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_ui.messagebox.showinfo') as info,patch('diagnostic_ui.filedialog.asksaveasfilename') as picker,patch('diagnostic_ui.threading.Thread') as thread:
             app.export_diagnostic_bundle()
             app.build_tahoma_report.assert_called_once_with(include_resources=False)
-            info.assert_called_once();picker.assert_not_called()
+            self.assertTrue(app.diagnostic_export_busy)
+            info.assert_not_called();picker.assert_not_called()
+            self.assertFalse(list(self.folder.glob('*.zip')))
+            worker=thread.call_args.kwargs['target']
+            poll=app.root.after.call_args.args[1]
+            poll()
+            self.assertTrue(app.diagnostic_export_busy)
+            worker()
+            info.assert_not_called() # Worker must never call Tk.
+            poll()
+            self.assertFalse(app.diagnostic_export_busy)
+            info.assert_called_once()
         self.assertEqual(len(list(self.folder.glob('*.zip'))),1)
-        with patch('diagnostic_ui.messagebox.askokcancel',return_value=False),patch('diagnostic_bundle.export_bundle') as save:
-            app.export_diagnostic_bundle();save.assert_not_called()
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=False),patch('diagnostic_bundle.prepare_bundle') as prepare:
+            app.export_diagnostic_bundle();prepare.assert_not_called()
+
+    def test_prepared_bundle_does_not_follow_new_live_samples(self):
+        prepared=prepare_bundle(self.evidence,self.monitor,{'pitch':12},{'performance':{}})
+        self.evidence.record(np.zeros((12,100,3),np.uint8),('item',),[],'uncertain:item','later')
+        self.monitor.samples.clear()
+        path,counts=write_bundle(self.folder,prepared)
+        self.assertEqual(counts,dict(ocr_rows=1,resource_samples=1))
+        with zipfile.ZipFile(path) as z:
+            self.assertEqual([s['text'] for s in json.loads(z.read('manifest.json'))['samples']],['fixture'])
+            self.assertEqual(len(json.loads(z.read('l2-resource-diagnostics.json'))['samples']),1)
+
+    def test_worker_failure_and_duplicate_request_clear_busy_only_on_ui_poll(self):
+        app=DiagnosticActions();app.root=Mock()
+        writer=Mock(side_effect=OSError('disk unavailable'))
+        with patch('diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showerror') as error,patch('diagnostic_ui.messagebox.showinfo') as info:
+            app.start_diagnostic_export('Test','diagnostic_bundle',writer,self.folder,(), 'done')
+            worker=thread.call_args.kwargs['target'];poll=app.root.after.call_args.args[1]
+            app.start_diagnostic_export('Test','diagnostic_bundle',writer,self.folder,(), 'done')
+            thread.assert_called_once();info.assert_called_once()
+            worker();error.assert_not_called()
+            self.assertTrue(app.diagnostic_export_busy)
+            poll();error.assert_called_once()
+            self.assertFalse(app.diagnostic_export_busy)
+        with patch('diagnostic_ui.threading.Thread',side_effect=RuntimeError('thread unavailable')),patch('diagnostic_ui.messagebox.showerror') as error:
+            app.start_diagnostic_export('Test','diagnostic_bundle',writer,self.folder,(), 'done')
+            error.assert_called_once()
+            self.assertFalse(app.diagnostic_export_busy)

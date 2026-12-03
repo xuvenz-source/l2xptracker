@@ -1,12 +1,14 @@
 """Combined full diagnostics; no session archive or preference file access."""
 import os,tempfile,uuid,zipfile
 from pathlib import Path
+from copy import deepcopy
 from datetime import datetime,timezone
 from diagnostic_json import write_zip_report
 from ocr_evidence import OcrEvidence
 from version import BUILD_CHANNEL,VERSION
 
-def export_bundle(directory,evidence,monitor,metadata,tahoma,*,now=None):
+def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None):
+    """Capture a detached export payload on the UI thread, before writing."""
     end=now if now is not None else datetime.now(timezone.utc)
     if end.tzinfo is None:raise ValueError('Bundle time must be timezone-aware')
     end=end.astimezone(timezone.utc)
@@ -21,13 +23,18 @@ def export_bundle(directory,evidence,monitor,metadata,tahoma,*,now=None):
                components=dict(ocr_collection_available=evidence is not None,ocr_rows=bool(entries),latest_chat_crop=context is not None,
                                recognition_report='l2-tahoma-diagnostics.json',resource_report=tahoma['resource_report_file']),
                note='Full aggregate diagnostics and bounded retained OCR evidence. Aggregate counters may span the application lifetime; chat rows cover the current collection only. Nothing reset or uploaded. No session archive or preference files.')
+    return end,dict(deepcopy(metadata) if evidence is not None else {},bundle=scope),entries,context,tahoma,resources,counts
+
+def write_bundle(directory,prepared):
+    """Write only captured data; no UI, live monitor or evidence access."""
+    end,metadata,entries,context,tahoma,resources,counts=prepared
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
     target=directory/f'l2-diagnostic-bundle-{end.strftime("%Y%m%dT%H%M%S%fZ")}-{uuid.uuid4().hex[:12]}.zip'
     fd,name=tempfile.mkstemp(prefix='.diagnostic-bundle-',suffix='.tmp',dir=directory);os.close(fd)
     temp=Path(name)
     try:
         with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as archive:
-            OcrEvidence.write_entries(archive,dict(metadata if evidence is not None else {},bundle=scope),entries,context)
+            OcrEvidence.write_entries(archive,metadata,entries,context)
             write_zip_report(archive,'l2-tahoma-diagnostics.json',tahoma)
             if resources is not None:write_zip_report(archive,'l2-resource-diagnostics.json',resources)
         with zipfile.ZipFile(temp) as archive:
@@ -35,3 +42,6 @@ def export_bundle(directory,evidence,monitor,metadata,tahoma,*,now=None):
         os.replace(temp,target)
         return target,counts
     finally:temp.unlink(missing_ok=True)
+
+def export_bundle(directory,evidence,monitor,metadata,tahoma,*,now=None):
+    return write_bundle(directory,prepare_bundle(evidence,monitor,metadata,tahoma,now=now))

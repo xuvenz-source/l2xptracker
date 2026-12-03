@@ -1,6 +1,6 @@
 """Exact paired foreground witnesses from the second 0.63.30 archive.
 
-Only verified personal reward sentences, not fuzzy OCR substitutions.
+Only verified personal rewards and consumable activations, not fuzzy OCR substitutions.
 Yellow earned items are not numeric Adena. Unknown geometry abstains.
 """
 import hashlib
@@ -9,6 +9,30 @@ from chat_native import colour_mask
 
 # (colour profile, ink height, ink width, low digest, high digest): result
 PAIRS={
+# 0.63.38 14:14 UTC snapshot, rows 02,03,05,12,16,27: visually verified.
+('xp',12,201,'6a44edde2fe8b6cfdc814877c018012c0bb5401f0f20b997fdc086020b9cd6e3','2920c089464a61c6e446cdcfbf019efb25f733e0c013d5fd512f3d4afc1ed871'):'You have acquired 187 XP and 6 SP.',
+('item',9,135,'fe8b63d82bb8ecff4e7c645e8909fa3d73814482440014935809f7a216f548d4','4a0e7199f5bc9e2291bb3753afb88d68aeb10221b8080921e131ca4ce0d0560a'):'You have obtained Coal.',
+('adena',9,153,'d7dac3f5bff78f8c4a6ef48f116529f3dc2b61e729ed10fc2cab6857d4975193','6d5202137f7e8566a3fed6cf803fcfecb0fe24780df257fb924a1f6a10bc5fc1'):'You have earned 89 Adena.',
+('xp',12,201,'9e195c59f052ad2b36c21a638252527ac07b69fc8bcfe6ccbb5b32566ac68845','afca9f7cfdd4355b986b26354eeacf1cf82d12c6d891d8526ba10fe8157948e1'):'You have acquired 187 XP and 6 SP.',
+('adena',9,155,'3e2658ad299e1baabff7702a7936cb4bac0aac668ab3962817bb5a80d034ab8b','b668ab2a9857a85c30ecc2c399eff7af66bb0549a83f323167015f7f173390c2'):'You have earned 97 Adena.',
+('adena',9,152,'ecca1b7b1f6e66da1640504f51083fd5513903e2c5da61ec36205ca0ca26ddfe','5cb20d809b11207ff35382cd3c16d27556b1bfad9dd475353cac7b896df2a943'):'You have earned 88 Adena.',
+# 0.63.38 30-minute snapshot: independently inspected rows 02, 05, 07.
+('xp',12,206,'fa845d78d3c75700843545207692fb33d7bd19d6cdeead056e980eca21d2f761','b9923fe382b0e9da1be96ee106bb5159ee35eeb89355cc8ccb78aed64c7e51c9'):'You have acquired 284 XP and 10 SP.',
+('adena',9,153,'a97b6a86b54f288963809513a4d4eae06c3287dbaa111ccea1c1373b54b09704','be35ed78bf8899e43ae16004d9747a2f2af6297d239f47f4cc81b90dafece148'):'You have earned 90 Adena.',
+('xp',12,206,'575bb257ff07eaebee087e875890c8b02a4c4ea0c89da5fc6d0af0d712ad02ce','8939bb56832344f9df8cc8360bb4d6eaec04eeea157593c4f056602b37282f79'):'You have acquired 284 XP and 10 SP.',
+# 0.63.38 recent snapshot rows 14, 17: visually verified 94 Adena, 239 XP / 8 SP.
+('adena',9,154,'1ec6771aa3122fed083fcd1b3831369e7713755bd67ff9f1a3d4e7e147c61fd1','d98c19fdb0620cae09c05b566807633a04c20c9495f75edab48fc20ec25485e7'):'You have earned 94 Adena.',
+('xp',12,200,'557346706b00975a343920139fdff13d49f02d17ad3f2e0f4d312b101b40dacc','b9432553aca58ac73913afcae2bcb9ef6a67385a094d1f6d1fecf34695b675d5'):'You have acquired 239 XP and 8 SP.',
+# Rows 16, 18, 19: full blue foreground witnesses including grade and punctuation.
+('shot',12,139,'9e49c853c7f8ed8e3f8bef277312038089159fe7591717c08c16c09f934e495b','241e842091fd12642f0c299cca1aaeef14452963fcaf2be38818d61756f4521d'):'Use Spiritshot: No Grade.',
+('shot',12,139,'2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814','0cb9ab8a96910561e03fb9f0af8a9b1d30f93990861c207e66f01ffd50d52677'):'Use Spiritshot: No Grade.',
+('shot',12,190,'f470963275235a3d126d44c25479dde6a1fd0c342b5a8ed9cecb162de5bd8f90','09cd4f4b24b9029e9618623fb5b74db832b484ef1ff1680b35e1388fb01e25ac'):'Use Blessed Spiritshot: No Grade.',
+# 0.63.38 bundle row 03: highlighted background; visually verified 87.
+('adena',9,154,'204b9d3e25c47574c18d50a35de831462d57bb8d93e0d27944b30948247222bf','a4f452fc88e9ddb63b4e1da5eee0de7cdb16bf653bada29b098de4ad8982c277'):'You have earned 87 Adena.',
+# 0.63.38 bundle row 07: OCR 86/G6/86, actual 96.
+('adena',9,154,'62cb6ff8cf9696ee57e47081a7d84ce3df88de96121af3243c619cbfeedc077e','a90e9f2708654f175052441e242a169aa406d3a9e54e9027361641f1e325fcf1'):'You have earned 96 Adena.',
+# 0.63.37 final snapshot row 03: 109 Adena; OCR alternatives 10°, 109, 10.
+('adena',9,169,'73dc8d4ef057ee5cd1d75d40ffea20d4d70d3afd08f2db239bd8c4f9e8526101','26672a070ef08a9279aee35de2a575a05819153b69f661dbd51d608467db677d'):'You have obtained 109 Adena.',
 # 0.63.37 row 01: visually confirmed 118; OCR voted 116, 116, 118.
 ('adena',9,169,'ede684aded4d6780e6fb3c6359419c4bf72f76869691241f028949c538194d6b','a5672a286903e6413a5b7f2008c143b84636c7d68525f92974776a4eb98045b7'):'You have obtained 118 Adena.',
 # 0.63.31 row 02: visually confirmed 168 XP and 6 SP, complete acquired descender.
@@ -31,12 +55,15 @@ PAIRS={
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
 def recognise(row,kind):
-    if kind not in ('xp','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
+    if kind not in ('xp','adena','shot','item') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
     if not 14<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:return None
     bounds=None;pair=[]
-    for t in ((235,245) if kind=='xp' else (180,195)):
-        mask=colour_mask(row,kind,t)
+    for t in ((235,245) if kind=='xp' else (180,195) if kind=='adena' else (230,250)):
+        if kind=='item':
+            r,g,b=row.transpose(2,0,1)
+            mask=(g>=t)&(r<90)&(b<90)
+        else:mask=colour_mask(row,kind,t)
         if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
         ys,xs=np.where(mask)
         if not len(ys):return None

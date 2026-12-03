@@ -7,7 +7,7 @@ import numpy as np
 from ocr_evidence import OcrEvidence
 from resource_monitor import ResourceMonitor
 from performance_stats import PerformanceStats
-from evidence_snapshot import export_snapshot,NoRecentEvidence
+from evidence_snapshot import export_snapshot,prepare_snapshot,write_snapshot,NoRecentEvidence
 from diagnostic_ui import DiagnosticActions
 
 NOW=datetime(2026,12,3,11,20,tzinfo=timezone.utc)
@@ -82,12 +82,27 @@ class EvidenceSnapshotTests(unittest.TestCase):
         a=DiagnosticActions();a.root=Mock();a.snapshot_window=Mock()
         a.snapshot_window.get.return_value='15 minutes';a.ocr_evidence=self.evidence
         a.ocr_evidence_metadata=Mock(return_value={});a.resource_monitor=self.monitor
-        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.messagebox.showinfo') as info,patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('evidence_snapshot.export_snapshot',return_value=(self.folder/'snapshot.zip',dict(ocr_rows=1,resource_samples=2))) as save,patch('diagnostic_ui.filedialog.asksaveasfilename') as picker:
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.messagebox.showinfo') as info,patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('evidence_snapshot.prepare_snapshot',return_value=('frozen',)) as prepare,patch('evidence_snapshot.write_snapshot',return_value=(self.folder/'snapshot.zip',dict(ocr_rows=1,resource_samples=2))) as save,patch('diagnostic_ui.filedialog.asksaveasfilename') as picker,patch('diagnostic_ui.threading.Thread') as thread:
             a.export_evidence_snapshot()
-            save.assert_called_once_with(self.folder,15,self.evidence,self.monitor,{})
-            picker.assert_not_called();info.assert_called_once()
-        with patch('diagnostic_ui.messagebox.askokcancel',return_value=False),patch('evidence_snapshot.export_snapshot') as save:
-            a.export_evidence_snapshot();save.assert_not_called()
+            prepare.assert_called_once_with(15,self.evidence,self.monitor,{})
+            save.assert_not_called();info.assert_not_called();picker.assert_not_called()
+            thread.call_args.kwargs['target']()
+            save.assert_called_once_with(self.folder,('frozen',))
+            info.assert_not_called()
+            a.root.after.call_args.args[1]()
+            info.assert_called_once()
+            self.assertFalse(a.diagnostic_export_busy)
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=False),patch('evidence_snapshot.prepare_snapshot') as prepare:
+            a.export_evidence_snapshot();prepare.assert_not_called()
+
+    def test_prepared_snapshot_freezes_window_before_worker_runs(self):
+        self.record(1,'original');self.resources()
+        prepared=prepare_snapshot(5,self.evidence,self.monitor,{},now=NOW)
+        self.record(0,'later');self.monitor.samples.clear()
+        path,counts=write_snapshot(self.folder,prepared)
+        self.assertEqual(counts,dict(ocr_rows=1,resource_samples=1))
+        with zipfile.ZipFile(path) as z:
+            self.assertEqual([s['text'] for s in json.loads(z.read('manifest.json'))['samples']],['original'])
 
     def test_window_summary_weights_actual_intervals_and_excludes_old_peaks(self):
         self.monitor.samples.extend([

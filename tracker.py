@@ -856,6 +856,21 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     evidence.record(row,group,passes,kind,text,accepted_adena=(event[1],event[3]))
                 else:evidence.record(row,group,passes,kind,text,**({'sweeper':True} if kind=='uncertain:item' and (sweep_hint(text.split(' [',1)[0]) or 'native Sweeper suffix:' in text or any(sweep_hint(x) for x in reads)) else {}))
             return kind,text
+        # Exact personal green acquisition witnesses never infer recipients,
+        # quantities, or damaged item names from a partial line.
+        if use_templates and tahoma_active() and group==('item',) and colours['item'].upper()=='#00FF00':
+            try:
+                from verified_rewards_06330 import recognise as verified_item
+                with performance.timed('recognition_exact_item'):
+                    witnessed=verified_item(row,'item')
+                if witnessed is not None:
+                    event=parse(witnessed)
+                    if event and event[0]=='item' and event[1]=='You' and event[3]==1:
+                        from experimental_tahoma import count
+                        count('verified_personal_item_native')
+                        yield report('template_line',witnessed,'native');continue
+            except Exception:
+                diagnostic('Exact personal item verification failed; using OCR',exc_info=True)
         # Exact Small reward masks are restricted to the native configured
         # colours and the existing opt-in. No generated digits are trusted.
         if use_templates:
@@ -931,6 +946,21 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         yield report('template_line',shot_shadow[1],'native');continue
             except Exception:
                 diagnostic('Native D-grade verification failed; using OCR',exc_info=True)
+        # Authorize only complete, exact paired Spiritshot witnesses, never
+        # a pooled grade candidate or a general No/Ho spelling correction.
+        if use_templates and tahoma_active() and group==('consumable',) and colours['consumable'].upper()=='#00AAFF':
+            try:
+                from verified_rewards_06330 import recognise as verified_reward
+                from experimental_tahoma import count
+                with performance.timed('recognition_exact_consumable'):
+                    witnessed=verified_reward(row,'shot')
+                if witnessed is not None:
+                    event=parse(witnessed)
+                    if event and event[0]=='consumable' and event[1]=='You' and event[3]==1:
+                        count('shared_spiritshot_exact_native')
+                        yield report('template_line',witnessed,'native');continue
+            except Exception:
+                diagnostic('Exact Spiritshot verification failed; using OCR',exc_info=True)
         # Separate native-size libraries for obtained-Adena, XP and No Grade
         # Soulshots. Retain the older Large recogniser and all OCR fallbacks.
         if use_templates:
@@ -3216,6 +3246,8 @@ class App(DiagnosticActions):
         self.refresh_totals();self.refresh_reviews();self.status.set(f"Opened saved session: {r['name']}. Reviews will update the archive and merged reports.")
         return True
     def close(self):
+        if getattr(self,'diagnostic_export_busy',False) is True:
+            messagebox.showinfo('Diagnostics','A diagnostic export is in progress. Close after it finishes.',parent=self.root);return False
         lock=getattr(self,'archive_backup_lock',None)
         if lock is not None and lock.locked():
             messagebox.showinfo('History backup','A history backup is in progress. Close after it finishes.',parent=self.root);return False

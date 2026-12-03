@@ -7,6 +7,7 @@ from datetime import datetime
 from sp_forecast import parse_balance,reward_stats,project,kills_label
 from PIL import Image,ImageTk
 from vital_monitor import VitalMonitor
+from status_read_cache import read_status_pair,status_context,STATUS_CACHE_SECONDS
 from performance_stats import performance
 from vitals import display_value
 from leveling import Progress,load_status,save_status,binding_for,read_number,eta,XP,manual_values,xp_after
@@ -22,7 +23,7 @@ def set_changed(variable,value):
 class PlayerStatus:
     def __init__(self,app):
         self.app=app;self.config=load_status();self.progress=Progress();self.vital_monitor=VitalMonitor()
-        self.results=queue.Queue();self.busy=False;self.generation=0;self.next_read=0
+        self.results=queue.Queue();self.busy=False;self.generation=0;self.next_read=0;self.status_witness=None
         self.source=tk.StringVar(value='Calibrate player status or enter manually.')
         self.summary=tk.StringVar(value='Player progress: not calibrated')
         self.last_run=None;self.last_xp=0;self.last_binding=None;self.manual_anchor=None;self.manual_xp_cache=None
@@ -168,7 +169,7 @@ class PlayerStatus:
     def change(self,*_):
         mode=self.mode.get()
         if mode!=self.config['mode']:
-            self.progress.clear();self.generation+=1;self.manual_anchor=None;self.manual_xp_cache=None;self.next_read=0;self.last_capture_issue=None
+            self.progress.clear();self.generation+=1;self.manual_anchor=None;self.manual_xp_cache=None;self.next_read=0;self.last_capture_issue=None;self.status_witness=None
         self.config.update(mode=mode,cap=int(self.cap.get()),interval=int(self.interval.get()));self.save()
     def apply_manual_values(self,level,percent):
         a=self.app
@@ -181,7 +182,7 @@ class PlayerStatus:
         baseline=0 if self.manual_anchor is not None else a.totals['You','XP / SP']
         self.progress.clear();self.progress.manual(lv,pct,baseline)
         self.last_run=a.run_id;self.last_xp=baseline
-        self.config['mode']='manual';self.mode.set('manual');self.generation+=1
+        self.config['mode']='manual';self.mode.set('manual');self.generation+=1;self.status_witness=None
         self.level.set(str(lv));self.percent.set(format(pct,'f'));self.save()
         self.tick()
         a.record_monster_context()
@@ -195,7 +196,7 @@ class PlayerStatus:
         displayed as stale until live observations replace it.
         """
         self.progress.clear();self.manual_anchor=None;self.manual_xp_cache=None
-        self.next_read=0
+        self.next_read=0;self.status_witness=None
         values=seed['values']
         self.last_capture_issue=None
         self.last_status_attempt=(values['level'],values['percent'])
@@ -258,7 +259,7 @@ class PlayerStatus:
         a=self.app;p=self.progress;now=time.monotonic();xp=a.totals['You','XP / SP'] if a.running or a.pending or finished else self.last_xp
         binding=binding_for(a.target) if a.target else None
         if self.config['mode']=='auto' and binding!=self.last_binding:
-            p.clear();self.generation+=1;self.last_binding=binding;self.last_status_attempt=None;self.last_capture_issue=None
+            p.clear();self.generation+=1;self.last_binding=binding;self.last_status_attempt=None;self.last_capture_issue=None;self.status_witness=None
         try:
             while True:
                 binding,kind,region,value=self.calibration_results.get_nowait()
@@ -280,14 +281,31 @@ class PlayerStatus:
                 if gen==self.generation and self.config['mode']=='auto':
                     self.last_capture_issue=outcome[0] if outcome else None
                     if self.last_capture_issue:
+                        self.status_witness=None
                         # An unavailable or invalidated capture is not an OCR failure.
                         if TAHOMA_EXPERIMENT:
                             diagnostic_count('player_status_'+self.last_capture_issue)
                             if self.last_capture_issue=='capture_unavailable' and len(outcome)>1 and outcome[1]:
                                 diagnostic_count('player_status_interruption_'+outcome[1])
                         continue
+                    witness=outcome[2] if len(outcome)>2 else None
+                    reused=bool(outcome[3]) if len(outcome)>3 else False
+                    if reused:
+                        # A cached result cannot confirm a level change,
+                        # a death or an outstanding unusual reading.
+                        if (witness is None or witness is not getattr(self,'status_witness',None)
+                                or p.candidate is not None or (p.level,p.percent)!=(level,percent)
+                                or not 0<=now-witness.captured_at<STATUS_CACHE_SECONDS
+                                or not a.running or a.selecting or not a.target):
+                            self.status_witness=None;continue
+                        paused,rev,focus=a.pause_gate.capture_policy()
+                        if paused or witness.context!=status_context(self.generation,a.run_id,a.target,self.config['regions'],rev,focus,self.config['cap']):
+                            self.status_witness=None;continue
                     self.last_status_attempt=(level,percent)
                     accepted=p.observe(level,percent,self.config['cap'])
+                    self.status_witness=witness if accepted else None
+                    if accepted and len(outcome)>3 and TAHOMA_EXPERIMENT:
+                        diagnostic_count('player_status_exact_cache_hit' if reused else 'player_status_fresh_read')
                     if TAHOMA_EXPERIMENT:
                         if level is None and percent is None:reason='both_unreadable'
                         elif level is None:reason='level_unreadable'
@@ -299,8 +317,11 @@ class PlayerStatus:
         if self.config['mode']=='auto' and a.running and not a.pause_gate.snapshot()[0] and not a.selecting and not self.busy and now>=self.next_read and len(self.protected())==2:
             self.busy=True;self.next_read=now+self.config['interval'];target=a.target;regions=dict(self.config['regions']);gen=self.generation
             gate=a.pause_gate;_,revision,focus_only=gate.capture_policy()
+            context=status_context(gen,a.run_id,target,regions,revision,focus_only,self.config['cap'])
+            prior=getattr(self,'status_witness',None)
+            confirmed=(p.level,p.percent) if p.candidate is None and p.level is not None and p.percent is not None else None
             def work():
-                level=percent=None;outcome=None;detail=None
+                level=percent=None;outcome=None;detail=None;witness=None;reused=False
                 try:
                     with performance.timed('player_status_worker'):
                         import mss
@@ -316,14 +337,14 @@ class PlayerStatus:
                                 if after!=rect:detail=capture_interruption(reason);break
                                 images[k]=Image.frombytes('RGB',(rect['width'],rect['height']),shot.rgb)
                             if len(images)==2:
-                                level=read_number(images['level'],'level');percent=read_number(images['percent'],'percent')
+                                level,percent,witness,reused=read_status_pair(images,context,prior,confirmed,time.monotonic(),read_number)
                             else:outcome='capture_unavailable'
                 except Exception:
                     outcome='capture_error'
                     diagnostic('Player status capture failed',exc_info=True)
                 with gate.lock:
                     if not gate.accepts(revision):level=percent=None;outcome='capture_invalidated'
-                self.results.put((gen,level,percent,outcome,detail))
+                self.results.put((gen,level,percent,outcome,detail,witness,reused))
             try:threading.Thread(target=work,daemon=True).start()
             except Exception:
                 self.busy=False
