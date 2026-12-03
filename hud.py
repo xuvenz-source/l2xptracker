@@ -674,7 +674,7 @@ class Hud:
         desktop=frame.desktop(self.u)
         self.protected_regions=protected
         self.drag_context=(geo,chat,desktop)
-        if self.passive_pointer():
+        if self.passive_pointer() is True:
             # A locked, click-through globe has no input targets. Do not
             # sample the mouse until its explicit Move mode is entered.
             # Clear the edge baseline so a held button cannot start a drag.

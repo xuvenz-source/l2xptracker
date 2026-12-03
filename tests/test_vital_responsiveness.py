@@ -157,3 +157,19 @@ class VitalResponsivenessTests(unittest.TestCase):
             self.assertFalse(m.signature_attempts)
             m.signature_for('hp',bar)
             self.assertEqual(decode.call_count,4)
+
+    def test_worker_start_failures_do_not_permanently_stall_capture_or_ocr(self):
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key
+        bar=digits();sig=vital_signature(bar)
+        m.latest={'hp':(10,bar,.31,sig)};m.sample=(10,{'hp':.31})
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.diagnostic') as log:
+            worker.return_value.start.side_effect=RuntimeError('thread unavailable')
+            self.assertEqual(m.tick(a,config,1,10)['hp'][1],'— - ~31%')
+            self.assertFalse(m.capture_busy);self.assertFalse(m.ocr_busy)
+            self.assertEqual(log.call_count,2)
+            worker.return_value.start.side_effect=None
+            m.tick(a,config,1,11)
+            self.assertTrue(m.capture_busy);self.assertIn('hp',m.ocr_busy)

@@ -64,7 +64,7 @@ jobs:
           } else { Write-Host 'Tahoma unavailable; calibration skipped.' }
         continue-on-error: true
   build:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && (github.head_ref == 'fix/final-06330-replays' || github.head_ref == 'perf/offline-package-hud-telemetry'))))
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && (github.head_ref == 'fix/final-06330-replays' || github.head_ref == 'perf/offline-package-hud-telemetry' || github.head_ref == 'perf/vital-retry-efficiency'))))
     needs: test
     runs-on: windows-2022
     steps:
@@ -95,7 +95,7 @@ jobs:
         shell: pwsh
         run: python build_portable.py --tesseract "$env:PINNED_OCR"
       - name: Verify real experimental incremental reconstruction (integration PR)
-        if: github.event_name == 'pull_request' && github.head_ref == 'integration/experimental-incremental-updates' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && (github.head_ref == 'integration/experimental-incremental-updates' || github.head_ref == 'perf/vital-retry-efficiency') && github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

@@ -7,6 +7,7 @@ from vital_digits import recognise_vital_pair
 from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
+from diagnostics import diagnostic
 from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair
 
 CACHE_LIMIT=96
@@ -106,7 +107,10 @@ class VitalMonitor:
                     with performance.timed('vital_ocr'):result=read_vital_pair(bar,fraction)
                 except Exception:pass
                 finally:self.numbers.put((token,stamp,k,signature,fraction,result))
-            threading.Thread(target=read,daemon=True).start()
+            try:threading.Thread(target=read,daemon=True).start()
+            except Exception:
+                self.ocr_busy.discard(k)
+                diagnostic('Vital OCR worker startup failed',exc_info=True)
         if active and not self.capture_busy and now>=self.next_capture:
             self.capture_busy=True;self.next_capture=now+.25
             region=dict(layout['frame'])
@@ -127,7 +131,10 @@ class VitalMonitor:
                             if not gate.accepts_vital(revision):rgb=None
                 except Exception:rgb=None
                 finally:self.frames.put((token,stamp,rgb))
-            threading.Thread(target=capture,daemon=True).start()
+            try:threading.Thread(target=capture,daemon=True).start()
+            except Exception:
+                self.capture_busy=False
+                diagnostic('Vital capture worker startup failed',exc_info=True)
         values={};self.readings={}
         for k in ('hp','mp'):
             fraction=self.sample[1].get(k) if active and self.sample and now-self.sample[0]<=1.5 else None
