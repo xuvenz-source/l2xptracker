@@ -7,7 +7,7 @@ from test_update_channels import experimental
 from version import APP_NAME,MARKER,zip_name
 from updater import release_info,stage_update,install_manifest,REPO
 from release_bases import select_bases
-from delta import delta_name,build_delta,inventory
+from delta import delta_name,build_delta,inventory,verified_archive
 
 BASE='0.63.35'
 TARGET='0.63.36'
@@ -95,3 +95,47 @@ class ExperimentalDeltaTests(unittest.TestCase):
 
     def test_changed_local_payload_falls_back_to_full(self):
         self.assertEqual(self.stage_case(tamper=True),[delta_name(BASE,TARGET),zip_name(TARGET)])
+
+    def full_archive(self,root,path):
+        with zipfile.ZipFile(path,'w') as z:
+            for p in root.rglob('*'):
+                z.write(p,APP_NAME+'/'+p.relative_to(root).as_posix())
+        return path
+
+    def test_verified_builder_emits_only_reconstructed_smaller_patch(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve()
+            old,new,_,full=self.packages(p)
+            old_zip=self.full_archive(old,p/'base.zip')
+            out=p/'verified.zip'
+            report=verified_archive(old_zip,full,BASE,TARGET,out,'experimental')
+            self.assertIsNotNone(report)
+            self.assertLess(report['patch_bytes'],report['full_bytes'])
+            self.assertEqual(report['patch_bytes'],out.stat().st_size)
+            self.assertEqual(list(p.glob('.delta-*')),[])
+            before=out.read_bytes()
+            with self.assertRaises(FileExistsError):
+                verified_archive(old_zip,full,BASE,TARGET,out,'experimental')
+            self.assertEqual(out.read_bytes(),before)
+
+    def test_failed_verification_never_exposes_partial_patch(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve()
+            old,new,_,full=self.packages(p)
+            old_zip=self.full_archive(old,p/'base.zip')
+            out=p/'verified.zip'
+            with patch('delta.reconstruct',side_effect=ValueError('fixture')):
+                with self.assertRaisesRegex(ValueError,'fixture'):
+                    verified_archive(old_zip,full,BASE,TARGET,out,'experimental')
+            self.assertFalse(out.exists())
+            self.assertEqual(list(p.glob('.delta-*')),[])
+
+    def test_wrong_channel_never_exposes_patch(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d).resolve()
+            old,new,_,full=self.packages(p,old_channel='stable')
+            old_zip=self.full_archive(old,p/'base.zip')
+            out=p/'verified.zip'
+            with self.assertRaisesRegex(ValueError,'channel'):
+                verified_archive(old_zip,full,BASE,TARGET,out,'experimental')
+            self.assertFalse(out.exists())
