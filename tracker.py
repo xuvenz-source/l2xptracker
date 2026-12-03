@@ -3231,6 +3231,8 @@ class App(DiagnosticActions):
         self.refresh_totals();self.refresh_reviews();self.status.set(f"Opened saved session: {r['name']}. Reviews will update the archive and merged reports.")
         return True
     def close(self):
+        if getattr(self,'diagnostic_export_busy',False):
+            messagebox.showinfo('Diagnostics','A diagnostic export is in progress. Close after it finishes.',parent=self.root);return False
         lock=getattr(self,'archive_backup_lock',None)
         if lock is not None and lock.locked():
             messagebox.showinfo('History backup','A history backup is in progress. Close after it finishes.',parent=self.root);return False
