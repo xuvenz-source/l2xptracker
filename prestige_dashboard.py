@@ -153,7 +153,7 @@ class RecentLoot(ttk.Frame):
         # Snapshot the bounded lookback so corrections also invalidate it.
         key=tuple(tuple(e) for e in events[-256:])
         if key==self.last and not getattr(self,'_redraw_pending',False):return
-        self.update_rows(tuple(recent_loot(key)))
+        RecentLoot.update_rows(self,tuple(recent_loot(key)))
         self.last=key
 
     def update_rows(self,rows):
