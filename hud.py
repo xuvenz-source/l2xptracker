@@ -663,7 +663,7 @@ class Hud:
         self._position_cache=(key,pos)
         return pos
 
-    def update(self,api,target,chat,running,seconds,adena,xp,kills=0,paused=False,consumable_cost=None,unpriced_uses=0,widgets=None,protected=(),capture_state='SESSION ACTIVE',frame=None):
+    def update(self,api,target,chat,running,seconds,adena,xp,kills=0,paused=False,consumable_cost=None,unpriced_uses=0,widgets=None,protected=(),capture_state='SESSION ACTIVE',frame=None,vital_widgets=None):
         if not self.hwnd:return
         if not running or not target or not api.usable(target.hwnd) or api.pid(target.hwnd)!=target.pid or api.foreground()!=target.hwnd:
             if not running or (getattr(self,'placement',None) and self.placement['seen']):self.cancel_placement()
@@ -721,13 +721,21 @@ class Hud:
             now=time.monotonic()
             due=not self.shown or now>=getattr(self,'next_metric_paint',0)
             if due:
-                label,values,new_widgets=frame.metrics(seconds,adena,xp,kills,consumable_cost,unpriced_uses,widgets)
                 keys=[k for k,*_ in layout['cells']]
                 if layout.get('orb_diameter'):keys += [k+'_fill' for k in keys if k in ('hp','mp')]
+                if not keys:
+                    new_widgets={}
+                elif vital_widgets is not None and all(k in ('hp','mp','hp_fill','mp_fill') for k in keys):
+                    # The fast HP/MP repaint cadence need not calculate farming
+                    # rates, totals, or invoke the supplemental rate callback.
+                    new_widgets=vital_widgets
+                else:
+                    label,values,new_widgets=frame.metrics(seconds,adena,xp,kills,consumable_cost,unpriced_uses,widgets)
+                    self.values=values;self.adena_label=label
                 visible={k:new_widgets[k] for k in keys if k in new_widgets}
                 self.next_metric_paint=now+(.25 if layout.get('title')=='HP / MP' or layout.get('standalone_globe') else 1)
                 changed=visible!=getattr(self,'widget_values',{})
-                self.widget_values=visible;self.values=values;self.adena_label=label
+                self.widget_values=visible
             else:changed=False
             # Detached alpha globes present through UpdateLayeredWindow;
             # a WM_PAINT would only acknowledge the paint, not draw pixels.
