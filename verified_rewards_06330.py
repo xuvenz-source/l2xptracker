@@ -9,6 +9,13 @@ from chat_native import colour_mask
 
 # (colour profile, ink height, ink width, low digest, high digest): result
 PAIRS={
+# 0.63.38 14:14 UTC snapshot, rows 02,03,05,12,16,27: visually verified.
+('xp',12,201,'6a44edde2fe8b6cfdc814877c018012c0bb5401f0f20b997fdc086020b9cd6e3','2920c089464a61c6e446cdcfbf019efb25f733e0c013d5fd512f3d4afc1ed871'):'You have acquired 187 XP and 6 SP.',
+('item',9,135,'fe8b63d82bb8ecff4e7c645e8909fa3d73814482440014935809f7a216f548d4','4a0e7199f5bc9e2291bb3753afb88d68aeb10221b8080921e131ca4ce0d0560a'):'You have obtained Coal.',
+('adena',9,153,'d7dac3f5bff78f8c4a6ef48f116529f3dc2b61e729ed10fc2cab6857d4975193','6d5202137f7e8566a3fed6cf803fcfecb0fe24780df257fb924a1f6a10bc5fc1'):'You have earned 89 Adena.',
+('xp',12,201,'9e195c59f052ad2b36c21a638252527ac07b69fc8bcfe6ccbb5b32566ac68845','afca9f7cfdd4355b986b26354eeacf1cf82d12c6d891d8526ba10fe8157948e1'):'You have acquired 187 XP and 6 SP.',
+('adena',9,155,'3e2658ad299e1baabff7702a7936cb4bac0aac668ab3962817bb5a80d034ab8b','b668ab2a9857a85c30ecc2c399eff7af66bb0549a83f323167015f7f173390c2'):'You have earned 97 Adena.',
+('adena',9,152,'ecca1b7b1f6e66da1640504f51083fd5513903e2c5da61ec36205ca0ca26ddfe','5cb20d809b11207ff35382cd3c16d27556b1bfad9dd475353cac7b896df2a943'):'You have earned 88 Adena.',
 # 0.63.38 30-minute snapshot: independently inspected rows 02, 05, 07.
 ('xp',12,206,'fa845d78d3c75700843545207692fb33d7bd19d6cdeead056e980eca21d2f761','b9923fe382b0e9da1be96ee106bb5159ee35eeb89355cc8ccb78aed64c7e51c9'):'You have acquired 284 XP and 10 SP.',
 ('adena',9,153,'a97b6a86b54f288963809513a4d4eae06c3287dbaa111ccea1c1373b54b09704','be35ed78bf8899e43ae16004d9747a2f2af6297d239f47f4cc81b90dafece148'):'You have earned 90 Adena.',
@@ -48,12 +55,15 @@ PAIRS={
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
 def recognise(row,kind):
-    if kind not in ('xp','adena','shot') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
+    if kind not in ('xp','adena','shot','item') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
     if not 14<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:return None
     bounds=None;pair=[]
     for t in ((235,245) if kind=='xp' else (180,195) if kind=='adena' else (230,250)):
-        mask=colour_mask(row,kind,t)
+        if kind=='item':
+            r,g,b=row.transpose(2,0,1)
+            mask=(g>=t)&(r<90)&(b<90)
+        else:mask=colour_mask(row,kind,t)
         if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
         ys,xs=np.where(mask)
         if not len(ys):return None
