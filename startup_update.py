@@ -6,7 +6,7 @@ from preferences import load_auto_update,failed_update
 from updater import check_release,stage_update,launch_helper,prune_backups
 from diagnostics import diagnostic
 from performance_stats import performance
-from updater_view import UpdateView
+from updater_view import UpdateView,download_offer
 
 class StartupUpdater:
     def __init__(self,root,open_tracker):
@@ -58,6 +58,7 @@ class StartupUpdater:
     def offer(self,info):
         self.info=info;self.state='offer'
         self.view.complete(f"Version {info['version']} ({info.get('channel',BUILD_CHANNEL).title()}) available." )
+        self.view.detail.set(download_offer(info))
         if load_auto_update() and not info.get('switching') and info['version']!=failed_update():self.install()
         else:self.view.actions([('Install update',self.install),('Open tracker',self.continue_tracker)])
     def poll(self):

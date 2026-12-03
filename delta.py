@@ -1,5 +1,5 @@
 """File-level delta archives. All target bytes are verified before use."""
-import hashlib,json,os,shutil,stat,tempfile,zipfile
+import hashlib,json,os,re,shutil,stat,tempfile,zipfile
 from pathlib import Path
 from version import APP_NAME
 from updater import valid_part,extract_portable,validate_install,MAX_UNPACKED
@@ -53,17 +53,26 @@ def reconstruct(archive,old,staging,base,target):
     if not isinstance(files,dict) or not isinstance(changed,list) or len(files)>20000 or len(set(changed))!=len(changed) or not set(changed)<=set(files):raise ValueError('Invalid delta manifest')
     if len({n.casefold() for n in files})!=len(files) or MANIFEST in files:raise ValueError('Duplicate delta path')
     if (new/'diagnostics').exists() or any(n.split('/')[0].casefold()=='diagnostics' for n in files):raise ValueError('Delta must not contain local diagnostics')
-    if set(inventory(new))!=set(changed):raise ValueError('Unexpected delta contents')
-    total=0
+    changed=set(changed)
+    # Preflight every path and byte count before touching any reusable local
+    # payload. Check downloaded files once, using the actual staged inventory.
+    total=0;plan=[]
     for name,info in files.items():
         dst=safe_path(new,name)
-        if type(info.get('size')) is not int or info['size']<0 or not isinstance(info.get('sha256'),str) or len(info['sha256'])!=64:raise ValueError('Invalid delta file metadata')
+        if not isinstance(info,dict) or type(info.get('size')) is not int or info['size']<0 or not isinstance(info.get('sha256'),str) or not re.fullmatch(r'[0-9a-f]{64}',info['sha256']):
+            raise ValueError('Invalid delta file metadata')
         total+=info['size']
         if total>MAX_UNPACKED:raise ValueError('Delta exceeds size limit')
         if name not in changed:
             src=safe_path(old,name)
-            if not src.is_file() or src.stat().st_size!=info['size'] or digest(src)!=info['sha256']:raise ValueError('Local file differs; full update required')
-            dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dst)
+            if not src.is_file() or src.stat().st_size!=info['size']:raise ValueError('Local file differs; full update required')
+            plan.append((src,dst,info))
+    downloaded=inventory(new)
+    if set(downloaded)!=changed:raise ValueError('Unexpected delta contents')
+    if any(downloaded[name]!=files[name] for name in changed):raise ValueError('Delta file verification failed')
+    for src,dst,info in plan:
+        if digest(src)!=info['sha256']:raise ValueError('Local file differs; full update required')
+        dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dst)
         if not dst.is_file() or dst.stat().st_size!=info['size'] or digest(dst)!=info['sha256']:raise ValueError('Delta file verification failed')
     from version import MARKER
     if 'diagnostics' in json.loads((new/MARKER).read_text(encoding='utf-8'))['entries']:(new/'diagnostics').mkdir()

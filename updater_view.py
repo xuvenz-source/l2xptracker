@@ -9,6 +9,19 @@ def download_display(received,total):
         return pct,f'{pct:.0f}%  ·  {received/mib:.1f} / {total/mib:.1f} MiB'
     return None,f'{received/mib:.1f} MiB downloaded'
 
+def download_offer(info):
+    """Human-readable initial download estimate, never a guarantee."""
+    full=info.get('size')
+    if type(full) is not int or full<=0:return 'Full package size unavailable.'
+    patch=info.get('delta') if not info.get('switching') else None
+    size=patch.get('size') if isinstance(patch,dict) else None
+    if type(size) is int and 0<size<full:
+        return (f'Incremental download: {size/1024**2:.1f} MiB '
+                f'(full package: {full/1024**2:.1f} MiB). '
+                'If verification fails, the full package will be downloaded.')
+    return f'Full download: {full/1024**2:.1f} MiB.'
+
+
 class UpdateView(ttk.Frame):
     def __init__(self,parent,version):
         super().__init__(parent,padding=24)

@@ -6,7 +6,7 @@ import tkinter as tk
 from updater import check_release, stage_update, launch_helper
 from preferences import failed_update,load_update_channel
 from version import BUILD_CHANNEL
-from updater_view import UpdateView
+from updater_view import UpdateView,download_offer
 
 CHECK_INTERVAL_MS=30*60*1000
 
@@ -71,7 +71,7 @@ class UpdateUI:
             return
         info=self.available
         if messagebox.askyesno('Tracker update',
-            f"Version {info['version']} ({info.get('channel',BUILD_CHANNEL).title()}) is available.\n\n{info['notes']}\n\nDownload, verify and install? The tracker will restart and retain a backup.",
+            f"Version {info['version']} ({info.get('channel',BUILD_CHANNEL).title()}) is available.\n\n{info['notes']}\n\n{download_offer(info)}\n\nDownload, verify and install? The tracker will restart and retain a backup.",
             parent=self.app.root):
             self.begin_install(info)
 
