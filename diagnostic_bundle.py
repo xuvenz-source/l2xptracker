@@ -1,6 +1,7 @@
 """Combined full diagnostics; no session archive or preference file access."""
 import os,tempfile,uuid,zipfile
 from pathlib import Path
+from copy import deepcopy
 from datetime import datetime,timezone
 from diagnostic_json import write_zip_report
 from ocr_evidence import OcrEvidence
@@ -22,7 +23,7 @@ def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None):
                components=dict(ocr_collection_available=evidence is not None,ocr_rows=bool(entries),latest_chat_crop=context is not None,
                                recognition_report='l2-tahoma-diagnostics.json',resource_report=tahoma['resource_report_file']),
                note='Full aggregate diagnostics and bounded retained OCR evidence. Aggregate counters may span the application lifetime; chat rows cover the current collection only. Nothing reset or uploaded. No session archive or preference files.')
-    return end,dict(metadata if evidence is not None else {},bundle=scope),entries,context,tahoma,resources,counts
+    return end,dict(deepcopy(metadata) if evidence is not None else {},bundle=scope),entries,context,tahoma,resources,counts
 
 def write_bundle(directory,prepared):
     """Write only captured data; no UI, live monitor or evidence access."""
