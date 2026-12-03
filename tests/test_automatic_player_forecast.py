@@ -219,3 +219,54 @@ class AutomaticPlayerForecastTests(unittest.TestCase):
                 p.update_sp(1000,False)
                 p.update_sp(1000,False)
             self.assertEqual(forecast.call_count,2)
+
+    def test_exact_cache_hit_refreshes_only_already_confirmed_progress(self):
+        from session_pause import PauseGate
+        from status_read_cache import StatusWitness,status_context
+        p=self.make_player(draft());p.seed_auto_calibration(verified_auto_reading(draft()))
+        p.app.pause_gate=PauseGate();p.app.run_id=7;p.generation=1
+        p.next_read=time.monotonic()+100
+        ctx=status_context(1,7,TARGET,p.config['regions'],0,False,p.config['cap'])
+        witness=StatusWitness(ctx,(),(20,Decimal('54.40')),time.monotonic())
+        p.results.put((1,20,Decimal('54.40'),None,None,witness,False))
+        p.tick()
+        self.assertIs(p.status_witness,witness)
+        p.results.put((1,20,Decimal('54.40'),None,None,witness,True))
+        with patch('player_ui.TAHOMA_EXPERIMENT',True),patch('player_ui.diagnostic_count') as count:
+            p.tick()
+        self.assertIs(p.status_witness,witness)
+        self.assertIn('player_status_exact_cache_hit',[c.args[0] for c in count.call_args_list])
+        self.assertEqual(p.progress.percent,Decimal('54.40'))
+        # An unusual reading requiring confirmation must not be confirmed
+        # using an old cached result, even if queued before the change.
+        p.progress.candidate=(21,Decimal('1.00'),time.monotonic())
+        p.results.put((1,20,Decimal('54.40'),None,None,witness,True))
+        with patch.object(p.progress,'observe',wraps=p.progress.observe) as observe:
+            p.tick()
+            observe.assert_not_called()
+        self.assertIsNone(p.status_witness)
+        self.assertIsNotNone(p.progress.candidate)
+
+    def test_cache_hit_rejected_after_pause_revision_or_expiry(self):
+        from session_pause import PauseGate
+        from status_read_cache import StatusWitness,status_context,STATUS_CACHE_SECONDS
+        p=self.make_player(draft());p.seed_auto_calibration(verified_auto_reading(draft()))
+        p.app.pause_gate=PauseGate();p.app.run_id=7;p.generation=1
+        p.next_read=time.monotonic()+100
+        ctx=status_context(1,7,TARGET,p.config['regions'],0,False,p.config['cap'])
+        witness=StatusWitness(ctx,(),(20,Decimal('54.40')),time.monotonic())
+        p.status_witness=witness
+        p.app.pause_gate.toggle();p.app.pause_gate.toggle()
+        p.results.put((1,20,Decimal('54.40'),None,None,witness,True))
+        with patch.object(p.progress,'observe',wraps=p.progress.observe) as observe:
+            p.tick()
+            observe.assert_not_called()
+        self.assertIsNone(p.status_witness)
+        ctx=status_context(1,7,TARGET,p.config['regions'],2,False,p.config['cap'])
+        expired=StatusWitness(ctx,(),witness.values,time.monotonic()-STATUS_CACHE_SECONDS-1)
+        p.status_witness=expired
+        p.results.put((1,20,Decimal('54.40'),None,None,expired,True))
+        with patch.object(p.progress,'observe',wraps=p.progress.observe) as observe:
+            p.tick()
+            observe.assert_not_called()
+        self.assertIsNone(p.status_witness)
