@@ -173,3 +173,25 @@ class VitalResponsivenessTests(unittest.TestCase):
             worker.return_value.start.side_effect=None
             m.tick(a,config,1,11)
             self.assertTrue(m.capture_busy);self.assertIn('hp',m.ocr_busy)
+
+    def test_gray_conversion_reused_only_for_exact_current_centre_pixels(self):
+        from PIL import Image
+        m=VitalMonitor();bar=digits()
+        with patch('vital_monitor.Image.fromarray',wraps=Image.fromarray) as convert:
+            m.signature_for('hp',bar)
+            first=m.gray_identity_for('hp',bar)
+            for _ in range(50):
+                m.signature_for('hp',bar)
+                self.assertIs(m.gray_identity_for('hp',bar),first)
+            convert.assert_called_once()
+            changed=bar.copy();changed[3,101]=0
+            m.signature_for('hp',changed)
+            self.assertNotEqual(m.gray_identity_for('hp',changed),first)
+            self.assertEqual(convert.call_count,2)
+            # Same raw crop but different bar fill is still checked by the
+            # native result identity in tick; the grayscale itself is exact.
+            m.signature_for('mp',bar);m.gray_identity_for('mp',bar)
+            self.assertEqual(convert.call_count,3)
+            m.clear_evidence();m.signature_for('hp',bar)
+            self.assertEqual(m.gray_identity_for('hp',bar),first)
+            self.assertEqual(convert.call_count,4)

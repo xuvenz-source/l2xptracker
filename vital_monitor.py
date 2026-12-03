@@ -55,9 +55,8 @@ class VitalMonitor:
                     # Native decoder thresholds differ from the OCR signature.
                     # Cache only the exact luminance crop and measured fraction;
                     # never reuse a different visible digit or fill measurement.
-                    width=bar.shape[1]
-                    gray=np.asarray(Image.fromarray(bar[:,max(0,width//2-50):min(width,width//2+50)]).convert('L'))
-                    identity=(bar.shape,gray.shape,gray.tobytes(),fraction,tahoma_active())
+                    gray_shape,gray_bytes=self.gray_identity_for(k,bar)
+                    identity=(bar.shape,gray_shape,gray_bytes,fraction,tahoma_active())
                     previous=self.native_attempts.get(k)
                     if previous is not None and previous[0]==identity:
                         native,provisional=previous[1:]
@@ -160,8 +159,20 @@ class VitalMonitor:
         prior=self.signature_attempts.get(k)
         if prior is not None and prior[0]==identity:return prior[1]
         signature=vital_signature(bar)
-        self.signature_attempts[k]=(identity,signature)
+        self.signature_attempts[k]=(identity,signature,None)
         return signature
+
+    def gray_identity_for(self,k,bar):
+        """Share the exact centre-pixel identity; no extra retained image."""
+        # Caller must first obtain signature_for(k, bar) for this frame.
+        raw,signature,gray=self.signature_attempts[k]
+        if gray is None:
+            width=bar.shape[1]
+            crop=bar[:,max(0,width//2-50):min(width,width//2+50)]
+            image=np.asarray(Image.fromarray(crop).convert('L'))
+            gray=(image.shape,image.tobytes())
+            self.signature_attempts[k]=(raw,signature,gray)
+        return gray
 
     def clear_evidence(self):
         self.cache={k:OrderedDict() for k in ('hp','mp')}

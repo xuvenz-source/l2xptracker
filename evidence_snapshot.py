@@ -1,5 +1,5 @@
 """Non-destructive, bounded recent diagnostic bundle."""
-import json,os,tempfile,uuid,zipfile
+import json,math,os,tempfile,uuid,zipfile
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from ocr_evidence import OcrEvidence
@@ -16,6 +16,29 @@ def in_window(value,start,end):
     except (ValueError,TypeError,OverflowError):
         return False
 
+def summarize_samples(samples):
+    """Weighted CPU estimates from retained interval endpoints only."""
+    states={}
+    total_wall=total_cpu=0.
+    peak_cpu=peak_ram=None
+    for row in samples:
+        ms=row.get('interval_ms');cpu=row.get('cpu_core_pct');ram=row.get('ram_bytes')
+        if type(ms) not in (int,float) or type(cpu) not in (int,float) or not math.isfinite(ms) or not math.isfinite(cpu) or ms<=0 or cpu<0:continue
+        seconds=ms/1000
+        total_wall+=seconds;total_cpu+=seconds*cpu/100
+        peak_cpu=cpu if peak_cpu is None else max(peak_cpu,cpu)
+        if type(ram) is int and ram>=0:peak_ram=ram if peak_ram is None else max(peak_ram,ram)
+        state=row.get('state','unknown')
+        if state not in ('tracking','paused','draining','idle'):state='unknown'
+        group=states.setdefault(state,[0,0.,0.])
+        group[0]+=1;group[1]+=seconds;group[2]+=seconds*cpu/100
+    return dict(observed_interval_seconds=round(total_wall,3),
+                average_cpu_core_pct=round(100*total_cpu/total_wall,2) if total_wall else None,
+                peak_cpu_core_pct=peak_cpu,peak_ram_bytes=peak_ram,
+                by_endpoint_state={state:dict(samples=n,observed_interval_seconds=round(wall,3),
+                    average_cpu_core_pct=round(100*cpu/wall,2)) for state,(n,wall,cpu) in states.items()},
+                scope='Weighted estimates from rounded retained samples only. State is the interval endpoint, not exact session duration. Intervals may start before the selected window; gaps and evicted samples are not reconstructed.')
+
 def recent_resources(monitor,start,end):
     if monitor is None:return None
     # Resource polling and export both run on the UI thread. Copy only the
@@ -29,7 +52,7 @@ def recent_resources(monitor,start,end):
                 window_start=start.isoformat(),window_end=end.isoformat(),logical_cpus=monitor.logical_cpus,
                 recording_enabled=monitor.enabled,interval_target_ms=500,
                 samples=samples,recent_spikes=spikes,recent_delays=delays,recent_ram_jumps=jumps,
-                retained_samples=len(samples))
+                retained_samples=len(samples),window_summary=summarize_samples(samples))
 
 def export_snapshot(directory,minutes,evidence,monitor,metadata,*,now=None):
     if type(minutes) is not int or minutes not in WINDOWS:raise ValueError('Invalid evidence snapshot window')
