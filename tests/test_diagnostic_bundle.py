@@ -1,0 +1,79 @@
+"""Combined diagnostics are atomic, bounded and preserve independent exports."""
+import json,tempfile,unittest,zipfile
+from pathlib import Path
+from unittest.mock import Mock,patch
+import numpy as np
+from diagnostic_bundle import export_bundle
+from diagnostic_ui import DiagnosticActions
+from diagnostic_json import write_zip_report
+from ocr_evidence import OcrEvidence
+from resource_monitor import ResourceMonitor
+from performance_stats import PerformanceStats
+
+class DiagnosticBundleTests(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup);self.folder=Path(temp.name)
+        self.evidence=OcrEvidence()
+        row=np.zeros((12,100,3),np.uint8)
+        self.evidence.record(row,('item',),[],'uncertain:item','fixture')
+        self.evidence.frame(row,None,12)
+        self.monitor=ResourceMonitor(True);stats=PerformanceStats()
+        self.monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:100)
+        self.monitor.poll(stats,{},wall=.5,cpu=.1,memory=lambda:100)
+
+    def test_full_bundle_contains_all_components_without_duplicate_timeline(self):
+        report=dict(performance={'operations':{}},resource_monitor={'old':'duplicate'})
+        path,counts=export_bundle(self.folder,self.evidence,self.monitor,{'pitch':12},report)
+        self.assertEqual(counts,dict(ocr_rows=1,resource_samples=1))
+        with zipfile.ZipFile(path) as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(set(z.namelist()),{'manifest.json','latest-queued-chat.png','row-01/raw.png','l2-tahoma-diagnostics.json','l2-resource-diagnostics.json'})
+            manifest=json.loads(z.read('manifest.json'))
+            tahoma=json.loads(z.read('l2-tahoma-diagnostics.json'))
+            resources=json.loads(z.read('l2-resource-diagnostics.json'))
+            self.assertEqual(manifest['bundle']['counts'],counts)
+            self.assertEqual(manifest['samples'][0]['text'],'fixture')
+            self.assertEqual(manifest['pitch'],12)
+            self.assertEqual(resources,self.monitor.report())
+            self.assertNotIn('resource_monitor',tahoma)
+            self.assertEqual(tahoma['resource_report_file'],'l2-resource-diagnostics.json')
+        self.assertEqual(report['resource_monitor'],{'old':'duplicate'})
+        self.assertEqual(self.evidence.count(),(1,0))
+        full=self.evidence.export_automatic(self.folder,{})
+        with zipfile.ZipFile(full) as z:self.assertIn('latest-queued-chat.png',z.namelist())
+
+    def test_aggregate_only_bundle_is_valid_and_explicit(self):
+        path,counts=export_bundle(self.folder,None,None,{},dict(performance={}))
+        self.assertEqual(counts,dict(ocr_rows=0,resource_samples=0))
+        with zipfile.ZipFile(path) as z:
+            m=json.loads(z.read('manifest.json'))
+            self.assertFalse(m['bundle']['components']['ocr_collection_available'])
+            self.assertIsNone(m['bundle']['components']['resource_report'])
+            self.assertEqual(m['samples'],[])
+            self.assertNotIn('l2-resource-diagnostics.json',z.namelist())
+
+    def test_failed_bundle_write_cleans_partial_file(self):
+        with patch('diagnostic_bundle.os.replace',side_effect=OSError('disk')):
+            with self.assertRaisesRegex(OSError,'disk'):
+                export_bundle(self.folder,self.evidence,self.monitor,{},dict(performance={}))
+        self.assertEqual(list(self.folder.iterdir()),[])
+        self.assertEqual(self.evidence.count(),(1,0))
+
+    def test_streamed_json_matches_report_for_multiple_batches(self):
+        report=dict(samples=[{'at':str(i),'text':'é','nested':[1,None,True]} for i in range(300)])
+        path=self.folder/'stream.zip'
+        with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_DEFLATED) as z:
+            write_zip_report(z,'report.json',report)
+        with zipfile.ZipFile(path) as z:self.assertEqual(json.loads(z.read('report.json')),report)
+
+    def test_ui_confirms_local_export_and_does_not_open_picker(self):
+        app=DiagnosticActions();app.root=Mock();app.ocr_evidence=self.evidence;app.resource_monitor=self.monitor
+        app.ocr_evidence_metadata=Mock(return_value={'pitch':12})
+        app.build_tahoma_report=Mock(return_value={'performance':{}})
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_ui.messagebox.showinfo') as info,patch('diagnostic_ui.filedialog.asksaveasfilename') as picker:
+            app.export_diagnostic_bundle()
+            app.build_tahoma_report.assert_called_once_with(include_resources=False)
+            info.assert_called_once();picker.assert_not_called()
+        self.assertEqual(len(list(self.folder.glob('*.zip'))),1)
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=False),patch('diagnostic_bundle.export_bundle') as save:
+            app.export_diagnostic_bundle();save.assert_not_called()

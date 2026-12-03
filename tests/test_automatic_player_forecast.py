@@ -164,3 +164,58 @@ class AutomaticPlayerForecastTests(unittest.TestCase):
             'player_status_capture_unavailable','player_status_interruption_covered',
             'player_status_capture_invalidated'])
 
+
+    def test_sp_presentation_reuses_projection_on_unchanged_timer_ticks(self):
+        from sp_forecast import project
+        p=self.make_player(draft());p.seed_auto_calibration(verified_auto_reading(draft()))
+        p.app.sp_anchor=dict(balance=100,at='')
+        p.widgets={}
+        with patch('player_ui.project',wraps=project) as forecast:
+            p.update_sp(1000,False)
+            initial=dict(p.widgets)
+            for _ in range(100):
+                p.widgets={};p.app.active_seconds+=.1
+                p.update_sp(1000,False)
+                self.assertEqual(p.widgets,initial)
+            forecast.assert_called_once()
+            p.update_sp(900,False)
+            self.assertEqual(forecast.call_count,2)
+            p.update_sp(900,True)
+            self.assertTrue(p.widgets['spnext'][1].endswith('*'))
+            self.assertEqual(forecast.call_count,3)
+            # A same-length history correction explicitly invalidates stats.
+            p.app.events[0]=('t','xp','You','XP / SP',321,24,'corrected')
+            p.sp_cache=None;p.update_sp(900,True)
+            self.assertEqual(p.widgets['sp'],('SP GAINED','24'))
+            self.assertEqual(forecast.call_count,4)
+            p.app.sp_anchor=dict(balance=500,at='t')
+            p.sp_cache=None;p.update_sp(900,True)
+            self.assertEqual(forecast.call_count,5)
+            p.app.running=False;p.sp_next=1000;p.update_sp(900,True)
+            self.assertIn('Next session balance set to 1,000 SP',p.sp_context.set.call_args.args[0])
+            p.config['cap']=p.progress.level;p.update_sp(900,True)
+            self.assertEqual(p.widgets['killsnext'],('KILLS LEFT','MAX'))
+
+    def test_cached_sp_display_retries_failed_widget_write(self):
+        from sp_forecast import project
+        p=self.make_player(draft());p.widgets={}
+        with patch('player_ui.project',wraps=project) as forecast:
+            p.sp_projection.set.side_effect=RuntimeError('widget unavailable')
+            with self.assertRaisesRegex(RuntimeError,'widget unavailable'):
+                p.update_sp(1000,False)
+            p.sp_projection.set.side_effect=None
+            p.update_sp(1000,False)
+            forecast.assert_called_once()
+            self.assertIn('killsnext',p.widgets)
+
+    def test_sp_projection_respects_decimal_context_changes(self):
+        from decimal import localcontext,ROUND_DOWN
+        from sp_forecast import project
+        p=self.make_player(draft());p.widgets={}
+        with patch('player_ui.project',wraps=project) as forecast:
+            p.update_sp(1000,False)
+            with localcontext() as ctx:
+                ctx.rounding=ROUND_DOWN
+                p.update_sp(1000,False)
+                p.update_sp(1000,False)
+            self.assertEqual(forecast.call_count,2)

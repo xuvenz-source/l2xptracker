@@ -33,10 +33,13 @@ class LiveVitalsPauseTests(unittest.TestCase):
         a.pause_gate.toggle()
         m=VitalMonitor()
         config={'binding':binding_for(TARGET),'vitals':{'frame':REG,'bars':{
-            'hp':dict(top=2,left=0,width=30,height=10),
-            'mp':dict(top=14,left=0,width=30,height=10)}}}
-        rgb=np.zeros((26,30,3),np.uint8)
-        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.bar_fraction',side_effect=[.8,.4,.6,.2]),patch('vital_monitor.recognise_vital_pair',return_value=None),patch('vital_monitor.tahoma_active',return_value=False):
+            'hp':dict(top=2,left=0,width=100,height=10),
+            'mp':dict(top=14,left=0,width=100,height=10)}}}
+        rgb=np.zeros((26,100,3),np.uint8)
+        rgb[2:12,:80]=(180,20,20);rgb[14:24,:40]=(20,20,180)
+        changed=np.zeros_like(rgb)
+        changed[2:12,:60]=(180,20,20);changed[14:24,:20]=(20,20,180)
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.recognise_vital_pair',return_value=None),patch('vital_monitor.tahoma_active',return_value=False):
             m.tick(a,config,1,10)
             worker.assert_called_once()
             key=m.key
@@ -44,7 +47,7 @@ class LiveVitalsPauseTests(unittest.TestCase):
             m.frames.put((key,10.1,rgb))
             m.tick(a,config,1,10.1)
             self.assertEqual(m.readings,{'hp':(.8,None),'mp':(.4,None)})
-            m.frames.put((key,10.4,rgb))
+            m.frames.put((key,10.4,changed))
             m.tick(a,config,1,10.4)
             self.assertEqual(m.readings,{'hp':(.6,None),'mp':(.2,None)})
             a.pause_gate.toggle()

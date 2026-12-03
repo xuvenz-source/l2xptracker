@@ -90,3 +90,27 @@ class VerifiedRewards06330Tests(unittest.TestCase):
         self.assertIsNone(recognise(changed,'adena'))
         changed=row.copy();y,x=np.argwhere(row[:,:,0]==255)[0];changed[y,x]=(180,180,0)
         self.assertIsNone(recognise(changed,'adena'))
+
+    def test_06337_118_adena_two_mask_witness(self):
+        # Actual two foreground masks from the 118/116 conflict; no background.
+        pair=(
+            'eJxrY2BQYACCJgYHBiZGJj5GhgYGBiUGBgGQoCMQMzK3czQecGBgkJJz4eZzKuC3fS50uL3BocVh4eNuPlZJJRaHSSk8kx08hVUcFJwdAierODRzBDIpnFRi0ViQ0imkIKDwwAVIHWjRaBRWmc8kEjjJ5acAh0CHnctPYQUnEYdOwQ5GLo1OJYcOFg4XQSWHTgHFSQkuM44xnFRxmWjgwsSiJhBo4DJToOKDkk3iA5uPszz65djP83Go9yvZNAAA7YUxyw==',
+            'eJxrY2BQYACCJgYHBiZGJj5GhgYGBiUGBgGQoCMQMzK3czQccGBgkJJx4eZzKuDTfS50uL3BocVh4eNuPlZJJRaHSSk8kx08hVQcFJwZAoFUI0cgk8JJJRaNBSqdQgoCCg9YgJRDi0ajsMp8JpHASS4/BTgEOuxcfgorOIk4dAp2MHJpdCo5dLBwuAgqOXQKKE5ScOk4xnBSxWWiggsTixJDoIJLp0DBBSWTxAcWH2d59Mux9/NxqPcrmTQAABoYLuM=',
+        )
+        row=np.zeros((19,345,3),np.uint8)
+        for packed,t in zip(pair,(180,255)):
+            bits=np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(packed)),np.uint8),count=9*169).reshape(9,169).astype(bool)
+            row[5:14,23:192][bits]=(t,t,0)
+        line='You have obtained 118 Adena.'
+        self.assertEqual(recognise(row,'adena'),line)
+        with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('verified reward')):
+            result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0][0],'template_line')
+        self.assertEqual(parse(result[0][1]),('adena','You','Adena',118,0))
+        self.assertIsNone(recognise(row[:,24:],'adena'))
+        self.assertIsNone(recognise(row,'xp'))
+        changed=row.copy();y,x=np.argwhere(row[:,:,0]==255)[0];changed[y,x]=(180,180,0)
+        self.assertIsNone(recognise(changed,'adena'))
+        changed=row.copy();changed[0,100]=(255,255,0)
+        self.assertIsNone(recognise(changed,'adena'))

@@ -92,8 +92,20 @@ class OcrEvidence:
     def count(self):
         with self.lock:return len(self.failures)+len(self.sweeper_reviews),len(self.successes)+len(self.accepted_items)+len(self.accepted_adena)+len(self.native_adena)+len(self.sweeper_items)
     def export(self,path,metadata):
+        # Manual and automatic exports share the same atomic publish path.
+        # An interrupted export must not destroy a previously saved ZIP.
         with performance.timed('evidence_export'):
-            self._export(path,metadata)
+            target=Path(path)
+            fd,name=tempfile.mkstemp(prefix='.ocr-evidence-',suffix='.tmp',dir=target.parent)
+            os.close(fd)
+            temp=Path(name)
+            try:
+                self._export(temp,metadata)
+                with zipfile.ZipFile(temp) as archive:
+                    if archive.testzip() is not None:raise OSError('OCR evidence ZIP failed integrity check.')
+                os.replace(temp,target)
+            finally:
+                temp.unlink(missing_ok=True)
 
     def retained_entries(self):
         # Immutable PNG bytes and metadata published together under the lock.
@@ -115,16 +127,18 @@ class OcrEvidence:
             data,size,info=context
             # Encoding the immutable snapshot outside the lock leaves
             # the capture producer free to publish a newer snapshot.
-            archive.writestr('latest-queued-chat.png',png(Image.frombytes('RGB',size,data),compress_level=6))
+            archive.writestr('latest-queued-chat.png',png(Image.frombytes('RGB',size,data),compress_level=6),compress_type=zipfile.ZIP_STORED)
             manifest['context']=dict(info,note='Latest queued frame; may not correspond to individual review rows.')
         for i,(raw,passes,info) in enumerate(entries,1):
             prefix=f'row-{i:02d}'
-            archive.writestr(prefix+'/raw.png',raw)
+            # PNG already contains compressed image data. Avoid a second
+            # Deflate pass on the export/UI thread; JSON stays compressed.
+            archive.writestr(prefix+'/raw.png',raw,compress_type=zipfile.ZIP_STORED)
             entry=dict(info,folder=prefix,passes=[])
             locations=entry.pop('pass_locations',None)
             for j,(data,result,nearest) in enumerate(passes,1):
                 name=f'ocr-{j:02d}.png'
-                archive.writestr(prefix+'/'+name,data)
+                archive.writestr(prefix+'/'+name,data,compress_type=zipfile.ZIP_STORED)
                 item=dict(image=name,text=result,nearest=nearest)
                 if locations is not None:item.update(physical_row=locations[j-1][0],attempt=locations[j-1][1])
                 entry['passes'].append(item)
@@ -138,14 +152,5 @@ class OcrEvidence:
         if not any(self.count()):return None
         stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
         target=directory/f'l2-ocr-evidence-{stamp}-{uuid.uuid4().hex[:12]}.zip'
-        fd,name=tempfile.mkstemp(prefix='.ocr-evidence-',suffix='.tmp',dir=directory)
-        os.close(fd)
-        temp=Path(name)
-        try:
-            self.export(temp,metadata)
-            with zipfile.ZipFile(temp) as archive:
-                if archive.testzip() is not None:raise OSError('OCR evidence ZIP failed integrity check.')
-            os.replace(temp,target)
-            return target
-        finally:
-            temp.unlink(missing_ok=True)
+        self.export(target,metadata)
+        return target

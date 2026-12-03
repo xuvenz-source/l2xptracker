@@ -1,0 +1,37 @@
+"""Combined full diagnostics; no session archive or preference file access."""
+import os,tempfile,uuid,zipfile
+from pathlib import Path
+from datetime import datetime,timezone
+from diagnostic_json import write_zip_report
+from ocr_evidence import OcrEvidence
+from version import BUILD_CHANNEL,VERSION
+
+def export_bundle(directory,evidence,monitor,metadata,tahoma,*,now=None):
+    end=now if now is not None else datetime.now(timezone.utc)
+    if end.tzinfo is None:raise ValueError('Bundle time must be timezone-aware')
+    end=end.astimezone(timezone.utc)
+    entries,context=evidence.retained_entries() if evidence is not None else ([],None)
+    resources=monitor.report() if monitor is not None and monitor.count else None
+    counts=dict(ocr_rows=len(entries),resource_samples=len(resources['samples']) if resources is not None else 0)
+    # Copy the top-level report to preserve caller state; resource timeline
+    # lives in its own member so the same samples are not encoded twice.
+    tahoma=dict(tahoma);tahoma.pop('resource_monitor',None)
+    tahoma['resource_report_file']='l2-resource-diagnostics.json' if resources is not None else None
+    scope=dict(kind='full_diagnostic_bundle',channel=BUILD_CHANNEL,created_at=end.isoformat(),counts=counts,
+               components=dict(ocr_collection_available=evidence is not None,ocr_rows=bool(entries),latest_chat_crop=context is not None,
+                               recognition_report='l2-tahoma-diagnostics.json',resource_report=tahoma['resource_report_file']),
+               note='Full aggregate diagnostics and bounded retained OCR evidence. Aggregate counters may span the application lifetime; chat rows cover the current collection only. Nothing reset or uploaded. No session archive or preference files.')
+    directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
+    target=directory/f'l2-diagnostic-bundle-{end.strftime("%Y%m%dT%H%M%S%fZ")}-{uuid.uuid4().hex[:12]}.zip'
+    fd,name=tempfile.mkstemp(prefix='.diagnostic-bundle-',suffix='.tmp',dir=directory);os.close(fd)
+    temp=Path(name)
+    try:
+        with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as archive:
+            OcrEvidence.write_entries(archive,dict(metadata if evidence is not None else {},bundle=scope),entries,context)
+            write_zip_report(archive,'l2-tahoma-diagnostics.json',tahoma)
+            if resources is not None:write_zip_report(archive,'l2-resource-diagnostics.json',resources)
+        with zipfile.ZipFile(temp) as archive:
+            if archive.testzip() is not None:raise OSError('Diagnostic bundle ZIP failed integrity check.')
+        os.replace(temp,target)
+        return target,counts
+    finally:temp.unlink(missing_ok=True)

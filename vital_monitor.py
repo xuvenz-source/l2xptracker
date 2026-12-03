@@ -11,6 +11,7 @@ from diagnostics import diagnostic
 from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair
 
 CACHE_LIMIT=96
+FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass caching
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
 MAX_RETRY_SECONDS=6.
@@ -40,7 +41,7 @@ class VitalMonitor:
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
             with performance.timed('vital_decode'):
                 bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
-                fractions={k:bar_fraction(b,k) for k,b in bars.items()}
+                fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
                 # Keep the fill crop exact; the text reader needs one extra row
                 # on each side to preserve antialiased digit strokes.
                 numeric_bars={k:rgb[max(0,r['top']-1):r['top']+r['height']+1,r['left']:r['left']+r['width']] for k,r in layout['bars'].items()}
@@ -55,9 +56,8 @@ class VitalMonitor:
                     # Native decoder thresholds differ from the OCR signature.
                     # Cache only the exact luminance crop and measured fraction;
                     # never reuse a different visible digit or fill measurement.
-                    width=bar.shape[1]
-                    gray=np.asarray(Image.fromarray(bar[:,max(0,width//2-50):min(width,width//2+50)]).convert('L'))
-                    identity=(bar.shape,gray.shape,gray.tobytes(),fraction,tahoma_active())
+                    gray_shape,gray_bytes=self.gray_identity_for(k,bar)
+                    identity=(bar.shape,gray_shape,gray_bytes,fraction,tahoma_active())
                     previous=self.native_attempts.get(k)
                     if previous is not None and previous[0]==identity:
                         native,provisional=previous[1:]
@@ -152,6 +152,18 @@ class VitalMonitor:
             values[k]=(k.upper(),text)
         return values
 
+    def fraction_for(self,k,bar):
+        """Skip repeated fill decoding only for byte-identical full bar crops."""
+        if bar.nbytes>FILL_CACHE_MAX_BYTES:
+            self.fill_attempts.pop(k,None)
+            return bar_fraction(bar,k)
+        identity=(bar.shape,bar.dtype.str,bar.tobytes())
+        previous=self.fill_attempts.get(k)
+        if previous is not None and previous[0]==identity:return previous[1]
+        fraction=bar_fraction(bar,k)
+        self.fill_attempts[k]=(identity,fraction)
+        return fraction
+
     def signature_for(self,k,bar):
         """Reuse only identical raw centre pixels; bounded to one per bar."""
         width=bar.shape[1]
@@ -160,12 +172,24 @@ class VitalMonitor:
         prior=self.signature_attempts.get(k)
         if prior is not None and prior[0]==identity:return prior[1]
         signature=vital_signature(bar)
-        self.signature_attempts[k]=(identity,signature)
+        self.signature_attempts[k]=(identity,signature,None)
         return signature
+
+    def gray_identity_for(self,k,bar):
+        """Share the exact centre-pixel identity; no extra retained image."""
+        # Caller must first obtain signature_for(k, bar) for this frame.
+        raw,signature,gray=self.signature_attempts[k]
+        if gray is None:
+            width=bar.shape[1]
+            crop=bar[:,max(0,width//2-50):min(width,width//2+50)]
+            image=np.asarray(Image.fromarray(crop).convert('L'))
+            gray=(image.shape,image.tobytes())
+            self.signature_attempts[k]=(raw,signature,gray)
+        return gray
 
     def clear_evidence(self):
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={}
+        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={};self.fill_attempts={}
 
     def remember(self,k,signature,pair):
         cache=self.cache[k]

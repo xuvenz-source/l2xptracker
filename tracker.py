@@ -1616,6 +1616,8 @@ class App(DiagnosticActions):
         ttk.Label(advancedpage,text='Save recent retained OCR rows and resource samples directly to diagnostics. Full exports remain available.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
         ttk.Button(advancedpage,text='Open evidence and resource diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
         if TAHOMA_EXPERIMENT:
+            ttk.Button(advancedpage,text='Save full diagnostic bundle',command=self.export_diagnostic_bundle).pack(anchor='w',pady=(6,0))
+            ttk.Label(advancedpage,text='One local ZIP with all retained OCR evidence and full recognition/resource reports. Includes the latest queued chat crop when available; review before sharing.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
             ttk.Button(advancedpage,text='Export Tahoma diagnostic report…',command=self.export_tahoma_report).pack(anchor='w',pady=(6,0))
             ttk.Label(advancedpage,text='Aggregate recognition, font, performance and resource statistics. No screenshots, player names, chat or session history.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Label(advancedpage,text='Session archive',style='Section.TLabel').pack(anchor='w',pady=(12,4))
@@ -3134,7 +3136,7 @@ class App(DiagnosticActions):
                     return dict(getattr(player,'widgets',{}),loot=('LOOT/H',rate_text(getattr(self,'loot_report',{}).get('value',0),seconds)),cost=('COST/H',rate_text(report.get('cost',0),seconds)))
                 active=self.running and self.hud_enabled.get() and not getattr(self,'selecting',False)
                 with performance.timed('hud_update'):
-                    self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
+                    self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,vital_widgets=getattr(player,'widgets',{}),protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
             except Exception as e:
                 diagnostic('HUD update exception',exc_info=True)
                 hud,self.hud=self.hud,None

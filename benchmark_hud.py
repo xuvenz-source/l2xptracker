@@ -202,6 +202,43 @@ def shader_benchmark(count=6):
     return results
 
 
+def vital_fill_benchmark(count=1000):
+    """Exact same-run comparison of full-bar fill caching and direct decode."""
+    import numpy as np
+    from vital_monitor import VitalMonitor
+    from vitals import bar_fraction
+    results=[]
+    for width in (100,246,400):
+        for kind,colour in (('hp',(180,20,20)),('mp',(20,20,180))):
+            frames=[]
+            for fill in (0,width//4,width//2,width):
+                bar=np.zeros((10,width,3),np.uint8)
+                bar[:,:fill]=colour
+                frames.append(bar)
+            for workload,sequence in (
+                ('static',[frames[2]]*count),
+                ('mostly_static',[frames[(i//25)%4] for i in range(count)]),
+                ('changing',[frames[i%4] for i in range(count)]),
+            ):
+                monitor=VitalMonitor()
+                expected=[bar_fraction(bar,kind) for bar in sequence]
+                assert [monitor.fraction_for(kind,bar) for bar in sequence]==expected
+                samples=[[],[]]
+                for i in range(5):
+                    for j in ((0,1) if i%2==0 else (1,0)):
+                        monitor=VitalMonitor()
+                        decode=bar_fraction if j==0 else lambda bar,k:monitor.fraction_for(k,bar)
+                        start=time.perf_counter()
+                        actual=[decode(bar,kind) for bar in sequence]
+                        samples[j].append((time.perf_counter()-start)*1e6/count)
+                        assert actual==expected
+                baseline,cached=map(median,samples)
+                results.append(dict(width=width,kind=kind,workload=workload,frames=count,
+                                    direct_us=round(baseline,3),cached_us=round(cached,3),
+                                    reduction_pct=round(100*(1-cached/baseline),2),identical=True))
+    return results
+
+
 def run(count=12):
     results=[]
     for d in (80,120,240):
@@ -230,7 +267,7 @@ def run(count=12):
                 render_globe(kind,d,fraction,f'{round(fraction*100)}%')
                 times.append((time.perf_counter()-start)*1000)
             changing.append(dict(diameter=d,kind=kind,median_ms=round(median(times),3),frames=count))
-    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),overview_forecasts=forecast_benchmark(),shader=shader_benchmark(),scanline_shader=scanline_benchmark())
+    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),overview_forecasts=forecast_benchmark(),shader=shader_benchmark(),scanline_shader=scanline_benchmark(),vital_fill=vital_fill_benchmark())
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()

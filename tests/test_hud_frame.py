@@ -147,3 +147,37 @@ class HudFrameTests(unittest.TestCase):
                 App.hud_tick(app)
                 self.assertEqual(app.hud.update.call_args.args[3],active)
                 app.root.after.assert_called_with(interval,app.hud_tick)
+
+    def test_fast_vitals_and_empty_controls_skip_all_farming_metrics(self):
+        api=Mock()
+        api.usable.return_value=True;api.pid.return_value=7;api.foreground.return_value=1
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        widgets=Mock(side_effect=AssertionError('farming widgets should not run'))
+        frame=HudFrame()
+        for cells,title,orb,expected in (
+            ([],None,0,{}),
+            ([('hp',0,0,10,10)],'HP / MP',0,{'hp':('HP','80%')}),
+            ([('mp',0,0,10,10)],'MP GLOBE',120,{'mp':('MP','40%'),'mp_fill':.4}),
+        ):
+            with self.subTest(title=title):
+                h=self.panel()
+                h.layout=dict(cells=cells,title=title,orb_diameter=orb)
+                vitals={'hp':('HP','80%'),'hp_fill':.8,'mp':('MP','40%'),'mp_fill':.4}
+                with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=10),patch.object(frame,'metrics',side_effect=AssertionError('farming metrics should not run')):
+                    h.update(api,target,{},True,60,200,100,3,widgets=widgets,frame=frame,vital_widgets=vitals)
+                self.assertEqual(h.widget_values,expected)
+        widgets.assert_not_called()
+
+    def test_farming_panel_still_uses_shared_metrics_with_vital_widgets_present(self):
+        h=self.panel()
+        api=Mock()
+        api.usable.return_value=True;api.pid.return_value=7;api.foreground.return_value=1
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        widgets=Mock(return_value={'hp':('HP','80%')})
+        frame=HudFrame()
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=10):
+            h.update(api,target,{},True,60,200,100,3,widgets=widgets,frame=frame,vital_widgets={'hp':('HP','80%')})
+        self.assertEqual(h.widget_values,{'xp':('EXP/H','6,000')})
+        widgets.assert_called_once()

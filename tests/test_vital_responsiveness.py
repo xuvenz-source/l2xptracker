@@ -173,3 +173,88 @@ class VitalResponsivenessTests(unittest.TestCase):
             worker.return_value.start.side_effect=None
             m.tick(a,config,1,11)
             self.assertTrue(m.capture_busy);self.assertIn('hp',m.ocr_busy)
+
+    def test_gray_conversion_reused_only_for_exact_current_centre_pixels(self):
+        from PIL import Image
+        m=VitalMonitor();bar=digits()
+        with patch('vital_monitor.Image.fromarray',wraps=Image.fromarray) as convert:
+            m.signature_for('hp',bar)
+            first=m.gray_identity_for('hp',bar)
+            for _ in range(50):
+                m.signature_for('hp',bar)
+                self.assertIs(m.gray_identity_for('hp',bar),first)
+            convert.assert_called_once()
+            changed=bar.copy();changed[3,101]=0
+            m.signature_for('hp',changed)
+            self.assertNotEqual(m.gray_identity_for('hp',changed),first)
+            self.assertEqual(convert.call_count,2)
+            # Same raw crop but different bar fill is still checked by the
+            # native result identity in tick; the grayscale itself is exact.
+            m.signature_for('mp',bar);m.gray_identity_for('mp',bar)
+            self.assertEqual(convert.call_count,3)
+            m.clear_evidence();m.signature_for('hp',bar)
+            self.assertEqual(m.gray_identity_for('hp',bar),first)
+            self.assertEqual(convert.call_count,4)
+
+    def test_full_fill_cache_tracks_outer_pixels_and_blank_results(self):
+        from vitals import bar_fraction
+        m=VitalMonitor()
+        bar=np.zeros((10,246,3),np.uint8)
+        bar[:,:100]=(180,20,20)
+        with patch('vital_monitor.bar_fraction',wraps=bar_fraction) as decode:
+            first=m.fraction_for('hp',bar)
+            self.assertAlmostEqual(first,100/246)
+            for _ in range(100):self.assertEqual(m.fraction_for('hp',bar.copy()),first)
+            decode.assert_called_once()
+            # Fill changes outside the digit crop must not reuse the old fraction.
+            bar[:,:50]=0
+            self.assertIsNone(m.fraction_for('hp',bar))
+            self.assertIsNone(m.fraction_for('hp',bar.copy()))
+            self.assertEqual(decode.call_count,2)
+            self.assertIsNone(m.fraction_for('mp',bar))
+            self.assertEqual(decode.call_count,3)
+            m.clear_evidence()
+            self.assertFalse(m.fill_attempts)
+            self.assertIsNone(m.fraction_for('hp',bar))
+            self.assertEqual(decode.call_count,4)
+
+    def test_fill_cache_bypasses_large_crops_and_preserves_exact_shape_dtype(self):
+        from vital_monitor import FILL_CACHE_MAX_BYTES
+        from vitals import bar_fraction
+        m=VitalMonitor()
+        small=np.zeros((10,100,3),np.uint8);small[:,:50]=(180,20,20)
+        large=np.zeros((10,FILL_CACHE_MAX_BYTES//30+1,3),np.uint8)
+        with patch('vital_monitor.bar_fraction',wraps=bar_fraction) as decode:
+            self.assertEqual(m.fraction_for('hp',small),.5)
+            self.assertEqual(m.fraction_for('hp',small.astype(np.int16)),.5)
+            self.assertEqual(decode.call_count,2)
+            for _ in range(2):self.assertIsNone(m.fraction_for('hp',large))
+            self.assertNotIn('hp',m.fill_attempts)
+            self.assertEqual(decode.call_count,4)
+            self.assertEqual(m.fraction_for('hp',small),.5)
+            self.assertEqual(decode.call_count,5)
+
+    def test_identical_fill_frames_refresh_age_and_changed_pixels_update_immediately(self):
+        from vitals import bar_fraction
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate()
+        layout={'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10)}}
+        config={'binding':binding_for(TARGET),'vitals':layout}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key
+        rgb=np.zeros((12,246,3),np.uint8);rgb[1:11,:100]=(180,20,20)
+        with patch('vital_monitor.threading.Thread'),patch('vital_monitor.bar_fraction',wraps=bar_fraction) as decode,patch('vital_monitor.recognise_vital_pair',return_value=None),patch('vital_monitor.tahoma_active',return_value=False):
+            for stamp in (10,11,12):
+                m.frames.put((key,stamp,rgb.copy()))
+                self.assertEqual(m.tick(a,config,1,stamp)['hp'][1],'— - ~41%')
+                self.assertEqual(m.sample[0],stamp)
+            decode.assert_called_once()
+            changed=rgb.copy();changed[1:11,100:150]=(180,20,20)
+            m.frames.put((key,12.25,changed))
+            self.assertEqual(m.tick(a,config,1,12.25)['hp'][1],'— - ~61%')
+            self.assertEqual(decode.call_count,2)
+            m.frames.put((key,12.5,None))
+            self.assertEqual(m.tick(a,config,1,12.5)['hp'][1],'— - —')
+            self.assertFalse(m.fill_attempts)
+            m.frames.put((key,12.75,changed))
+            self.assertEqual(m.tick(a,config,1,12.75)['hp'][1],'— - ~61%')
+            self.assertEqual(decode.call_count,3)
