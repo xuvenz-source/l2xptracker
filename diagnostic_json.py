@@ -4,7 +4,7 @@ Reports are acyclic dictionaries with string keys and JSON-compatible values.
 Encode long timelines in batches rather than materializing an entire formatted
 document or issuing a separate Python write for each scalar.
 """
-import json,os,tempfile
+import io,json,os,tempfile
 from pathlib import Path
 
 BATCH=128
@@ -28,6 +28,12 @@ def write_report(report,out):
             out.write(']')
         else:out.write(encoder.encode(value))
     write(report)
+
+def write_zip_report(archive,name,report):
+    """Stream bounded JSON batches directly to the compressed ZIP member."""
+    with archive.open(name,'w') as raw:
+        with io.TextIOWrapper(raw,encoding='utf-8',newline='') as out:
+            write_report(report,out)
 
 def save_report(report,path):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)

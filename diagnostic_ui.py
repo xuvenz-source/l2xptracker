@@ -74,15 +74,33 @@ class DiagnosticActions:
         try:
             with diagnostic_memory('tahoma_export'):
                 from diagnostic_json import save_report
-                from ornate_globe import cache_summary
-                from status_telemetry import working_set
-                report=tahoma_report();report['performance']=performance.report()
-                report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
-                monitor=getattr(self,'resource_monitor',None)
-                if monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
-                save_report(report,path)
+                save_report(self.build_tahoma_report(),path)
             messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
         except (OSError,ValueError,TypeError) as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
+    def build_tahoma_report(self,include_resources=True):
+        from ornate_globe import cache_summary
+        from status_telemetry import working_set
+        report=tahoma_report();report['performance']=performance.report()
+        report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
+        monitor=getattr(self,'resource_monitor',None)
+        if include_resources and monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
+        return report
+
+    def export_diagnostic_bundle(self):
+        from diagnostic_bundle import export_bundle
+        if not messagebox.askokcancel('Full diagnostic bundle',
+            'Save all currently retained OCR evidence, the latest queued chat crop, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root):return
+        try:
+            with diagnostic_memory('diagnostic_bundle'):
+                evidence=getattr(self,'ocr_evidence',None)
+                metadata=self.ocr_evidence_metadata() if evidence is not None else {}
+                report=self.build_tahoma_report(include_resources=False)
+                path,counts=export_bundle(evidence_directory(),evidence,getattr(self,'resource_monitor',None),metadata,report)
+            messagebox.showinfo('Full diagnostic bundle',f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\nFull reports and retained evidence are unchanged.",parent=self.root)
+        except Exception as exc:
+            diagnostic('Full diagnostic bundle export failed',exc_info=True)
+            messagebox.showerror('Full diagnostic bundle',str(exc),parent=self.root)
+
     def ocr_evidence_metadata(self):
         metadata=dict(colours=getattr(self,'session_colours',None),pitch=getattr(self,'session_pitch',None),templates=getattr(self,'session_templates',False))
         try:metadata['tesseract']=str(pytesseract.get_tesseract_version())

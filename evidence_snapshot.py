@@ -1,8 +1,9 @@
 """Non-destructive, bounded recent diagnostic bundle."""
-import json,math,os,tempfile,uuid,zipfile
+import math,os,tempfile,uuid,zipfile
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from ocr_evidence import OcrEvidence
+from diagnostic_json import write_zip_report
 from version import VERSION,BUILD_CHANNEL
 
 WINDOWS=(5,15,30)
@@ -78,7 +79,7 @@ def export_snapshot(directory,minutes,evidence,monitor,metadata,*,now=None):
         with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as archive:
             OcrEvidence.write_entries(archive,dict(metadata if entries else {},snapshot=scope),entries)
             if resources is not None:
-                archive.writestr('l2-resource-diagnostics.json',json.dumps(resources,indent=2,ensure_ascii=False))
+                write_zip_report(archive,'l2-resource-diagnostics.json',resources)
         with zipfile.ZipFile(temp) as archive:
             if archive.testzip() is not None:raise OSError('Evidence snapshot ZIP failed integrity check.')
         os.replace(temp,target)

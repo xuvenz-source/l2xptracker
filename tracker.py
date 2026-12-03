@@ -1616,6 +1616,8 @@ class App(DiagnosticActions):
         ttk.Label(advancedpage,text='Save recent retained OCR rows and resource samples directly to diagnostics. Full exports remain available.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
         ttk.Button(advancedpage,text='Open evidence and resource diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
         if TAHOMA_EXPERIMENT:
+            ttk.Button(advancedpage,text='Save full diagnostic bundle',command=self.export_diagnostic_bundle).pack(anchor='w',pady=(6,0))
+            ttk.Label(advancedpage,text='One local ZIP with all retained OCR evidence and full recognition/resource reports. Includes the latest queued chat crop when available; review before sharing.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
             ttk.Button(advancedpage,text='Export Tahoma diagnostic report…',command=self.export_tahoma_report).pack(anchor='w',pady=(6,0))
             ttk.Label(advancedpage,text='Aggregate recognition, font, performance and resource statistics. No screenshots, player names, chat or session history.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Label(advancedpage,text='Session archive',style='Section.TLabel').pack(anchor='w',pady=(12,4))
