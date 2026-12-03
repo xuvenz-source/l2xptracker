@@ -86,3 +86,36 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(result['total_thread_cpu_ms'],15)
         self.assertEqual(result['total_wall_ms'],125)
         self.assertEqual(result,stats.report()['operations']['vital_decode'])
+
+    def test_operation_summary_cache_reuses_only_unchanged_measurements(self):
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        stats.record('chat_ocr_call',.05,cpu=.002)
+        with patch.object(stats,'_summary',wraps=stats._summary) as summarize:
+            first=stats.operation('chat_ocr_call')
+            for _ in range(100):self.assertEqual(stats.operation('chat_ocr_call'),first)
+            summarize.assert_called_once()
+            first['p50_ms']=-1
+            self.assertEqual(stats.operation('chat_ocr_call')['p50_ms'],50)
+            stats.record('hud_update',.1)
+            self.assertEqual(stats.operation('chat_ocr_call')['calls'],1)
+            summarize.assert_called_once()
+            stats.record('chat_ocr_call',.15,failed=True,cpu=.004)
+            latest=stats.operation('chat_ocr_call')
+            self.assertEqual(latest['calls'],2)
+            self.assertEqual(latest['errors'],1)
+            self.assertEqual(latest['p95_ms'],150)
+            self.assertEqual(summarize.call_count,2)
+            self.assertEqual(latest,stats.report()['operations']['chat_ocr_call'])
+
+    def test_concurrent_record_during_summary_does_not_cache_stale_result(self):
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats();stats.record('chat_ocr_call',.05)
+        original=stats._summary
+        def calculate(*args):
+            stats.record('chat_ocr_call',.15)
+            return original(*args)
+        with patch.object(stats,'_summary',side_effect=calculate):
+            self.assertEqual(stats.operation('chat_ocr_call')['calls'],1)
+        self.assertEqual(stats.operation('chat_ocr_call')['calls'],2)
+        self.assertEqual(stats.operation('chat_ocr_call')['p95_ms'],150)

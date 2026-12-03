@@ -116,3 +116,20 @@ class EvidenceSnapshotTests(unittest.TestCase):
             self.assertIsNone(result['average_cpu_core_pct'])
             self.assertIsNone(result['peak_cpu_core_pct'])
             self.assertEqual(result['by_endpoint_state'],{})
+
+    def test_snapshot_delay_and_spike_counts_use_only_rounded_retained_samples(self):
+        self.monitor.samples.extend([
+            dict(at=(NOW-timedelta(minutes=10)).isoformat(),interval_ms=9000,cpu_core_pct=99,ram_bytes=999,state='tracking'),
+            dict(at=(NOW-timedelta(minutes=2)).isoformat(),interval_ms=1000,cpu_core_pct=30,ram_bytes=100,state='tracking'),
+            dict(at=(NOW-timedelta(minutes=1)).isoformat(),interval_ms=1500,cpu_core_pct=29.99,ram_bytes=200,state='mixed'),
+        ])
+        path,_=export_snapshot(self.folder,5,None,self.monitor,{},now=NOW)
+        with zipfile.ZipFile(path) as z:
+            report=json.loads(z.read('l2-resource-diagnostics.json'))
+        summary=report['window_summary']
+        self.assertEqual(summary['longest_interval_ms'],1500)
+        self.assertEqual(summary['rounded_delayed_intervals'],1)
+        self.assertEqual(summary['rounded_spike_intervals'],1)
+        self.assertEqual(summary['peak_ram_bytes'],200)
+        self.assertIn('mixed',summary['by_endpoint_state'])
+        self.assertEqual(report['retained_event_counts'],dict(spikes=0,delays=0,ram_jumps=0))

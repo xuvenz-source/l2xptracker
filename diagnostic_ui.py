@@ -174,7 +174,7 @@ class DiagnosticActions:
                 data=getattr(self,'ocr_evidence',None)
                 metadata=self.ocr_evidence_metadata() if data is not None else {}
                 path,counts=export_snapshot(evidence_directory(),minutes,data,getattr(self,'resource_monitor',None),metadata)
-            messagebox.showinfo('Evidence snapshot',f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\\n\\n{path}\\n\\nFull diagnostics and session evidence are unchanged.",parent=self.root)
+            messagebox.showinfo('Evidence snapshot',f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\nFull diagnostics and session evidence are unchanged.",parent=self.root)
         except NoRecentEvidence as exc:
             messagebox.showinfo('Evidence snapshot',str(exc),parent=self.root)
         except Exception as exc:

@@ -11,6 +11,7 @@ class PerformanceStats:
         self.lock=threading.Lock();self.samples={k:deque(maxlen=LIMIT) for k in NAMES}
         self.counts={k:0 for k in NAMES};self.errors={k:0 for k in NAMES};self.cpu_seconds={k:0.0 for k in NAMES};self.cpu_samples={k:0 for k in NAMES};self.wall_seconds={k:0.0 for k in NAMES};self.queue_peak=0;self.inbox_peak=0;self.dropped_batches=0;self.dropped_rows=0;self.ui_messages=0
         self.recognition={k:0 for k in ENGINES};self.ocr_fallback_rows=0
+        self._operation_cache={}
     def record(self,name,elapsed,failed=False,cpu=None):
         if name not in self.samples or not math.isfinite(elapsed) or elapsed<0:return
         with self.lock:
@@ -53,10 +54,18 @@ class PerformanceStats:
             return {k:(self.cpu_seconds[k],self.counts[k]) for k in self.samples}
 
     def operation(self,name):
-        """Snapshot one operation for the status strip, not every timer."""
+        """Reuse a summary until this operation receives a new measurement."""
         with self.lock:
-            data=(list(self.samples[name]),self.counts[name],self.errors[name],self.wall_seconds[name],self.cpu_seconds[name],self.cpu_samples[name])
-        return self._summary(*data)
+            count=self.counts[name]
+            cached=self._operation_cache.get(name)
+            if cached is not None and cached[0]==count:return dict(cached[1])
+            data=(list(self.samples[name]),count,self.errors[name],self.wall_seconds[name],self.cpu_seconds[name],self.cpu_samples[name])
+        result=self._summary(*data)
+        # Do not hold the timing lock while sorting. A concurrently recorded
+        # measurement must never be masked by publishing an older summary.
+        with self.lock:
+            if self.counts[name]==count:self._operation_cache[name]=(count,dict(result))
+        return result
 
     def report(self):
         with self.lock:
