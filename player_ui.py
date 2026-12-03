@@ -7,7 +7,7 @@ from datetime import datetime
 from sp_forecast import parse_balance,reward_stats,project,kills_label
 from PIL import Image,ImageTk
 from vital_monitor import VitalMonitor
-from status_read_cache import read_status_pair,status_context
+from status_read_cache import read_status_pair,status_context,STATUS_CACHE_SECONDS
 from performance_stats import performance
 from vitals import display_value
 from leveling import Progress,load_status,save_status,binding_for,read_number,eta,XP,manual_values,xp_after
@@ -295,6 +295,7 @@ class PlayerStatus:
                         # a death or an outstanding unusual reading.
                         if (witness is None or witness is not getattr(self,'status_witness',None)
                                 or p.candidate is not None or (p.level,p.percent)!=(level,percent)
+                                or not 0<=now-witness.captured_at<STATUS_CACHE_SECONDS
                                 or not a.running or a.selecting or not a.target):
                             self.status_witness=None;continue
                         paused,rev,focus=a.pause_gate.capture_policy()
