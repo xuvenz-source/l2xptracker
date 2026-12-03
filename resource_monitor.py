@@ -10,6 +10,9 @@ INTERVAL=.5
 SPIKE_CPU=30.0
 LIMIT=7200
 SPIKE_LIMIT=128
+DELAY_LIMIT=64
+RAM_JUMP_LIMIT=64
+RAM_JUMP_BYTES=16*1024**2
 STATES=('tracking','paused','idle','draining','mixed','unknown')
 
 class ResourceMonitor:
@@ -21,7 +24,9 @@ class ResourceMonitor:
     def reset(self):
         self.samples=deque(maxlen=LIMIT)
         self.spikes=deque(maxlen=SPIKE_LIMIT)
-        self.previous=None;self.peak=None;self.peak_ram=None
+        self.delays=deque(maxlen=DELAY_LIMIT);self.ram_jumps=deque(maxlen=RAM_JUMP_LIMIT)
+        self.previous=None;self.previous_ram=None;self.peak=None;self.peak_ram=None
+        self.longest_sample=None;self.peak_ram_sample=None;self.ram_jump_count=0
         self.count=0;self.spike_count=0;self.total_cpu=0.;self.total_wall=0.;self._peak_cpu=-1.
         self.started=None
         self.state_totals={}
@@ -29,7 +34,7 @@ class ResourceMonitor:
 
     def enable(self,value):
         if bool(value)!=self.enabled:
-            self.enabled=bool(value);self.previous=None
+            self.enabled=bool(value);self.previous=None;self.previous_ram=None
 
     def due(self,wall):
         """Allow callers to skip building context on non-sampling UI ticks."""
@@ -45,16 +50,24 @@ class ResourceMonitor:
         cpu=time.process_time() if cpu is None else cpu
         totals=stats.cpu_snapshot()
         self.previous=(wall,cpu,totals,state)
-        if prior is None or wall<=prior[0] or cpu<prior[1]:return None
+        if prior is None or wall<=prior[0] or cpu<prior[1]:
+            self.previous_ram=None
+            return None
         elapsed=wall-prior[0];used=cpu-prior[1]
         percent=100*used/elapsed
-        if not math.isfinite(percent):return None
+        if not math.isfinite(percent):
+            self.previous_ram=None
+            return None
         timestamp=stamp or datetime.now(timezone.utc).isoformat(timespec='milliseconds')
         ram=memory()
+        ram_delta=ram-self.previous_ram if ram is not None and self.previous_ram is not None else None
+        self.previous_ram=ram
         row=dict(at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
                  cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,**context)
         self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
-        if elapsed>2*INTERVAL:self.delayed_samples+=1
+        delayed=elapsed>2*INTERVAL
+        longest=elapsed>self.longest_interval
+        if delayed:self.delayed_samples+=1
         self.longest_interval=max(self.longest_interval,elapsed)
         bucket=state if state==prior[3] else 'mixed'
         summary=self.state_totals.setdefault(bucket,dict(samples=0,wall=0.,cpu=0.,peak_cpu=0.,peak_ram=None,spikes=0))
@@ -63,9 +76,11 @@ class ResourceMonitor:
         if ram is not None:summary['peak_ram']=max(summary['peak_ram'] or 0,ram)
         if percent>=SPIKE_CPU:summary['spikes']+=1
         if self.started is None:self.started=timestamp
-        if ram is not None:self.peak_ram=max(self.peak_ram or 0,ram)
+        ram_peak=ram is not None and (self.peak_ram is None or ram>self.peak_ram)
+        if ram_peak:self.peak_ram=ram
+        ram_jump=ram_delta is not None and ram_delta>=RAM_JUMP_BYTES
         is_peak=percent>self._peak_cpu
-        if percent>=SPIKE_CPU or is_peak:
+        if percent>=SPIKE_CPU or is_peak or delayed or longest or ram_peak or ram_jump:
             # Timers are cumulative and can overlap or finish across a sample
             # boundary. These deltas are leads, not exclusive attribution.
             work=[]
@@ -75,6 +90,11 @@ class ResourceMonitor:
                     work.append(dict(operation=name,cpu_ms=round((seconds-before)*1000,3),calls=max(0,calls-old_calls)))
             work.sort(key=lambda item:item['cpu_ms'],reverse=True)
             detail=dict(row,top_operations=work[:5])
+            if longest:self.longest_sample=detail
+            if delayed:self.delays.append(detail)
+            if ram_peak:self.peak_ram_sample=detail
+            if ram_jump:
+                self.ram_jumps.append(dict(detail,ram_delta_bytes=ram_delta));self.ram_jump_count+=1
             if is_peak:self.peak=detail;self._peak_cpu=percent
             if percent>=SPIKE_CPU:
                 self.spikes.append(detail);self.spike_count+=1
@@ -91,7 +111,12 @@ class ResourceMonitor:
                     samples_total=self.count,retained_samples=len(self.samples),
                     dropped_old_samples=self.count-len(self.samples),spikes_total=self.spike_count,
                     average_cpu_core_pct=round(100*self.total_cpu/self.total_wall,2) if self.total_wall else None,
+                    observed_seconds=round(self.total_wall,3),
                     delayed_samples=self.delayed_samples,longest_interval_ms=round(self.longest_interval*1000,1),
+                    longest_interval_sample=self.longest_sample,recent_delays=list(self.delays),
+                    ram_jump_threshold_bytes=RAM_JUMP_BYTES,ram_jumps_total=self.ram_jump_count,
+                    recent_ram_jumps=list(self.ram_jumps),peak_ram_sample=self.peak_ram_sample,
+                    memory_event_scope='Working-set endpoints only. Growth between consecutive valid samples is not allocation size or proof of a leak. Unknown readings and recording gaps break comparison. Sampling delays are not proof of UI freezes.',
                     state_summary=by_state,state_summary_scope='Lifetime intervals classified by endpoint state; changed endpoints are mixed. Changes between samples may be missed. Not exact session durations.',
                     peak=self.peak,peak_ram_bytes=self.peak_ram,
                     recent_spikes=list(self.spikes),samples=list(self.samples))
