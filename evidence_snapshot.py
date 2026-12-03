@@ -2,6 +2,7 @@
 import math,os,tempfile,uuid,zipfile
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
+from copy import deepcopy
 from ocr_evidence import OcrEvidence
 from diagnostic_json import write_zip_report
 from resource_monitor import INTERVAL,SPIKE_CPU,STATES
@@ -79,7 +80,7 @@ def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None):
     counts=dict(ocr_rows=len(entries),resource_samples=len(resources['samples']) if resources else 0)
     scope=dict(kind='recent_evidence_snapshot',channel=BUILD_CHANNEL,window_minutes=minutes,window_start=start.isoformat(),window_end=end.isoformat(),counts=counts,
                note='Bounded retained evidence only, not complete session history. OCR timestamps are recording times. No full chat frame or lifetime counters. Resource intervals selected by end timestamp. Full exports remain available.')
-    return end,dict(metadata if entries else {},snapshot=scope),entries,resources,counts
+    return end,dict(deepcopy(metadata) if entries else {},snapshot=scope),entries,resources,counts
 
 def write_snapshot(directory,prepared):
     """Encode and verify only captured evidence and resource records."""
