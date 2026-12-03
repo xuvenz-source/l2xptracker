@@ -62,7 +62,8 @@ def recent_resources(monitor,start,end):
                 retained_samples=len(samples),window_summary=summarize_samples(samples),
                 retained_event_counts=dict(spikes=len(spikes),delays=len(delays),ram_jumps=len(jumps)))
 
-def export_snapshot(directory,minutes,evidence,monitor,metadata,*,now=None):
+def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None):
+    """Capture the selected time window on the UI thread."""
     if type(minutes) is not int or minutes not in WINDOWS:raise ValueError('Invalid evidence snapshot window')
     end=now if now is not None else datetime.now(timezone.utc)
     if end.tzinfo is None:raise ValueError('Snapshot time must be timezone-aware')
@@ -78,13 +79,18 @@ def export_snapshot(directory,minutes,evidence,monitor,metadata,*,now=None):
     counts=dict(ocr_rows=len(entries),resource_samples=len(resources['samples']) if resources else 0)
     scope=dict(kind='recent_evidence_snapshot',channel=BUILD_CHANNEL,window_minutes=minutes,window_start=start.isoformat(),window_end=end.isoformat(),counts=counts,
                note='Bounded retained evidence only, not complete session history. OCR timestamps are recording times. No full chat frame or lifetime counters. Resource intervals selected by end timestamp. Full exports remain available.')
+    return end,dict(metadata if entries else {},snapshot=scope),entries,resources,counts
+
+def write_snapshot(directory,prepared):
+    """Encode and verify only captured evidence and resource records."""
+    end,metadata,entries,resources,counts=prepared
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
     target=directory/f'l2-evidence-snapshot-{end.strftime("%Y%m%dT%H%M%S%fZ")}-{uuid.uuid4().hex[:12]}.zip'
     fd,name=tempfile.mkstemp(prefix='.evidence-snapshot-',suffix='.tmp',dir=directory);os.close(fd)
     temp=Path(name)
     try:
         with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as archive:
-            OcrEvidence.write_entries(archive,dict(metadata if entries else {},snapshot=scope),entries)
+            OcrEvidence.write_entries(archive,metadata,entries)
             if resources is not None:
                 write_zip_report(archive,'l2-resource-diagnostics.json',resources)
         with zipfile.ZipFile(temp) as archive:
@@ -92,3 +98,6 @@ def export_snapshot(directory,minutes,evidence,monitor,metadata,*,now=None):
         os.replace(temp,target)
         return target,counts
     finally:temp.unlink(missing_ok=True)
+
+def export_snapshot(directory,minutes,evidence,monitor,metadata,*,now=None):
+    return write_snapshot(directory,prepare_snapshot(minutes,evidence,monitor,metadata,now=now))
