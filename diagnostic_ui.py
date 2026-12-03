@@ -1,6 +1,7 @@
 """Settings diagnostic actions, separate from the tracker lifecycle."""
 import os
 import threading
+import queue
 from contextlib import contextmanager
 from pathlib import Path
 import tkinter as tk
@@ -86,19 +87,66 @@ class DiagnosticActions:
         if include_resources and monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
         return report
 
+    def diagnostic_export_available(self):
+        if getattr(self,'diagnostic_export_busy',False):
+            messagebox.showinfo('Diagnostics','A diagnostic export is already running.',parent=self.root);return False
+        if getattr(self,'closing',False) or getattr(self,'update_busy',False):
+            messagebox.showinfo('Diagnostics','Finish closing or updating before exporting diagnostics.',parent=self.root);return False
+        return True
+
+    def diagnostic_export_state(self,text):
+        variable=getattr(self,'diagnostic_export_status',None)
+        if variable is not None:variable.set(text)
+
+    def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
+        """Single bounded worker; only the UI thread schedules callbacks or touches Tk."""
+        if not self.diagnostic_export_available():return
+        result=queue.Queue(maxsize=1)
+        self.diagnostic_export_busy=True
+        self.diagnostic_export_state('Saving diagnostics…')
+        def work():
+            try:
+                with diagnostic_memory(operation):path,counts=writer(directory,prepared)
+                result.put((True,(path,counts)))
+            except Exception as exc:
+                diagnostic('%s export failed',title,exc_info=True)
+                result.put((False,str(exc)))
+        def poll():
+            try:ok,value=result.get_nowait()
+            except queue.Empty:
+                self.root.after(100,poll);return
+            self.diagnostic_export_busy=False
+            if ok:
+                path,counts=value
+                self.diagnostic_export_state('Diagnostic export saved.')
+                messagebox.showinfo(title,f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\\n\\n{path}\\n\\n{success_note}",parent=self.root)
+            else:
+                self.diagnostic_export_state('Diagnostic export failed — retry.')
+                messagebox.showerror(title,value,parent=self.root)
+        try:
+            threading.Thread(target=work,daemon=True,name='DiagnosticExport').start()
+        except Exception as exc:
+            self.diagnostic_export_busy=False
+            self.diagnostic_export_state('Diagnostic export failed — retry.')
+            diagnostic('Could not start diagnostic export worker',exc_info=True)
+            messagebox.showerror(title,str(exc),parent=self.root);return
+        self.root.after(100,poll)
+
     def export_diagnostic_bundle(self):
-        from diagnostic_bundle import export_bundle
+        from diagnostic_bundle import prepare_bundle,write_bundle
+        if not self.diagnostic_export_available():return
         if not messagebox.askokcancel('Full diagnostic bundle',
             'Save all currently retained OCR evidence, the latest queued chat crop, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root):return
         try:
-            with diagnostic_memory('diagnostic_bundle'):
+            with diagnostic_memory('diagnostic_bundle_prepare'):
                 evidence=getattr(self,'ocr_evidence',None)
                 metadata=self.ocr_evidence_metadata() if evidence is not None else {}
                 report=self.build_tahoma_report(include_resources=False)
-                path,counts=export_bundle(evidence_directory(),evidence,getattr(self,'resource_monitor',None),metadata,report)
-            messagebox.showinfo('Full diagnostic bundle',f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\nFull reports and retained evidence are unchanged.",parent=self.root)
+                prepared=prepare_bundle(evidence,getattr(self,'resource_monitor',None),metadata,report)
+                directory=evidence_directory()
+            self.start_diagnostic_export('Full diagnostic bundle','diagnostic_bundle',write_bundle,directory,prepared,'Full reports and retained evidence are unchanged.')
         except Exception as exc:
-            diagnostic('Full diagnostic bundle export failed',exc_info=True)
+            diagnostic('Full diagnostic bundle preparation failed',exc_info=True)
             messagebox.showerror('Full diagnostic bundle',str(exc),parent=self.root)
 
     def ocr_evidence_metadata(self):
@@ -162,23 +210,28 @@ class DiagnosticActions:
         ttk.Label(row,text='Recent evidence:').pack(side='left',padx=(0,6))
         ttk.Combobox(row,textvariable=self.snapshot_window,values=('5 minutes','15 minutes','30 minutes'),state='readonly',width=12).pack(side='left')
         ttk.Button(row,text='Save evidence snapshot',command=self.export_evidence_snapshot).pack(side='left',padx=(8,0))
+        if not hasattr(self,'diagnostic_export_status'):
+            self.diagnostic_export_status=tk.StringVar(master=self.root,value='')
+        ttk.Label(row,textvariable=self.diagnostic_export_status,style='Muted.TLabel').pack(side='left',padx=(8,0))
         return row
 
     def export_evidence_snapshot(self):
-        from evidence_snapshot import export_snapshot,NoRecentEvidence
+        from evidence_snapshot import prepare_snapshot,write_snapshot,NoRecentEvidence
+        if not self.diagnostic_export_available():return
         minutes={'5 minutes':5,'15 minutes':15,'30 minutes':30}.get(self.snapshot_window.get(),5)
         if not messagebox.askokcancel('Evidence snapshot',
             f'Save retained OCR samples and resource readings from the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root):return
         try:
-            with diagnostic_memory('evidence_snapshot'):
+            with diagnostic_memory('evidence_snapshot_prepare'):
                 data=getattr(self,'ocr_evidence',None)
                 metadata=self.ocr_evidence_metadata() if data is not None else {}
-                path,counts=export_snapshot(evidence_directory(),minutes,data,getattr(self,'resource_monitor',None),metadata)
-            messagebox.showinfo('Evidence snapshot',f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\nFull diagnostics and session evidence are unchanged.",parent=self.root)
+                prepared=prepare_snapshot(minutes,data,getattr(self,'resource_monitor',None),metadata)
+                directory=evidence_directory()
+            self.start_diagnostic_export('Evidence snapshot','evidence_snapshot',write_snapshot,directory,prepared,'Full diagnostics and session evidence are unchanged.')
         except NoRecentEvidence as exc:
             messagebox.showinfo('Evidence snapshot',str(exc),parent=self.root)
         except Exception as exc:
-            diagnostic('Evidence snapshot export failed',exc_info=True)
+            diagnostic('Evidence snapshot preparation failed',exc_info=True)
             messagebox.showerror('Evidence snapshot',str(exc),parent=self.root)
 
     def check_session_archive(self):
