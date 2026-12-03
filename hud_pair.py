@@ -60,15 +60,24 @@ class HudPair:
             self.main.set_panel_visibility(visibility)
     def set_targets(self,monster,rows):
         title='ADENA / LOOT'+(' • '+monster if monster and rows else '')
-        if rows==self.details and title==self.title:return
+        pending=getattr(self,'_target_pending',False)
+        if rows==self.details and title==self.title and not pending:return
         geometry_changed=len(rows)!=len(self.details) or title!=self.title
         names_changed=[r[0] for r in rows]!=[r[0] for r in self.details]
         now=time.monotonic()
-        if not (geometry_changed or names_changed) and now<self.next_detail_paint:return
-        self.next_detail_paint=now+1
-        self.details=list(rows);self.title=title;self.loot.detail_rows=self.details
-        if geometry_changed and self.config is not None:self.loot.configure_layout(panel_config(self.config,'loot'),title,len(rows))
+        if not (geometry_changed or names_changed or pending) and now<self.next_detail_paint:return
+        # Commit the forecast snapshot only after the native layout and
+        # redraw requests succeed. A partial failure must be retryable,
+        # including when the desired rows revert to their previous values.
+        self._target_pending=True
+        desired=list(rows)
+        if (geometry_changed or pending) and self.config is not None:
+            self.loot.configure_layout(panel_config(self.config,'loot'),title,len(desired))
+        self.loot.detail_rows=desired
         if self.loot.hwnd:self.loot.u.InvalidateRect(self.loot.hwnd,None,False)
+        self.details=desired;self.title=title
+        self.next_detail_paint=now+1
+        self._target_pending=False
     def panel_failed(self,name,error):
         diagnostic('HUD panel failed: %s',name,exc_info=True)
 
