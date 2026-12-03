@@ -11,6 +11,10 @@ class StatusWitness:
     values: tuple
     captured_at: float
 
+def status_context(generation,run_id,target,regions,revision,focus_only,cap):
+    return (generation,run_id,target.hwnd,target.pid,revision,focus_only,cap,
+            tuple((k,tuple(sorted(r.items()))) for k,r in sorted(regions.items())))
+
 def exact_pixels(images):
     """Bound retained raw pixels; include geometry and mode in identity."""
     fields=[]
@@ -37,7 +41,7 @@ def read_status_pair(images,context,prior,confirmed,now,reader):
     if (pixels is not None and prior is not None and confirmed is not None
             and prior.context==context and prior.pixels==pixels
             and prior.values==confirmed and 0<=now-prior.captured_at<STATUS_CACHE_SECONDS):
-        return *prior.values,None,True
+        return prior.values[0],prior.values[1],prior,True
     level=reader(images['level'],'level')
     percent=reader(images['percent'],'percent')
     witness=StatusWitness(context,pixels,(level,percent),now) if pixels is not None and level is not None and percent is not None else None
