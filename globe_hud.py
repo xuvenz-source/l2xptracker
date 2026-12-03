@@ -64,6 +64,13 @@ class GlobeHud(Hud):
         if not getattr(self,'editing',False):return False
         w,_=self.dimensions()
         return self.hit_rect(point,(0,0,w-26,MOVE_BAR_HEIGHT))
+    def passive_pointer(self):
+        # Retain the full native input path for move/placement or residual
+        # press state. Never skip a pending drag or capture release.
+        return (not getattr(self,'editing',False) and self.locked
+                and self.placement is None and self.drag is None
+                and not any(getattr(self,k,False) for k in
+                            ('native_drag','press_handled','pause_pressed','native_released','interactive')))
     def wants_input(self,point):
         return bool(getattr(self,'editing',False) and (self.drag is not None or self.lock_hit(point) or self.body_hit(point)))
     def handle_press(self,point):

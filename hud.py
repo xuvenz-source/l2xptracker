@@ -323,6 +323,8 @@ class Hud:
         if self.hwnd:self.u.InvalidateRect(self.hwnd,None,False)
     def body_hit(self,point):
         return self.hit_rect(point,(0,0,*self.dimensions())) and not self.lock_hit(point) and not self.pause_hit(point) and not self.reset_hit(point) and not self.settings_hit(point) and not self.select_loot_hit(point) and not self.panel_toggle_hit(point)
+    def passive_pointer(self):
+        return False
     def wants_input(self,point):
         return self.drag is not None or self.lock_hit(point) or self.pause_hit(point) or self.reset_hit(point) or self.settings_hit(point) or self.select_loot_hit(point) or bool(self.panel_toggle_hit(point)) or (not self.locked and self.body_hit(point))
     def toggle_lock_press(self):
@@ -670,37 +672,45 @@ class Hud:
         if not geo or geo[2:]!=(target.width,target.height):self.cancel_placement();self.hide();return
         if frame is None:frame=HudFrame()
         desktop=frame.desktop(self.u)
-        mouse_down=self.key_down(0x01)
-        previous=getattr(self,'last_mouse_down',None)
-        self.last_mouse_down=mouse_down
         self.protected_regions=protected
         self.drag_context=(geo,chat,desktop)
-        # Do not cancel a native drag just because the game/OS reports no
-        # asynchronous button state. Native mouse messages remain authoritative.
-        if self.drag is not None and mouse_down:self.drag_poll_seen=True
-        if not mouse_down:
-            native=getattr(self,'native_drag',False)
-            if not native or getattr(self,'drag_poll_seen',False):
-                self.release_press()
-            elif time.monotonic()-self.native_activity>2 and self.u.GetCapture()!=self.hwnd and not self.hit_rect(self.cursor(),(0,0,*self.dimensions())):
-                self.release_press()
-        if getattr(self,'placement',None) is not None:
+        if self.passive_pointer():
+            # A locked, click-through globe has no input targets. Do not
+            # sample the mouse until its explicit Move mode is entered.
+            # Clear the edge baseline so a held button cannot start a drag.
+            self.last_mouse_down=None
             self.set_interactive(False)
-            # No overlay clicks or mouse routing: move with pointer and tap Shift.
-            candidate=self.placement_position(geo,chat,desktop,self.key_down(0x10),self.cursor())
-            pos=candidate or hud_position(geo,chat,desktop,self.preferred,self.dimensions(),self.protected(),additional=bool(getattr(self,'standalone_globe',False)))
-        else:
-            point=self.cursor()
-            self.set_interactive(self.wants_input(point))
-            # Polling fallback catches missed native mouse messages without
-            # starting a drag when the button was already held on entry.
-            if mouse_down and previous is False:self.handle_press(point)
-            if self.drag is not None:
-                if mouse_down:
-                    self.drag_poll_seen=True
-                    self.move_drag(point)
-                elif not getattr(self,'native_drag',False):self.finish_drag()
             pos=self.cached_position(geo,chat,desktop)
+        else:
+            mouse_down=self.key_down(0x01)
+            previous=getattr(self,'last_mouse_down',None)
+            self.last_mouse_down=mouse_down
+            # Do not cancel a native drag just because the game/OS reports no
+            # asynchronous button state. Native mouse messages remain authoritative.
+            if self.drag is not None and mouse_down:self.drag_poll_seen=True
+            if not mouse_down:
+                native=getattr(self,'native_drag',False)
+                if not native or getattr(self,'drag_poll_seen',False):
+                    self.release_press()
+                elif time.monotonic()-self.native_activity>2 and self.u.GetCapture()!=self.hwnd and not self.hit_rect(self.cursor(),(0,0,*self.dimensions())):
+                    self.release_press()
+            if getattr(self,'placement',None) is not None:
+                self.set_interactive(False)
+                # No overlay clicks or mouse routing: move with pointer and tap Shift.
+                candidate=self.placement_position(geo,chat,desktop,self.key_down(0x10),self.cursor())
+                pos=candidate or hud_position(geo,chat,desktop,self.preferred,self.dimensions(),self.protected(),additional=bool(getattr(self,'standalone_globe',False)))
+            else:
+                point=self.cursor()
+                self.set_interactive(self.wants_input(point))
+                # Polling fallback catches missed native mouse messages without
+                # starting a drag when the button was already held on entry.
+                if mouse_down and previous is False:self.handle_press(point)
+                if self.drag is not None:
+                    if mouse_down:
+                        self.drag_poll_seen=True
+                        self.move_drag(point)
+                    elif not getattr(self,'native_drag',False):self.finish_drag()
+                pos=self.cached_position(geo,chat,desktop)
         if pos is None:self.hide();return
         layout=getattr(self,'layout',None)
         state_changed=capture_state!=getattr(self,'capture_state','SESSION ACTIVE') or paused!=getattr(self,'paused',False)

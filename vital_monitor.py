@@ -44,7 +44,9 @@ class VitalMonitor:
                 # on each side to preserve antialiased digit strokes.
                 numeric_bars={k:rgb[max(0,r['top']-1):r['top']+r['height']+1,r['left']:r['left']+r['width']] for k,r in layout['bars'].items()}
                 self.sample=(stamp,fractions)
-                self.latest={k:(stamp,bar,fractions[k],vital_signature(bar)) for k,bar in numeric_bars.items() if fractions[k] is not None}
+                self.latest={k:(stamp,bar,fractions[k],self.signature_for(k,bar)) for k,bar in numeric_bars.items() if fractions[k] is not None}
+                for k in tuple(self.signature_attempts):
+                    if k not in self.latest:self.signature_attempts.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
                 self.native={};self.provisional={}
@@ -143,9 +145,20 @@ class VitalMonitor:
             values[k]=(k.upper(),text)
         return values
 
+    def signature_for(self,k,bar):
+        """Reuse only identical raw centre pixels; bounded to one per bar."""
+        width=bar.shape[1]
+        crop=bar[:,max(0,width//2-50):min(width,width//2+50)]
+        identity=(crop.shape,crop.dtype.str,crop.tobytes())
+        prior=self.signature_attempts.get(k)
+        if prior is not None and prior[0]==identity:return prior[1]
+        signature=vital_signature(bar)
+        self.signature_attempts[k]=(identity,signature)
+        return signature
+
     def clear_evidence(self):
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={}
+        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={}
 
     def remember(self,k,signature,pair):
         cache=self.cache[k]

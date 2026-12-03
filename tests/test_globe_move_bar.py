@@ -84,3 +84,37 @@ class GlobeMoveBarTests(unittest.TestCase):
         self.assertEqual(ops['hud_globe_render']['calls'],4)
         self.assertEqual(ops['hud_globe_present']['calls'],4)
         self.assertEqual(ops['hud_globe_present']['errors'],1)
+
+    def test_locked_globe_skips_pointer_but_retains_focus_and_placement_checks(self):
+        from types import SimpleNamespace
+        from hud import Hud,HudFrame
+        h=self.globe();h.interactive=False;h.values=('—','—','—')
+        h.native_drag=False;h.pause_pressed=False;h.native_released=False
+        h.next_metric_paint=100
+        h.key_down=Mock(return_value=False);h.cursor=Mock(return_value=(320,380))
+        api=Mock();api.usable.return_value=True;api.pid.return_value=7
+        api.foreground.return_value=1;api.geometry.return_value=(100,100,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        h.u.GetSystemMetrics.return_value=1000
+        h.cached_position=Mock(side_effect=lambda *args:h.position)
+        with patch('hud.time.monotonic',return_value=10):
+            Hud.update(h,api,target,{},True,60,10,20,frame=HudFrame())
+            h.key_down.assert_not_called();h.cursor.assert_not_called()
+            self.assertEqual(api.foreground.call_count,2)
+            self.assertEqual(api.geometry.call_count,1)
+            self.assertIsNone(h.last_mouse_down)
+            h.cached_position.assert_called_once()
+            h.begin_move()
+            Hud.update(h,api,target,{},True,60,10,20,frame=HudFrame())
+            h.key_down.assert_called_once_with(0x01);h.cursor.assert_called_once()
+            self.assertEqual(api.foreground.call_count,4)
+
+    def test_passive_pointer_never_skips_pending_interaction_cleanup(self):
+        h=self.globe();h.interactive=False
+        for key,value in (('native_drag',True),('press_handled',True),('pause_pressed',True),
+                          ('native_released',True),('interactive',True),('drag',(1,2)),('placement',{})):
+            with self.subTest(key=key):
+                before=getattr(h,key,None);setattr(h,key,value)
+                self.assertFalse(h.passive_pointer())
+                setattr(h,key,before)
+        self.assertTrue(h.passive_pointer())

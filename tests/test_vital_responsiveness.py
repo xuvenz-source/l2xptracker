@@ -137,3 +137,23 @@ class VitalResponsivenessTests(unittest.TestCase):
                 expected=tuple((a.min(2)>=x)&(neutral<=45) for x in (115,140,100))+tuple((gray>=x)&(neutral<=80) for x in (140,175))
                 for actual,reference in zip(vital_masks(image),expected):
                     np.testing.assert_array_equal(actual,reference)
+
+    def test_static_centre_pixels_reuse_signature_without_reusing_fill(self):
+        m=VitalMonitor();bar=digits()
+        with patch('vital_monitor.vital_signature',wraps=vital_signature) as decode:
+            initial=m.signature_for('hp',bar)
+            for _ in range(100):self.assertEqual(m.signature_for('hp',bar),initial)
+            decode.assert_called_once()
+            outer=bar.copy();outer[:,:50]=255
+            self.assertEqual(m.signature_for('hp',outer),initial)
+            decode.assert_called_once()
+            changed=bar.copy();changed[3,101]=0
+            self.assertNotEqual(m.signature_for('hp',changed),initial)
+            self.assertEqual(decode.call_count,2)
+            m.signature_for('mp',bar)
+            self.assertEqual(decode.call_count,3)
+            self.assertEqual(len(m.signature_attempts),2)
+            m.clear_evidence()
+            self.assertFalse(m.signature_attempts)
+            m.signature_for('hp',bar)
+            self.assertEqual(decode.call_count,4)
