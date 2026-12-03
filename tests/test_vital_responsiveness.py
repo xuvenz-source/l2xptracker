@@ -61,3 +61,79 @@ class VitalResponsivenessTests(unittest.TestCase):
         a.pause_gate.set_focus_policy(True)
         self.assertEqual(m.tick(a,config,1,10.3)['hp'],('HP','— - —'))
         self.assertFalse(m.cache['hp'])
+
+    def test_failed_unchanged_input_backoff_is_bounded_and_fill_stays_live(self):
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
+        bar=digits();sig=vital_signature(bar)
+        with patch('vital_monitor.threading.Thread') as worker:
+            def tick(now,signature=sig,fraction=.31):
+                m.latest={'hp':(now,bar,fraction,signature)}
+                m.sample=(now,{'hp':fraction})
+                return m.tick(a,config,1,now)['hp'][1]
+            tick(10)
+            worker.assert_called_once()
+            now=10
+            for failure,delay in enumerate((.75,1.5,3,6,6),1):
+                now+=1
+                m.numbers.put((key,now-1,'hp',sig,.31,None))
+                tick(now)
+                count=worker.call_count
+                self.assertEqual(m.failed_reads['hp'][1],min(failure,4))
+                self.assertAlmostEqual(m.failed_reads['hp'][2],now+delay)
+                self.assertEqual(tick(now+delay-.01),'— - ~31%')
+                self.assertEqual(worker.call_count,count)
+                now+=delay
+                tick(now)
+                self.assertEqual(worker.call_count,count+1)
+            # A new fill and/or signature bypasses the old failure delay.
+            m.numbers.put((key,now,'hp',sig,.31,None))
+            tick(now+.4,fraction=.32)
+            self.assertNotIn('hp',m.failed_reads)
+            self.assertIn('hp',m.ocr_busy)
+
+    def test_old_failure_cannot_delay_new_digits_or_survive_invalidation(self):
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
+        bar=digits();old=vital_signature(bar);new=('new',)
+        m.attempts['hp']=((old,.31),10);m.failed_reads['hp']=((old,.31),4,20)
+        m.latest={'hp':(10.5,bar,.31,new)};m.sample=(10.5,{'hp':.31})
+        m.numbers.put((key,10,'hp',old,.31,None))
+        with patch('vital_monitor.threading.Thread') as worker:
+            m.tick(a,config,1,10.5)
+            worker.assert_called_once()
+            self.assertNotIn('hp',m.failed_reads)
+            a.pause_gate.set_focus_policy(True)
+            m.tick(a,config,1,10.6)
+            self.assertFalse(m.failed_reads)
+
+    def test_successful_retry_clears_backoff_and_displays_verified_pair(self):
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
+        bar=digits();sig=vital_signature(bar)
+        m.failed_reads['hp']=((sig,.31),3,15)
+        m.latest={'hp':(10,bar,.31,sig)};m.sample=(10,{'hp':.31})
+        m.numbers.put((key,10,'hp',sig,.31,(58,187)))
+        with patch('vital_monitor.threading.Thread') as worker:
+            self.assertEqual(m.tick(a,config,1,10.1)['hp'][1],'58/187 - 31%')
+            worker.assert_not_called()
+        self.assertNotIn('hp',m.failed_reads)
+
+    def test_optimized_vital_masks_match_original_exactly(self):
+        from vitals import vital_masks
+        rng=np.random.default_rng(6337)
+        for bar in (digits(),rng.integers(0,256,(12,246,3),dtype=np.uint8),
+                    rng.integers(80,220,(17,79,3),dtype=np.uint8)):
+            for image in (bar,bar[:,::-1],bar[::2,::2]):
+                w=image.shape[1];a=image[:,max(0,w//2-50):min(w,w//2+50)].astype(np.int16)
+                neutral=a.max(2)-a.min(2)
+                gray=(a[:,:,0].astype(np.int32)*299+a[:,:,1].astype(np.int32)*587+a[:,:,2].astype(np.int32)*114)//1000
+                expected=tuple((a.min(2)>=x)&(neutral<=45) for x in (115,140,100))+tuple((gray>=x)&(neutral<=80) for x in (140,175))
+                for actual,reference in zip(vital_masks(image),expected):
+                    np.testing.assert_array_equal(actual,reference)

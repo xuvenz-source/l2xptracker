@@ -12,6 +12,7 @@ from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_sig
 CACHE_LIMIT=96
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
+MAX_RETRY_SECONDS=6.
 
 class VitalMonitor:
     def __init__(self):
@@ -67,8 +68,19 @@ class VitalMonitor:
             try:token,stamp,k,signature,seen_fraction,result=self.numbers.get_nowait()
             except queue.Empty:break
             self.ocr_busy.discard(k)
-            if token==key and key is not None and stamp>=self.invalid_since and compatible_pair(result,seen_fraction):
-                self.remember(k,signature,result)
+            if token==key and key is not None and stamp>=self.invalid_since:
+                if compatible_pair(result,seen_fraction):
+                    self.remember(k,signature,result)
+                    self.failed_reads.pop(k,None)
+                else:
+                    # A failed older frame must not delay changed digits.
+                    latest=self.latest.get(k)
+                    identity=(signature,seen_fraction)
+                    if latest is not None and (latest[3],latest[2])==identity:
+                        old,failures,_=self.failed_reads.get(k,(None,0,0))
+                        failures=min(4,failures+1) if old==identity else 1
+                        delay=min(MAX_RETRY_SECONDS,RETRY_SECONDS*2**(failures-1))
+                        self.failed_reads[k]=(identity,failures,now+delay)
         # Only the newest capture is scheduled. Old results may populate
         # the cache, but cannot overwrite different current pixels.
         for k,(stamp,bar,fraction,signature) in self.latest.items():
@@ -78,9 +90,14 @@ class VitalMonitor:
             # cache eviction or capture/session invalidation. Retrying that
             # exact input cannot improve a permanently rejected cache entry.
             if self.conflicted(k,signature):continue
+            identity=(signature,fraction)
+            failed=self.failed_reads.get(k)
+            if failed is not None:
+                if failed[0]!=identity:self.failed_reads.pop(k,None)
+                elif now<failed[2]:continue
             previous,last=self.attempts.get(k,(None,-1e9))
-            if now-last<(RETRY_SECONDS if signature==previous else CHANGE_INTERVAL):continue
-            self.ocr_busy.add(k);self.attempts[k]=(signature,now)
+            if now-last<(RETRY_SECONDS if identity==previous else CHANGE_INTERVAL):continue
+            self.ocr_busy.add(k);self.attempts[k]=(identity,now)
             def read(token=key,stamp=stamp,k=k,bar=bar,fraction=fraction,signature=signature):
                 result=None
                 try:
@@ -128,7 +145,7 @@ class VitalMonitor:
 
     def clear_evidence(self):
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={}
+        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={}
 
     def remember(self,k,signature,pair):
         cache=self.cache[k]

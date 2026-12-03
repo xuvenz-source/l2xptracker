@@ -67,9 +67,12 @@ def current_pair(fraction,seen_fraction,pair,age):
 
 def vital_masks(bar):
     w=bar.shape[1];a=bar[:,max(0,w//2-50):min(w,w//2+50)].astype(np.int16)
-    neutral=a.max(2)-a.min(2)
-    gray=(a[:,:,0].astype(np.int32)*299+a[:,:,1].astype(np.int32)*587+a[:,:,2].astype(np.int32)*114)//1000
-    return tuple((a.min(2)>=t)&(neutral<=45) for t in (115,140,100))+tuple((gray>=t)&(neutral<=80) for t in (140,175))
+    r,g,b=a.transpose(2,0,1)
+    minimum=np.minimum(np.minimum(r,g),b)
+    neutral=np.maximum(np.maximum(r,g),b)-minimum
+    gray=(r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
+    tight=neutral<=45;loose=neutral<=80
+    return tuple((minimum>=t)&tight for t in (115,140,100))+tuple((gray>=t)&loose for t in (140,175))
 
 def vital_signature(bar):
     """Identity of the exact OCR inputs, never fuzzy glyph similarity."""
