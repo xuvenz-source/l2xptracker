@@ -53,7 +53,7 @@ class OcrEvidence:
     def record(self,row,group,passes,kind,text,*,accepted_item=None,accepted_adena=None,sweeper=False,row_count=1,pass_locations=None,failed_attempts=()):
         if row.shape[0]*row.shape[1]>180000:return
         try:
-            sample=(png(Image.fromarray(row)),tuple(passes),dict(group=list(group),kind=kind,text=text,row_shape=list(row.shape)))
+            sample=(png(Image.fromarray(row)),tuple(passes),dict(group=list(group),kind=kind,text=text,row_shape=list(row.shape),recorded_at=datetime.now(timezone.utc).isoformat(timespec='microseconds')))
             if row_count!=1:sample[2]['physical_rows']=row_count
             if pass_locations is not None and len(pass_locations)==len(sample[1]):
                 sample[2]['pass_locations']=tuple(tuple(x) for x in pass_locations)
@@ -95,31 +95,41 @@ class OcrEvidence:
         with performance.timed('evidence_export'):
             self._export(path,metadata)
 
-    def _export(self,path,metadata):
+    def retained_entries(self):
+        # Immutable PNG bytes and metadata published together under the lock.
         with self.lock:
-            entries=list(self.failures)+list(self.sweeper_reviews)+list(self.successes)+list(self.accepted_items.values())+list(self.sweeper_items.values())+list(self.accepted_adena.values())+list(self.native_adena.values());context=self.context
+            entries=list(self.failures)+list(self.sweeper_reviews)+list(self.successes)+list(self.accepted_items.values())+list(self.sweeper_items.values())+list(self.accepted_adena.values())+list(self.native_adena.values())
+            return entries,self.context
+
+    def _export(self,path,metadata):
+        entries,context=self.retained_entries()
         if not entries:raise ValueError('No OCR evidence yet. Enable collection, start a session and generate chat messages.')
-        manifest=dict(version=VERSION,**metadata,samples=[],context=None)
         with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_DEFLATED) as archive:
-            if context:
-                data,size,info=context
-                # Encoding the immutable snapshot outside the lock leaves
-                # the capture producer free to publish a newer snapshot.
-                archive.writestr('latest-queued-chat.png',png(Image.frombytes('RGB',size,data),compress_level=6))
-                manifest['context']=dict(info,note='Latest queued frame; may not correspond to individual review rows.')
-            for i,(raw,passes,info) in enumerate(entries,1):
-                prefix=f'row-{i:02d}'
-                archive.writestr(prefix+'/raw.png',raw)
-                entry=dict(info,folder=prefix,passes=[])
-                locations=entry.pop('pass_locations',None)
-                for j,(data,result,nearest) in enumerate(passes,1):
-                    name=f'ocr-{j:02d}.png'
-                    archive.writestr(prefix+'/'+name,data)
-                    item=dict(image=name,text=result,nearest=nearest)
-                    if locations is not None:item.update(physical_row=locations[j-1][0],attempt=locations[j-1][1])
-                    entry['passes'].append(item)
-                manifest['samples'].append(entry)
-            archive.writestr('manifest.json',json.dumps(manifest,indent=2,ensure_ascii=False))
+            self.write_entries(archive,metadata,entries,context)
+
+    @staticmethod
+    def write_entries(archive,metadata,entries,context=None):
+        """Share the established OCR ZIP layout with windowed exports."""
+        manifest=dict(version=VERSION,**metadata,samples=[],context=None)
+        if context:
+            data,size,info=context
+            # Encoding the immutable snapshot outside the lock leaves
+            # the capture producer free to publish a newer snapshot.
+            archive.writestr('latest-queued-chat.png',png(Image.frombytes('RGB',size,data),compress_level=6))
+            manifest['context']=dict(info,note='Latest queued frame; may not correspond to individual review rows.')
+        for i,(raw,passes,info) in enumerate(entries,1):
+            prefix=f'row-{i:02d}'
+            archive.writestr(prefix+'/raw.png',raw)
+            entry=dict(info,folder=prefix,passes=[])
+            locations=entry.pop('pass_locations',None)
+            for j,(data,result,nearest) in enumerate(passes,1):
+                name=f'ocr-{j:02d}.png'
+                archive.writestr(prefix+'/'+name,data)
+                item=dict(image=name,text=result,nearest=nearest)
+                if locations is not None:item.update(physical_row=locations[j-1][0],attempt=locations[j-1][1])
+                entry['passes'].append(item)
+            manifest['samples'].append(entry)
+        archive.writestr('manifest.json',json.dumps(manifest,indent=2,ensure_ascii=False))
 
     def export_automatic(self,directory,metadata):
         """Publish a complete ZIP, never a partially written evidence file."""

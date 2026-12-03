@@ -1,0 +1,90 @@
+"""Recent snapshots exclude older evidence and never reset full diagnostics."""
+import json,tempfile,unittest,zipfile
+from datetime import datetime,timedelta,timezone
+from pathlib import Path
+from unittest.mock import Mock,patch
+import numpy as np
+from ocr_evidence import OcrEvidence
+from resource_monitor import ResourceMonitor
+from performance_stats import PerformanceStats
+from evidence_snapshot import export_snapshot,NoRecentEvidence
+from diagnostic_ui import DiagnosticActions
+
+NOW=datetime(2026,12,3,11,20,tzinfo=timezone.utc)
+
+class EvidenceSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.folder=Path(tmp.name)
+        self.evidence=OcrEvidence();self.monitor=ResourceMonitor(True);self.stats=PerformanceStats()
+        self.row=np.zeros((12,100,3),np.uint8)
+
+    def record(self,minutes,text,kind='uncertain:item',**kwargs):
+        with patch('ocr_evidence.datetime') as clock:
+            clock.now.return_value=NOW-timedelta(minutes=minutes)
+            self.evidence.record(self.row,('item',),[],kind,text,**kwargs)
+
+    def resources(self):
+        m=self.monitor;s=self.stats
+        m.poll(s,{},wall=0,cpu=0,memory=lambda:100,stamp=(NOW-timedelta(minutes=11)).isoformat())
+        m.poll(s,{},wall=.5,cpu=.2,memory=lambda:100,stamp=(NOW-timedelta(minutes=10)).isoformat())
+        m.poll(s,{},wall=1,cpu=.4,memory=lambda:100,stamp=(NOW-timedelta(minutes=1)).isoformat())
+
+    def test_recent_snapshot_excludes_old_rows_and_lifetime_counters(self):
+        self.record(10,'old issue');self.record(1,'new issue')
+        self.record(2,'recent accepted','line',accepted_item=('You','Stem',1))
+        self.evidence.frame(self.row,None,12);self.resources()
+        path,counts=export_snapshot(self.folder,5,self.evidence,self.monitor,{'pitch':12},now=NOW)
+        self.assertEqual(counts,{'ocr_rows':2,'resource_samples':1})
+        with zipfile.ZipFile(path) as z:
+            self.assertIsNone(z.testzip())
+            m=json.loads(z.read('manifest.json'));r=json.loads(z.read('l2-resource-diagnostics.json'))
+            self.assertEqual([s['text'] for s in m['samples']],['recent accepted','new issue'])
+            self.assertEqual(m['snapshot']['window_minutes'],5)
+            self.assertIsNone(m['context']);self.assertNotIn('latest-queued-chat.png',z.namelist())
+            self.assertEqual(len(r['recent_spikes']),1);self.assertNotIn('spikes_total',r)
+            self.assertNotIn('state_summary',r);self.assertNotIn('old issue',str(m))
+        self.assertEqual(self.evidence.count(),(2,1));self.assertEqual(self.monitor.count,2)
+        full=self.evidence.export_automatic(self.folder,{})
+        with zipfile.ZipFile(full) as z:
+            self.assertIn('latest-queued-chat.png',z.namelist())
+            self.assertEqual(len(json.loads(z.read('manifest.json'))['samples']),3)
+
+    def test_window_bounds_and_refreshed_distinct_claim(self):
+        self.record(20,'old accepted','line',accepted_item=('You','Stem',1))
+        self.record(5,'edge');self.record(5.01,'outside');self.record(-1,'future')
+        self.record(0,'new accepted','line',accepted_item=('You','Stem',1))
+        p,_=export_snapshot(self.folder,5,self.evidence,None,{},now=NOW)
+        with zipfile.ZipFile(p) as z:
+            self.assertEqual([s['text'] for s in json.loads(z.read('manifest.json'))['samples']],['edge','new accepted'])
+            self.assertNotIn('l2-resource-diagnostics.json',z.namelist())
+        p2,_=export_snapshot(self.folder,15,self.evidence,None,{},now=NOW)
+        self.assertNotEqual(p,p2)
+        with zipfile.ZipFile(p2) as z:self.assertEqual(len(json.loads(z.read('manifest.json'))['samples']),3)
+
+    def test_resource_only_and_empty_windows(self):
+        self.resources()
+        p,c=export_snapshot(self.folder,5,None,self.monitor,{},now=NOW)
+        self.assertEqual(c,{'ocr_rows':0,'resource_samples':1})
+        with zipfile.ZipFile(p) as z:self.assertEqual(json.loads(z.read('manifest.json'))['samples'],[])
+        with self.assertRaises(NoRecentEvidence):
+            export_snapshot(self.folder,5,None,self.monitor,{},now=NOW+timedelta(hours=1))
+        self.assertEqual(len(list(self.folder.iterdir())),1)
+
+    def test_failure_cleans_temp_and_preserves_evidence(self):
+        self.record(1,'new')
+        with patch('evidence_snapshot.os.replace',side_effect=OSError('disk error')):
+            with self.assertRaisesRegex(OSError,'disk error'):
+                export_snapshot(self.folder,5,self.evidence,None,{},now=NOW)
+        self.assertEqual(list(self.folder.iterdir()),[])
+        self.assertEqual(self.evidence.count(),(1,0))
+
+    def test_review_shortcut_uses_local_folder_no_picker_and_can_cancel(self):
+        a=DiagnosticActions();a.root=Mock();a.snapshot_window=Mock()
+        a.snapshot_window.get.return_value='15 minutes';a.ocr_evidence=self.evidence
+        a.ocr_evidence_metadata=Mock(return_value={});a.resource_monitor=self.monitor
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.messagebox.showinfo') as info,patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('evidence_snapshot.export_snapshot',return_value=(self.folder/'snapshot.zip',dict(ocr_rows=1,resource_samples=2))) as save,patch('diagnostic_ui.filedialog.asksaveasfilename') as picker:
+            a.export_evidence_snapshot()
+            save.assert_called_once_with(self.folder,15,self.evidence,self.monitor,{})
+            picker.assert_not_called();info.assert_called_once()
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=False),patch('evidence_snapshot.export_snapshot') as save:
+            a.export_evidence_snapshot();save.assert_not_called()

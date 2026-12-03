@@ -3,7 +3,8 @@ import os
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from tkinter import messagebox,filedialog
+import tkinter as tk
+from tkinter import messagebox,filedialog,ttk
 import pytesseract
 import settings
 from experimental_tahoma import report as tahoma_report
@@ -135,6 +136,33 @@ class DiagnosticActions:
                 data.export(path,self.ocr_evidence_metadata())
             messagebox.showinfo('OCR evidence','Saved '+path,parent=self.root)
         except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
+    def evidence_snapshot_controls(self,parent):
+        """Shared time window in Advanced settings and OCR Review."""
+        if not hasattr(self,'snapshot_window'):
+            self.snapshot_window=tk.StringVar(master=self.root,value='5 minutes')
+        row=ttk.Frame(parent)
+        ttk.Label(row,text='Recent evidence:').pack(side='left',padx=(0,6))
+        ttk.Combobox(row,textvariable=self.snapshot_window,values=('5 minutes','15 minutes','30 minutes'),state='readonly',width=12).pack(side='left')
+        ttk.Button(row,text='Save evidence snapshot',command=self.export_evidence_snapshot).pack(side='left',padx=(8,0))
+        return row
+
+    def export_evidence_snapshot(self):
+        from evidence_snapshot import export_snapshot,NoRecentEvidence
+        minutes={'5 minutes':5,'15 minutes':15,'30 minutes':30}.get(self.snapshot_window.get(),5)
+        if not messagebox.askokcancel('Evidence snapshot',
+            f'Save retained OCR samples and resource readings from the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root):return
+        try:
+            with diagnostic_memory('evidence_snapshot'):
+                data=getattr(self,'ocr_evidence',None)
+                metadata=self.ocr_evidence_metadata() if data is not None else {}
+                path,counts=export_snapshot(evidence_directory(),minutes,data,getattr(self,'resource_monitor',None),metadata)
+            messagebox.showinfo('Evidence snapshot',f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\\n\\n{path}\\n\\nFull diagnostics and session evidence are unchanged.",parent=self.root)
+        except NoRecentEvidence as exc:
+            messagebox.showinfo('Evidence snapshot',str(exc),parent=self.root)
+        except Exception as exc:
+            diagnostic('Evidence snapshot export failed',exc_info=True)
+            messagebox.showerror('Evidence snapshot',str(exc),parent=self.root)
+
     def check_session_archive(self):
         try:
             result=self.archive.inspect()
