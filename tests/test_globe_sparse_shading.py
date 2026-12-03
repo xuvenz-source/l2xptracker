@@ -77,3 +77,14 @@ class GlobeSparseShadingTests(unittest.TestCase):
         self.assertEqual(art_layers.cache_info().misses,before.misses+1)
         self.assertEqual(art_layers.cache_info().currsize,3)
         art_layers.cache_clear()
+
+    def test_scanline_shader_matches_previous_sparse_shader(self):
+        from benchmark_hud import previous_scanline_liquid
+        # Compare the actual prior sparse implementation, independently
+        # of the full-grid reference, on odd sizes and non-round fills.
+        for d in (83,127,181,239):
+            for kind in ('hp','mp'):
+                for steps in (1,17,38,63,88,100):
+                    with self.subTest(d=d,kind=kind,steps=steps):
+                        self.assertEqual(liquid_layer(kind,d,steps).tobytes(),
+                                         previous_scanline_liquid(kind,d,steps).tobytes())

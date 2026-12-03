@@ -96,6 +96,92 @@ def previous_sparse_liquid(kind,d,steps):
     return Image.fromarray(np.dstack((rgb.astype(np.uint8),alpha)),'RGBA')
 
 
+def previous_scanline_liquid(kind,d,steps):
+    """0.63.36 shader, uncached, for direct same-run comparison."""
+    import numpy as np
+    from PIL import Image
+    from ornate_globe import art_layers
+    # Cached supersampled background, independent of numerical text.
+    x,y,r,base,alpha,cavity,gloss=art_layers(d)
+    if steps==0:
+        # Empty glass needs only the small reflection patch. Keep the rest
+        # of the already byte-valued background out of floating-point work.
+        rgb=base.copy()
+        reflected=gloss>0
+        colour=base[reflected].astype(np.float32)
+        rgb[reflected]=np.clip(colour+(255-colour)*gloss[reflected,None],0,255).astype(np.uint8)
+        return Image.fromarray(np.dstack((rgb,alpha)),'RGBA')
+    # Keep unchanged metal/glass pixels in the original uint8 image.
+    # The previous float32 assignment was a precision boundary; preserve
+    # it before edge and reflection calculations, then quantize only once.
+    rgb=base.copy()
+    if steps is None:
+        liquid=cavity
+        colour=(base[liquid].astype(np.float32)*.77+np.array((13,13,15))).astype(np.float32)
+    elif steps>0:
+        # Fill height is proportional to the measured fraction, not guessed
+        # from text. At full and empty the wave never leaves a false gap.
+        surface=.784-1.568*steps/100
+        # The horizontal wave is identical on every row. Broadcast one
+        # scanline rather than evaluating sine across the supersampled grid.
+        if steps<100:
+            wave=.045*np.sin((x[0]+.15)*3.8)*min(1,steps/10,(100-steps)/10)
+            liquid=cavity & (y>=surface+wave)
+        else:
+            # A full globe has no surface edge or wave.
+            liquid=cavity
+        # Shade only the pixels that will actually be copied into the
+        # liquid. Keep the original arithmetic order and precision, but
+        # avoid allocating full-image RGB float arrays for empty glass.
+        lx,ly,lr=x[liquid],y[liquid],r[liquid]
+        depth=np.clip((ly+.784)/1.568,0,1)
+        hotspot=np.exp(-(((lx+.28)/.40)**2+((ly-surface-.13)/.35)**2))
+        if kind=='hp':top=np.array((173,24,31));bottom=np.array((65,8,16));highlight=np.array((95,66,51))
+        else:top=np.array((25,88,179));bottom=np.array((5,19,68));highlight=np.array((81,146,120))
+        colour=top+(bottom-top)*depth[...,None]**1.4+hotspot[...,None]*highlight
+        colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
+        colour=colour.astype(np.float32)
+        if steps<100:
+            edge=(liquid & (y<surface+wave+.012))[liquid]
+            colour[edge]=colour[edge]*.82+np.array((30,25,23))
+    else:
+        raise ValueError('Invalid fill steps')
+    # Reflection overlaps some liquid pixels. Blend there before converting
+    # to bytes, then blend the remaining reflection over the original base.
+    weights=gloss[liquid]
+    selected=weights>0
+    patch=colour[selected]
+    colour[selected]=patch+(255-patch)*weights[selected,None]
+    np.clip(colour,0,255,out=colour)
+    rgb[liquid]=colour.astype(np.uint8)
+    reflected=(gloss>0)&~liquid
+    patch=base[reflected].astype(np.float32)
+    rgb[reflected]=np.clip(patch+(255-patch)*gloss[reflected,None],0,255).astype(np.uint8)
+    return Image.fromarray(np.dstack((rgb,alpha)),'RGBA')
+
+def scanline_benchmark(count=8):
+    """Compare the actual previous shader with the new scanline shader."""
+    from ornate_globe import art_layers
+    results=[]
+    for d in (80,120,240):
+        art_layers(d)
+        for kind in ('hp','mp'):
+            for steps in (31,89,100):
+                args=(kind,d,steps)
+                fns=(previous_scanline_liquid,liquid_layer.__wrapped__)
+                assert fns[0](*args).tobytes()==fns[1](*args).tobytes()
+                samples=[[],[]]
+                for i in range(count):
+                    for j in ((0,1) if i%2==0 else (1,0)):
+                        start=time.perf_counter();fns[j](*args)
+                        samples[j].append((time.perf_counter()-start)*1000)
+                before,after=map(median,samples)
+                results.append(dict(diameter=d,kind=kind,steps=steps,
+                                    previous_ms=round(before,3),scanline_ms=round(after,3),
+                                    reduction_pct=round(100*(1-after/before),2),identical=True))
+    return results
+
+
 def shader_benchmark(count=6):
     """Real cached art, uncached shading, alternating order, exact pixels."""
     from ornate_globe import art_layers
@@ -144,7 +230,7 @@ def run(count=12):
                 render_globe(kind,d,fraction,f'{round(fraction*100)}%')
                 times.append((time.perf_counter()-start)*1000)
             changing.append(dict(diameter=d,kind=kind,median_ms=round(median(times),3),frames=count))
-    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),overview_forecasts=forecast_benchmark(),shader=shader_benchmark())
+    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),overview_forecasts=forecast_benchmark(),shader=shader_benchmark(),scanline_shader=scanline_benchmark())
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()

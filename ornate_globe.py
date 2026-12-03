@@ -104,12 +104,21 @@ def liquid_layer(kind,d,steps):
         # Shade only the pixels that will actually be copied into the
         # liquid. Keep the original arithmetic order and precision, but
         # avoid allocating full-image RGB float arrays for empty glass.
-        lx,ly,lr=x[liquid],y[liquid],r[liquid]
-        depth=np.clip((ly+.784)/1.568,0,1)
-        hotspot=np.exp(-(((lx+.28)/.40)**2+((ly-surface-.13)/.35)**2))
+        # The horizontal hotspot term and vertical depth/hotspot terms
+        # depend on just one coordinate. Evaluate their original float32
+        # arithmetic on scanlines, then gather only the filled pixels.
+        # Keep exp of the summed terms (not a product of exponentials).
+        # This preserves the rounding order of the previous shader.
+        depth=np.clip((y[:,0]+.784)/1.568,0,1)**1.4
+        horizontal=((x[0]+.28)/.40)**2
+        vertical=((y[:,0]-surface-.13)/.35)**2
+        depth=np.broadcast_to(depth[:,None],liquid.shape)[liquid]
+        hotspot=np.exp(-(np.broadcast_to(horizontal[None,:],liquid.shape)[liquid]
+                         +np.broadcast_to(vertical[:,None],liquid.shape)[liquid]))
+        lr=r[liquid]
         if kind=='hp':top=np.array((173,24,31));bottom=np.array((65,8,16));highlight=np.array((95,66,51))
         else:top=np.array((25,88,179));bottom=np.array((5,19,68));highlight=np.array((81,146,120))
-        colour=top+(bottom-top)*depth[...,None]**1.4+hotspot[...,None]*highlight
+        colour=top+(bottom-top)*depth[...,None]+hotspot[...,None]*highlight
         colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
         colour=colour.astype(np.float32)
         if steps<100:
