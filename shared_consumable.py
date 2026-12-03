@@ -88,12 +88,13 @@ def candidate_details(row):
     layout=_blue_layout(row)
     if layout is None:return None
     low,high,lo,hi=layout
-    # Exact paired witnesses are sufficient even if pooled decoding
-    # produces a conflicting spelling under the same background.
-    if _verified_d_grade_pair(low,high,lo,hi):
-        return 'Use Soulshot: D-Grade.','Use Soulshot: D Grade.',False,9
     a=[decode_word(low[:,x:y]) for x,y in lo]
     b=[decode_word(high[:,x:y]) for x,y in hi]
+    # Preserve strict word diagnostics for successful pooled D-grade
+    # decoding. A verified full pair can also resolve a conflicting word.
+    if a!=b or any(word is None for word in a) or ' '.join(a)!='Use Soulshot: D-Grade.':
+        if _verified_d_grade_pair(low,high,lo,hi):
+            return 'Use Soulshot: D-Grade.','Use Soulshot: D Grade.',False,9
     if a!=b or any(word is None for word in a):
         return None
     raw=' '.join(a)
