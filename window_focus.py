@@ -21,7 +21,7 @@ def _user32_bindings():
     callback=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
     for name, args, result in [
         ('GetClassNameW', [wintypes.HWND,wintypes.LPWSTR,ctypes.c_int],ctypes.c_int),
-        ('EnumWindows', [self.enum_callback,wintypes.LPARAM],wintypes.BOOL),
+        ('EnumWindows', [callback,wintypes.LPARAM],wintypes.BOOL),
         ('GetForegroundWindow', [], wintypes.HWND),
         ('GetWindowThreadProcessId', [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD),
         ('GetWindowTextLengthW', [wintypes.HWND], ctypes.c_int),
