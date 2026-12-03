@@ -937,7 +937,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             try:
                 from verified_rewards_06330 import recognise as verified_reward
                 from experimental_tahoma import count
-                with performance.timed('recognition_shared_consumable'):
+                with performance.timed('recognition_exact_consumable'):
                     witnessed=verified_reward(row,'shot')
                 if witnessed is not None:
                     event=parse(witnessed)
