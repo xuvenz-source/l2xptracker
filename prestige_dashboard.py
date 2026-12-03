@@ -39,6 +39,28 @@ def recent_loot(events,limit=4):
         if len(out)==limit:break
     return out
 
+class DashboardLootSnapshot:
+    """Session-local derived loot values, refreshed on reward changes.
+
+    The tracker explicitly invalidates after historical corrections. A new
+    event/total source or changed event count also forces recomputation.
+    Keep only four display rows, not a duplicate history.
+    """
+    def __init__(self):
+        self.invalidate()
+
+    def invalidate(self):
+        self.events=None;self.totals=None;self.length=-1;self.value=None
+
+    def get(self,totals,events):
+        if self.events is not events or self.totals is not totals or self.length!=len(events):
+            units,types=personal_loot(totals)
+            rows=tuple(recent_loot(events))
+            self.value=(units,types,rows)
+            self.events=events;self.totals=totals;self.length=len(events)
+        return self.value
+
+
 class PrestigeCards(ttk.Frame):
     def __init__(self,parent):
         super().__init__(parent);self.values=[];self.totals=[];self.labels=[];self.sigils=[];self.cards=[];self.columns=4;self.bind('<Configure>',self.reflow)
@@ -131,7 +153,12 @@ class RecentLoot(ttk.Frame):
         # Snapshot the bounded lookback so corrections also invalidate it.
         key=tuple(tuple(e) for e in events[-256:])
         if key==self.last and not getattr(self,'_redraw_pending',False):return
-        rows=tuple(recent_loot(key))
+        self.update_rows(tuple(recent_loot(key)))
+        self.last=key
+
+    def update_rows(self,rows):
+        """Accept a precomputed bounded view from the live session cache."""
+        rows=tuple(rows)
         # XP/SP and consumable events can change the source snapshot without
         # changing any visible loot row. Skip even Tcl reads in that case.
         if rows!=getattr(self,'last_rows',None) or getattr(self,'_redraw_pending',False):
@@ -141,9 +168,9 @@ class RecentLoot(ttk.Frame):
                 set_text(name,item);set_text(amount,f'× {q:,}' if q is not None else '')
             self.last_rows=rows
             self._redraw_pending=False
-        # Commit only after successful widget writes, so a failed redraw is
-        # retried by the presentation guard rather than silently frozen.
-        self.last=key
+        # Invalidate the standalone event key after a successful external
+        # rows update. update_events commits its own key after this returns.
+        self.last=None
 
 class PrestigeTrend(RateTrend):
     """Four approved session-average series, plus the existing kills series."""

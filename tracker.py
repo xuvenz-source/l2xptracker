@@ -33,7 +33,7 @@ from presentation_guard import PresentationGuard
 from worker_lifecycle import signal_end
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
-from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,personal_loot,set_text
+from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,DashboardLootSnapshot,set_text
 from status_strip import StatusStrip
 from resource_monitor import ResourceMonitor
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
@@ -2763,8 +2763,12 @@ class App(DiagnosticActions):
             if self.session_state.get()!=state:self.session_state.set(state)
             d=int(self.active_seconds);clock=f'{d//3600:02}:{d//60%60:02}:{d%60:02}'
             if self.session_clock.get()!=clock:self.session_clock.set(clock)
-        loot,loot_types=personal_loot(self.totals) if hasattr(self,'session_panel') else (0,0)
-        if hasattr(self,'recent_loot'):self.present('Recent loot',self.recent_loot.update_events,self.events)
+        loot=loot_types=0
+        if hasattr(self,'session_panel') or hasattr(self,'recent_loot'):
+            if not hasattr(self,'dashboard_loot_snapshot'):self.dashboard_loot_snapshot=DashboardLootSnapshot()
+            units,types,rows=self.dashboard_loot_snapshot.get(self.totals,self.events)
+            if hasattr(self,'session_panel'):loot,loot_types=units,types
+            if hasattr(self,'recent_loot'):self.present('Recent loot',self.recent_loot.update_rows,rows)
         if hasattr(self,'trend'):
             if isinstance(self.trend,PrestigeTrend):self.present('Performance chart',self.trend.sample,self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills,self.totals['You','SP'],loot)
             else:self.present('Performance chart',self.trend.sample,self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills)
@@ -2788,6 +2792,7 @@ class App(DiagnosticActions):
             if self.stats.get()!=status:self.stats.set(status)
     def refresh_totals(self):
         self.party_cache=None
+        if hasattr(self,'dashboard_loot_snapshot'):self.dashboard_loot_snapshot.invalidate()
         if hasattr(self,'player'):self.player.sp_cache=None;self.player.manual_xp_cache=None
         stats=self.session_statistics()
         self.kills=stats.kills
