@@ -9,6 +9,10 @@ from chat_native import colour_mask
 
 # (colour profile, ink height, ink width, low digest, high digest): result
 PAIRS={
+# 0.63.38 bundle row 03: highlighted background; visually verified 87.
+('adena',9,154,'204b9d3e25c47574c18d50a35de831462d57bb8d93e0d27944b30948247222bf','a4f452fc88e9ddb63b4e1da5eee0de7cdb16bf653bada29b098de4ad8982c277'):'You have earned 87 Adena.',
+# 0.63.38 bundle row 07: OCR 86/G6/86, actual 96.
+('adena',9,154,'62cb6ff8cf9696ee57e47081a7d84ce3df88de96121af3243c619cbfeedc077e','a90e9f2708654f175052441e242a169aa406d3a9e54e9027361641f1e325fcf1'):'You have earned 96 Adena.',
 # 0.63.37 final snapshot row 03: 109 Adena; OCR alternatives 10°, 109, 10.
 ('adena',9,169,'73dc8d4ef057ee5cd1d75d40ffea20d4d70d3afd08f2db239bd8c4f9e8526101','26672a070ef08a9279aee35de2a575a05819153b69f661dbd51d608467db677d'):'You have obtained 109 Adena.',
 # 0.63.37 row 01: visually confirmed 118; OCR voted 116, 116, 118.
