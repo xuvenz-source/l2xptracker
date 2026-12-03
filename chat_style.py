@@ -48,7 +48,50 @@ def palette_groups(colours):
     return {colour:tuple(kinds) for colour,kinds in grouped.items()}
 
 def pixel_masks(rgb,colours,tolerance=40):
-    """Match each distinct colour once. Nearest match wins for close colours."""
+    """Exact nearest-colour ownership, with first-palette-entry tie breaking.
+
+    The normal uint8 RGB path uses 2D channel operations and a running
+    winner rather than allocating a distance stack. The generic reference
+    path preserves behaviour for unusual input formats.
+    """
+    image=np.asarray(rgb)
+    groups=palette_groups(colours)
+    if image.dtype!=np.uint8 or image.ndim!=3 or image.shape[-1]!=3 or not groups or not 0<=tolerance<=255:
+        return _reference_masks(rgb,colours,tolerance)
+    channels=tuple(np.moveaxis(image.astype(np.int16),-1,0))
+    brightest=np.maximum(np.maximum(channels[0],channels[1]),channels[2])
+    best=np.full(image.shape[:2],32767,dtype=np.int16)
+    winner=np.full(image.shape[:2],-1,dtype=np.int32)
+    for i,(target,bright,chroma) in enumerate(_ownership_plan(tuple(groups))):
+        distance=np.abs(channels[0]-target[0])
+        np.maximum(distance,np.abs(channels[1]-target[1]),out=distance)
+        np.maximum(distance,np.abs(channels[2]-target[2]),out=distance)
+        closer=(distance<=tolerance)&(distance<best)
+        if bright is not None:closer &= brightest>=bright
+        if chroma is not None:
+            hi,lo,minimum=chroma
+            closer &= channels[hi]-channels[lo]>=minimum
+        # Strict comparison preserves the first colour on equal distance.
+        np.copyto(best,distance,where=closer)
+        np.copyto(winner,i,where=closer)
+    return {kinds:winner==i for i,kinds in enumerate(groups.values())}
+
+
+@lru_cache(maxsize=32)
+def _ownership_plan(colours):
+    """Cache immutable palette geometry, never image data."""
+    plan=[]
+    for colour in colours:
+        target=tuple(int(colour[i:i+2],16) for i in (1,3,5))
+        hi=max(range(3),key=target.__getitem__);lo=min(range(3),key=target.__getitem__)
+        chroma=target[hi]-target[lo]
+        plan.append((target,max(100,int(target[hi]*.68)) if target[hi]>=100 else None,
+                     (hi,lo,max(12,int(chroma*.42))) if chroma>=30 else None))
+    return tuple(plan)
+
+
+def _reference_masks(rgb,colours,tolerance=40):
+    """Original generic matcher, retained for unusual input and parity checks."""
     groups=palette_groups(colours)
     pixels=np.asarray(rgb,dtype=np.int16)
     distances=[]; matches=[]
