@@ -15,7 +15,7 @@ PAIRS={
 # Rows 16, 18, 19: full blue foreground witnesses including grade and punctuation.
 ('shot',12,139,'9e49c853c7f8ed8e3f8bef277312038089159fe7591717c08c16c09f934e495b','241e842091fd12642f0c299cca1aaeef14452963fcaf2be38818d61756f4521d'):'Use Spiritshot: No Grade.',
 ('shot',12,139,'2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814','0cb9ab8a96910561e03fb9f0af8a9b1d30f93990861c207e66f01ffd50d52677'):'Use Spiritshot: No Grade.',
-('shot',12,190,'f470963275235a3d126d44c25479dde6a1fd0c342b5a8ed9cecb162de5bd8f90','09cd4f4b24b9029e9618623fb5b74db832b484ef1ff1680b35e1388fb01e25ac'):'Use Blessed Spiritshot - No Grade.',
+('shot',12,190,'f470963275235a3d126d44c25479dde6a1fd0c342b5a8ed9cecb162de5bd8f90','09cd4f4b24b9029e9618623fb5b74db832b484ef1ff1680b35e1388fb01e25ac'):'Use Blessed Spiritshot: No Grade.',
 # 0.63.38 bundle row 03: highlighted background; visually verified 87.
 ('adena',9,154,'204b9d3e25c47574c18d50a35de831462d57bb8d93e0d27944b30948247222bf','a4f452fc88e9ddb63b4e1da5eee0de7cdb16bf653bada29b098de4ad8982c277'):'You have earned 87 Adena.',
 # 0.63.38 bundle row 07: OCR 86/G6/86, actual 96.
