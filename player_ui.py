@@ -1,7 +1,7 @@
 """Independent, passive player status calibration and HUD settings."""
 import tkinter as tk
 from tkinter import ttk,messagebox
-from decimal import Decimal,InvalidOperation
+from decimal import Decimal,InvalidOperation,getcontext
 import threading,time,queue
 from datetime import datetime
 from sp_forecast import parse_balance,reward_stats,project,kills_label
@@ -86,27 +86,41 @@ class PlayerStatus:
         if self.sp_cache is None:
             self.sp_cache=reward_stats(a.events,getattr(a,'sp_anchor',None))
         r=self.sp_cache
-        avg='—' if r['average_sp'] is None else f"{r['average_sp']:,.2f}"
-        balance='Not entered' if r['current'] is None else f"~{r['current']:,}"
-        set_changed(self.sp_summary,f"Recorded session SP: {r['earned']:,}  •  Avg SP/kill: {avg}  •  Estimated current SP: {balance}")
         live=getattr(a,'sp_live',False)
         cap=self.progress.level is not None and self.progress.level>=self.config['cap']
-        f=project(r,remaining,cap) if live else None
-        if f is not None:
-            suffix=' (last known XP %; stale)' if stale else ''
-            total='Set current SP to see total' if f['total'] is None else f"Estimated SP at next level: {f['total']:,}"
-            set_changed(self.sp_projection,f"~{f['kills']:,} kills remaining  •  Expected additional SP: {f['gain']:,}  •  {total}"+suffix)
-        else:
-            set_changed(self.sp_projection,'At configured level cap.' if cap and live else 'Next-level forecast needs verified level, XP % and paired session rewards.' if live else 'Start a new session for a live next-level forecast.')
-        note=f"{r['sample']:,}/{r['kills']:,} recorded kills have paired XP/SP values. Uses the same farming mix; excludes partial rewards from the average."
-        if r['unknown']:note+=f" {r['unknown']} unverified SP rewards after the balance entry."
-        if self.sp_next is not None:note+=f" Next session balance set to {self.sp_next:,} SP."
-        elif not a.running:note+=" Enter your actual SP for the next session."
-        else:note+=" Update the balance after spending SP."
+        # Keep arithmetic and formatting identical, including Decimal
+        # precision and rounding. The timer/ETA is not part of an SP forecast.
+        ctx=getcontext()
+        key=(tuple(r.items()),remaining,stale,live,cap,self.sp_next,a.running,
+             ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
+        cached=getattr(self,'_sp_presentation',None)
+        if cached is None or cached[0]!=key:
+            avg='—' if r['average_sp'] is None else f"{r['average_sp']:,.2f}"
+            balance='Not entered' if r['current'] is None else f"~{r['current']:,}"
+            summary=f"Recorded session SP: {r['earned']:,}  •  Avg SP/kill: {avg}  •  Estimated current SP: {balance}"
+            f=project(r,remaining,cap) if live else None
+            if f is not None:
+                suffix=' (last known XP %; stale)' if stale else ''
+                total='Set current SP to see total' if f['total'] is None else f"Estimated SP at next level: {f['total']:,}"
+                projection=f"~{f['kills']:,} kills remaining  •  Expected additional SP: {f['gain']:,}  •  {total}"+suffix
+            else:
+                projection='At configured level cap.' if cap and live else 'Next-level forecast needs verified level, XP % and paired session rewards.' if live else 'Start a new session for a live next-level forecast.'
+            note=f"{r['sample']:,}/{r['kills']:,} recorded kills have paired XP/SP values. Uses the same farming mix; excludes partial rewards from the average."
+            if r['unknown']:note+=f" {r['unknown']} unverified SP rewards after the balance entry."
+            if self.sp_next is not None:note+=f" Next session balance set to {self.sp_next:,} SP."
+            elif not a.running:note+=" Enter your actual SP for the next session."
+            else:note+=" Update the balance after spending SP."
+            widgets=(('KILLS LEFT',kills_label(r,remaining,cap,stale) if live else '—'),
+                     ('SP GAINED',f"{r['earned']:,}"),
+                     ('SP NEXT',f"{f['total']:,}"+('*' if stale else '') if f and f['total'] is not None else '—'))
+            cached=self._sp_presentation=(key,summary,projection,note,widgets)
+        _,summary,projection,note,widgets=cached
+        # Reapply widgets because tick builds a fresh mapping. Preserve
+        # set_changed checks so interrupted/external UI writes can recover.
+        set_changed(self.sp_summary,summary)
+        set_changed(self.sp_projection,projection)
         set_changed(self.sp_context,note)
-        self.widgets['killsnext']=('KILLS LEFT',kills_label(r,remaining,cap,stale) if live else '—')
-        self.widgets['sp']=('SP GAINED',f"{r['earned']:,}")
-        self.widgets['spnext']=('SP NEXT',f"{f['total']:,}"+('*' if stale else '') if f and f['total'] is not None else '—')
+        self.widgets['killsnext'],self.widgets['sp'],self.widgets['spnext']=widgets
     def save(self):
         try:save_status(self.config)
         except OSError as e:self.source.set('Could not save: '+str(e))
