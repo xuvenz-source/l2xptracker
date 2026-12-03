@@ -51,13 +51,15 @@ class ExperimentalDeltaTests(unittest.TestCase):
             install(root,version)
             (root/'Build self-test.json').write_text(json.dumps(dict(ok=True,app_version=version,channel=channel)))
             (root/'ocr'/'same.dat').write_bytes(b'same'*2000)
+            (root/'_internal'/'runtime.dll').write_bytes(b'unchanged runtime')
+            (root/'diagnostics').mkdir()
             (root/MARKER).write_text(json.dumps(install_manifest(root,version)))
         patchfile=d/delta_name(BASE,TARGET)
         build_delta(old,wrong,BASE,TARGET,patchfile)
         full=d/zip_name(TARGET)
         with zipfile.ZipFile(full,'w') as z:
             for p in new.rglob('*'):
-                if p.is_file():z.write(p,APP_NAME+'/'+p.relative_to(new).as_posix())
+                if p.is_file() or p.is_dir():z.write(p,APP_NAME+'/'+p.relative_to(new).as_posix())
         return old,new,patchfile,full
 
     def stage_case(self,old_channel='experimental',patch_channel='experimental',tamper=False):
@@ -78,6 +80,7 @@ class ExperimentalDeltaTests(unittest.TestCase):
                 staged=stage_update(info,old)
             smoke.assert_called_once()
             self.assertEqual(inventory(staged/APP_NAME),inventory(new))
+            self.assertTrue((staged/APP_NAME/'diagnostics').is_dir())
             self.assertTrue(old.exists())
             return calls
 

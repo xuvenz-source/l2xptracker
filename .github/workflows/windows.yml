@@ -94,226 +94,33 @@ jobs:
         run: python build_portable.py --tesseract "$env:PINNED_OCR"
       - name: Verify real experimental incremental reconstruction (integration PR)
         if: github.event_name == 'pull_request' && github.head_ref == 'integration/experimental-incremental-updates' && github.event.pull_request.head.repo.full_name == github.repository
-        shell: bash
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          VERSION=$(python -c 'from version import VERSION; print(VERSION)')
-          bases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python release_bases.py "$VERSION" --channel experimental)
-          base=${bases%%        shell: pwsh
-        run: |
-          Get-ChildItem 'Share with friends' -Filter '*.zip' | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($_.Name)" | Set-Content -Encoding ascii "$($_.FullName).sha256"
+          $version = python -c 'from version import VERSION; print(VERSION)'
+          if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
+          $bases = @(gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python release_bases.py $version --channel experimental)
+          if ($LASTEXITCODE -ne 0 -or $bases.Count -eq 0) { throw 'No compatible experimental base' }
+          $base = $bases[0]
+          if ($base -notmatch '^v\d+\.\d+(\.\d+)?-experimental$') { throw 'Unexpected base tag' }
+          $previous = $base -replace '-experimental$',''
+          $old = "L2_Legacy_Tracker_${previous}_Windows_x64_Portable.zip"
+          $name = "L2_Legacy_Tracker_v${version}_Windows_x64_Portable.zip"
+          $patch = "L2_Legacy_Tracker_${previous}_to_v${version}_Windows_x64_Delta.zip"
+          $dir = Join-Path $env:RUNNER_TEMP 'delta-validation'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          gh release download $base --repo "$env:GITHUB_REPOSITORY" --pattern $old --pattern "$old.sha256" --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Base download failed' }
+          python -c "import sys,hashlib; from pathlib import Path; from updater import expected_hash; p=Path(sys.argv[1]); assert hashlib.file_digest(p.open('rb'),'sha256').hexdigest()==expected_hash(p.with_name(p.name+'.sha256').read_bytes(),p.name)" (Join-Path $dir $old)
+          if ($LASTEXITCODE -ne 0) { throw 'Base checksum failed' }
+          python delta.py (Join-Path $dir $old) (Join-Path 'Share with friends' $name) ($previous.TrimStart('v')) $version (Join-Path $dir $patch) --channel experimental
+          if ($LASTEXITCODE -ne 0) { throw 'Experimental reconstruction failed' }
+          if (Test-Path (Join-Path $dir $patch)) {
+            python -m zipfile -t (Join-Path $dir $patch)
+            if ($LASTEXITCODE -ne 0) { throw 'Delta archive validation failed' }
           }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: L2-Legacy-Tracker-Windows-x64
-          path: |
-            Share with friends/*.zip
-            Share with friends/*.sha256
-          if-no-files-found: error
-  publish_release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: l2-tracker-draft-release
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: L2-Legacy-Tracker-Windows-x64
-          path: release-files
-      - name: Verify packages and automatically publish versioned release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION=$(python3 -c 'from version import VERSION; print(VERSION)')
-          test "$(python3 -c 'from version import BUILD_CHANNEL; print(BUILD_CHANNEL)')" = stable
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
-          TAG="v$VERSION"
-          # v0.31.2 is already assigned to its separately queued approved
-          # publishing run. This policy applies to every subsequent version.
-          if [[ "$TAG" == "v0.31.2" ]]; then
-            echo "v0.31.2 has its own previously queued publishing workflow."
-            exit 0
-          fi
-          # Do not let an older build replace the latest published version.
-          BASE=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          [[ "$BASE" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
-          if [[ "$BASE" == "$TAG" || "$(printf '%s\n' "$BASE" "$TAG" | sort -V | tail -1)" != "$TAG" ]]; then
-            echo "Version already published or superseded; no release needed."
-            exit 0
-          fi
-          NAME="L2_Legacy_Tracker_$TAG""_Windows_x64_Portable.zip"
-          cd release-files
-          test -f "$NAME"
-          test -f "$NAME.sha256"
-          sha256sum -c "$NAME.sha256"
-          unzip -tq "$NAME"
-          # Existing releases are immutable. Only resume a draft belonging
-          # to this exact tested commit; do not overwrite mismatched assets.
-          release=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | if length <= 1 then .[0] // null else error("Ambiguous release") end')
-          if [[ "$release" != "null" ]]; then
-            if [[ "$(jq -r .draft <<< "$release")" == "false" ]]; then
-              echo "Release already published; no changes."
-              exit 0
-            fi
-            jq -e --arg sha "$GITHUB_SHA" '.target_commitish == $sha' <<< "$release" >/dev/null
-          fi
-          assets=("$NAME" "$NAME.sha256")
-          # Build direct-to-target archives from complete old/new inventories.
-          # Never chain patches. Unsupported bases retain the full installer.
-          if [[ "$release" == "null" ]]; then
-            if ! bases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python3 ../release_bases.py "$VERSION"); then
-              echo "::warning::Could not enumerate base releases; trying latest only."
-              bases="$BASE"
-            fi
-            while IFS= read -r base; do
-              [[ -n "$base" ]] || continue
-              [[ "$base" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || continue
-              OLD="L2_Legacy_Tracker_${base}_Windows_x64_Portable.zip"
-              PATCH="L2_Legacy_Tracker_${base}_to_${TAG}_Windows_x64_Delta.zip"
-              if gh release download "$base" --repo "$GITHUB_REPOSITORY" --pattern "$OLD" --pattern "$OLD.sha256" && sha256sum -c "$OLD.sha256" && python3 ../delta.py "$OLD" "$NAME" "${base#v}" "$VERSION" "$PATCH" && test -f "$PATCH" && unzip -tq "$PATCH"; then
-                sha256sum "$PATCH" > "$PATCH.sha256"
-                assets+=("$PATCH" "$PATCH.sha256")
-              else
-                echo "::warning::No verified direct patch from $base; full package remains available."
-                rm -f -- "$PATCH" "$PATCH.sha256"
-              fi
-              rm -f -- "$OLD" "$OLD.sha256"
-            done <<< "$bases"
-          fi
-          if [[ "$release" == "null" ]]; then
-            gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "L2 Legacy Tracker $TAG" --notes "Automated portable Windows x64 release. Unit tests, frozen-app smoke test, ZIP integrity and checksums are required before publication. Unsigned experimental build; live gameplay and clean-PC upgrade testing are not confirmed by CI. Extract the full ZIP into a writable directory. See bundled dependency notices and obtain server approval before use."
-          fi
-          release=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -ce --arg tag "$TAG" --arg sha "$GITHUB_SHA" '[.[][] | select(.tag_name == $tag and .target_commitish == $sha and .draft == true)] | if length == 1 then .[0] else error("Missing or ambiguous tested draft") end')
-          id=$(jq -er '.id' <<< "$release")
-          dir=$(mktemp -d)
-          trap 'rm -rf -- "$dir"' EXIT
-          verify_archive() {
-            local archive="$1" zip_id hash_id digest actual checksum
-            zip_id=$(jq -er --arg n "$archive" '[.assets[] | select(.name == $n and .state == "uploaded" and .size > 0)] | if length == 1 then .[0].id else error("Missing archive") end' <<< "$release")
-            hash_id=$(jq -er --arg n "$archive.sha256" '[.assets[] | select(.name == $n and .state == "uploaded" and .size > 0 and .size < 4096)] | if length == 1 then .[0].id else error("Missing checksum") end' <<< "$release")
-            digest=$(jq -er --arg n "$archive" '.assets[] | select(.name == $n) | .digest' <<< "$release")
-            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$zip_id" > "$dir/$archive"
-            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$hash_id" > "$dir/$archive.sha256"
-            actual=$(sha256sum "$dir/$archive" | cut -d ' ' -f1)
-            checksum=$(tr -d '\r\n' < "$dir/$archive.sha256")
-            [[ "$checksum" == "$actual  $archive" ]]
-            [[ "$digest" == "sha256:$actual" ]]
-            unzip -tq "$dir/$archive"
-          }
-          verify_archive "$NAME"
-          # Every attached incremental archive must have a matching checksum.
-          while IFS= read -r patch; do
-            [[ "$patch" =~ ^L2_Legacy_Tracker_v[0-9]+\.[0-9]+(\.[0-9]+)?_to_${TAG}_Windows_x64_Delta\.zip$ ]]
-            verify_archive "$patch"
-          done < <(jq -r '.assets[].name | select(endswith("_Delta.zip"))' <<< "$release")
-          # Recheck latest immediately before promotion to prevent downgrade.
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          [[ "$latest" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
-          if [[ "$latest" == "$TAG" || "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" != "$TAG" ]]; then
-            echo "A newer or identical version is public; leave this draft unpublished."
-            exit 0
-          fi
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=false -f make_latest=true --jq '{tag_name,draft,html_url}'
-          gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq '.draft' | grep -qx false
-
-  publish_experimental:
-    if: github.ref == 'refs/heads/experimental' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: l2-tracker-experimental-release
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: L2-Legacy-Tracker-Windows-x64
-          path: release-files
-      - name: Publish verified opt-in prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION=$(python3 -c 'from version import VERSION; print(VERSION)')
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
-          test "$(python3 -c 'from version import BUILD_CHANNEL; print(BUILD_CHANNEL)')" = experimental
-          MIN=$(python3 -c 'from version import CHANNEL_MIN_STABLE; print(CHANNEL_MIN_STABLE)')
-          STABLE=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          [[ "$STABLE" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
-          [[ "$(printf '%s\n' "v$MIN" "$STABLE" | sort -V | tail -1)" == "$STABLE" ]] || { echo "Channel-aware Stable must be published first"; exit 1; }
-          TAG="v$VERSION-experimental"
-          NAME="L2_Legacy_Tracker_v${VERSION}_Windows_x64_Portable.zip"
-          cd release-files
-          sha256sum -c "$NAME.sha256"
-          unzip -tq "$NAME"
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | if length <= 1 then .[0] // null else error("Ambiguous release") end')
-          if [[ "$existing" != null ]]; then
-            if jq -e --arg sha "$GITHUB_SHA" '.draft == false and .prerelease == true and .target_commitish == $sha' <<< "$existing" >/dev/null; then
-              echo 'Exact commit already published; immutable prerelease retained.'; exit 0
-            fi
-            echo 'Existing prerelease is immutable; increment the experimental version.'; exit 1
-          fi
-          assets=("$NAME" "$NAME.sha256")
-          # Experimental patches are direct and strictly same-channel.
-          # Missing or incompatible bases never prevent the full release.
-          if ! bases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python3 ../release_bases.py "$VERSION" --channel experimental); then
-            echo "::warning::Could not enumerate experimental bases; publishing full package only."
-            bases=""
-          fi
-          while IFS= read -r base; do
-            [[ -n "$base" ]] || continue
-            [[ "$base" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?-experimental$ ]] || continue
-            previous=${base%-experimental}
-            OLD="L2_Legacy_Tracker_${previous}_Windows_x64_Portable.zip"
-            PATCH="L2_Legacy_Tracker_${previous}_to_v${VERSION}_Windows_x64_Delta.zip"
-            if gh release download "$base" --repo "$GITHUB_REPOSITORY" --pattern "$OLD" --pattern "$OLD.sha256" && sha256sum -c "$OLD.sha256" && python3 ../delta.py "$OLD" "$NAME" "${previous#v}" "$VERSION" "$PATCH" --channel experimental && test -f "$PATCH" && unzip -tq "$PATCH"; then
-              sha256sum "$PATCH" > "$PATCH.sha256"
-              assets+=("$PATCH" "$PATCH.sha256")
-            else
-              echo "::warning::No verified experimental patch from $base; full package remains available."
-              rm -f -- "$PATCH" "$PATCH.sha256"
-            fi
-            rm -f -- "$OLD" "$OLD.sha256"
-          done <<< "$bases"
-          gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "L2 Legacy Tracker $TAG" --notes "Opt-in Experimental build. May contain unstable features or inaccurate tracking. Stable is unaffected. Compatible same-channel clients may use a verified direct incremental package."
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -er --arg tag "$TAG" --arg sha "$GITHUB_SHA" '[.[][] | select(.tag_name == $tag and .target_commitish == $sha and .draft == true and .prerelease == true)] | if length == 1 then .[0].id else error("Missing tested draft") end')
-          gh api "repos/$GITHUB_REPOSITORY/releases/$id" > draft.json
-          for file in "${assets[@]}"; do
-            aid=$(jq -er --arg n "$file" '[.assets[] | select(.name == $n and .state == "uploaded")] | if length == 1 then .[0].id else error("Missing asset") end' draft.json)
-            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$aid" > "verify-$file"
-            cmp "$file" "verify-$file"
-          done
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --jq '{tag_name,draft,prerelease,html_url}'
-\n'*}
-          [[ "$base" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?-experimental$ ]]
-          previous=${base%-experimental}
-          OLD="L2_Legacy_Tracker_${previous}_Windows_x64_Portable.zip"
-          NAME="L2_Legacy_Tracker_v${VERSION}_Windows_x64_Portable.zip"
-          PATCH="L2_Legacy_Tracker_${previous}_to_v${VERSION}_Windows_x64_Delta.zip"
-          mkdir -p delta-validation
-          gh release download "$base" --repo "$GITHUB_REPOSITORY" --pattern "$OLD" --pattern "$OLD.sha256" --dir delta-validation
-          (cd delta-validation && sha256sum -c "$OLD.sha256")
-          python delta.py "delta-validation/$OLD" "Share with friends/$NAME" "${previous#v}" "$VERSION" "delta-validation/$PATCH" --channel experimental
-          if [[ -f "delta-validation/$PATCH" ]]; then
-            unzip -tq "delta-validation/$PATCH"
-          fi
-          rm -rf delta-validation
+          Remove-Item -Recurse -Force $dir
       - name: Save portable ZIP and checksum
         shell: pwsh
         run: |
