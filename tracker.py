@@ -931,6 +931,21 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         yield report('template_line',shot_shadow[1],'native');continue
             except Exception:
                 diagnostic('Native D-grade verification failed; using OCR',exc_info=True)
+        # Authorize only complete, exact paired Spiritshot witnesses, never
+        # a pooled grade candidate or a general No/Ho spelling correction.
+        if use_templates and tahoma_active() and group==('consumable',) and colours['consumable'].upper()=='#00AAFF':
+            try:
+                from verified_rewards_06330 import recognise as verified_reward
+                from experimental_tahoma import count
+                with performance.timed('recognition_shared_consumable'):
+                    witnessed=verified_reward(row,'shot')
+                if witnessed is not None:
+                    event=parse(witnessed)
+                    if event and event[0]=='consumable' and event[1]=='You' and event[3]==1:
+                        count('shared_spiritshot_exact_native')
+                        yield report('template_line',witnessed,'native');continue
+            except Exception:
+                diagnostic('Exact Spiritshot verification failed; using OCR',exc_info=True)
         # Separate native-size libraries for obtained-Adena, XP and No Grade
         # Soulshots. Retain the older Large recogniser and all OCR fallbacks.
         if use_templates:
