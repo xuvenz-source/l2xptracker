@@ -16,7 +16,8 @@ Overview: live farming metrics and level progress.
 Progression: XP/SP and next-level estimates.
 Loot & Adena: item prices, expenses and desired drops.
 Monster Library: active monsters and default kill assignment; Apply selection.
-Party: members and presets. History: folders, merging, corrections and exports.
+Party: automatically detected loot recipients, optional saved contacts and rosters.
+History: folders, merging, corrections and exports.
 Reviews: correct OCR or monster identification. Activity Log: capture messages.
 Settings: Tracking, HUD, Player status, Appearance, Updates and Advanced.
 
@@ -39,6 +40,14 @@ on focus loss by default; capture still needs visible pixels. Enable pause on
 focus loss if desired. Stop waits for queued OCR; Reset saves the previous session.
 Personal reward messages are a kill proxy; missed/non-kill messages affect rates.
 Default monster assignments and party estimates are assumptions, not proof.
+No party setup is needed for observed loot. Save a detected contact only if
+wanted; this does not configure the roster or establish party duration.
+Sweeper acquisitions retain their loot source. Wrapped messages are accepted
+only with verified capture continuity and agreeing recognition; otherwise use
+Reviews. In Monster Library, enable Reduced rewards when stamina or other
+modifiers reduce normal rewards. This disables normal signature matching and
+learning for marked periods, without changing actual XP/SP/Adena or kill totals.
+Manual/default assignments remain available. The control does not detect stamina.
 Unpriced consumable uses are marked; drop waits are statistical averages.
 
 UPDATES
