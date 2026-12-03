@@ -85,16 +85,16 @@ class VitalMonitor:
         # the cache, but cannot overwrite different current pixels.
         for k,(stamp,bar,fraction,signature) in self.latest.items():
             if key is None or now-stamp>1.5 or k in self.ocr_busy:continue
+            identity=(signature,fraction)
+            failed=self.failed_reads.get(k)
+            if failed is not None and failed[0]!=identity:
+                self.failed_reads.pop(k,None);failed=None
             if self.native.get(k) is not None or self.cached(k,signature,fraction) is not None:continue
             # A conflicting OCR signature stays quarantined until normal
             # cache eviction or capture/session invalidation. Retrying that
             # exact input cannot improve a permanently rejected cache entry.
             if self.conflicted(k,signature):continue
-            identity=(signature,fraction)
-            failed=self.failed_reads.get(k)
-            if failed is not None:
-                if failed[0]!=identity:self.failed_reads.pop(k,None)
-                elif now<failed[2]:continue
+            if failed is not None and now<failed[2]:continue
             previous,last=self.attempts.get(k,(None,-1e9))
             if now-last<(RETRY_SECONDS if identity==previous else CHANGE_INTERVAL):continue
             self.ocr_busy.add(k);self.attempts[k]=(identity,now)

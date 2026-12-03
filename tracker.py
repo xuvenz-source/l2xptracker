@@ -2744,6 +2744,13 @@ class App(DiagnosticActions):
             else:self.lifecycle_ui(self.status.set,'Close cancelled — export OCR evidence manually before closing.')
         if hasattr(self,'player'):self.present('Player status',self.player.tick)
         self.record_monster_context()
+        self.refresh_overview_if_due(force=changed or finished)
+    def refresh_overview_if_due(self,force=False):
+        """Only idle presentation is throttled; inbox and live vitals stay fast."""
+        now=time.monotonic()
+        busy=bool(self.running or self.pending)
+        if not (force or busy or now>=getattr(self,'_next_idle_overview',0)):return
+        self._next_idle_overview=now+.5
         with performance.timed('dashboard_refresh'):
             self.present('Live overview',self.refresh_live_presentation)
     def present(self,name,callback,*args,**kwargs):
