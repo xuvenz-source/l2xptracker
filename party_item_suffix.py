@@ -9,9 +9,13 @@ import numpy as np
 from chat_native import parts
 
 PAIRS={
+ # 0.63.38 30-minute snapshot rows 01 and 08 share this acquisition suffix.
+ (9,124,'7927568540867315c047ceee807ec8f1517380a6603fb583e95c3ccfa9294796','388613111ab36c221652c84b6477271ac52071c10c6b451b6e46e20f4780c951'):'Iron Ore',
  (12,151,'ffd4236241fc3dba9cc975ae3ed6f1d897aabfdf8d104e78eb1997d8d535d852','0efd6475856d77ed01c81b0f48bcba255bb3d86e2e4b89551a775580c81c6288'):'Silver Nugget',
  (9,118,'900f9e880408462341b0959c5676ca13e82d5011936dfd064fdda133b98f709f','1a146ce02c30ff7efbbc111e967057e31191a2cacabc70cf40e47064cc5eef72'):'Varnish',
 }
+
+GEOMETRY=frozenset(key[:2] for key in PAIRS)
 
 def recognise(row):
     details=recognise_details(row)
@@ -43,7 +47,7 @@ def recognise_details(row):
         if bounds is not None and bounds!=current:return None
         bounds=current
         h,w=bottom-top,right-left
-        if (h,w) not in ((12,151),(9,118)):return None
+        if (h,w) not in GEOMETRY:return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
         # Use the common line baseline, not a separately shifted first word.
         ys_all=np.flatnonzero(mask.any(1));a,b=spans[0]
