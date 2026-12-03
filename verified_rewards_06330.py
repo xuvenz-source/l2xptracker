@@ -9,6 +9,10 @@ from chat_native import colour_mask
 
 # (colour profile, ink height, ink width, low digest, high digest): result
 PAIRS={
+# 0.63.38 30-minute snapshot: independently inspected rows 02, 05, 07.
+('xp',12,206,'fa845d78d3c75700843545207692fb33d7bd19d6cdeead056e980eca21d2f761','b9923fe382b0e9da1be96ee106bb5159ee35eeb89355cc8ccb78aed64c7e51c9'):'You have acquired 284 XP and 10 SP.',
+('adena',9,153,'a97b6a86b54f288963809513a4d4eae06c3287dbaa111ccea1c1373b54b09704','be35ed78bf8899e43ae16004d9747a2f2af6297d239f47f4cc81b90dafece148'):'You have earned 90 Adena.',
+('xp',12,206,'575bb257ff07eaebee087e875890c8b02a4c4ea0c89da5fc6d0af0d712ad02ce','8939bb56832344f9df8cc8360bb4d6eaec04eeea157593c4f056602b37282f79'):'You have acquired 284 XP and 10 SP.',
 # 0.63.38 recent snapshot rows 14, 17: visually verified 94 Adena, 239 XP / 8 SP.
 ('adena',9,154,'1ec6771aa3122fed083fcd1b3831369e7713755bd67ff9f1a3d4e7e147c61fd1','d98c19fdb0620cae09c05b566807633a04c20c9495f75edab48fc20ec25485e7'):'You have earned 94 Adena.',
 ('xp',12,200,'557346706b00975a343920139fdff13d49f02d17ad3f2e0f4d312b101b40dacc','b9432553aca58ac73913afcae2bcb9ef6a67385a094d1f6d1fecf34695b675d5'):'You have acquired 239 XP and 8 SP.',
