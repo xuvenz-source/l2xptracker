@@ -72,12 +72,16 @@ def reconstruct(archive,old,staging,base,target):
 
 def main():
     import argparse
-    p=argparse.ArgumentParser();p.add_argument('old',type=Path);p.add_argument('new',type=Path);p.add_argument('base');p.add_argument('target');p.add_argument('out',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('old',type=Path);p.add_argument('new',type=Path);p.add_argument('base');p.add_argument('target');p.add_argument('out',type=Path);p.add_argument('--channel',choices=('stable','experimental'),default='stable');a=p.parse_args()
     with tempfile.TemporaryDirectory() as d:
         work=Path(d).resolve()
         old=extract_portable(a.old,work/'old');new=extract_portable(a.new,work/'new')
+        if a.channel=='experimental':
+            from updater import validate_channel_target
+            validate_channel_target(old,a.base,a.channel);validate_channel_target(new,a.target,a.channel)
         changed,total=build_delta(old,new,a.base,a.target,a.out)
         rebuilt=reconstruct(a.out,old,work/'check',a.base,a.target)
+        if a.channel=='experimental':validate_channel_target(rebuilt,a.target,a.channel)
         if inventory(rebuilt)!=inventory(new):raise RuntimeError('Delta reconstruction mismatch')
         if a.out.stat().st_size>=a.new.stat().st_size:
             a.out.unlink();print('Full package is smaller; no delta emitted.')

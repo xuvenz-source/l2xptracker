@@ -261,10 +261,32 @@ jobs:
             fi
             echo 'Existing prerelease is immutable; increment the experimental version.'; exit 1
           fi
-          gh release create "$TAG" "$NAME" "$NAME.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "L2 Legacy Tracker $TAG" --notes "Opt-in Experimental build. May contain unstable features or inaccurate tracking. Stable is unaffected."
+          assets=("$NAME" "$NAME.sha256")
+          # Experimental patches are direct and strictly same-channel.
+          # Missing or incompatible bases never prevent the full release.
+          if ! bases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python3 ../release_bases.py "$VERSION" --channel experimental); then
+            echo "::warning::Could not enumerate experimental bases; publishing full package only."
+            bases=""
+          fi
+          while IFS= read -r base; do
+            [[ -n "$base" ]] || continue
+            [[ "$base" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?-experimental$ ]] || continue
+            previous=${base%-experimental}
+            OLD="L2_Legacy_Tracker_${previous}_Windows_x64_Portable.zip"
+            PATCH="L2_Legacy_Tracker_${previous}_to_v${VERSION}_Windows_x64_Delta.zip"
+            if gh release download "$base" --repo "$GITHUB_REPOSITORY" --pattern "$OLD" --pattern "$OLD.sha256" && sha256sum -c "$OLD.sha256" && python3 ../delta.py "$OLD" "$NAME" "${previous#v}" "$VERSION" "$PATCH" --channel experimental && test -f "$PATCH" && unzip -tq "$PATCH"; then
+              sha256sum "$PATCH" > "$PATCH.sha256"
+              assets+=("$PATCH" "$PATCH.sha256")
+            else
+              echo "::warning::No verified experimental patch from $base; full package remains available."
+              rm -f -- "$PATCH" "$PATCH.sha256"
+            fi
+            rm -f -- "$OLD" "$OLD.sha256"
+          done <<< "$bases"
+          gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "L2 Legacy Tracker $TAG" --notes "Opt-in Experimental build. May contain unstable features or inaccurate tracking. Stable is unaffected. Compatible same-channel clients may use a verified direct incremental package."
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -er --arg tag "$TAG" --arg sha "$GITHUB_SHA" '[.[][] | select(.tag_name == $tag and .target_commitish == $sha and .draft == true and .prerelease == true)] | if length == 1 then .[0].id else error("Missing tested draft") end')
           gh api "repos/$GITHUB_REPOSITORY/releases/$id" > draft.json
-          for file in "$NAME" "$NAME.sha256"; do
+          for file in "${assets[@]}"; do
             aid=$(jq -er --arg n "$file" '[.assets[] | select(.name == $n and .state == "uploaded")] | if length == 1 then .[0].id else error("Missing asset") end' draft.json)
             gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$aid" > "verify-$file"
             cmp "$file" "verify-$file"

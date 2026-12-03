@@ -65,13 +65,13 @@ def release_info(data,current=VERSION,channel='stable',installed_channel='stable
     if type(sizes.get(name)) is int and 0<sizes[name]<=MAX_ZIP:info['size']=sizes[name]
     # Exact installed-version to latest-version delta; no intermediate patches.
     # Unsupported bases still use the verified full package.
-    if switching or channel=='experimental':return info
+    if switching:return info
     from delta import delta_name
     patch=delta_name(current,version)
     try:
         url=asset(patch);checksum=asset(patch+'.sha256')
         sizes={a.get('name'):a.get('size') for a in data.get('assets',[])}
-        if type(sizes.get(patch)) is int and type(sizes.get(name)) is int and 0<sizes[patch]<sizes[name]:
+        if type(sizes.get(patch)) is int and type(sizes.get(name)) is int and 0<sizes[patch]<sizes[name]<=MAX_ZIP:
             info['delta']=dict(name=patch,url=url,checksum=checksum,size=sizes[patch])
     except ValueError:pass
     return info
@@ -262,15 +262,17 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
     staging=Path(tempfile.mkdtemp(prefix='.l2tracker-update-',dir=root.parent)).resolve()
     try:
         register_stage(root,staging)
-        patch=info.get('delta') if channel==BUILD_CHANNEL=='stable' else None
+        patch=info.get('delta') if channel==BUILD_CHANNEL else None
         if patch:
             try:
                 from delta import reconstruct
+                if channel=='experimental':validate_channel_target(root,VERSION,channel)
                 progress(f"Downloading direct update v{VERSION} → v{info['version']} ({patch['size']/1024**2:.1f} MiB)…")
                 digest=expected_hash(small(patch['checksum'],4096),patch['name'])
                 archive=staging/patch['name'];fetch(patch,archive,digest)
                 progress('Verifying and reconstructing incremental update…')
                 new=reconstruct(archive,root,staging,VERSION,info['version'])
+                if channel=='experimental':validate_channel_target(new,info['version'],channel)
                 progress('Testing the updated application…')
                 smoke_test(new,staging/'smoke.json');archive.unlink();return staging
             except Exception as exc:
