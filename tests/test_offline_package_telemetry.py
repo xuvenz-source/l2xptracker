@@ -47,6 +47,21 @@ class PackageInventoryTests(unittest.TestCase):
             self.assertEqual(len(result['largest_compressed']), 2)
             self.assertEqual(sum(x['files'] for x in result['groups'].values()), 6)
 
+    def test_duplicate_payload_audit_does_not_confuse_names_or_sizes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'portable.zip'
+            with ZipFile(path,'w',ZIP_DEFLATED) as archive:
+                for name,data in [('ocr/a.dll',b'a'*8192),('_internal/b.dll',b'a'*8192),
+                                  ('_internal/c.dll',b'b'*8192),('ocr/tiny',b'x'),('_internal/tiny',b'x')]:
+                    archive.writestr('Tracker/'+name,data)
+            audit=package_inventory(path)['duplicates']
+            self.assertEqual(len(audit['groups']),1)
+            self.assertEqual(audit['groups'][0]['paths'],['_internal/b.dll','ocr/a.dll'])
+            self.assertEqual(audit['repeated_installed_bytes'],8192)
+            self.assertGreater(audit['repeated_compressed_bytes'],0)
+            self.assertEqual(audit['minimum_bytes'],4096)
+            self.assertIn('not safe removal',audit['note'])
+
 
 class MemoryBindingTests(unittest.TestCase):
     def tearDown(self):

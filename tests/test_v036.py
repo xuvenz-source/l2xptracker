@@ -19,7 +19,7 @@ class ResetTests(unittest.TestCase):
         a.save_session=Mock(return_value=True);a.start=Mock();a.history_window=None
         return a
     def test_reset_waits_for_both_workers_and_saves_buffer(self):
-        a=self.app();a.pause_gate.toggle();a.reset_session()
+        a=self.app();a.session_reduced_rewards=True;a.pause_gate.toggle();a.reset_session()
         self.assertFalse(a.running);self.assertTrue(a.reset_request['paused']);a.halt.set.assert_called_once()
         a.reset_session();a.halt.set.assert_called_once()
         a.inbox.put(('done','capture'));a.process_inbox();a.start.assert_not_called()
@@ -27,8 +27,11 @@ class ResetTests(unittest.TestCase):
         a.inbox.put(('done','ocr'));a.process_inbox()
         a.save_session.assert_called_once_with(quiet=False)
         self.assertEqual(a.totals['You','XP / SP'],221)
-        a.start.assert_called_once_with(rollover=dict(pitch=19,colours={'xp':'#FF00FF'},prices={'shot':'4'},loot_prices={'suede':'50'},party=['Friend'],paused=True))
+        a.start.assert_called_once_with(rollover=dict(pitch=19,colours={'xp':'#FF00FF'},prices={'shot':'4'},loot_prices={'suede':'50'},party=['Friend'],paused=True,reduced_rewards=True))
         self.assertIsNone(a.reset_request)
+    def test_normal_reward_reset_keeps_explicit_false(self):
+        a=self.app();a.reset_session()
+        self.assertIs(a.reset_request['reduced_rewards'],False)
     def test_failed_save_cancels_reset(self):
         a=self.app();a.save_session.return_value=False;a.reset_session()
         a.inbox.put(('done','capture'));a.inbox.put(('done','ocr'));a.process_inbox()
