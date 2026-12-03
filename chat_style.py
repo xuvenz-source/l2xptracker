@@ -176,7 +176,8 @@ def row_alignment(rgb,pitch,colours):
     centres=line_centres(anchors,pitch)
     result=fit_lattice(centres,pitch)
     if result:return result
-    full=np.logical_or.reduce(list(pixel_masks(rgb,colours,tolerance=22).values()))
+    # Only membership matters for this fallback, not nearest-colour ownership.
+    full=palette_union(rgb,colours,tolerance=22)
     all_centres=line_centres(full,pitch)
     result=fit_lattice(all_centres,pitch)
     if result:
@@ -227,7 +228,7 @@ def fit_chat_panel(rgb,pitch,colours):
     if h<3*pitch:return None
     # Use the same palette tolerance as live alignment. Ignore tiny
     # isolated controls, but retain beige status text as lattice anchors.
-    mask=np.logical_or.reduce(list(pixel_masks(rgb,colours,tolerance=30).values()))
+    mask=palette_union(rgb,colours,tolerance=30)
     bands=[]
     ys=np.flatnonzero(mask.sum(1)>=max(5,round(w*.012)))
     for group in np.split(ys,np.where(np.diff(ys)>2)[0]+1):

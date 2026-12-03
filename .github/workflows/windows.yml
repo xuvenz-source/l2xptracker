@@ -23,6 +23,8 @@ jobs:
         run: python benchmark_live_statistics.py --output live-statistics-benchmark.json
       - name: Benchmark combined audit workload
         run: python benchmark_audit.py --output combined-audit-benchmark.json
+      - name: Benchmark exact palette membership
+        run: python benchmark_palette.py
       - name: Benchmark synthetic session checkpoints
         run: python benchmark_checkpoints.py > checkpoint-benchmark.json
       - uses: actions/upload-artifact@v4

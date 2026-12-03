@@ -78,3 +78,34 @@ class ChatAutoFitTests(unittest.TestCase):
                 masks,rows=aligned_rows(rgb,pitch,phase,CUSTOM_COLOURS)
                 np.testing.assert_array_equal(rows.reshape(cropped.shape),cropped)
                 np.testing.assert_array_equal(masks.reshape(expected.shape),expected)
+
+    def test_alignment_and_autofit_match_reference_union(self):
+        from unittest.mock import patch
+        from chat_style import pixel_masks,DEFAULT_COLOURS,bottom_clipped
+        rng=np.random.default_rng(6336)
+        for pitch in (16,17,19,22):
+            for colours in (CUSTOM_COLOURS,DEFAULT_COLOURS,
+                           dict(xp='#A0A0A0',adena='#A1A1A1',item='#A2A2A2',consumable='#B09B79',other='#B09B79')):
+                frame=panel(pitch)
+                beige=frame.copy()
+                beige[beige.any(axis=2)]=(176,155,121)
+                noisy=frame.copy()
+                noise=rng.integers(0,20,noisy.shape,dtype=np.uint8)
+                noisy=np.clip(noisy.astype(np.int16)+noise,0,255).astype(np.uint8)
+                for rgb in (frame,beige,noisy,frame[:pitch],frame[:,::-1]):
+                    def reference(img,palette,tolerance=40):
+                        return np.logical_or.reduce(list(pixel_masks(img,palette,tolerance).values()))
+                    with patch('chat_style.palette_union',side_effect=reference):
+                        expected=(row_alignment(rgb,pitch,colours),fit_chat_panel(rgb,pitch,colours))
+                    self.assertEqual((row_alignment(rgb,pitch,colours),fit_chat_panel(rgb,pitch,colours)),expected)
+
+    def test_alignment_keeps_nearest_ownership_for_bright_anchors(self):
+        from unittest.mock import patch
+        from chat_style import pixel_masks
+        rgb=panel()
+        rgb[rgb.any(axis=2)]=(176,155,121)
+        with patch('chat_style.pixel_masks',wraps=pixel_masks) as masks:
+            self.assertTrue(row_alignment(rgb,17,CUSTOM_COLOURS)[2])
+            # The first pass must retain per-colour ownership; the fallback
+            # full palette no longer needs a second nearest-colour pass.
+            masks.assert_called_once_with(rgb,CUSTOM_COLOURS,tolerance=30)
