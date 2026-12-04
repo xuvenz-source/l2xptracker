@@ -87,14 +87,54 @@ class DiagnosticCleanupTests(unittest.TestCase):
     def test_cleanup_requires_confirmation_and_no_pending_export(self):
         old=self.make('l2-ocr-evidence',100);self.make('l2-ocr-evidence',1)
         app=DiagnosticActions();app.root=Mock()
-        with patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_cleanup.cleanup_candidates',wraps=lambda folder:cleanup_candidates(folder,now=NOW)),patch('diagnostic_cleanup.remove_confirmed') as remove,patch('diagnostic_ui.messagebox.askyesno',return_value=False) as confirm,patch('diagnostic_ui.messagebox.showinfo'):
+        with patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_cleanup.cleanup_candidates',wraps=lambda folder:cleanup_candidates(folder,now=NOW)) as scan,patch('diagnostic_cleanup.remove_confirmed') as remove,patch('diagnostic_ui.messagebox.askyesno',return_value=False) as confirm,patch('diagnostic_ui.messagebox.showinfo'),patch('diagnostic_ui.threading.Thread') as thread:
             app.clear_outdated_diagnostics()
+            self.assertTrue(app.diagnostic_export_busy)
+            scan.assert_not_called();confirm.assert_not_called()
+            worker=thread.call_args.kwargs['target'];poll=app.root.after.call_args.args[1]
+            app.clear_outdated_diagnostics()
+            thread.assert_called_once()
+            worker()
+            scan.assert_called_once();confirm.assert_not_called()
+            self.assertTrue(app.diagnostic_export_busy)
+            poll()
             confirm.assert_called_once();remove.assert_not_called()
-            app.diagnostic_export_busy=True
-            app.clear_outdated_diagnostics()
-            confirm.assert_called_once()
-            remove.assert_not_called()
+            self.assertFalse(app.diagnostic_export_busy)
             self.assertTrue(old.exists())
+
+    def test_confirmed_cleanup_revalidates_on_second_worker(self):
+        changed=self.make('l2-ocr-evidence',100)
+        old=self.make('l2-ocr-evidence',90)
+        newest=self.make('l2-ocr-evidence',1)
+        app=DiagnosticActions();app.root=Mock()
+        with patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_cleanup.cleanup_candidates',wraps=lambda folder,**kwargs:cleanup_candidates(folder,now=NOW)),patch('diagnostic_cleanup.remove_confirmed',wraps=lambda folder,entries:remove_confirmed(folder,entries,now=NOW)) as remove,patch('diagnostic_ui.messagebox.askyesno',return_value=True) as confirm,patch('diagnostic_ui.messagebox.showinfo') as info,patch('diagnostic_ui.threading.Thread') as thread:
+            app.clear_outdated_diagnostics()
+            thread.call_args.kwargs['target']()
+            app.root.after.call_args.args[1]()
+            confirm.assert_called_once()
+            self.assertEqual(thread.call_count,2)
+            self.assertTrue(app.diagnostic_export_busy)
+            remove.assert_not_called()
+            changed.write_bytes(b'changed after confirmation')
+            thread.call_args.kwargs['target']()
+            self.assertTrue(app.diagnostic_export_busy)
+            info.assert_not_called()
+            app.root.after.call_args.args[1]()
+            self.assertFalse(app.diagnostic_export_busy)
+            self.assertIn('Deleted 1 old',info.call_args.args[1])
+            self.assertIn('Kept 1 changed',info.call_args.args[1])
+        self.assertTrue(changed.exists());self.assertTrue(newest.exists());self.assertFalse(old.exists())
+
+    def test_scan_failure_does_not_confirm_and_releases_guard_on_poll(self):
+        app=DiagnosticActions();app.root=Mock()
+        with patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_cleanup.cleanup_candidates',side_effect=OSError('unavailable')),patch('diagnostic_ui.messagebox.askyesno') as confirm,patch('diagnostic_ui.messagebox.showerror') as error,patch('diagnostic_ui.threading.Thread') as thread:
+            app.clear_outdated_diagnostics()
+            thread.call_args.kwargs['target']()
+            error.assert_not_called();confirm.assert_not_called()
+            self.assertTrue(app.diagnostic_export_busy)
+            app.root.after.call_args.args[1]()
+            self.assertFalse(app.diagnostic_export_busy)
+            error.assert_called_once();confirm.assert_not_called()
 
     def test_generated_names_alone_do_not_authorize_deletion(self):
         old=self.make('l2-ocr-evidence',90)

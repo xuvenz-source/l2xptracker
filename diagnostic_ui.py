@@ -91,7 +91,7 @@ class DiagnosticActions:
 
     def diagnostic_export_available(self):
         if getattr(self,'diagnostic_export_busy',False):
-            messagebox.showinfo('Diagnostics','A diagnostic export is already running.',parent=self.root);return False
+            messagebox.showinfo('Diagnostics','A diagnostic operation is already running.',parent=self.root);return False
         if getattr(self,'closing',False) or getattr(self,'update_busy',False):
             messagebox.showinfo('Diagnostics','Finish closing or updating before exporting diagnostics.',parent=self.root);return False
         return True
@@ -114,42 +114,46 @@ class DiagnosticActions:
             return
         self.start_diagnostic_export(title,operation,writer,path,prepared,'')
 
-    def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
-        """Single bounded worker; only the UI thread schedules callbacks or touches Tk."""
+    def start_diagnostic_task(self,title,operation,task,complete,status):
+        """Run one diagnostic filesystem task; callbacks and dialogs stay on Tk's thread."""
         if not self.diagnostic_export_available():return
         result=queue.Queue(maxsize=1)
         self.diagnostic_export_busy=True
-        self.diagnostic_export_state('Saving diagnostics…')
+        self.diagnostic_export_state(status)
         def work():
             try:
-                with diagnostic_memory(operation):path,counts=writer(directory,prepared)
-                result.put((True,(path,counts)))
+                with diagnostic_memory(operation):value=task()
+                result.put((True,value))
             except Exception as exc:
-                diagnostic('%s export failed',title,exc_info=True)
+                diagnostic('%s failed',title,exc_info=True)
                 result.put((False,str(exc)))
         def poll():
             try:ok,value=result.get_nowait()
             except queue.Empty:
                 self.root.after(100,poll);return
             self.diagnostic_export_busy=False
-            if ok:
-                path,counts=value
-                self.diagnostic_export_state('Diagnostic export saved.')
-                message='Saved '+str(path) if counts is None else f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\n{success_note}"
-                with diagnostic_memory('diagnostic_export_complete_dialog'):
-                    messagebox.showinfo(title,message,parent=self.root)
+            if ok:complete(value)
             else:
-                self.diagnostic_export_state('Diagnostic export failed — retry.')
+                self.diagnostic_export_state('Diagnostic operation failed — retry.')
                 with diagnostic_memory('diagnostic_export_complete_dialog'):
                     messagebox.showerror(title,value,parent=self.root)
         try:
             threading.Thread(target=work,daemon=True,name='DiagnosticExport').start()
         except Exception as exc:
             self.diagnostic_export_busy=False
-            self.diagnostic_export_state('Diagnostic export failed — retry.')
-            diagnostic('Could not start diagnostic export worker',exc_info=True)
+            self.diagnostic_export_state('Diagnostic operation failed — retry.')
+            diagnostic('Could not start diagnostic worker',exc_info=True)
             messagebox.showerror(title,str(exc),parent=self.root);return
         self.root.after(100,poll)
+
+    def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
+        def complete(value):
+            path,counts=value
+            self.diagnostic_export_state('Diagnostic export saved.')
+            message='Saved '+str(path) if counts is None else f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\n{success_note}"
+            with diagnostic_memory('diagnostic_export_complete_dialog'):
+                messagebox.showinfo(title,message,parent=self.root)
+        self.start_diagnostic_task(title,operation,lambda:writer(directory,prepared),complete,'Saving diagnostics…')
 
     def export_diagnostic_bundle(self):
         from diagnostic_bundle import prepare_bundle,write_bundle
@@ -218,21 +222,35 @@ class DiagnosticActions:
     def clear_outdated_diagnostics(self):
         from diagnostic_cleanup import cleanup_candidates,remove_confirmed,RETENTION_DAYS
         if not self.diagnostic_export_available():return
-        try:
-            directory=evidence_directory()
-            candidates=cleanup_candidates(directory)
+        title='Clean up diagnostics'
+        try:directory=evidence_directory()
+        except (OSError,ValueError) as exc:
+            messagebox.showwarning(title,str(exc),parent=self.root);return
+
+        def finish(value):
+            removed,skipped=value
+            self.diagnostic_export_state('Diagnostic cleanup complete.')
+            messagebox.showinfo(title,f'Deleted {len(removed)} old diagnostic ZIPs. Kept {len(skipped)} changed, unavailable or protected candidates.',parent=self.root)
+
+        def preview(candidates):
+            self.diagnostic_export_state('Diagnostic cleanup preview ready.')
             if not candidates:
-                messagebox.showinfo('Clean up diagnostics',f'No eligible diagnostic ZIPs older than {RETENTION_DAYS} days. The newest export of each type is kept.',parent=self.root)
+                self.diagnostic_export_state('No outdated diagnostics eligible.')
+                messagebox.showinfo(title,f'No eligible diagnostic ZIPs older than {RETENTION_DAYS} days. The newest export of each type is kept.',parent=self.root)
                 return
             size=sum(e.size for e in candidates)/1048576
-            if not messagebox.askyesno('Clean up diagnostics',
-                f'Permanently delete {len(candidates)} generated diagnostic ZIPs older than {RETENTION_DAYS} days ({size:.2f} MiB)?\n\nFolder: {directory}\n\nThe newest recognised ZIP of each type, recent or modified files, unrecognised archives, manually named exports, session history and application logs are kept. Copy any evidence you still need before continuing.',parent=self.root):return
-            # A modal confirmation may process other UI events. Recheck both
-            # the export guard and the exact approved file identities.
-            if not self.diagnostic_export_available():return
-            removed,skipped=remove_confirmed(directory,candidates)
-            messagebox.showinfo('Clean up diagnostics',f'Deleted {len(removed)} old diagnostic ZIPs. Kept {len(skipped)} changed, unavailable or protected candidates.',parent=self.root)
-        except (OSError,ValueError) as e:messagebox.showwarning('Clean up diagnostics',str(e),parent=self.root)
+            if not messagebox.askyesno(title,
+                f'Permanently delete {len(candidates)} generated diagnostic ZIPs older than {RETENTION_DAYS} days ({size:.2f} MiB)?\n\nFolder: {directory}\n\nThe newest recognised ZIP of each type, recent or modified files, unrecognised archives, manually named exports, session history and application logs are kept. Copy any evidence you still need before continuing.',parent=self.root):
+                if not getattr(self,'diagnostic_export_busy',False):
+                    self.diagnostic_export_state('Diagnostic cleanup cancelled.')
+                return
+            # A modal confirmation may process other UI events. The shared
+            # guard is rechecked before launching a fresh identity validation.
+            self.start_diagnostic_task(title,'diagnostic_cleanup_remove',
+                lambda:remove_confirmed(directory,candidates),finish,'Removing confirmed old diagnostics…')
+
+        self.start_diagnostic_task(title,'diagnostic_cleanup_scan',
+            lambda:cleanup_candidates(directory),preview,'Checking outdated diagnostics…')
 
     def export_ocr_evidence(self):
         if not self.diagnostic_export_available():return
