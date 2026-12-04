@@ -55,8 +55,10 @@ def status_lookup(kind,threshold):
 
 # Native HP centre crop, 0.63.45 diagnostic 20261204T143623308924Z.
 # Both 7s in visually confirmed 370/370 share this exact high mask.
-# Keep the observed variation confined to vital digits, not level/XP text.
-VITAL_VARIANTS={175:{'11111/10001/00001/00010/00010/00100/00100/00100':'7'}}
+# 0.63.45 diagnostic 20261204T153640024157Z also supplies two
+# visually verified low-threshold 4s (24/367 and 4/367).
+# Keep the observed variations confined to vital digits, not level/XP text.
+VITAL_VARIANTS={140:{'000010/000110/001010/001010/010010/111111/000010/000010':'4'},175:{'11111/10001/00001/00010/00010/00100/00100/00100':'7'}}
 
 def vital_lookup(threshold):
     glyphs={s:c for s,c in status_lookup('percent',threshold).items() if c.isdigit()}
