@@ -46,3 +46,14 @@ class HudPairCleanupTests(unittest.TestCase):
         pair.close()
         primary.close.assert_called_once()
         loot.close.assert_called_once()
+
+    def test_hide_and_cancel_attempt_all_panels_on_failure(self):
+        for operation in ('hide','cancel_placement'):
+            for index in range(6):
+                pair,panels=self.pair()
+                error=RuntimeError(operation)
+                getattr(panels[index],operation).side_effect=error
+                with patch('hud_pair.diagnostic'):
+                    with self.assertRaises(RuntimeError) as caught:getattr(pair,operation)()
+                self.assertIs(caught.exception,error)
+                for panel in panels:getattr(panel,operation).assert_called_once()
