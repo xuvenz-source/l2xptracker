@@ -192,7 +192,10 @@ def run(iterations=10):
         chat.append(((row,kind),expected if expected is not None else UNLABELLED))
         if expected is not None:
             chat.extend([((np.zeros_like(row),kind),None),((row[:,4:],kind),None)])
+    from chat_glyphs import inventory_summary
+    from paired_glyphs import geometry_coverage_summary
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
+                shared_glyph_inventory=inventory_summary(),paired_glyph_geometry=geometry_coverage_summary(),
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
                 chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations))
 
