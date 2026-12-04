@@ -65,7 +65,11 @@ def pixel_masks(rgb,colours,tolerance=40):
     channels=tuple(np.moveaxis(image.astype(np.int16),-1,0))
     brightest=np.maximum(np.maximum(channels[0],channels[1]),channels[2])
     best=np.full(image.shape[:2],32767,dtype=np.int16)
-    winner=np.full(image.shape[:2],-1,dtype=np.int32)
+    # Configured palettes have five roles. A byte per pixel is enough
+    # for the owner index and an unassigned sentinel. Preserve generic
+    # behaviour for callers with more than 255 distinct colours.
+    compact=len(groups)<=255
+    winner=np.full(image.shape[:2],255 if compact else -1,dtype=np.uint8 if compact else np.int32)
     for i,(target,bright,chroma) in enumerate(_ownership_plan(tuple(groups))):
         distance=np.abs(channels[0]-target[0])
         np.maximum(distance,np.abs(channels[1]-target[1]),out=distance)
@@ -77,7 +81,7 @@ def pixel_masks(rgb,colours,tolerance=40):
             closer &= channels[hi]-channels[lo]>=minimum
         # Strict comparison preserves the first colour on equal distance.
         np.copyto(best,distance,where=closer)
-        np.copyto(winner,i,where=closer)
+        np.copyto(winner,np.uint8(i) if compact else i,where=closer)
     return {kinds:winner==i for i,kinds in enumerate(groups.values())}
 
 
@@ -114,6 +118,15 @@ def _reference_masks(rgb,colours,tolerance=40):
         distances.append(np.where(close,distance,32767));matches.append(close)
     best=np.argmin(np.stack(distances),axis=0)
     return {groups[colour]:matches[i]&(best==i) for i,colour in enumerate(groups)}
+
+def palette_cache_summary():
+    """Bounded static palette-plan counters; no colours or pixels exported."""
+    result={}
+    for name,cache in (('ownership',_ownership_plan),('union',_union_plan)):
+        info=cache.cache_info()
+        result[name]=dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
+    return result
+
 
 def row_group(rgb,colours):
     masks=pixel_masks(rgb,colours)
