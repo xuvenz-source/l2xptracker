@@ -96,9 +96,18 @@ def read_vital_pair(bar,fraction):
     import pytesseract
     masks=vital_masks(bar)
     reads=[]
+    # Audit exact preprocessing identities without skipping any existing
+    # OCR call. Different thresholds may produce the very same image.
+    input_votes={}
+    calls=0
+    def finish(answer):
+        supporting=sum(answer is not None and answer in votes for votes in input_votes.values())
+        conflict=any(len(votes)>1 for votes in input_votes.values())
+        performance.record_vital_input_audit(calls,len(input_votes),supporting,answer is not None,conflict)
+        return answer
     previous_mask=None;previous_scale=None;prepared=None
     def read(mask,psm=7,scale=6):
-        nonlocal previous_mask,previous_scale,prepared
+        nonlocal previous_mask,previous_scale,prepared,calls
         # Neighbouring thresholds often produce identical digit masks.
         # Reuse only the exact same prepared image at the same scale;
         # each OCR invocation still runs and contributes its own reading.
@@ -107,9 +116,15 @@ def read_vital_pair(bar,fraction):
                 im=Image.fromarray(np.where(mask,np.uint8(0),np.uint8(255)))
                 prepared=ImageOps.expand(im.resize((im.width*scale,im.height*scale),Image.Resampling.LANCZOS),border=12,fill=255)
             previous_mask=mask;previous_scale=scale
+        identity=(mask.shape,np.packbits(mask).tobytes(),psm,scale)
+        votes=input_votes.setdefault(identity,set())
+        calls+=1
         try:
             with performance.timed('vital_ocr_call'):
-                reads.append(pytesseract.image_to_string(prepared,config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2))
+                text=pytesseract.image_to_string(prepared,config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2)
+                reads.append(text)
+            pair=parse_pair(text)
+            if pair is not None:votes.add(pair)
         except RuntimeError:pass
     # Stop at the original three-mask consensus, or try the two
     # alternate luminance masks if necessary. Do not skip a conflicting
@@ -119,25 +134,25 @@ def read_vital_pair(bar,fraction):
     answer=consensus(counts)
     if answer is not None:
         performance.record_vital_outcome('standard_consensus')
-        return answer
+        return finish(answer)
     # Once two distinct fill-compatible pairs exist, adding further votes
     # cannot make the existing unanimous-compatible consensus succeed.
     # Still execute all three original standard reads before this check.
     if len(counts)>1:
         performance.record_vital_conflict(2)
-        return None
+        return finish(None)
     for i,mask in enumerate(masks[3:]):
         read(mask,psm=8,scale=8)
         counts=compatible_counts(reads,fraction)
         if len(counts)>1:
             performance.record_vital_conflict(1-i)
-            return None
+            return finish(None)
     answer=consensus(counts)
     outcome=('alternate_consensus' if answer is not None else
              'single_compatible_vote' if counts else
              'fill_mismatch' if any(parse_pair(text) is not None for text in reads) else 'no_parseable_pair')
     performance.record_vital_outcome(outcome)
-    return answer
+    return finish(answer)
 
 DISPLAY_MODES=('Value','Percent','Both')
 

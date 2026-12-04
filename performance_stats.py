@@ -16,6 +16,7 @@ class PerformanceStats:
         self._operation_cache={}
         self.vital_conflict_attempts=0;self.vital_conflict_skipped_calls=0
         self.vital_outcomes=dict.fromkeys(VITAL_OUTCOMES,0)
+        self.vital_input_audit=dict.fromkeys(('attempts','ocr_calls','distinct_inputs','repeated_inputs','accepted_distinct_support','accepted_repeated_only','abstained','same_input_conflicts'),0)
     def record(self,name,elapsed,failed=False,cpu=None):
         if name not in self.samples or not math.isfinite(elapsed) or elapsed<0:return
         with self.lock:
@@ -44,6 +45,18 @@ class PerformanceStats:
     def record_vital_outcome(self,outcome):
         if outcome in VITAL_OUTCOMES and outcome!='conflict':
             with self.lock:self.vital_outcomes[outcome]+=1
+    def record_vital_input_audit(self,calls,distinct,supporting,accepted,conflict):
+        if (any(type(x) is not int for x in (calls,distinct,supporting))
+                or not 0<=supporting<=distinct<=calls<=5 or type(accepted) is not bool
+                or type(conflict) is not bool or (accepted and not supporting)
+                or (not accepted and supporting)):return
+        with self.lock:
+            d=self.vital_input_audit
+            d['attempts']+=1;d['ocr_calls']+=calls;d['distinct_inputs']+=distinct
+            d['repeated_inputs']+=calls-distinct
+            d['accepted_distinct_support' if accepted and supporting>=2 else
+              'accepted_repeated_only' if accepted else 'abstained']+=1
+            d['same_input_conflicts']+=conflict
     def observe_queue(self,depth):
         if type(depth) is int and depth>=0:
             with self.lock:self.queue_peak=max(self.queue_peak,depth)
@@ -106,6 +119,7 @@ class PerformanceStats:
             recognition=dict(self.recognition);fallback=self.ocr_fallback_rows
             vital_conflicts=self.vital_conflict_attempts;vital_skips=self.vital_conflict_skipped_calls
             vital_outcomes=dict(self.vital_outcomes)
+            vital_inputs=dict(self.vital_input_audit)
         for k,values in data.items():
             out[k]=self._summary(*values)
         # Cache only summaries still current after sorting outside the lock.
@@ -115,6 +129,6 @@ class PerformanceStats:
                     if self.counts[k]==values[1]:
                         self._operation_cache[k]=(values[1],dict(out[k]))
         out={k:out[k] for k in NAMES}
-        return dict(scope='Current process, latest 256 wall-clock latency samples per operation; totals are lifetime. Thread CPU excludes child processes and waiting, and nested timers overlap: do not sum them. Queue depth counts batches, not rows.',operations=out,recognition=dict(scope='Configured chat pipeline: emitted row outcomes, not session rewards; fallback includes ignored rows and recovery.',outcomes=recognition,ocr_fallback_rows=fallback),vital_fallback=dict(scope='Lifetime fallback attempts with two distinct fill-compatible pairs; skipped calls are only unused alternate OCR passes.',conflicting_attempts=vital_conflicts,alternate_calls_skipped=vital_skips,outcomes=vital_outcomes,completed_attempts=sum(vital_outcomes.values()),outcome_scope='Completed fallback decisions with known fill; excludes worker exceptions and calls without fill. No image or text retained.'),chat_queue_peak_batches=peak,ui_inbox_peak_messages=inbox_peak,chat_queue_dropped_batches=dropped_batches,chat_queue_dropped_rows=dropped_rows,ui_messages_processed=ui_messages)
+        return dict(scope='Current process, latest 256 wall-clock latency samples per operation; totals are lifetime. Thread CPU excludes child processes and waiting, and nested timers overlap: do not sum them. Queue depth counts batches, not rows.',operations=out,recognition=dict(scope='Configured chat pipeline: emitted row outcomes, not session rewards; fallback includes ignored rows and recovery.',outcomes=recognition,ocr_fallback_rows=fallback),vital_fallback=dict(scope='Lifetime fallback attempts with two distinct fill-compatible pairs; skipped calls are only unused alternate OCR passes.',conflicting_attempts=vital_conflicts,alternate_calls_skipped=vital_skips,outcomes=vital_outcomes,completed_attempts=sum(vital_outcomes.values()),outcome_scope='Completed fallback decisions with known fill; excludes worker exceptions and calls without fill. No image or text retained.',input_audit=dict(scope='Comparison only: exact mask, dimensions, scale and PSM identity per completed attempt. Repeated inputs are not proven redundant calls; no OCR votes were skipped. Same-input conflicts include fill-incompatible parsed pairs.',**vital_inputs)),chat_queue_peak_batches=peak,ui_inbox_peak_messages=inbox_peak,chat_queue_dropped_batches=dropped_batches,chat_queue_dropped_rows=dropped_rows,ui_messages_processed=ui_messages)
 
 performance=PerformanceStats()
