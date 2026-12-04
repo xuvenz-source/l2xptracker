@@ -5,6 +5,7 @@ import math,os,time
 from diagnostic_json import save_report
 from status_telemetry import working_set
 from version import VERSION
+from performance_stats import VITAL_ACTIVITY
 
 INTERVAL=.5
 SPIKE_CPU=30.0
@@ -82,8 +83,8 @@ class ResourceMonitor:
         if not math.isfinite(wall) or not math.isfinite(cpu) or cpu<0:
             self.previous=None;self.previous_ram=None
             return None
-        totals=stats.cpu_snapshot(sparse=True)
-        self.previous=(wall,cpu,totals,state)
+        totals,vital=stats.cpu_snapshot(sparse=True,include_vital=True)
+        self.previous=(wall,cpu,totals,state,vital)
         if prior is None or wall<=prior[0] or cpu<prior[1]:
             self.previous_ram=None
             return None
@@ -110,7 +111,8 @@ class ResourceMonitor:
         row=dict(context,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
                  cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,state=state,interval_state=bucket,
                  cpu_spike=spike,sampling_delayed=delayed,ram_jump=ram_jump,
-                 ocr_completed=[operation_delta(totals,prior[2],name) for name in OCR_ACTIVITY])
+                 ocr_completed=[operation_delta(totals,prior[2],name) for name in OCR_ACTIVITY],
+                 vital_activity=[n-old if n>=old else None for n,old in zip(vital,prior[4])])
         self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
         longest=elapsed>self.longest_interval
         if delayed:self.delayed_samples+=1
@@ -155,6 +157,7 @@ class ResourceMonitor:
                     scope='Tracker process only; excludes OCR subprocesses. CPU is averaged over actual sample interval. UI stalls can delay sampling. Operation deltas overlap and include work completed across interval boundaries.',
                     interval_target_ms=500,spike_threshold_core_pct=SPIKE_CPU,started=self.started,
                     ocr_activity_columns=list(OCR_ACTIVITY),ocr_activity_scope='Completed timer counts since the preceding valid sample; may include failed calls and overlapping work. Not subprocess CPU. Null means counters decreased.',
+                    vital_activity_columns=list(VITAL_ACTIVITY),vital_activity_scope='Fallback decisions and avoided alternate calls between valid sampled endpoints; null means a decreased counter. No image or text retained.',
                     samples_total=self.count,retained_samples=len(self.samples),
                     dropped_old_samples=self.count-len(self.samples),spikes_total=self.spike_count,
                     average_cpu_core_pct=round(100*self.total_cpu/self.total_wall,2) if self.total_wall else None,

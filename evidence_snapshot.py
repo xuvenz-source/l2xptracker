@@ -5,7 +5,7 @@ from pathlib import Path
 from copy import deepcopy
 from ocr_evidence import OcrEvidence
 from diagnostic_json import write_zip_report
-from resource_monitor import INTERVAL,SPIKE_CPU,STATES,OCR_ACTIVITY,MemoryEndpoints
+from resource_monitor import INTERVAL,SPIKE_CPU,STATES,OCR_ACTIVITY,MemoryEndpoints,VITAL_ACTIVITY
 from version import VERSION,BUILD_CHANNEL
 
 WINDOWS=(5,15,30)
@@ -28,6 +28,7 @@ def summarize_samples(samples):
     longest_ms=None;delayed=spikes=0
     exact_spikes=exact_delays=exact_jumps=0;spike_classified=delay_classified=jump_classified=0;valid_intervals=0
     ocr_totals=dict.fromkeys(OCR_ACTIVITY,0);ocr_coverage=dict.fromkeys(OCR_ACTIVITY,0)
+    vital_totals=dict.fromkeys(VITAL_ACTIVITY,0);vital_coverage=dict.fromkeys(VITAL_ACTIVITY,0)
     for row in samples:
         ms=row.get('interval_ms');cpu=row.get('cpu_core_pct');ram=row.get('ram_bytes')
         if type(ms) not in (int,float) or type(cpu) not in (int,float) or not math.isfinite(ms) or not math.isfinite(cpu) or ms<=0 or cpu<0:continue
@@ -47,6 +48,11 @@ def summarize_samples(samples):
             for name,count in zip(OCR_ACTIVITY,activity):
                 if type(count) is int and count>=0:
                     ocr_totals[name]+=count;ocr_coverage[name]+=1
+        vital=row.get('vital_activity')
+        if isinstance(vital,(tuple,list)) and len(vital)==len(VITAL_ACTIVITY):
+            for name,count in zip(VITAL_ACTIVITY,vital):
+                if type(count) is int and count>=0:
+                    vital_totals[name]+=count;vital_coverage[name]+=1
         seconds=ms/1000
         longest_ms=ms if longest_ms is None else max(longest_ms,ms)
         delayed+=ms>2*INTERVAL*1000
@@ -77,6 +83,8 @@ def summarize_samples(samples):
                     scope='Unrounded recorder classifications among valid retained intervals. Missing flags and unknown RAM comparisons are excluded, not inferred. Compare classified interval counts with valid intervals for coverage.'),
                 ocr_activity=dict(completed=ocr_totals,classified_intervals=ocr_coverage,
                     scope='Completed timer counts among retained valid intervals; missing or decreased counter data excluded. Includes failures; timers can overlap. Not subprocess CPU.'),
+                vital_activity=dict(completed=vital_totals,classified_intervals=vital_coverage,
+                    scope='Fallback decisions and avoided alternate calls among retained valid intervals; missing or decreased counters excluded. Not all vital capture attempts.'),
                 by_endpoint_state=state_summary(states),by_interval_state=state_summary(interval_states),
                 interval_state_scope='Recorded start/end state classification; changed endpoints are mixed. Missing classifications are unknown. Intermediate changes may be missed.',
                 scope='Weighted estimates and threshold counts from rounded retained samples only; threshold-edge counts may differ from full recorder totals. State is the interval endpoint, not exact session duration. Intervals may start before the selected window; gaps and evicted samples are not reconstructed.')
@@ -93,7 +101,7 @@ def recent_resources(monitor,start,end,*,summarize=True):
     report=dict(schema=1,version=VERSION,scope='Retained resource records with interval endpoints inside the snapshot window; intervals may begin earlier. Tracker process only; OCR subprocesses excluded. Operation timings may overlap.',
                 window_start=start.isoformat(),window_end=end.isoformat(),logical_cpus=monitor.logical_cpus,
                 recording_enabled=monitor.enabled,interval_target_ms=500,ocr_activity_columns=list(OCR_ACTIVITY),
-                samples=samples,recent_spikes=spikes,recent_delays=delays,recent_ram_jumps=jumps,
+                vital_activity_columns=list(VITAL_ACTIVITY),samples=samples,recent_spikes=spikes,recent_delays=delays,recent_ram_jumps=jumps,
                 retained_samples=len(samples),
                 retained_event_counts=dict(spikes=len(spikes),delays=len(delays),ram_jumps=len(jumps)))
     if summarize:report['window_summary']=summarize_samples(samples)

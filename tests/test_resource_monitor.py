@@ -38,7 +38,7 @@ class ResourceMonitorTests(unittest.TestCase):
         stats=Mock();memory=Mock()
         monitor.poll(stats,{},wall=0,cpu=0,memory=memory)
         stats.cpu_snapshot.assert_not_called();memory.assert_not_called()
-        stats.cpu_snapshot.return_value={}
+        stats.cpu_snapshot.return_value=({},(0,)*7)
         memory.return_value=None
         monitor.enable(True);monitor.poll(stats,{},wall=10,cpu=1,memory=memory)
         monitor.poll(stats,{},wall=11,cpu=1.1,memory=memory)
@@ -292,3 +292,20 @@ class ResourceMonitorTests(unittest.TestCase):
         self.assertEqual(len(monitor.samples),2)
         monitor.reset()
         self.assertIsNone(monitor.report()['working_set_summary']['net_change_bytes'])
+
+    def test_vital_activity_counters_share_timing_snapshot_and_break_on_reset(self):
+        from performance_stats import VITAL_ACTIVITY
+        stats=PerformanceStats();m=ResourceMonitor(True)
+        stats.record_vital_conflict(2)
+        with patch.object(stats,'cpu_snapshot',wraps=stats.cpu_snapshot) as snap:
+            m.poll(stats,{},wall=0,cpu=0,memory=lambda:100)
+            stats.record_vital_outcome('standard_consensus')
+            stats.record_vital_outcome('alternate_consensus')
+            stats.record_vital_conflict(1)
+            row=m.poll(stats,{},wall=1,cpu=.1,memory=lambda:100)
+            self.assertEqual(snap.call_count,2)
+        self.assertEqual(row['vital_activity'],[1,1,1,0,0,0,1])
+        self.assertEqual(m.report()['vital_activity_columns'],list(VITAL_ACTIVITY))
+        reset=m.poll(PerformanceStats(),{},wall=2,cpu=.2,memory=lambda:100)
+        self.assertEqual(reset['vital_activity'],[None,None,None,0,0,0,None])
+        self.assertIsInstance(stats.cpu_snapshot(),dict)

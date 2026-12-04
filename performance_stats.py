@@ -7,6 +7,7 @@ LIMIT=256
 NAMES=('chat_ocr_call','chat_batch','history_table','history_detail','ui_tick','recognition_small','recognition_numeric','recognition_native','recognition_fallback','recognition_shared_item','recognition_shared_shadow','recognition_shared_item_strict','recognition_shared_consumable','recognition_exact_consumable','recognition_exact_item','recognition_shared_item_diagnosis','hud_paint','hud_buffer_alloc','hud_globe_render','hud_globe_present','evidence_frame','evidence_export','recognition_shared_stack_partial','hud_update','hud_alpha_alloc','dashboard_refresh','startup_ui','startup_update_check','chat_overlap','chat_capture_validate','chat_capture_grab','chat_row_masks','vital_capture','vital_decode','vital_ocr','vital_ocr_prepare','vital_ocr_call','player_status_worker','session_checkpoint','checkpoint_encode','checkpoint_commit','resource_export','tahoma_export','resource_export_dialog','tahoma_export_dialog','evidence_export_dialog','evidence_manual_export','evidence_snapshot','diagnostic_bundle','evidence_snapshot_prepare','diagnostic_bundle_prepare','resource_export_prepare','tahoma_export_prepare','evidence_manual_prepare','diagnostic_bundle_confirm','evidence_snapshot_confirm','evidence_manual_confirm','diagnostic_export_complete_dialog','diagnostic_cleanup_scan','diagnostic_cleanup_remove','archive_integrity_check','archive_manual_backup','monster_import_ocr')
 ENGINES=('small','numeric','native','ocr','recovery','review','partial')
 VITAL_OUTCOMES=('standard_consensus','alternate_consensus','conflict','single_compatible_vote','fill_mismatch','no_parseable_pair')
+VITAL_ACTIVITY=VITAL_OUTCOMES+('alternate_calls_skipped',)
 class PerformanceStats:
     def __init__(self):
         self.lock=threading.Lock();self.samples={k:deque(maxlen=LIMIT) for k in NAMES}
@@ -60,7 +61,7 @@ class PerformanceStats:
         def percentile(p):return round(values[max(0,math.ceil(n*p)-1)],3) if n else None
         return dict(calls=total,errors=errors,recent_samples=n,p50_ms=percentile(.5),p95_ms=percentile(.95),total_wall_ms=round(wall*1000,3),total_thread_cpu_ms=round(cpu*1000,3) if cpu_samples else None,thread_cpu_samples=cpu_samples)
 
-    def cpu_snapshot(self,*,sparse=False):
+    def cpu_snapshot(self,*,sparse=False,include_vital=False):
         """Cheap cumulative counters; sparse snapshots omit never-called timers.
 
         Retain called timers even with no measured CPU: their call baseline
@@ -68,8 +69,12 @@ class PerformanceStats:
         is unchanged, including the tie order of resource attributions.
         """
         with self.lock:
-            return {k:(self.cpu_seconds[k],count) for k,count in self.counts.items()
-                    if not sparse or count}
+            counters={k:(self.cpu_seconds[k],count) for k,count in self.counts.items()
+                      if not sparse or count}
+            if include_vital:
+                vital=tuple(self.vital_outcomes[k] for k in VITAL_OUTCOMES)+(self.vital_conflict_skipped_calls,)
+                return counters,vital
+            return counters
 
     def operation(self,name):
         """Reuse a summary until this operation receives a new measurement."""

@@ -317,3 +317,23 @@ class EvidenceSnapshotTests(unittest.TestCase):
         self.assertEqual(result['net_change_bytes'],100)
         for rows in ([],[dict(interval_ms=500,cpu_core_pct=10,ram_bytes=True)],[dict(interval_ms=500,cpu_core_pct=10,ram_bytes=0)]):
             self.assertIsNone(summarize_samples(rows)['working_set_summary']['net_change_bytes'])
+
+    def test_recent_vital_outcomes_are_window_local_with_explicit_coverage(self):
+        from performance_stats import VITAL_ACTIVITY
+        from evidence_snapshot import summarize_samples
+        m=self.monitor;s=self.stats
+        for i in range(4):
+            s.record_vital_conflict(2) if i<2 else s.record_vital_outcome('alternate_consensus')
+            m.poll(s,{},wall=i,cpu=i*.1,memory=lambda:100,
+                   stamp=(NOW-timedelta(minutes=10 if i<2 else 1)).isoformat())
+        path,_=export_snapshot(self.folder,5,None,m,{},now=NOW)
+        with zipfile.ZipFile(path) as z:report=json.loads(z.read('l2-resource-diagnostics.json'))
+        self.assertEqual(report['vital_activity_columns'],list(VITAL_ACTIVITY))
+        activity=report['window_summary']['vital_activity']
+        expected=dict.fromkeys(VITAL_ACTIVITY,0);expected['alternate_consensus']=2
+        self.assertEqual(activity['completed'],expected)
+        self.assertEqual(activity['classified_intervals'],dict.fromkeys(VITAL_ACTIVITY,2))
+        rows=[dict(interval_ms=500,cpu_core_pct=10),dict(interval_ms=500,cpu_core_pct=10,vital_activity=[None,1,True,-1,0,0,2])]
+        partial=summarize_samples(rows)['vital_activity']
+        self.assertEqual(list(partial['classified_intervals'].values()),[0,1,0,0,1,1,1])
+        self.assertEqual(list(partial['completed'].values()),[0,1,0,0,0,0,2])
