@@ -323,3 +323,39 @@ class VitalResponsivenessTests(unittest.TestCase):
             with patch('pytesseract.image_to_string',return_value='449/505') as ocr:
                 self.assertEqual(read_vital_pair(crop,fraction),expected)
                 self.assertEqual(ocr.call_count,3)
+
+
+    def test_identical_vital_masks_reuse_preparation_not_ocr_votes(self):
+        from PIL import ImageOps
+        # All standard masks are identical for these white digits.
+        # Conflicting reads still force both alternate passes and abstention.
+        with patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',side_effect=['58/187','58/187','59/187','58/187','58/187']) as ocr:
+            self.assertIsNone(read_vital_pair(digits(),.31))
+            self.assertEqual(ocr.call_count,5)
+            self.assertEqual(expand.call_count,2)
+            images=[call.args[0] for call in ocr.call_args_list]
+            self.assertIs(images[0],images[1])
+            self.assertIs(images[1],images[2])
+            self.assertIs(images[3],images[4])
+            self.assertIsNot(images[2],images[3])
+            self.assertEqual(images[0].size,(624,96))
+            self.assertEqual(images[3].size,(824,120))
+
+    def test_prepared_ocr_images_remain_exact_for_changed_masks_and_alternates(self):
+        from PIL import Image,ImageOps
+        from vitals import vital_masks
+        rng=np.random.default_rng(6341)
+        for bar in (digits(),rng.integers(0,256,(12,246,3),dtype=np.uint8)):
+            expected=[]
+            for i,mask in enumerate(vital_masks(bar)):
+                scale=6 if i<3 else 8
+                im=Image.fromarray(np.where(mask,0,255).astype(np.uint8))
+                im=ImageOps.expand(im.resize((im.width*scale,im.height*scale),Image.Resampling.LANCZOS),border=12,fill=255)
+                expected.append((im.mode,im.size,im.tobytes(),7 if i<3 else 8))
+            with patch('pytesseract.image_to_string',return_value='') as ocr:
+                self.assertIsNone(read_vital_pair(bar,.31))
+                self.assertEqual(ocr.call_count,5)
+                for call,(mode,size,pixels,psm) in zip(ocr.call_args_list,expected):
+                    im=call.args[0]
+                    self.assertEqual((im.mode,im.size,im.tobytes()),(mode,size,pixels))
+                    self.assertEqual(call.kwargs,dict(config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2))
