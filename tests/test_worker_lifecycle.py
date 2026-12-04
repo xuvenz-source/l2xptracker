@@ -184,3 +184,71 @@ class WorkerLifecycleTests(unittest.TestCase):
         self.assertIsNone(app.reset_request)
         self.assertEqual(app.session_id,'session')
 
+
+    def test_unread_jobs_release_pixels_and_do_not_count_sentinel(self):
+        from worker_lifecycle import discard_unread_jobs
+        import numpy as np
+        import weakref,gc
+        jobs=queue.Queue()
+        pixels=np.zeros((3,17,100,3),np.uint8)
+        ref=weakref.ref(pixels)
+        jobs.put(('stamp',pixels));del pixels
+        jobs.put(('later',np.zeros((2,17,100,3),np.uint8)))
+        jobs.put(None)
+        self.assertEqual(discard_unread_jobs(jobs),(2,5))
+        gc.collect()
+        self.assertIsNone(ref())
+        self.assertTrue(jobs.empty())
+        self.assertEqual(discard_unread_jobs(jobs),(0,0))
+
+    def test_finished_session_reports_unread_rows_before_save(self):
+        import numpy as np
+        app=self.make_finishing_app()
+        app.jobs=queue.Queue()
+        app.jobs.put(('old',np.zeros((3,17,100,3),np.uint8)))
+        app.jobs.put(None)
+        app.refresh_totals=Mock()
+        saved=[]
+        app.save_session.side_effect=lambda **kw:saved.append(list(app.raw)) or True
+        app.process_inbox()
+        self.assertTrue(app.jobs.empty())
+        self.assertEqual(app.gaps,1)
+        self.assertEqual(app.events,[])
+        self.assertEqual(len(saved),1)
+        self.assertIn('3 unread physical rows in 1 capture batches',saved[0][0][2])
+
+    def test_final_capture_flush_failure_still_signals_end_and_completion(self):
+        from unittest.mock import patch
+        app=App.__new__(App)
+        app.active_seconds=0;app.inbox=queue.Queue();app.ocr_exited=threading.Event()
+        halt=threading.Event();halt.set()
+        jobs=queue.Queue()
+        with patch('tracker.Windows'),patch('tracker.mss.mss'),patch('tracker.SweepCaptureBuffer') as buffer:
+            buffer.return_value.flush.side_effect=RuntimeError('flush failed')
+            app.capture(Mock(),{},17,halt,jobs,Mock())
+        self.assertIsNone(jobs.get_nowait())
+        self.assertEqual(app.inbox.get_nowait(),('gap','Could not flush the final pending chat row.'))
+        self.assertEqual(app.inbox.get_nowait(),('done','capture'))
+        self.assertTrue(app.inbox.empty())
+
+    def test_derived_totals_error_does_not_skip_completion_or_archive(self):
+        from unittest.mock import patch
+        app=self.make_finishing_app()
+        app.inbox=queue.Queue()
+        app.inbox.put(('line',('stamp','You have obtained 111 Adena.')))
+        app.inbox.put(('done','capture'));app.inbox.put(('done','ocr'))
+        app.refresh_totals=Mock(side_effect=RuntimeError('derived report failed'))
+        with patch('tracker.diagnostic'):
+            app.process_inbox()
+        self.assertEqual(app.pending,0)
+        self.assertEqual(app.totals['You','Adena'],111)
+        self.assertEqual(len(app.events),1)
+        self.assertTrue(app._inbox_totals_dirty)
+        app.save_session.assert_called_once_with(quiet=False)
+        app.finalize_ocr_evidence.assert_called_once()
+        # The stored source events survive and can rebuild the presentation.
+        app.refresh_totals.side_effect=None
+        app.presentation_guard=__import__('presentation_guard').PresentationGuard(Mock(),Mock())
+        app.process_inbox()
+        self.assertFalse(app._inbox_totals_dirty)
+        self.assertEqual(len(app.events),1)
