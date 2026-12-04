@@ -78,6 +78,43 @@ def run_archive(sessions=60,events=1000,groups=12):
                     selected_detail=dict(full_payload=detail_old,aggregate_only=detail_new,equal_report_values=True))
 
 
+from collections import Counter
+from archive_health import group_cycles
+
+def _eager_group_issues(sessions,groups):
+    """Validate each group's source membership once, even for shared children."""
+    issues=Counter();edges={};source_sets={}
+    for key,data in groups.items():
+        sources=data.get('sources')
+        if not isinstance(sources,list) or any(not isinstance(s,str) for s in sources):
+            source_sets[key]=None
+        else:
+            # Empty child source lists were accepted by the child-reference
+            # check; their own group still fails invalid_group_sources below.
+            source_sets[key]=set(sources)
+    for key,data in groups.items():
+        sources=data.get('sources');source_set=source_sets[key]
+        if source_set is None or not sources:
+            issues['invalid_group_sources']+=1;continue
+        if len(sources)!=len(source_set):issues['duplicate_group_sources']+=1
+        if any(sessions.get(s)!='original' for s in source_set):issues['missing_or_invalid_source']+=1
+        children=data.get('children',sources)
+        if not isinstance(children,list) or any(not isinstance(c,str) for c in children):
+            issues['invalid_group_children']+=1;continue
+        if len(children)!=len(set(children)):issues['duplicate_group_children']+=1
+        edges[key]=[c for c in children if c in groups]
+        for child in children:
+            if child in groups:
+                child_set=source_sets[child]
+                valid=child_set is not None and child_set<=source_set
+            else:
+                valid=sessions.get(child)=='original' and child in source_set
+            if not valid:issues['invalid_group_child_reference']+=1
+    issues['group_cycle_back_targets']=len(group_cycles(edges))
+    return issues
+
+
+
 def run_group_validation(originals=500,parents=40):
     """Compare group membership validation using the 0.63.42 algorithm."""
     from collections import Counter
@@ -107,12 +144,14 @@ def run_group_validation(originals=500,parents=40):
                     issues['invalid_group_child_reference']+=1
         issues['group_cycle_back_targets']=len(group_cycles(edges))
         return issues
+    # Preserve the initial 0.63.43 implementation as a benchmark baseline.
     expected,old=measured(previous)
+    eager,eager_metrics=measured(lambda:_eager_group_issues(sessions,groups))
     actual,new=measured(lambda:group_issues(sessions,groups))
-    if expected!=actual or any(actual.values()):raise AssertionError('Group validation parity failed')
+    if expected!=eager or expected!=actual or any(actual.values()):raise AssertionError('Group validation parity failed')
     return dict(scope='Synthetic in-memory group validation only; traced Python allocations and tracing-inclusive timings, not process working set.',
                 originals=originals,parents=parents,child_links=sum(len(g['children']) for g in groups.values()),
-                previous=old,reused_source_sets=new,equal_issue_counts=True)
+                previous=old,eager_source_sets=eager_metrics,reused_source_sets=new,equal_issue_counts=True)
 
 
 if __name__=='__main__':

@@ -259,7 +259,7 @@ class HistoryPerformanceTests(unittest.TestCase):
         report=run_group_validation(20,3)
         self.assertTrue(report['equal_issue_counts'])
         self.assertEqual(report['child_links'],83)
-        for key in ('previous','reused_source_sets'):
+        for key in ('previous','eager_source_sets','reused_source_sets'):
             m=report[key]
             self.assertGreaterEqual(m['traced_peak_bytes'],m['traced_retained_bytes'])
             self.assertGreaterEqual(m['elapsed_with_tracing_ms'],0)

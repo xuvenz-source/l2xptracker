@@ -129,3 +129,17 @@ class ArchiveHealthTests(unittest.TestCase):
             'invalid_group_sources':2,'duplicate_group_sources':1,
             'missing_or_invalid_source':1,'duplicate_group_children':1,
             'invalid_group_child_reference':3,'group_cycle_back_targets':1})
+
+    def test_forward_group_references_reuse_membership_without_changing_issue_counts(self):
+        from archive_health import group_issues
+        from benchmark_history import _eager_group_issues
+        groups={
+            'parent':dict(sources=['a','b'],children=['child','a','bad','empty']),
+            'child':dict(sources=['a'],children=['a']),
+            'bad':dict(sources=[{}],children=['a']),
+            'empty':dict(sources=[]),
+            'other':dict(sources=['a','b'],children=['child','b']),
+        }
+        sessions={'a':'original','b':'original',**dict.fromkeys(groups,'merged')}
+        self.assertEqual(group_issues(sessions,groups),_eager_group_issues(sessions,groups))
+        self.assertEqual(group_issues(sessions,dict(reversed(list(groups.items())))),_eager_group_issues(sessions,groups))

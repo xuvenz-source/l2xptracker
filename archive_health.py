@@ -86,18 +86,29 @@ def valid_review_state(data):
     return True
 
 def group_issues(sessions,groups):
-    """Validate each group's source membership once, even for shared children."""
+    """Reuse referenced group membership; release unreferenced parent sets."""
     issues=Counter();edges={};source_sets={}
-    for key,data in groups.items():
-        sources=data.get('sources')
+    referenced=set()
+    # Only nested group links can reuse a membership set across rows.
+    # Ordinary original-session children need a single parent set lookup.
+    for data in groups.values():
+        children=data.get('children',data.get('sources'))
+        if isinstance(children,list):
+            referenced.update(c for c in children if isinstance(c,str) and c in groups)
+
+    def membership(key):
+        if key in source_sets:return source_sets[key]
+        sources=groups[key].get('sources')
         if not isinstance(sources,list) or any(not isinstance(s,str) for s in sources):
-            source_sets[key]=None
+            result=None
         else:
-            # Empty child source lists were accepted by the child-reference
-            # check; their own group still fails invalid_group_sources below.
-            source_sets[key]=set(sources)
+            # Empty child source lists still fail their own group validation.
+            result=set(sources)
+        if key in referenced:source_sets[key]=result
+        return result
+
     for key,data in groups.items():
-        sources=data.get('sources');source_set=source_sets[key]
+        sources=data.get('sources');source_set=membership(key)
         if source_set is None or not sources:
             issues['invalid_group_sources']+=1;continue
         if len(sources)!=len(source_set):issues['duplicate_group_sources']+=1
@@ -109,14 +120,13 @@ def group_issues(sessions,groups):
         edges[key]=[c for c in children if c in groups]
         for child in children:
             if child in groups:
-                child_set=source_sets[child]
+                child_set=membership(child)
                 valid=child_set is not None and child_set<=source_set
             else:
                 valid=sessions.get(child)=='original' and child in source_set
             if not valid:issues['invalid_group_child_reference']+=1
     issues['group_cycle_back_targets']=len(group_cycles(edges))
     return issues
-
 
 def inspect_archive(path):
     issues=Counter();counts=Counter()
