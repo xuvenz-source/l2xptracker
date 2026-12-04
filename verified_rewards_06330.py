@@ -66,6 +66,9 @@ PAIRS={
 ('adena',9,183,'c085065b90e22a2382c28e1123e4e1f6d7f6c31d9e89fc7bdc3e4799e87ef207','45d9a7746ecfbe1396c5fcaaacd44dc8b2b757585334d6f0a1e2bb29b8cd1aba'):"You have earned Orc's Necklace.",
 ('adena',9,162,'a0926efc1df1ffb29294c82256079c7c086222880b3abd4d70aef856ed72b01f','d67030d7a697f3b90c487f134897d3436811b36d074604acc7e920482528eadb'):'You have obtained 58 Adena.',
 ('adena',9,162,'fec10e589baac983619afe3dfdc15e1aeff131ef8f819b779dea95b0774ad98a','bae8b7092130b818b355e8796bb115b2eb5bc5af3d0d0598b7ddb35e14604d1b'):'You have obtained 58 Adena.',
+# 0.63.41 04:14 UTC bundle: visually verified personal Iron Ore and XP.
+('item',9,157,'6943eaa19f394ef9daaf556bada0d72715b0ee8e3d43db45808be371b532cae2','0e3cdf3838f2822e60806200dd0a40436bc58218d29ef2d27584f548fb3923e5'):'You have obtained Iron Ore.',
+('xp',12,201,'5810f4a00550e160ab32f09855d317e84fbbe702dd34546a3f1b805f977022b8','aceb2393d2d85ca114936e0347e398f2835dd2c52cd7c571c19900cfd3944227'):'You have acquired 154 XP and 6 SP.',
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
