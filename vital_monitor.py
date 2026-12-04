@@ -11,6 +11,7 @@ from diagnostics import diagnostic
 from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair
 
 CACHE_LIMIT=96
+MISS_HISTORY_LIMIT=8  # distinct threshold-mask observations per bar
 FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass caching
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
@@ -31,7 +32,7 @@ class VitalMonitor:
         self.frames=queue.Queue();self.numbers=queue.Queue()
         self.capture_busy=False;self.ocr_busy=set();self.key=None
         self.next_capture=0;self.sample=None;self.readings={};self.invalid_since=0
-        self.native_misses={}
+        self.clear_native_misses()
         self.clear_evidence()
     def tick(self,a,config,generation,now):
         layout=config.get('vitals');target=a.target
@@ -41,9 +42,9 @@ class VitalMonitor:
         active=bool(layout and target and config['binding']==binding_for(target) and a.running and not a.selecting)
         key=(generation,revision,a.run_id,target.hwnd,target.pid) if active else None
         collect=getattr(a,'ocr_evidence',None) is not None
-        if not collect:self.native_misses.clear()
+        if not collect:self.clear_native_misses()
         if key!=self.key:
-            if key is not None:self.native_misses.clear()
+            if key is not None:self.clear_native_misses()
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
             self.clear_evidence()
         while True:
@@ -84,17 +85,19 @@ class VitalMonitor:
                         native=recognise_vital_pair(bar,fraction,gray=gray)
                         provisional=vital_candidate(bar,fraction,gray=gray) if tahoma_active() and native is None else None
                         self.native_attempts[k]=(identity,native,provisional)
-                        if collect and native is None:
-                            # Use the exact already-decoded luminance, no additional
-                            # capture/OCR, no RGB or player-frame retention. Preserve
-                            # at most one native miss per bar for manual diagnostics.
+                    if collect and native is None:
+                        # Diagnostic identity includes actual RGB, not merely
+                        # luminance. Neutral masks can change at equal gray.
+                        # It is independent of the native decision cache so
+                        # starting collection on a static frame works too.
+                        diagnostic_identity=(self.signature_attempts[k][0],fraction)
+                        if self.miss_attempts.get(k)!=diagnostic_identity:
                             try:
-                                evidence=native_miss_evidence(gray,fraction)
-                                if evidence is not None:
-                                    evidence['neutral_comparison']=neutral_vital_evidence(bar,gray,fraction)
-                                    self.native_misses[k]=evidence
+                                gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
+                                self.record_native_miss(k,bar,gray,fraction)
+                                self.miss_attempts[k]=diagnostic_identity
                             except Exception:
-                                pass # optional diagnostics must not interrupt vitals
+                                pass # diagnostics never interrupt vitals
                     self.native[k]=native
                     self.provisional[k]=provisional
         while True:
@@ -182,11 +185,32 @@ class VitalMonitor:
             values[k]=(k.upper(),text)
         return values
 
+    def clear_native_misses(self):
+        self.native_misses={}
+        self.miss_history={k:OrderedDict() for k in ('hp','mp')}
+        self.miss_attempts={}
+
+    def record_native_miss(self,k,bar,gray,fraction):
+        """Retain a small set of distinct masks, never raw RGB in the report."""
+        evidence=native_miss_evidence(gray,fraction)
+        if evidence is None:return
+        neutral=neutral_vital_evidence(bar,gray,fraction)
+        evidence['neutral_comparison']=neutral
+        identity=(evidence['height'],evidence['width'],evidence['fill_fraction'],
+                  tuple(t['packed_hex'] for t in evidence['thresholds']),
+                  tuple(t['packed_hex'] for t in neutral.get('thresholds',())))
+        history=self.miss_history[k]
+        history[identity]=evidence
+        history.move_to_end(identity)
+        while len(history)>MISS_HISTORY_LIMIT:history.popitem(last=False)
+        self.native_misses[k]=evidence
+
     def native_miss_report(self):
-        """Detached, bounded native-mask evidence from the current/last collection."""
+        """Detached, bounded native-mask evidence from current/last collection."""
         from copy import deepcopy
-        return dict(scope='Most recent native recognition miss per bar during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks only; not screenshots.',
-                    bars=deepcopy(self.native_misses))
+        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks only; not screenshots. Most recent sample also available in bars.',
+                    capacity_per_bar=MISS_HISTORY_LIMIT,bars=deepcopy(self.native_misses),
+                    history={k:deepcopy(list(v.values())) for k,v in self.miss_history.items() if v})
 
     def fraction_for(self,k,bar):
         """Skip repeated fill decoding only for byte-identical full bar crops."""
