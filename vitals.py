@@ -38,14 +38,47 @@ def bar_fraction(bar,kind):
     if bar.ndim!=3 or bar.shape[2]!=3 or bar.shape[0]<5 or bar.shape[1]<65:return None
     r,g,b=bar.astype(np.int16).transpose(2,0,1)
     mask=(r>95)&(r-g>45)&(r-b>50) if kind=='hp' else (b>100)&(b-r>85)&(b-g>45)
-    xs=np.flatnonzero(mask.sum(0)>=max(2,round(bar.shape[0]*.3)))
+    return _fill_from_mask(mask)
+
+def _fill_from_mask(mask):
+    """Same production geometry checks, also usable for comparison masks."""
+    xs=np.flatnonzero(mask.sum(0)>=max(2,round(mask.shape[0]*.3)))
     if not len(xs) or xs[0]>max(5,round(bar.shape[0]*.5)):return None
     end=int(xs[-1])+1
     # Text overlays can obscure sections of the fill. A disconnected tail
     # or mostly empty region is not reliable evidence of a filled bar.
     if len(xs)/end<.5:return None
     if len(xs)>1 and np.max(np.diff(xs))>75:return None
-    return min(1.,end/bar.shape[1])
+    return min(1.,end/mask.shape[1])
+
+def fill_colour_evidence(bar,kind):
+    """Opt-in comparison of full-track colour coverage, never a fill vote.
+
+    Fixed bounded profiles, aggregate column/row occupancy only. No RGB,
+    glyph pixels, character names or full player-frame images exported.
+    The relaxed masks are hypotheses, not verified bar measurements.
+    """
+    if (kind not in ('hp','mp') or getattr(bar,'ndim',None)!=3 or bar.shape[2]!=3
+            or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
+            or not 65<=bar.shape[1]<=512):
+        return None
+    r,g,b=bar.astype(np.int16).transpose(2,0,1)
+    if kind=='hp':
+        channel=r;first=r-g;second=r-b
+        profiles=((95,45,50),(75,35,40),(55,25,30))
+    else:
+        channel=b;first=b-r;second=b-g
+        profiles=((100,85,45),(80,65,35),(60,45,25))
+    results=[]
+    for label,(minimum,a,c) in zip(('production','moderate','relaxed'),profiles):
+        mask=(channel>minimum)&(first>a)&(second>c)
+        results.append(dict(profile=label,channel_min_exclusive=minimum,
+                            contrast_min_exclusive=[a,c],
+                            column_counts=mask.sum(0).tolist(),row_counts=mask.sum(1).tolist(),
+                            candidate_fraction=_fill_from_mask(mask)))
+    return dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
+                scope='Comparison-only full-bar colour occupancy. Relaxed profiles never authorize a value.')
+
 
 def parse_pair(text):
     m=re.fullmatch(r'\s*([0-9]{1,7})\s*/\s*([0-9]{1,7})\s*',text)

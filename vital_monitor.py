@@ -8,7 +8,7 @@ from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
 from diagnostics import diagnostic
-from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair
+from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair,fill_colour_evidence
 
 CACHE_LIMIT=96
 MISS_HISTORY_LIMIT=8  # distinct threshold-mask observations per bar
@@ -97,11 +97,12 @@ class VitalMonitor:
                         # luminance. Neutral masks can change at equal gray.
                         # It is independent of the native decision cache so
                         # starting collection on a static frame works too.
-                        diagnostic_identity=(raw,fraction)
+                        fill_identity=self.fill_attempts.get(k)
+                        diagnostic_identity=(raw,fraction,fill_identity[0] if fill_identity is not None else None)
                         if self.miss_attempts.get(k)!=diagnostic_identity:
                             try:
                                 gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-                                self.record_native_miss(k,bar,gray,fraction)
+                                self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k])
                                 self.miss_attempts[k]=diagnostic_identity
                             except Exception:
                                 pass # diagnostics never interrupt vitals
@@ -197,15 +198,18 @@ class VitalMonitor:
         self.miss_history={k:OrderedDict() for k in ('hp','mp')}
         self.miss_attempts={}
 
-    def record_native_miss(self,k,bar,gray,fraction):
+    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None):
         """Retain a small set of distinct masks, never raw RGB in the report."""
         evidence=native_miss_evidence(gray,fraction)
         if evidence is None:return
         neutral=neutral_vital_evidence(bar,gray,fraction)
         evidence['neutral_comparison']=neutral
+        fill=fill_colour_evidence(fill_bar,k) if fill_bar is not None else None
+        if fill is not None:evidence['fill_colour_comparison']=fill
         identity=(evidence['height'],evidence['width'],evidence['fill_fraction'],
                   tuple(t['packed_hex'] for t in evidence['thresholds']),
-                  tuple(t['packed_hex'] for t in neutral.get('thresholds',())))
+                  tuple(t['packed_hex'] for t in neutral.get('thresholds',())),
+                  tuple(tuple(p['column_counts'])+tuple(p['row_counts']) for p in fill['profiles']) if fill is not None else None)
         history=self.miss_history[k]
         history[identity]=evidence
         history.move_to_end(identity)
