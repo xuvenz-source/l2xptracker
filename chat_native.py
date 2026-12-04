@@ -1,6 +1,7 @@
 """Conservative native reward recognition. No runtime font synthesis or learning."""
 import hashlib
 import numpy as np
+from glyph_core import column_spans
 from font_library import CHAT_DATA as DATA,CHAT_HEIGHT as HEIGHT,chat_library as library
 THRESHOLDS={'xp':(235,245),'shot':(235,245),'adena':(180,195)}
 PATTERNS={'xp':('You','have','acquired',None,'XP','and',None,'SP.'),
@@ -15,15 +16,6 @@ def colour_mask(row,kind,threshold):
     if kind=='xp':return (r>=threshold)&(b>=threshold)&(g<100)
     if kind=='adena':return (r>=threshold)&(g>=threshold)&(b<100)
     return (r<90)&(g>=120)&(b>=threshold)&(b-r>=120)
-
-def column_spans(xs,gap,*,differences=None):
-    """Exact occupied-column spans without allocating an array per group."""
-    if not len(xs):return []
-    differences=np.diff(xs) if differences is None else differences
-    breaks=np.flatnonzero(differences>gap)
-    starts=[int(xs[0]),*(int(xs[i+1]) for i in breaks)]
-    stops=[*(int(xs[i])+1 for i in breaks),int(xs[-1])+1]
-    return list(zip(starts,stops))
 
 def parts(mask,gap):
     return column_spans(np.flatnonzero(mask.any(0)),gap)
