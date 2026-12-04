@@ -53,12 +53,16 @@ def parse_pair(text):
     current,maximum=map(int,m.groups())
     return (current,maximum) if 0<=current<=maximum and maximum>0 else None
 
-def verified_pair(readings,fraction):
-    if fraction is None:return None
-    compatible=[p for text in readings if (p:=parse_pair(text)) and abs(p[0]/p[1]-fraction)<=.04]
-    counts=Counter(compatible)
+def compatible_counts(readings,fraction):
+    if fraction is None:return Counter()
+    return Counter(p for text in readings if (p:=parse_pair(text)) and abs(p[0]/p[1]-fraction)<=.04)
+
+def consensus(counts):
     if len(counts)==1 and next(iter(counts.values()))>=2:return next(iter(counts))
     return None
+
+def verified_pair(readings,fraction):
+    return consensus(compatible_counts(readings,fraction))
 
 def current_pair(fraction,seen_fraction,pair,age):
     """Use the same fill tolerance as OCR, but invalidate on actual fill movement."""
@@ -111,10 +115,18 @@ def read_vital_pair(bar,fraction):
     # alternate luminance masks if necessary. Do not skip a conflicting
     # third standard read just because the first two matched.
     for mask in masks[:3]:read(mask)
-    answer=verified_pair(reads,fraction)
+    counts=compatible_counts(reads,fraction)
+    answer=consensus(counts)
     if answer is not None:return answer
-    for mask in masks[3:]:read(mask,psm=8,scale=8)
-    return verified_pair(reads,fraction)
+    # Once two distinct fill-compatible pairs exist, adding further votes
+    # cannot make the existing unanimous-compatible consensus succeed.
+    # Still execute all three original standard reads before this check.
+    if len(counts)>1:return None
+    for mask in masks[3:]:
+        read(mask,psm=8,scale=8)
+        counts=compatible_counts(reads,fraction)
+        if len(counts)>1:return None
+    return consensus(counts)
 
 DISPLAY_MODES=('Value','Percent','Both')
 
