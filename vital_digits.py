@@ -5,6 +5,7 @@ two native luminance thresholds. A complete pair must agree at both
 thresholds, fit the native baseline and agree with the measured bar fill.
 """
 import re
+from functools import lru_cache
 import numpy as np
 from PIL import Image
 from font_library import EXTRA,mask_string as signature,vital_lookup
@@ -53,6 +54,20 @@ def recognise_vital_pair(bar,fraction,tables=None,*,gray=None):
     elif gray.shape!=(bar.shape[0],min(w,100)):return None
     return recognise_vital_gray(gray,fraction,tables)
 
+@lru_cache(maxsize=128)
+def _native_mask_pair(h,w,low_bits,high_bits):
+    """Decode immutable verified masks; fill compatibility is checked by caller."""
+    def unpack(bits):
+        return np.unpackbits(np.frombuffer(bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    low=decode(unpack(low_bits),140)
+    if low is None:return None
+    high=decode(unpack(high_bits),175)
+    return low if high==low else None
+
+def native_cache_summary():
+    info=_native_mask_pair.cache_info()
+    return dict(entries=info.currsize,capacity=info.maxsize,hits=info.hits,misses=info.misses)
+
 def recognise_vital_gray(gray,fraction,tables=None):
     """Decode the exact PIL L centre crop shared by one current capture.
 
@@ -61,11 +76,17 @@ def recognise_vital_gray(gray,fraction,tables=None):
     """
     if fraction is None or not 0<=fraction<=1:return None
     if gray.ndim!=2 or gray.dtype!=np.uint8 or not 10<=gray.shape[0]<=16 or not 40<=gray.shape[1]<=100:return None
-    low=decode(gray>=140,140) if tables is None else decode(gray>=140,140,tables[140])
-    if low is None:return None
-    high=decode(gray>=175,175) if tables is None else decode(gray>=175,175,tables[175])
-    if high!=low or abs(low[0]/low[1]-fraction)>.04:return None
-    return low
+    if tables is None:
+        h,w=gray.shape
+        pair=_native_mask_pair(h,w,np.packbits(gray>=140).tobytes(),np.packbits(gray>=175).tobytes())
+    else:
+        # Generated or explicitly supplied tables must not share the base cache.
+        low=decode(gray>=140,140,tables[140])
+        if low is None:return None
+        high=decode(gray>=175,175,tables[175])
+        pair=low if high==low else None
+    if pair is None or abs(pair[0]/pair[1]-fraction)>.04:return None
+    return pair
 
 
 def native_miss_evidence(gray,fraction):
@@ -102,3 +123,27 @@ def native_miss_evidence(gray,fraction):
         thresholds.append(dict(threshold=threshold,packed_hex=np.packbits(mask).tobytes().hex(),
                                glyph_groups=count,unknown_glyphs=unknown,reason=reason))
     return dict(height=h,width=w,fill_fraction=float(fraction),thresholds=thresholds)
+
+
+def neutral_vital_evidence(bar,gray,fraction):
+    """Research-only alternate exact mask comparison, not a displayed value.
+
+    Match the existing white-digit library after excluding coloured fill
+    pixels. A neutral mask is not assumed equivalent to native luminance:
+    both masks must independently decode to the same fill-compatible pair.
+    """
+    if (getattr(bar,'ndim',None)!=3 or bar.shape[2]!=3 or bar.shape[:2]!=gray.shape
+            or gray.ndim!=2 or gray.dtype!=np.uint8
+            or not 10<=gray.shape[0]<=16 or not 40<=gray.shape[1]<=100
+            or fraction is None or not 0<=fraction<=1):
+        return dict(reason='geometry')
+    spread=bar.max(axis=2).astype(np.int16)-bar.min(axis=2)
+    neutral=spread<=45
+    masks=tuple((gray>=t)&neutral for t in (140,175))
+    low,high=(decode(mask,t) for mask,t in zip(masks,(140,175)))
+    reason=('missing' if low is None or high is None else
+            'conflict' if low!=high else
+            'fill_mismatch' if abs(low[0]/low[1]-fraction)>.04 else 'candidate')
+    return dict(reason=reason,thresholds=[dict(threshold=t,packed_hex=np.packbits(mask).tobytes().hex())
+                    for t,mask in zip((140,175),masks)],
+                candidate=list(low) if reason=='candidate' else None)

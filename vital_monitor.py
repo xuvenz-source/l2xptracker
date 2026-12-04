@@ -3,7 +3,7 @@ import queue,threading
 from collections import OrderedDict
 import numpy as np
 from leveling import binding_for
-from vital_digits import recognise_vital_pair,native_miss_evidence
+from vital_digits import recognise_vital_pair,native_miss_evidence,neutral_vital_evidence
 from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
@@ -90,7 +90,9 @@ class VitalMonitor:
                             # at most one native miss per bar for manual diagnostics.
                             try:
                                 evidence=native_miss_evidence(gray,fraction)
-                                if evidence is not None:self.native_misses[k]=evidence
+                                if evidence is not None:
+                                    evidence['neutral_comparison']=neutral_vital_evidence(bar,gray,fraction)
+                                    self.native_misses[k]=evidence
                             except Exception:
                                 pass # optional diagnostics must not interrupt vitals
                     self.native[k]=native
