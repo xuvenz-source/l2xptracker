@@ -61,10 +61,27 @@ class HudResourceLifecycleTests(unittest.TestCase):
         h=self.fake_hud();h.create_base_objects()
         h.g.DeleteObject.side_effect=lambda handle:handle!=103
         h.u.UnregisterClassW.side_effect=[False,True]
-        h.close()
+        with self.assertRaisesRegex(RuntimeError,'small, window class'):h.close()
         self.assertEqual(h.small,103)
         self.assertTrue(h._class_registered)
         h.g.DeleteObject.side_effect=None
         h.close();h.close()
         self.assertEqual(h.g.DeleteObject.call_args_list,[call(n) for n in range(101,107)]+[call(103)])
         self.assertEqual(h.u.UnregisterClassW.call_count,2)
+
+    def test_raised_object_release_does_not_prevent_remaining_cleanup(self):
+        h=self.fake_hud();h.create_base_objects()
+        def release(handle):
+            if handle==102:raise OSError('native error')
+            return True
+        h.g.DeleteObject.side_effect=release
+        with self.assertRaisesRegex(RuntimeError,'divider'):h.close()
+        self.assertEqual(h.g.DeleteObject.call_count,6)
+        h.u.UnregisterClassW.assert_called_once()
+        self.assertEqual(h.divider,102)
+        self.assertIsNone(h.brush)
+        self.assertIsNone(h.lock_brush)
+        h.g.DeleteObject.side_effect=None
+        h.close()
+        self.assertEqual(h.g.DeleteObject.call_args_list[-1],call(102))
+        self.assertEqual(h.g.DeleteObject.call_count,7)
