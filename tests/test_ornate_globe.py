@@ -234,7 +234,8 @@ class OrnateGlobeTests(unittest.TestCase):
             self.assertEqual(show.call_count,3)
             h.editing=True;h.present_surface()
             self.assertEqual(show.call_count,4)
-            h.layout=dict(h.layout,orb_diameter=120)
+            h.layout=geometry({'globe_sizes':{'hp':160}},'HP GLOBE')
+            self.assertEqual(h.layout['orb_diameter'],160)
             h.present_surface()
             self.assertEqual(show.call_count,5)
             h.alpha_surface.present_existing.return_value=False
