@@ -4,7 +4,7 @@ from collections import Counter
 from decimal import Decimal
 import re
 from preferences import read_preferences,write_preference
-from drop_targets import clean as clean_drop,display as display_drop,combined_wait,display_kills,kill_label,any_selected_probability,chance,time_label,wait_for_probability
+from drop_targets import clean as clean_drop,display as display_drop,combined_wait,display_kills,kill_label,any_selected_probability,chance,time_label,wait_for_probability,effective_rate
 
 from monster_header import split_name,labelled_rewards as header
 
@@ -336,7 +336,7 @@ class OverviewForecastCache:
             # Read live rates every time, including edits to fixed overrides.
             override=lib['profiles'][k]['drop']['rate']
             kills=counts[k]
-            rates.append(float(override) if override else kills*3600/seconds if seconds>=30 and kills else 0)
+            rates.append(effective_rate(override,kills,seconds))
         # Preserve exact numeric type and decimal spelling consumed by
         # wait_for_probability. Only cache immutable presentation results.
         rate_key=tuple((type(rate),str(rate)) for rate in rates)

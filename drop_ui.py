@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
 from PIL import Image,ImageOps,ImageTk
 import threading,queue
-from drop_targets import parse_ocr,parse_table,format_table,chance,clean,save
+from drop_targets import parse_ocr,parse_table,format_table,chance_label,clean,save
 from region_editor import rect_from_points
 from monster_library import profile
 from monster_header import read_header,split_name
@@ -155,7 +155,7 @@ class DropEditor:
         except ValueError as e:self.status.set(str(e));return
         if selected is None:selected=retained_targets(self.rows,self.list.curselection(),rows)
         self.rows=rows;self.committed_text=text;self.list.delete(0,'end')
-        for r in self.rows:self.list.insert('end',f"{r['name']}  |  {chance(r)*100:.6f}% per kill  |  Group {r.get('group_id','?')}")
+        for r in self.rows:self.list.insert('end',f"{r['name']}  |  {chance_label(r)} per kill  |  Group {r.get('group_id','?')}")
         for i in selected:
             if i<len(self.rows):self.list.selection_set(i)
         self.update_selection_count()

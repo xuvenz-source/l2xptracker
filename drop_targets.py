@@ -63,6 +63,14 @@ def parse_table(text):
 def format_table(rows):
     return '\n'.join('\t'.join(r[k] for k in ('name','group','chance'))+('\t'+str(r['group_id']) if r.get('group_id') is not None else '') for r in rows)
 def chance(row):return percent(row['group'])*percent(row['chance'])/10000
+
+def chance_label(row):
+    """Keep the existing precision while distinguishing rare positive drops from zero."""
+    probability=chance(row)
+    value=f'{probability*100:.6f}'
+    if value=='0.000000':return '<0.000001%'
+    return value+'%'
+
 def wait_for_probability(p,kph):
     if p is None or not p:return None
     try:
@@ -154,6 +162,14 @@ def clean(raw):
     except (ValueError,TypeError,KeyError,InvalidOperation):return dict(monster='',rows=[],selected=[],rate='')
 def load(path=None):return clean(read_preferences(path).get('drop_targets'))
 def save(config,path=None):write_preference('drop_targets',clean(config),path)
+def effective_rate(override,kills,seconds):
+    if override:
+        rate=float(override)
+        # Ordinary rates keep their previous float representation. Preserve
+        # a positive override if conversion would underflow all the way to 0.
+        return rate if rate else Decimal(str(override))
+    return kills*3600/seconds if seconds>=30 and kills else 0
+
 def display(config,kills,seconds):
-    rate=float(config['rate']) if config['rate'] else kills*3600/seconds if seconds>=30 and kills else 0
+    rate=effective_rate(config['rate'],kills,seconds)
     return rate,[(config['rows'][i]['name'],time_label(estimate(config['rows'][i],rate))) for i in config['selected']]
