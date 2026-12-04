@@ -39,3 +39,37 @@ class Bundle1339Tests(unittest.TestCase):
     def test_name_suffix_geometry_cannot_invent_missing_words(self):
         _,_,_,lo,hi=next(cases())
         self.assertEqual(item_name_details(lo,np.zeros_like(hi),True),(None,'word_bounds',()))
+
+    def test_followup_shapes_match_the_audited_spans_from_separate_sources(self):
+        from fresh_targeted_glyph_data import OBSERVATIONS
+        from bundle_gap_audit import token_geometry
+        from historical_glyph_batch2 import unpack
+        cohort={n:(p,lo,hi) for n,p,_,lo,hi in cases()}
+        targets=((7,4,0,5),(14,0,0,7),(14,4,0,7),(17,3,14,20),(13,0,0,7))
+        self.assertEqual(len(OBSERVATIONS),5)
+        for (source,p,label,h,w,lo,hi),(row,i,start,stop) in zip(OBSERVATIONS,targets):
+            self.assertFalse(source.startswith('20261204T133904'))
+            profile,a,b=cohort[row]
+            self.assertEqual(profile,p)
+            geometry,reason=token_geometry(p,a,b)
+            self.assertIsNotNone(geometry,reason)
+            a,b,spans=geometry
+            left,right=spans[i]
+            self.assertLessEqual(left+stop,right)
+            for mask,bits in ((a,lo),(b,hi)):
+                self.assertFalse(mask[h:,left+start:left+stop].any())
+                np.testing.assert_array_equal(mask[:h,left+start:left+stop],unpack(h,w,bits))
+
+    def test_followup_replay_keeps_original_results_and_checks_regressions(self):
+        report=run_bundle_replay()
+        prior=report['targeted'];new=report['targeted_followup']
+        self.assertEqual(new['observations'],5)
+        self.assertEqual(new['source_rows'],22)
+        self.assertEqual(new['distinct_pairs'],prior['distinct_pairs'])
+        for before,after in zip(prior['details'],new['details']):
+            self.assertEqual(before['row'],after['row'])
+            self.assertEqual(before['expected'],after['expected'])
+            self.assertNotEqual(after['outcome'],'wrong')
+            if before['outcome']=='correct':self.assertEqual(after['outcome'],'correct')
+        self.assertEqual(sum(report['followup_transitions'].values()),22)
+        self.assertEqual(_paired_packed.cache_info().currsize,0)

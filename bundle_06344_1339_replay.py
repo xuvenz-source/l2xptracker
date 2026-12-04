@@ -9,6 +9,7 @@ from historical_glyph_batch2 import build_indexes,classify
 from historical_glyph_training import observations,EARLIER_XP
 from historical_context_data import observations as context_observations
 from targeted_glyph_data import OBSERVATIONS
+from fresh_targeted_glyph_data import OBSERVATIONS as FOLLOWUP
 from bundle_06344_1339_data import records
 
 def cases():
@@ -48,6 +49,7 @@ def run_bundle_replay():
     old=tuple(observations())+tuple((s,'xp',l,h,w,lo,hi) for s,l,h,w,lo,hi in EARLIER_XP)+tuple(context_observations())
     expanded,_=build_indexes(old)
     targeted,_=build_indexes(old+OBSERVATIONS)
+    followup,changes=build_indexes(FOLLOWUP,base=lambda p,t,h:targeted[(p,t,h)] if (p,t,h) in targeted else paired.profile_index(p,t,h))
     original=paired.profile_index
     def evaluate(alternate):
         out=[]
@@ -74,6 +76,7 @@ def run_bundle_replay():
         base=evaluate(False)
         current=read_with(expanded)
         latest=read_with(targeted)
+        recovered=read_with({**targeted,**followup})
     finally:paired._paired_packed.cache_clear()
     keys=[(p,lo.shape,lo.tobytes(),hi.tobytes()) for _,p,_,lo,hi in cohort]
     def summarize(out):
@@ -95,4 +98,7 @@ def run_bundle_replay():
                     distinct_outcomes={p:dict(c) for p,c in distinct.items()},
                     token_outcomes={p:dict(c) for p,c in tokens.items()},details=out)
     return dict(scope='Fresh source cohort, not used for training. Repeated foreground masks and earlier glyph overlaps possible. Reconstructed rewards and isolated item-name suffixes, not full live tracker acceptance.',
-                baseline=summarize(base),expanded=summarize(current),targeted=summarize(latest))
+                baseline=summarize(base),expanded=summarize(current),targeted=summarize(latest),
+                targeted_followup=dict(scope='Post-audit targeted recovery: the fresh failures guided the historical shape search. Not an independent accuracy measurement; strict numeric segmentation unchanged.',
+                    observations=len(FOLLOWUP),index_changes=changes,**summarize(recovered)),
+                followup_transitions=dict(Counter(a['outcome']+'->'+b['outcome'] for a,b in zip(latest,recovered))))
