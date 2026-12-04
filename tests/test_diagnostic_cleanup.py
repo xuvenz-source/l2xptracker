@@ -1,5 +1,5 @@
 """Cleanup never touches arbitrary files, current evidence, or changed candidates."""
-import os,tempfile,unittest
+import json,os,tempfile,unittest,zipfile
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from unittest.mock import Mock,patch
@@ -15,7 +15,16 @@ class DiagnosticCleanupTests(unittest.TestCase):
     def make(self,kind,days,suffix='0123456789ab',modified=None):
         stamp=(NOW-timedelta(days=days)).strftime('%Y%m%dT%H%M%S%fZ')
         path=self.folder/f'{kind}-{stamp}-{suffix}.zip'
-        path.write_bytes(b'fixture')
+        manifest=dict(version='0.63.40',samples=[dict(folder='row-01',text='fixture',passes=[])],context=None)
+        created=NOW-timedelta(days=days)
+        with zipfile.ZipFile(path,'w') as archive:
+            if kind=='l2-diagnostic-bundle':
+                manifest['bundle']=dict(kind='full_diagnostic_bundle',created_at=created.isoformat())
+                archive.writestr('l2-tahoma-diagnostics.json','{}')
+            elif kind=='l2-evidence-snapshot':
+                manifest['snapshot']=dict(kind='recent_evidence_snapshot',window_end=created.isoformat())
+            archive.writestr('row-01/raw.png',b'fixture')
+            archive.writestr('manifest.json',json.dumps(manifest))
         mtime=(NOW-timedelta(days=days if modified is None else modified)).timestamp()
         os.utime(path,(mtime,mtime))
         return path
@@ -86,3 +95,42 @@ class DiagnosticCleanupTests(unittest.TestCase):
             confirm.assert_called_once()
             remove.assert_not_called()
             self.assertTrue(old.exists())
+
+    def test_generated_names_alone_do_not_authorize_deletion(self):
+        old=self.make('l2-ocr-evidence',90)
+        newest=self.make('l2-ocr-evidence',60)
+        corrupt=self.make('l2-ocr-evidence',1)
+        corrupt.write_bytes(b'not a ZIP')
+        wrong=self.make('l2-evidence-snapshot',90)
+        with zipfile.ZipFile(wrong,'w') as archive:
+            archive.writestr('unrelated.txt','keep')
+        self.make('l2-evidence-snapshot',1)
+        for path in (corrupt,wrong):
+            mtime=(NOW-timedelta(days=90)).timestamp()
+            os.utime(path,(mtime,mtime))
+        approved=cleanup_candidates(self.folder,now=NOW)
+        self.assertEqual([e.name for e in approved],[old.name])
+        removed,skipped=remove_confirmed(self.folder,approved,now=NOW)
+        self.assertEqual(removed,(old.name,))
+        self.assertEqual(skipped,())
+        self.assertTrue(newest.exists())
+        self.assertTrue(corrupt.exists())
+        self.assertTrue(wrong.exists())
+
+    def test_manifest_bounds_duplicate_members_and_timestamp_mismatch(self):
+        from diagnostic_cleanup import inspect_entry,verified_manifest,MANIFEST_LIMIT
+        path=self.make('l2-evidence-snapshot',90)
+        entry=inspect_entry(path)
+        self.assertTrue(verified_manifest(path,entry))
+        with zipfile.ZipFile(path,'w') as archive:
+            archive.writestr('manifest.json',' '* (MANIFEST_LIMIT+1))
+        self.assertFalse(verified_manifest(path,entry))
+        path=self.make('l2-evidence-snapshot',90)
+        with zipfile.ZipFile(path,'a') as archive:
+            archive.writestr('unexpected.txt','keep')
+        self.assertFalse(verified_manifest(path,entry))
+        path=self.make('l2-evidence-snapshot',90)
+        renamed=self.folder/path.name.replace((NOW-timedelta(days=90)).strftime('%Y%m%d'),(NOW-timedelta(days=91)).strftime('%Y%m%d'))
+        self.assertNotEqual(path,renamed)
+        path.rename(renamed)
+        self.assertFalse(verified_manifest(renamed,inspect_entry(renamed)))
