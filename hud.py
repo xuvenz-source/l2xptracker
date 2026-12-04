@@ -9,7 +9,7 @@ from diagnostics import diagnostic
 from performance_stats import performance
 from preferences import HUD_OPACITY_DEFAULT, validate_hud_opacity
 from hud_layout import geometry as layout_geometry, WIDGETS, overlaps
-from vital_globes import globe_rectangles
+from vital_globes import globe_paint_rectangles as globe_rectangles
 
 WIDTH, HEIGHT = 310, 86
 PAUSE_RECT = (174, 60, 244, 82)
