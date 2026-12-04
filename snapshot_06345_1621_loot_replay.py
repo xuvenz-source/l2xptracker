@@ -116,8 +116,16 @@ def run_snapshot_loot(cohort=None):
         baseline=evaluate(False)
         paired._paired_packed.cache_clear()
         with patch('paired_glyphs.profile_index',side_effect=lookup):
+            expanded_strict=evaluate(False)
+            # Same index: distinguish additional exact shapes from the
+            # independent contextual spelling experiment. Numbers stay strict.
             expanded=evaluate(True)
     finally:paired._paired_packed.cache_clear()
     return dict(scope='Fresh quantity/name suffixes, no recipient or acquisition prefix retained. No learning, numeric gates unchanged. Historical glyph overlap possible; not full item-event accuracy.',
                 source_rows=len(cohort),distinct_pairs=len({(p,a.shape,a.tobytes(),b.tobytes()) for _,p,_,a,b in cohort}),
-                baseline=baseline,expanded=expanded)
+                baseline=baseline,expanded_strict=expanded_strict,expanded=expanded,
+                transitions={name:{field:dict(Counter(a[field]+'->'+b[field]
+                    for a,b in zip(before['details'],after['details'])))
+                    for field in ('outcome','amount_outcome')}
+                    for name,before,after in (('index_expansion',baseline,expanded_strict),
+                                              ('contextual_agreement',expanded_strict,expanded))})
