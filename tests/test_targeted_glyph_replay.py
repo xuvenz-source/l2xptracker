@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 from targeted_glyph_data import OBSERVATIONS,QUANTITY_VALIDATION
-from targeted_glyph_replay import quantity_details,run_targeted_replay
+from targeted_glyph_replay import quantity_details,quantity_diagnosis,distinct_quantity_summary,run_targeted_replay
 from historical_glyph_batch2 import unpack,reward_cases,word_cases
 from historical_glyph_replay import validation_rows
 from paired_glyphs import _paired_packed
@@ -45,3 +45,43 @@ class TargetedGlyphTests(unittest.TestCase):
             self.assertEqual(report[mode]['synthetic_negatives']['outcomes'],{'correct_reject':60})
         self.assertEqual(_paired_packed.cache_info().currsize,0)
         self.assertEqual(run_targeted_replay(),report)
+
+    def test_independent_threshold_diagnosis_never_supplies_numeric_vote(self):
+        mask=np.ones((9,1),bool)
+        key=np.packbits(mask).tobytes()
+        lookup=lambda p,t,h:{1:{key:{'2'}}} if t==230 else {}
+        report=quantity_diagnosis(mask,mask,2,lookup=lookup)
+        self.assertEqual(report['status'],'threshold_reports')
+        self.assertEqual(report['thresholds'][0]['reference_state'],'matches_reference')
+        self.assertEqual(report['thresholds'][1]['reference_state'],'missing')
+        self.assertEqual(report['thresholds'][1]['gap']['status'],'unverified_single_token')
+        with patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')):
+            self.assertEqual(quantity_details(mask,mask),(None,'no_common_segmentation'))
+        self.assertEqual(quantity_diagnosis(mask,mask,'02',lookup=lookup),{'status':'invalid_reference'})
+        self.assertEqual(quantity_diagnosis(mask[:8],mask[:8],2,lookup=lookup),{'status':'geometry'})
+
+    def test_distinct_quantity_denominators_and_conflicting_labels(self):
+        a=np.ones((9,1),bool)
+        b=a.copy();b[4,0]=False
+        cases=[('a',2,a,a),('b',2,a,a),('c',3,b,b)]
+        details=[dict(source=s,expected=v,outcome='correct') for s,v,_,_ in cases]
+        report=distinct_quantity_summary(cases,details)
+        self.assertEqual(report['source_rows'],3)
+        self.assertEqual(report['distinct_pairs'],2)
+        self.assertEqual(report['outcomes'],{'correct':2})
+        cases.append(('d',4,b,b));details.append(dict(source='d',expected=4,outcome='wrong'))
+        report=distinct_quantity_summary(cases,details)
+        self.assertEqual(report['outcomes'],{'correct':1,'conflicting_reference':1})
+        self.assertEqual(report['conflicting_reference_sources'],[['c','d']])
+        with self.assertRaises(ValueError):distinct_quantity_summary(cases,details[:-1])
+
+    def test_real_quantity_replays_report_distinct_counts_and_abstentions(self):
+        report=run_targeted_replay()
+        for mode in ('previous','expanded'):
+            summary=report['distinct_quantity_outcomes'][mode]
+            self.assertEqual(summary['source_rows'],7)
+            self.assertEqual(summary['distinct_pairs'],6)
+            self.assertEqual(sum(summary['outcomes'].values()),6)
+            self.assertEqual(summary['conflicting_reference_sources'],[])
+        for row in report['details']['quantities']:
+            self.assertEqual(row['diagnostic'] is None,row['candidate'] is not None)
