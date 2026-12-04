@@ -63,7 +63,9 @@ class DiagnosticActions:
             messagebox.showinfo('Resource diagnostics','Enable recording and allow samples to accumulate first.',parent=self.root);return
         with diagnostic_memory('resource_export_dialog'):
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-resource-diagnostics.json')
-        if not path:return
+        if not path or not self.diagnostic_export_available():return
+        if monitor is not getattr(self,'resource_monitor',None) or not monitor.count:
+            messagebox.showinfo('Resource diagnostics','Recording changed while selecting the file. Please export again.',parent=self.root);return
         try:
             from diagnostic_json import write_prepared_report
             with diagnostic_memory('resource_export_prepare'):prepared=monitor.report()
@@ -74,7 +76,7 @@ class DiagnosticActions:
         if not self.diagnostic_export_available():return
         with diagnostic_memory('tahoma_export_dialog'):
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-tahoma-diagnostics.json')
-        if not path:return
+        if not path or not self.diagnostic_export_available():return
         try:
             from diagnostic_json import write_prepared_report
             with diagnostic_memory('tahoma_export_prepare'):prepared=self.build_tahoma_report()
@@ -177,8 +179,18 @@ class DiagnosticActions:
 
     def ocr_evidence_metadata(self):
         metadata=dict(colours=getattr(self,'session_colours',None),pitch=getattr(self,'session_pitch',None),templates=getattr(self,'session_templates',False))
-        try:metadata['tesseract']=str(pytesseract.get_tesseract_version())
-        except Exception:metadata['tesseract']='unavailable'
+        # The runtime is fixed within a normal launch. Avoid spawning
+        # another version subprocess on the UI thread for every export.
+        # A different command or failed query must still be checked again.
+        command=pytesseract.pytesseract.tesseract_cmd
+        cached=getattr(self,'_evidence_ocr_version',None)
+        if cached is not None and cached[0]==command:
+            metadata['tesseract']=cached[1]
+        else:
+            try:
+                metadata['tesseract']=str(pytesseract.get_tesseract_version())
+                self._evidence_ocr_version=(command,metadata['tesseract'])
+            except Exception:metadata['tesseract']='unavailable'
         return metadata
 
     def change_ocr_evidence_preference(self):
@@ -265,10 +277,14 @@ class DiagnosticActions:
             messagebox.showinfo('OCR evidence','Enable collection in Settings → Advanced, start a new session and generate chat messages first.',parent=self.root);return
         with diagnostic_memory('evidence_manual_confirm'):
             confirmed=messagebox.askokcancel('Export OCR evidence','This ZIP contains selected game chat images, OCR results and capture settings. Review its contents before sharing. Export now?',parent=self.root)
-        if not confirmed:return
+        if not confirmed or not self.diagnostic_export_available():return
+        if data is not getattr(self,'ocr_evidence',None):
+            messagebox.showinfo('OCR evidence','The evidence collection changed. Please review and export again.',parent=self.root);return
         with diagnostic_memory('evidence_export_dialog'):
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-ocr-evidence.zip')
-        if not path:return
+        if not path or not self.diagnostic_export_available():return
+        if data is not getattr(self,'ocr_evidence',None):
+            messagebox.showinfo('OCR evidence','The evidence collection changed. Please review and export again.',parent=self.root);return
         try:
             from ocr_evidence import OcrEvidence
             with diagnostic_memory('evidence_manual_prepare'):prepared=data.prepare_export(self.ocr_evidence_metadata())
