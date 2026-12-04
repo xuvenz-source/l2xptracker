@@ -12,6 +12,7 @@ from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_sig
 
 CACHE_LIMIT=96
 MISS_HISTORY_LIMIT=8  # distinct threshold-mask observations per bar
+MISSING_FILL_HISTORY_LIMIT=4  # distinct full-track occupancy summaries per bar
 FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass caching
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
@@ -139,7 +140,7 @@ class VitalMonitor:
             else:self.scheduler_counts[k]['ocr_stale']+=1
         # Only the newest capture is scheduled. Old results may populate
         # the cache, but cannot overwrite different current pixels.
-        self.scheduler_gates={}
+        self.scheduler_gates.clear()
         for k,(stamp,bar,fraction,signature) in self.latest.items():
             if key is None or now-stamp>1.5:
                 self.scheduler_gates[k]='stale_capture';continue
@@ -223,16 +224,25 @@ class VitalMonitor:
         self.miss_history={k:OrderedDict() for k in ('hp','mp')}
         self.miss_attempts={}
         self.missing_fill={}
+        self.missing_fill_history={k:OrderedDict() for k in ('hp','mp')}
         self.missing_fill_attempts={}
 
     def record_missing_fill(self,k,bar):
-        """Latest bounded colour summary when the production fill gate abstains."""
+        """Recent distinct bounded colour summaries when production fill abstains."""
         entry=self.fill_attempts.get(k)
         if entry is None:return # unbounded crops are not retained
         identity,fraction=entry
         if fraction is not None or self.missing_fill_attempts.get(k)==identity:return
         report=fill_colour_evidence(bar,k)
         if report is not None:
+            # Keep distinct occupancy profiles rather than raw RGB identities.
+            # Identical aggregate evidence is one entry even if unrelated
+            # pixels changed. Preserve the latest-first replacement policy.
+            fingerprint=(report['height'],report['width'],tuple(
+                (tuple(p['column_counts']),tuple(p['row_counts'])) for p in report['profiles']))
+            history=self.missing_fill_history[k]
+            history[fingerprint]=report;history.move_to_end(fingerprint)
+            while len(history)>MISSING_FILL_HISTORY_LIMIT:history.popitem(last=False)
             self.missing_fill[k]=report
             self.missing_fill_attempts[k]=identity
 
@@ -257,9 +267,11 @@ class VitalMonitor:
     def native_miss_report(self):
         """Detached, bounded native-mask evidence from current/last collection."""
         from copy import deepcopy
-        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks and aggregate colour occupancy only; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar.',
+        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks and aggregate colour occupancy only; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar and missing_fill_history retains distinct recent occupancy summaries.',
                     capacity_per_bar=MISS_HISTORY_LIMIT,bars=deepcopy(self.native_misses),
                     missing_fill=deepcopy(self.missing_fill),
+                    missing_fill_capacity_per_bar=MISSING_FILL_HISTORY_LIMIT,
+                    missing_fill_history={k:deepcopy(list(v.values())) for k,v in self.missing_fill_history.items() if v},
                     history={k:deepcopy(list(v.values())) for k,v in self.miss_history.items() if v})
 
     def fraction_for(self,k,bar):
