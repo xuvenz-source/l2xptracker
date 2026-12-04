@@ -57,6 +57,7 @@ class DiagnosticActions:
             self.lifecycle_ui(self.resource_summary.set,'Automatic resource export failed — export manually in Advanced settings.')
 
     def export_resource_diagnostics(self):
+        if not self.diagnostic_export_available():return
         monitor=self.resource_monitor
         if not monitor.count:
             messagebox.showinfo('Resource diagnostics','Enable recording and allow samples to accumulate first.',parent=self.root);return
@@ -64,20 +65,21 @@ class DiagnosticActions:
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-resource-diagnostics.json')
         if not path:return
         try:
-            with diagnostic_memory('resource_export'):monitor.save(path)
-            messagebox.showinfo('Resource diagnostics','Saved '+path,parent=self.root)
-        except (OSError,ValueError) as e:messagebox.showerror('Resource diagnostics',str(e),parent=self.root)
+            from diagnostic_json import write_prepared_report
+            with diagnostic_memory('resource_export_prepare'):prepared=monitor.report()
+            self.start_manual_diagnostic_export('Resource diagnostics','resource_export',write_prepared_report,path,prepared)
+        except Exception as e:messagebox.showerror('Resource diagnostics',str(e),parent=self.root)
 
     def export_tahoma_report(self):
+        if not self.diagnostic_export_available():return
         with diagnostic_memory('tahoma_export_dialog'):
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-tahoma-diagnostics.json')
         if not path:return
         try:
-            with diagnostic_memory('tahoma_export'):
-                from diagnostic_json import save_report
-                save_report(self.build_tahoma_report(),path)
-            messagebox.showinfo('Tahoma diagnostics','Saved '+path,parent=self.root)
-        except (OSError,ValueError,TypeError) as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
+            from diagnostic_json import write_prepared_report
+            with diagnostic_memory('tahoma_export_prepare'):prepared=self.build_tahoma_report()
+            self.start_manual_diagnostic_export('Tahoma diagnostics','tahoma_export',write_prepared_report,path,prepared)
+        except Exception as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
     def build_tahoma_report(self,include_resources=True):
         from ornate_globe import cache_summary
         from status_telemetry import working_set
@@ -97,6 +99,18 @@ class DiagnosticActions:
     def diagnostic_export_state(self,text):
         variable=getattr(self,'diagnostic_export_status',None)
         if variable is not None:variable.set(text)
+
+    def start_manual_diagnostic_export(self,title,operation,writer,path,prepared):
+        # The fixed automatic resource report can also be chosen manually.
+        # Keep that one destination serialized on the UI thread so a newer
+        # automatic checkpoint cannot be overwritten by an older worker.
+        if not self.diagnostic_export_available():return
+        automatic=evidence_directory()/'l2-resource-diagnostics.json'
+        if Path(path).resolve()==automatic.resolve():
+            with diagnostic_memory(operation):saved,_=writer(path,prepared)
+            messagebox.showinfo(title,'Saved '+str(saved),parent=self.root)
+            return
+        self.start_diagnostic_export(title,operation,writer,path,prepared,'')
 
     def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
         """Single bounded worker; only the UI thread schedules callbacks or touches Tk."""
@@ -119,7 +133,8 @@ class DiagnosticActions:
             if ok:
                 path,counts=value
                 self.diagnostic_export_state('Diagnostic export saved.')
-                messagebox.showinfo(title,f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\\n\\n{path}\\n\\n{success_note}",parent=self.root)
+                message='Saved '+str(path) if counts is None else f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\\n\\n{path}\\n\\n{success_note}"
+                messagebox.showinfo(title,message,parent=self.root)
             else:
                 self.diagnostic_export_state('Diagnostic export failed — retry.')
                 messagebox.showerror(title,value,parent=self.root)
@@ -190,6 +205,7 @@ class DiagnosticActions:
         except OSError as e:messagebox.showwarning('OCR diagnostics',str(e),parent=self.root)
 
     def export_ocr_evidence(self):
+        if not self.diagnostic_export_available():return
         data=getattr(self,'ocr_evidence',None)
         if data is None or not any(data.count()):
             messagebox.showinfo('OCR evidence','Enable collection in Settings → Advanced, start a new session and generate chat messages first.',parent=self.root);return
@@ -198,9 +214,9 @@ class DiagnosticActions:
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialfile='l2-ocr-evidence.zip')
         if not path:return
         try:
-            with diagnostic_memory('evidence_manual_export'):
-                data.export(path,self.ocr_evidence_metadata())
-            messagebox.showinfo('OCR evidence','Saved '+path,parent=self.root)
+            from ocr_evidence import OcrEvidence
+            with diagnostic_memory('evidence_manual_prepare'):prepared=data.prepare_export(self.ocr_evidence_metadata())
+            self.start_manual_diagnostic_export('OCR evidence','evidence_manual_export',OcrEvidence.write_prepared,path,prepared)
         except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
     def evidence_snapshot_controls(self,parent):
         """Shared time window in Advanced settings and OCR Review."""
