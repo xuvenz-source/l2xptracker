@@ -19,8 +19,8 @@ from fresh_targeted_glyph_data import OBSERVATIONS as FOLLOWUP
 from glyph_gap_audit import audit_pair
 from snapshot_06345_1621_loot_data import records
 
-def cases():
-    for n,p,role,label,h,w,lo,hi in records():
+def cases(source_records=None):
+    for n,p,role,label,h,w,lo,hi in (records() if source_records is None else source_records):
         if role!='loot_suffix' or p not in ('item','adena'):raise ValueError('Unsupported suffix')
         a,b=unpack(h,w,lo),unpack(h,w,hi)
         if np.any(b & ~a):raise ValueError('Non-nested masks')
@@ -56,8 +56,8 @@ def suffix_details(low,high,profile,*,alternate=False):
     if re.search(r'\bAdena\b',name,re.I):return None,amount,'currency',tuple(tokens)
     return (amount,name),amount,'candidate',tuple(tokens)
 
-def run_snapshot_loot():
-    cohort=list(cases())
+def run_snapshot_loot(cohort=None):
+    cohort=list(cases() if cohort is None else cohort)
     entries=tuple(observations())+tuple((s,'xp',l,h,w,lo,hi) for s,l,h,w,lo,hi in EARLIER_XP)+tuple(context_observations())+OBSERVATIONS+FOLLOWUP
     indexes,_=build_indexes(entries)
     original=paired.profile_index
@@ -88,6 +88,6 @@ def run_snapshot_loot():
         with patch('paired_glyphs.profile_index',side_effect=lookup):
             expanded=evaluate(True)
     finally:paired._paired_packed.cache_clear()
-    return dict(scope='Five fresh quantity/name suffixes, no recipient or acquisition prefix retained. No learning, numeric gates unchanged. Historical glyph overlap possible; not full item-event accuracy.',
+    return dict(scope='Fresh quantity/name suffixes, no recipient or acquisition prefix retained. No learning, numeric gates unchanged. Historical glyph overlap possible; not full item-event accuracy.',
                 source_rows=len(cohort),distinct_pairs=len({(p,a.shape,a.tobytes(),b.tobytes()) for _,p,_,a,b in cohort}),
                 baseline=baseline,expanded=expanded)
