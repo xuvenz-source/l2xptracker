@@ -81,8 +81,8 @@ class VitalResponsivenessTests(unittest.TestCase):
                 m.numbers.put((key,now-1,'hp',sig,.31,None))
                 tick(now)
                 count=worker.call_count
-                self.assertEqual(m.failed_reads['hp'][1],min(failure,4))
-                self.assertAlmostEqual(m.failed_reads['hp'][2],now+delay)
+                self.assertEqual(m.failed_reads['hp'][(sig,.31)][0],min(failure,4))
+                self.assertAlmostEqual(m.failed_reads['hp'][(sig,.31)][1],now+delay)
                 self.assertEqual(tick(now+delay-.01),'— - ~31%')
                 self.assertEqual(worker.call_count,count)
                 now+=delay
@@ -91,7 +91,8 @@ class VitalResponsivenessTests(unittest.TestCase):
             # A new fill and/or signature bypasses the old failure delay.
             m.numbers.put((key,now,'hp',sig,.31,None))
             tick(now+.4,fraction=.32)
-            self.assertNotIn('hp',m.failed_reads)
+            self.assertIsNone(m.retry_state('hp',(sig,.32),now+.4))
+            self.assertIn((sig,.31),m.failed_reads['hp'])
             self.assertIn('hp',m.ocr_busy)
 
     def test_old_failure_cannot_delay_new_digits_or_survive_invalidation(self):
@@ -100,13 +101,14 @@ class VitalResponsivenessTests(unittest.TestCase):
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
         key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
         bar=digits();old=vital_signature(bar);new=('new',)
-        m.attempts['hp']=((old,.31),10);m.failed_reads['hp']=((old,.31),4,20)
+        m.attempts['hp']=((old,.31),10);m.record_failure('hp',(old,.31),10)
         m.latest={'hp':(10.5,bar,.31,new)};m.sample=(10.5,{'hp':.31})
         m.numbers.put((key,10,'hp',old,.31,None))
         with patch('vital_monitor.threading.Thread') as worker:
             m.tick(a,config,1,10.5)
             worker.assert_called_once()
-            self.assertNotIn('hp',m.failed_reads)
+            self.assertIsNone(m.retry_state('hp',(new,.31),10.5))
+            self.assertIn((old,.31),m.failed_reads['hp'])
             a.pause_gate.set_focus_policy(True)
             m.tick(a,config,1,10.6)
             self.assertFalse(m.failed_reads)
@@ -117,7 +119,7 @@ class VitalResponsivenessTests(unittest.TestCase):
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
         key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
         bar=digits();sig=vital_signature(bar)
-        m.failed_reads['hp']=((sig,.31),3,15)
+        m.record_failure('hp',(sig,.31),9.)
         m.latest={'hp':(10,bar,.31,sig)};m.sample=(10,{'hp':.31})
         m.numbers.put((key,10,'hp',sig,.31,(58,187)))
         with patch('vital_monitor.threading.Thread') as worker:
@@ -528,3 +530,54 @@ class VitalResponsivenessTests(unittest.TestCase):
                 m.frames.put((key,11.,rgb.copy()));self.assertEqual(m.tick(a,config,1,11.)['hp'][1],'505/505 - 100%')
             signature.assert_called_once()
             self.assertIsNone(m.latest['hp'][3])
+
+    def test_alternating_failed_inputs_keep_independent_retry_windows(self):
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate();a.ocr_evidence=None
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.next_capture=100
+        bar=digits();first=vital_signature(bar)
+        changed=bar.copy();changed[3,101]=0
+        second=vital_signature(changed)
+        self.assertNotEqual(first,second)
+        def tick(now,signature):
+            m.latest={'hp':(now,bar,.31,signature)};m.sample=(now,{'hp':.31})
+            return m.tick(a,config,1,now)['hp'][1]
+        with patch('vital_monitor.threading.Thread') as worker:
+            tick(10.,first);worker.assert_called_once()
+            m.numbers.put((key,10.,'hp',first,.31,None))
+            tick(11.,second);self.assertEqual(worker.call_count,2)
+            m.numbers.put((key,11.,'hp',second,.31,None))
+            self.assertEqual(tick(11.4,first),'— - ~31%')
+            self.assertEqual(worker.call_count,2)
+            self.assertEqual(m.retry_state('hp',(first,.31),11.4),(1,11.75))
+            self.assertEqual(m.retry_state('hp',(second,.31),11.4),(1,12.15))
+            tick(11.75,first);self.assertEqual(worker.call_count,3)
+            m.numbers.put((key,11.75,'hp',first,.31,None))
+            tick(12.0,second);self.assertEqual(worker.call_count,3)
+            self.assertEqual(m.retry_state('hp',(first,.31),12.),(2,13.5))
+            tick(12.16,second);self.assertEqual(worker.call_count,4)
+            m.numbers.put((key,12.16,'hp',second,.31,(58,187)))
+            self.assertEqual(tick(12.3,second),'58/187 - 31%')
+            self.assertIsNone(m.retry_state('hp',(second,.31),12.3))
+            self.assertEqual(m.retry_state('hp',(first,.31),12.3),(2,13.5))
+            self.assertEqual(worker.call_count,4)
+
+    def test_failure_history_capacity_expiration_and_bar_isolation(self):
+        from vital_monitor import FAILURE_HISTORY_LIMIT,FAILURE_HISTORY_TTL
+        m=VitalMonitor()
+        for i in range(FAILURE_HISTORY_LIMIT+2):
+            m.record_failure('hp',(('synthetic',i),.31),10.)
+        self.assertEqual(len(m.failed_reads['hp']),FAILURE_HISTORY_LIMIT)
+        self.assertIsNone(m.retry_state('hp',(('synthetic',0),.31),10.))
+        identity=(('synthetic',FAILURE_HISTORY_LIMIT+1),.31)
+        self.assertIsNone(m.retry_state('mp',identity,10.))
+        self.assertIsNone(m.retry_state('hp',(identity[0],.32),10.))
+        self.assertEqual(m.retry_state('hp',identity,10.),(1,10.75))
+        expired=10.75+FAILURE_HISTORY_TTL
+        self.assertIsNone(m.retry_state('hp',identity,expired))
+        self.assertFalse(m.failed_reads)
+        m.record_failure('hp',identity,expired)
+        self.assertEqual(m.retry_state('hp',identity,expired),(1,expired+.75))
+        m.clear_evidence()
+        self.assertFalse(m.failed_reads)

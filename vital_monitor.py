@@ -16,6 +16,8 @@ FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass cach
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
 MAX_RETRY_SECONDS=6.
+FAILURE_HISTORY_LIMIT=16  # per bar, exact OCR signature and fill
+FAILURE_HISTORY_TTL=30.  # forget inactive failures after their retry window
 
 def numeric_crop(rgb,region):
     """Own only the exact centre pixels consumed by every numeric decoder."""
@@ -120,30 +122,23 @@ class VitalMonitor:
             if token==key and key is not None and stamp>=self.invalid_since:
                 if compatible_pair(result,seen_fraction):
                     self.remember(k,signature,result)
-                    self.failed_reads.pop(k,None)
+                    self.clear_failure(k,(signature,seen_fraction))
                 else:
-                    # A failed older frame must not delay changed digits.
-                    latest=self.latest.get(k)
-                    identity=(signature,seen_fraction)
-                    if latest is not None and (latest[3],latest[2])==identity:
-                        old,failures,_=self.failed_reads.get(k,(None,0,0))
-                        failures=min(4,failures+1) if old==identity else 1
-                        delay=min(MAX_RETRY_SECONDS,RETRY_SECONDS*2**(failures-1))
-                        self.failed_reads[k]=(identity,failures,now+delay)
+                    # A completed older failure may delay that exact input
+                    # if it returns, but cannot delay different current pixels.
+                    self.record_failure(k,(signature,seen_fraction),now)
         # Only the newest capture is scheduled. Old results may populate
         # the cache, but cannot overwrite different current pixels.
         for k,(stamp,bar,fraction,signature) in self.latest.items():
             if key is None or now-stamp>1.5 or k in self.ocr_busy:continue
             identity=(signature,fraction)
-            failed=self.failed_reads.get(k)
-            if failed is not None and failed[0]!=identity:
-                self.failed_reads.pop(k,None);failed=None
             if self.native.get(k) is not None or self.cached(k,signature,fraction) is not None:continue
+            failed=self.retry_state(k,identity,now)
             # A conflicting OCR signature stays quarantined until normal
             # cache eviction or capture/session invalidation. Retrying that
             # exact input cannot improve a permanently rejected cache entry.
             if self.conflicted(k,signature):continue
-            if failed is not None and now<failed[2]:continue
+            if failed is not None and now<failed[1]:continue
             previous,last=self.attempts.get(k,(None,-1e9))
             if now-last<(RETRY_SECONDS if identity==previous else CHANGE_INTERVAL):continue
             self.ocr_busy.add(k);self.attempts[k]=(identity,now)
@@ -291,6 +286,32 @@ class VitalMonitor:
     def clear_evidence(self):
         self.cache={k:OrderedDict() for k in ('hp','mp')}
         self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={};self.fill_attempts={}
+
+    def retry_state(self,k,identity,now):
+        history=self.failed_reads.get(k)
+        if history is None:return None
+        # Expire from last retry deadline, even when no new failure arrives.
+        for key,(_,deadline) in tuple(history.items()):
+            if now>=deadline+FAILURE_HISTORY_TTL:history.pop(key)
+        if not history:
+            self.failed_reads.pop(k,None)
+            return None
+        return history.get(identity)
+
+    def record_failure(self,k,identity,now):
+        previous=self.retry_state(k,identity,now)
+        failures=min(4,previous[0]+1) if previous is not None else 1
+        delay=min(MAX_RETRY_SECONDS,RETRY_SECONDS*2**(failures-1))
+        history=self.failed_reads.setdefault(k,OrderedDict())
+        history[identity]=(failures,now+delay)
+        history.move_to_end(identity)
+        while len(history)>FAILURE_HISTORY_LIMIT:history.popitem(last=False)
+
+    def clear_failure(self,k,identity):
+        history=self.failed_reads.get(k)
+        if history is None:return
+        history.pop(identity,None)
+        if not history:self.failed_reads.pop(k,None)
 
     def remember(self,k,signature,pair):
         cache=self.cache[k]
