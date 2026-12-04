@@ -135,3 +135,24 @@ class FillColourEvidenceTests(unittest.TestCase):
         with patch('diagnostic_ui.tahoma_report',return_value={}),patch('status_telemetry.working_set',return_value=None):
             report=app.build_tahoma_report(include_resources=False)
         self.assertEqual(report['vital_native_misses'],m.native_miss_report())
+
+    def test_missing_fill_history_is_bounded_detached_and_deduplicated(self):
+        from vital_monitor import MISSING_FILL_HISTORY_LIMIT
+        m=VitalMonitor()
+        for start in range(20,20+MISSING_FILL_HISTORY_LIMIT+2):
+            bar=np.zeros((10,153,3),np.uint8)
+            bar[:,start:start+10]=(10,20,180)
+            self.assertIsNone(m.fraction_for('mp',bar))
+            m.record_missing_fill('mp',bar)
+        history=m.native_miss_report()['missing_fill_history']['mp']
+        self.assertEqual(len(history),MISSING_FILL_HISTORY_LIMIT)
+        self.assertEqual(history[-1],m.native_miss_report()['missing_fill']['mp'])
+        # Changing non-fill pixels does not create a new occupancy entry.
+        bar[0,0]=(1,1,1)
+        self.assertIsNone(m.fraction_for('mp',bar))
+        m.record_missing_fill('mp',bar)
+        self.assertEqual(m.native_miss_report()['missing_fill_history']['mp'],history)
+        history.clear()
+        self.assertEqual(len(m.native_miss_report()['missing_fill_history']['mp']),MISSING_FILL_HISTORY_LIMIT)
+        m.clear_native_misses()
+        self.assertEqual(m.native_miss_report()['missing_fill_history'],{})
