@@ -49,6 +49,16 @@ def recognise_vital_pair(bar,fraction,tables=None):
     w=bar.shape[1]
     crop=bar[:,max(0,w//2-50):min(w,w//2+50)]
     gray=np.asarray(Image.fromarray(crop).convert('L'))
+    return recognise_vital_gray(gray,fraction,tables)
+
+def recognise_vital_gray(gray,fraction,tables=None):
+    """Decode the exact PIL L centre crop shared by one current capture.
+
+    The caller must supply luminance from the current RGB bar, not OCR
+    masks or an earlier frame. All native shape and fill checks remain.
+    """
+    if fraction is None or not 0<=fraction<=1:return None
+    if gray.ndim!=2 or gray.dtype!=np.uint8 or not 10<=gray.shape[0]<=16 or not 40<=gray.shape[1]<=100:return None
     low=decode(gray>=140,140) if tables is None else decode(gray>=140,140,tables[140])
     if low is None:return None
     high=decode(gray>=175,175) if tables is None else decode(gray>=175,175,tables[175])
