@@ -100,7 +100,7 @@ def native_miss_evidence(gray,fraction):
             or not 1<=gray.shape[1]<=100 or fraction is None or not 0<=fraction<=1):
         return None
     h,w=gray.shape
-    thresholds=[]
+    thresholds=[];pairs=[]
     for threshold in (140,175):
         mask=gray>=threshold
         unknown=[];count=0
@@ -120,9 +120,18 @@ def native_miss_evidence(gray,fraction):
         reason=('geometry' if not 10<=h<=16 or w<40 else
                 'edge_pixels' if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any() else
                 'unknown_glyph' if unknown else 'verified' if value is not None else 'layout_or_syntax')
+        pairs.append(value)
         thresholds.append(dict(threshold=threshold,packed_hex=np.packbits(mask).tobytes().hex(),
-                               glyph_groups=count,unknown_glyphs=unknown,reason=reason))
-    return dict(height=h,width=w,fill_fraction=float(fraction),thresholds=thresholds)
+                               glyph_groups=count,unknown_glyphs=unknown,reason=reason,
+                               decoded_pair=list(value) if value is not None else None,
+                               fill_compatible=value is not None and abs(value[0]/value[1]-fraction)<=.04))
+    low,high=pairs
+    outcome=('both_unverified' if low is None and high is None else
+             'single_threshold' if low is None or high is None else
+             'threshold_conflict' if low!=high else
+             'fill_mismatch' if abs(low[0]/low[1]-fraction)>.04 else 'verified')
+    return dict(height=h,width=w,fill_fraction=float(fraction),thresholds=thresholds,
+                pair_outcome=outcome)
 
 
 def neutral_vital_evidence(bar,gray,fraction):

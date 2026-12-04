@@ -51,3 +51,34 @@ class Native370Tests(unittest.TestCase):
         with patch('vital_monitor.bar_fraction',return_value=1.),patch('vital_monitor.threading.Thread') as worker:
             self.assertEqual(m.tick(a,config,1,10)['hp'],('HP','370/370 - 100%'))
             worker.assert_not_called()
+
+    def test_diagnostics_distinguish_fill_mismatch_from_threshold_failure(self):
+        gray=gray_for(DATA)
+        report=native_miss_evidence(gray,1.)
+        self.assertEqual(report['pair_outcome'],'verified')
+        self.assertEqual([x['decoded_pair'] for x in report['thresholds']],[[370,370]]*2)
+        self.assertTrue(all(x['fill_compatible'] for x in report['thresholds']))
+        report=native_miss_evidence(gray,.8)
+        self.assertEqual(report['pair_outcome'],'fill_mismatch')
+        self.assertFalse(any(x['fill_compatible'] for x in report['thresholds']))
+        self.assertIsNone(recognise_vital_gray(gray,.8))
+        broken=gray.copy();broken[4,43]=140
+        report=native_miss_evidence(broken,1.)
+        self.assertEqual(report['pair_outcome'],'single_threshold')
+        self.assertEqual(report['thresholds'][0]['decoded_pair'],[370,370])
+        self.assertIsNone(report['thresholds'][1]['decoded_pair'])
+        self.assertIsNone(recognise_vital_gray(broken,1.))
+
+    def test_diagnostic_threshold_disagreement_never_authorizes_pair(self):
+        gray=gray_for(DATA)
+        with patch('vital_digits.decode',side_effect=[(370,370),(379,379)]):
+            report=native_miss_evidence(gray,1.)
+        self.assertEqual(report['pair_outcome'],'threshold_conflict')
+        self.assertTrue(all(x['fill_compatible'] for x in report['thresholds']))
+        self.assertNotEqual(report['thresholds'][0]['decoded_pair'],report['thresholds'][1]['decoded_pair'])
+        from vital_digits import _native_mask_pair
+        _native_mask_pair.cache_clear()
+        try:
+            with patch('vital_digits.decode',side_effect=[(370,370),(379,379)]):
+                self.assertIsNone(recognise_vital_gray(gray,1.))
+        finally:_native_mask_pair.cache_clear()
