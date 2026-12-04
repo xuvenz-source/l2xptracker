@@ -790,9 +790,25 @@ class Hud:
                         raise RuntimeError('Could not destroy HUD window')
                     self.hwnd=None
                 self.shown=False;self.position=None
+                failures=[]
                 for name in self.OWNED_OBJECTS:
                     handle=getattr(self,name,None)
-                    if handle and self.g.DeleteObject(handle):setattr(self,name,None)
+                    if not handle:continue
+                    try:
+                        if self.g.DeleteObject(handle):setattr(self,name,None)
+                        else:failures.append(name)
+                    except Exception:
+                        failures.append(name)
+                        diagnostic('HUD object release raised: %s',name,exc_info=True)
                 if getattr(self,'_class_registered',True):
-                    if self.u.UnregisterClassW(self.name,self.instance):self._class_registered=False
+                    try:
+                        if self.u.UnregisterClassW(self.name,self.instance):self._class_registered=False
+                        else:failures.append('window class')
+                    except Exception:
+                        failures.append('window class')
+                        diagnostic('HUD class release raised',exc_info=True)
+                if failures:
+                    # A caller may otherwise assume cleanup succeeded and
+                    # discard the only owner of the remaining native handles.
+                    raise RuntimeError('Could not release HUD resources: '+', '.join(failures))
         finally:self._closing=False
