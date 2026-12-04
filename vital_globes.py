@@ -71,3 +71,9 @@ def _scanlines(kind,d,steps):
         else:colour=PALETTE[kind][max(0,min(3,3-int(4*y/d)))]
         if r>l:out.append((l,y,r,y+1,colour))
     return tuple(out)
+
+
+def paint_cache_summary():
+    """Counts of coalesced native paint geometry, not a memory estimate."""
+    info=_paint_rectangles.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
