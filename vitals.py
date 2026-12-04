@@ -3,6 +3,7 @@ import re
 from collections import Counter
 import numpy as np
 from PIL import Image,ImageOps
+from performance_stats import performance
 
 def inside(r,w,h):
     return isinstance(r,dict) and all(type(r.get(k)) is int for k in ('left','top','width','height')) and min(r['left'],r['top'])>=0 and min(r['width'],r['height'])>=3 and r['left']+r['width']<=w and r['top']+r['height']<=h
@@ -91,10 +92,20 @@ def read_vital_pair(bar,fraction):
     import pytesseract
     masks=vital_masks(bar)
     reads=[]
+    previous_mask=None;previous_scale=None;prepared=None
     def read(mask,psm=7,scale=6):
-        im=Image.fromarray(np.where(mask,0,255).astype(np.uint8))
-        im=ImageOps.expand(im.resize((im.width*scale,im.height*scale),Image.Resampling.LANCZOS),border=12,fill=255)
-        try:reads.append(pytesseract.image_to_string(im,config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2))
+        nonlocal previous_mask,previous_scale,prepared
+        # Neighbouring thresholds often produce identical digit masks.
+        # Reuse only the exact same prepared image at the same scale;
+        # each OCR invocation still runs and contributes its own reading.
+        if previous_scale!=scale or previous_mask is None or not np.array_equal(mask,previous_mask):
+            with performance.timed('vital_ocr_prepare'):
+                im=Image.fromarray(np.where(mask,np.uint8(0),np.uint8(255)))
+                prepared=ImageOps.expand(im.resize((im.width*scale,im.height*scale),Image.Resampling.LANCZOS),border=12,fill=255)
+            previous_mask=mask;previous_scale=scale
+        try:
+            with performance.timed('vital_ocr_call'):
+                reads.append(pytesseract.image_to_string(prepared,config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2))
         except RuntimeError:pass
     # Stop at the original three-mask consensus, or try the two
     # alternate luminance masks if necessary. Do not skip a conflicting

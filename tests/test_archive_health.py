@@ -50,9 +50,10 @@ class ArchiveHealthTests(unittest.TestCase):
         finally:db.close()
     def test_merge_reads_inside_transaction(self):
         original=self.arc._organised
-        def checked(db):
+        def checked(db,*,structure_only=False):
             self.assertTrue(db.in_transaction)
-            return original(db)
+            self.assertTrue(structure_only)
+            return original(db,structure_only=structure_only)
         with patch.object(self.arc,'_organised',side_effect=checked),patch.object(self.arc,'organised_records',side_effect=AssertionError('outside transaction')):
             group=self.arc.merge(['a','b'],'Group')
         self.assertEqual(self.arc.summary(group)['seconds'],200)

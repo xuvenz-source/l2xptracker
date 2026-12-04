@@ -148,3 +148,46 @@ class EvidenceSnapshotTests(unittest.TestCase):
         self.assertEqual(summary['peak_ram_bytes'],200)
         self.assertIn('mixed',summary['by_endpoint_state'])
         self.assertEqual(report['retained_event_counts'],dict(spikes=0,delays=0,ram_jumps=0))
+
+
+    def test_window_interval_classification_matches_recorder_and_keeps_endpoint_summary(self):
+        m=self.monitor;s=self.stats
+        for wall,cpu,state in ((0,0,'tracking'),(1,.1,'tracking'),(2,.5,'paused'),(4,.7,'paused'),(5,.9,'tracking')):
+            m.poll(s,dict(state=state),wall=wall,cpu=cpu,memory=lambda:100,
+                   stamp=(NOW-timedelta(seconds=10-wall)).isoformat())
+        self.assertEqual([r['interval_state'] for r in m.samples],['tracking','mixed','paused','mixed'])
+        p,_=export_snapshot(self.folder,5,None,m,{},now=NOW)
+        with zipfile.ZipFile(p) as z:
+            summary=json.loads(z.read('l2-resource-diagnostics.json'))['window_summary']
+        for state,expected in m.report()['state_summary'].items():
+            observed=summary['by_interval_state'][state]
+            self.assertEqual(observed['samples'],expected['samples'])
+            self.assertEqual(observed['observed_interval_seconds'],expected['observed_seconds'])
+            self.assertEqual(observed['average_cpu_core_pct'],expected['average_cpu_core_pct'])
+        self.assertEqual(summary['by_interval_state']['mixed']['samples'],2)
+        self.assertEqual(summary['by_endpoint_state']['paused']['samples'],2)
+
+    def test_missing_interval_classification_is_unknown_not_inferred(self):
+        from evidence_snapshot import summarize_samples
+        rows=[dict(interval_ms=1000,cpu_core_pct=10,state='tracking'),
+              dict(interval_ms=1000,cpu_core_pct=30,state='paused',interval_state='invalid')]
+        summary=summarize_samples(rows)
+        self.assertEqual(summary['by_interval_state'],{'unknown':dict(samples=2,observed_interval_seconds=2,average_cpu_core_pct=20)})
+        self.assertEqual(set(summary['by_endpoint_state']),{'tracking','paused'})
+
+    def test_window_summary_is_deferred_to_worker_without_mutating_prepared_report(self):
+        from evidence_snapshot import summarize_samples
+        self.resources()
+        with patch('evidence_snapshot.summarize_samples',wraps=summarize_samples) as summarize:
+            prepared=prepare_snapshot(5,None,self.monitor,{},now=NOW)
+            summarize.assert_not_called()
+            resources=prepared[3]
+            self.assertNotIn('window_summary',resources)
+            self.monitor.samples.clear()
+            p,_=write_snapshot(self.folder,prepared)
+            summarize.assert_called_once_with(resources['samples'])
+            self.assertNotIn('window_summary',resources)
+        with zipfile.ZipFile(p) as z:
+            summary=json.loads(z.read('l2-resource-diagnostics.json'))['window_summary']
+        self.assertEqual(summary['observed_interval_seconds'],.5)
+        self.assertEqual(summary['average_cpu_core_pct'],40)

@@ -105,9 +105,24 @@ class Archive:
     def records(self):
         with self.db() as db: rows=db.execute('SELECT id,name,kind,data FROM sessions').fetchall()
         return {i:dict(id=i,name=n,kind=k,data=json.loads(d)) for i,n,k,d in rows}
+    def record(self,id):
+        """Load only the selected session, never unrelated event histories."""
+        with self.db() as db:
+            row=db.execute('SELECT id,name,kind,data FROM sessions WHERE id=?',(id,)).fetchone()
+        if row is None:raise KeyError(id)
+        i,n,k,d=row
+        return dict(id=i,name=n,kind=k,data=json.loads(d))
+
     @staticmethod
-    def _organised(db):
-        records={i:dict(id=i,name=n,kind=k,data=json.loads(d)) for i,n,k,d in db.execute('SELECT id,name,kind,data FROM sessions')}
+    def _session_records(db,structure_only=False):
+        # Structural operations need group links and original identities,
+        # not the full original session payloads. Keep other kinds intact.
+        data="CASE WHEN kind='original' THEN '{}' ELSE data END" if structure_only else "data"
+        return {i:dict(id=i,name=n,kind=k,data=json.loads(d)) for i,n,k,d in db.execute('SELECT id,name,kind,'+data+' FROM sessions')}
+
+    @staticmethod
+    def _organised(db,structure_only=False):
+        records=Archive._session_records(db,structure_only)
         for i,n,p in db.execute('SELECT id,name,parent FROM folders'):
             records[i]=dict(id=i,name=n,kind='folder',data={},folder=p)
         for i,p in db.execute('SELECT id,folder FROM folder_placements'):
@@ -135,7 +150,7 @@ class Archive:
     def move_entries(self,ids,folder=''):
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            records=self._organised(db)
+            records=self._organised(db,structure_only=True)
             for i in folder_move_plan(records,ids,folder):
                 if records[i]['kind']=='folder':db.execute('UPDATE folders SET parent=? WHERE id=?',(folder,i))
                 else:db.execute('INSERT INTO folder_placements VALUES (?,?) ON CONFLICT(id) DO UPDATE SET folder=excluded.folder',(i,folder))
@@ -143,7 +158,7 @@ class Archive:
         """Remove selected records atomically. Folder deletion promotes contents."""
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            records=self._organised(db)
+            records=self._organised(db,structure_only=True)
             removed,updates,moves=deletion_plan(records,ids,protected)
             destination=self._default_folder(db)
             if destination in removed:
@@ -182,7 +197,7 @@ class Archive:
         ids=list(dict.fromkeys(ids));id=new_id();name=self._name(name)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            records=self._organised(db);sources=self.sources(ids,records)
+            records=self._organised(db,structure_only=True);sources=self.sources(ids,records)
             if len(sources)<2:raise ValueError('Select at least two distinct original sessions.')
             covered={s for i in ids if records[i]['kind']=='merged' for s in self.sources([i],records)}
             children=[i for i in ids if records[i]['kind']=='merged' or i not in covered]
@@ -196,7 +211,7 @@ class Archive:
         """Add references to a group, atomically updating all ancestor totals."""
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            records={i:dict(id=i,name=n,kind=k,data=json.loads(d)) for i,n,k,d in db.execute('SELECT id,name,kind,data FROM sessions')}
+            records=self._session_records(db,structure_only=True)
             plan=group_drop_plan(records,target,ids)
             for i,data in plan.items():
                 db.execute("UPDATE sessions SET data=? WHERE id=? AND kind='merged'",(json.dumps(data),i))

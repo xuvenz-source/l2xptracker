@@ -1644,7 +1644,12 @@ class App(DiagnosticActions):
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
         self.evidence_snapshot_controls(advancedpage).pack(anchor='w',pady=(8,0))
         ttk.Label(advancedpage,text='Save recent retained OCR rows and resource samples directly to diagnostics. Full exports remain available.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
-        ttk.Button(advancedpage,text='Open evidence and resource diagnostics folder',command=self.open_ocr_diagnostics).pack(anchor='w',pady=(5,0))
+        ttk.Label(advancedpage,text='Diagnostic files',style='Section.TLabel').pack(anchor='w',pady=(12,4))
+        actions=ttk.Frame(advancedpage);actions.pack(anchor='w',pady=(5,0))
+        ttk.Button(actions,text='Open diagnostics folder',command=self.open_diagnostic_folder).pack(side='left')
+        ttk.Button(actions,text='Clean up outdated diagnostics…',command=self.clear_outdated_diagnostics).pack(side='left',padx=(8,0))
+        ttk.Label(advancedpage,text='Generated ZIPs older than 30 days can be removed after confirmation. The newest of each type, manually named exports and session history are kept.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
+        ttk.Button(advancedpage,text='Open application logs (AppData)',command=self.open_application_logs).pack(anchor='w',pady=(5,0))
         if TAHOMA_EXPERIMENT:
             ttk.Button(advancedpage,text='Save full diagnostic bundle',command=self.export_diagnostic_bundle).pack(anchor='w',pady=(6,0))
             ttk.Label(advancedpage,text='One local ZIP with all retained OCR evidence and full recognition/resource reports. Includes the latest queued chat crop when available; review before sharing.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
@@ -1656,7 +1661,7 @@ class App(DiagnosticActions):
         ttk.Button(advancedpage,text='Open automatic history backups',command=self.open_managed_backups).pack(anchor='w',pady=(5,0))
         ttk.Label(advancedpage,text='Automatic local snapshots: once per UTC day while idle, up to seven healthy copies. Restore is not available yet.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Label(advancedpage,text='Checks local history without repairing it. Backup includes saved sessions, folders, reviews and reports; it may contain player names and chat.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
-        ttk.Button(advancedpage,text='Open diagnostic folder',command=self.open_diagnostic_folder).pack(anchor='w',pady=(7,0))
+
         self.appearance.restyle(win)
     def build_hud_widgets(self,parent):
         row=ttk.Frame(parent);row.pack(fill='x',pady=4)
@@ -3228,7 +3233,7 @@ class App(DiagnosticActions):
             messagebox.showinfo('History','Stop tracking and wait for buffered OCR before opening a previous session.');return False
         if not self.save_session():return False
         try:
-            r=self.archive.records()[id]
+            r=self.archive.record(id)
             if r['kind']!='original':raise ValueError('Only original sessions can be opened for review.')
             d=r['data'];events=[tuple(e) for e in d['events']];raw=[tuple(e) for e in d['raw']];reviews=review_queue(d);totals=totals_for(events)
         except Exception as e:messagebox.showerror('History',str(e));return False

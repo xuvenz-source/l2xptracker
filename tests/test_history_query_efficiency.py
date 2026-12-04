@@ -1,0 +1,75 @@
+"""Avoid loading full original payloads for targeted history and metadata operations."""
+import json,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+from history import Archive
+
+class HistoryQueryEfficiencyTests(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
+        self.archive=Archive(Path(temp.name)/'sessions.sqlite3')
+        self.data={}
+        for i in range(5):
+            key=f'session-{i}'
+            payload=dict(start=f'2026-12-04T00:0{i}:00',end=f'2026-12-04T00:0{i}:30',seconds=30,events=[['2026-12-04T00:00:01','xp','You','XP / SP',100+i,5,'fixture']]*100,raw=[],gaps=0,reviews=[],next_review=1,complete=True,marker=key)
+            self.archive.save(key,key,payload)
+            self.data[key]=payload
+
+    def test_targeted_record_matches_existing_full_api_without_decoding_unrelated_rows(self):
+        expected=self.archive.records()['session-2']
+        with patch('history.json.loads',wraps=json.loads) as loads:
+            self.assertEqual(self.archive.record('session-2'),expected)
+            loads.assert_called_once()
+            self.assertIn('session-2',loads.call_args.args[0])
+            with self.assertRaises(KeyError):self.archive.record('missing')
+            loads.assert_called_once()
+        self.archive.rename('session-2','Renamed session')
+        self.assertEqual(self.archive.record('session-2')['name'],'Renamed session')
+
+    def test_structure_only_reads_skip_original_payloads_and_keep_group_links(self):
+        archive=self.archive
+        group=archive.merge(['session-0','session-1'],'Group')
+        folder=archive.create_folder('Farm')
+        archive.move_entries([group,'session-2'],folder)
+        with archive.db() as db:
+            structure=archive._organised(db,structure_only=True)
+        full=archive.organised_records()
+        self.assertEqual(set(structure),set(full))
+        for key,record in full.items():
+            self.assertEqual(structure[key],dict(record,data={} if record['kind']=='original' else record['data']))
+        self.assertEqual(structure[group]['data']['sources'],['session-0','session-1'])
+        self.assertEqual(structure[group]['folder'],folder)
+
+    def test_move_merge_group_drop_and_delete_never_decode_original_payloads(self):
+        archive=self.archive
+        folder=archive.create_folder('Farm')
+        with patch('history.json.loads',wraps=json.loads) as loads:
+            archive.move_entries(['session-0','session-1'],folder)
+            group=archive.merge(['session-0','session-1'],'Group')
+            parent=archive.merge([group,'session-2'],'Parent')
+            self.assertTrue(archive.add_to_group(group,['session-3']))
+            self.assertEqual(archive.delete_entries(['session-1']),{'session-1'})
+            for call in loads.call_args_list:
+                self.assertNotIn('"marker"',call.args[0])
+                self.assertNotIn('"events"',call.args[0])
+        records=archive.organised_records()
+        self.assertEqual(records[group]['folder'],folder)
+        self.assertEqual(records[group]['data']['sources'],['session-0','session-3'])
+        self.assertEqual(records[parent]['data']['sources'],['session-0','session-2','session-3'])
+        for key,payload in self.data.items():
+            if key!='session-1':self.assertEqual(records[key]['data'],payload)
+        self.assertEqual(archive.summary(parent)['kills'],300)
+
+    def test_structural_operations_do_not_rewrite_unselected_original_data(self):
+        archive=self.archive
+        with archive.db() as db:
+            before=db.execute("SELECT id,data FROM sessions WHERE kind='original' ORDER BY id").fetchall()
+        folder=archive.create_folder('Farm')
+        archive.set_default_folder(folder)
+        group=archive.merge(['session-0','session-1'],'Group')
+        archive.move_entries(['session-0',group],folder)
+        archive.delete_entries([folder])
+        with archive.db() as db:
+            after=db.execute("SELECT id,data FROM sessions WHERE kind='original' ORDER BY id").fetchall()
+        self.assertEqual(before,after)
+        self.assertEqual(archive.default_folder(),'')
