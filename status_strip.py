@@ -35,8 +35,14 @@ class StatusStrip(ttk.Frame):
             recorded=monitor.poll(performance,context,wall=now,memory=working_set)
         if now<self.next_sample:return
         self.next_sample=now+2
-        queue=getattr(self.app,'jobs',None)
-        depth=queue.qsize() if queue is not None and (self.app.running or self.app.pending) else 0
+        # A coincident recorder sample already measured queue depth and RAM
+        # on this UI tick. Reuse both so the display describes that same sample.
+        # Without a valid current sample, obtain fresh values as before.
+        if recorded is not None:
+            depth=recorded['queue_batches']
+        else:
+            queue=getattr(self.app,'jobs',None)
+            depth=queue.qsize() if queue is not None and (self.app.running or self.app.pending) else 0
         stats=performance.operation('chat_ocr_call')
         values=telemetry_values(self.sampler.sample(wall=now),recorded['ram_bytes'] if recorded is not None else working_set(),depth,stats['p50_ms'])
         if monitor is not None and monitor.enabled:
