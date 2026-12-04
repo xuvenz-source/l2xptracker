@@ -96,12 +96,22 @@ def cleanup_candidates(directory,*,now=None):
     entries=[]
     for path in directory.iterdir():
         entry=inspect_entry(path)
-        if entry is not None and verified_manifest(path,entry) and inspect_entry(path)==entry:entries.append(entry)
-    newest={}
+        if entry is not None:entries.append(entry)
+    # Find the newest recognized archive for each type first. After that,
+    # young or recently modified files cannot be deleted, so do not open
+    # their ZIPs merely to rediscover that they are protected.
+    newest=set();candidates=[]
+    cutoff_ns=cutoff.timestamp()*1e9
     for entry in sorted(entries,key=lambda e:(e.created,e.name),reverse=True):
-        newest.setdefault(entry.kind,entry.name)
-    return tuple(e for e in sorted(entries,key=lambda e:e.name)
-                 if e.name!=newest[e.kind] and e.created<cutoff and e.mtime_ns<cutoff.timestamp()*1e9)
+        old=entry.created<cutoff and entry.mtime_ns<cutoff_ns
+        if entry.kind in newest and not old:continue
+        path=directory/entry.name
+        if inspect_entry(path)!=entry or not verified_manifest(path,entry) or inspect_entry(path)!=entry:continue
+        if entry.kind not in newest:
+            newest.add(entry.kind)
+        elif old:
+            candidates.append(entry)
+    return tuple(sorted(candidates,key=lambda e:e.name))
 
 def remove_confirmed(directory,entries,*,now=None):
     """Only delete unchanged, still-eligible entries from the confirmed preview."""
