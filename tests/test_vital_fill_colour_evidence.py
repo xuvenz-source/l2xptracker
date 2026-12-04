@@ -156,3 +156,36 @@ class FillColourEvidenceTests(unittest.TestCase):
         self.assertEqual(len(m.native_miss_report()['missing_fill_history']['mp']),MISSING_FILL_HISTORY_LIMIT)
         m.clear_native_misses()
         self.assertEqual(m.native_miss_report()['missing_fill_history'],{})
+
+    def test_missing_fill_retains_same_frame_digits_without_authorizing_display(self):
+        from vital_digits import recognise_vital_gray,native_miss_evidence
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate();a.ocr_evidence=Mock()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'mp':dict(left=0,top=1,width=153,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.next_capture=100
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.native_miss_evidence',wraps=native_miss_evidence) as evidence:
+            for i,current in enumerate((37,39,39)):
+                gray=gray_for(next(x[4] for x in CASES if x[0]=='mp' and x[1]==current))
+                frame=np.zeros((12,153,3),np.uint8)
+                frame[:,26:126]=gray[:,:,None]
+                self.assertIsNone(recognise_vital_gray(gray,None))
+                m.frames.put((key,10+i*.25,frame))
+                self.assertEqual(m.tick(a,config,1,10+i*.25)['mp'][1],'— - —')
+                self.assertEqual(m.readings['mp'],(None,None))
+            worker.assert_not_called()
+            self.assertEqual(evidence.call_count,2)
+        history=m.native_miss_report()['missing_fill_history']['mp']
+        self.assertEqual(len(history),2)
+        self.assertEqual(history[0]['profiles'],history[1]['profiles'])
+        for entry,current in zip(history,(37,39)):
+            numeric=entry['numeric_comparison']
+            self.assertIsNone(numeric['fill_fraction'])
+            self.assertEqual(numeric['pair_outcome'],'fill_unavailable')
+            for threshold in numeric['thresholds']:
+                self.assertEqual(threshold['decoded_pair'],[current,367])
+                self.assertIsNone(threshold['fill_compatible'])
+        self.assertEqual(m.native_miss_report()['bars'],{})
+        self.assertEqual(m.scheduler_report()['bars']['mp']['missing_fill_frames'],3)
+        a.ocr_evidence=None
+        m.tick(a,config,1,11)
+        self.assertEqual(m.native_miss_report()['missing_fill_history'],{})
