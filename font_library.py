@@ -53,9 +53,17 @@ def status_lookup(kind,threshold):
     lookup.update(VARIANTS.get((kind,threshold),{}))
     return lookup
 
+# Native HP centre crop, 0.63.45 diagnostic 20261204T143623308924Z.
+# Both 7s in visually confirmed 370/370 share this exact high mask.
+# Keep the observed variation confined to vital digits, not level/XP text.
+VITAL_VARIANTS={175:{'11111/10001/00001/00010/00010/00100/00100/00100':'7'}}
+
 def vital_lookup(threshold):
     glyphs={s:c for s,c in status_lookup('percent',threshold).items() if c.isdigit()}
     glyphs.update({s:c for c,s in EXTRA[threshold].items()})
+    for shape,char in VITAL_VARIANTS.get(threshold,{}).items():
+        if shape in glyphs and glyphs[shape]!=char:raise ValueError('Conflicting vital glyph label')
+        glyphs[shape]=char
     return glyphs
 
 @lru_cache(maxsize=1)
