@@ -103,15 +103,33 @@ class Archive:
         from archive_health import backup_archive
         return backup_archive(self.path,destination)
     def records(self):
-        with self.db() as db: rows=db.execute('SELECT id,name,kind,data FROM sessions').fetchall()
-        return {i:dict(id=i,name=n,kind=k,data=json.loads(d)) for i,n,k,d in rows}
-    def record(self,id):
-        """Load only the selected session, never unrelated event histories."""
-        with self.db() as db:
-            row=db.execute('SELECT id,name,kind,data FROM sessions WHERE id=?',(id,)).fetchone()
+        # Decode one row at a time; do not retain all serialized payloads
+        # alongside their decoded event lists.
+        with self.db() as db:return self._session_records(db)
+
+    @staticmethod
+    def _record(db,id):
+        row=db.execute('SELECT id,name,kind,data FROM sessions WHERE id=?',(id,)).fetchone()
         if row is None:raise KeyError(id)
         i,n,k,d=row
         return dict(id=i,name=n,kind=k,data=json.loads(d))
+
+    def record(self,id):
+        """Load only the selected session, never unrelated event histories."""
+        with self.db() as db:return self._record(db,id)
+
+    def _report_records(self,id):
+        """Read one report and its unique originals in a consistent transaction."""
+        with self.db() as db:
+            db.execute('BEGIN')
+            selected=self._record(db,id)
+            records={id:selected}
+            if selected['kind']=='merged':
+                for source in dict.fromkeys(selected['data']['sources']):
+                    if source in records:continue
+                    try:records[source]=self._record(db,source)
+                    except KeyError:raise ValueError('Report references a missing or invalid original session. Check archive integrity.') from None
+            return records
 
     @staticmethod
     def _session_records(db,structure_only=False):
@@ -243,7 +261,7 @@ class Archive:
                 complete=all(p['complete'] for p in parts))
         return result
     def summary(self,id,records=None):
-        if records is None: records=self.records()
+        if records is None: records=self._report_records(id)
         r=records[id]; sources=self.sources([id],records)
         parts=sorted((records[s]['data'] for s in sources),key=lambda p:p['start'])
         events=[tuple(e) for p in parts for e in p['events']]; raw=[tuple(e) for p in parts for e in p['raw']]
