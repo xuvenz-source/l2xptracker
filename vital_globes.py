@@ -18,6 +18,29 @@ def fill_steps(fraction):
 def globe_rectangles(kind,diameter,fraction):
     return _rectangles(kind,diameter,fill_steps(fraction))
 
+def globe_paint_rectangles(kind,diameter,fraction):
+    """Same pixels as scanlines, with vertically adjacent equal spans merged."""
+    return _paint_rectangles(kind,diameter,fill_steps(fraction))
+
+
+@lru_cache(maxsize=128)
+def _paint_rectangles(kind,d,steps):
+    # Rim and interior are independent layers. Each occupies disjoint
+    # scanlines within its layer; always paint the entire rim first.
+    # Coalescing can never put rim paint over the inner liquid.
+    source=_rectangles(kind,d,steps)
+    layers=([],[])
+    for l,t,r,b,colour in source:
+        layer=layers[0 if colour==RIM else 1]
+        if layer:
+            pl,pt,pr,pb,pc=layer[-1]
+            if (pl,pr,pb,pc)==(l,r,t,colour):
+                layer[-1]=(l,pt,r,b,colour)
+                continue
+        layer.append((l,t,r,b,colour))
+    return tuple(layers[0]+layers[1])
+
+
 @lru_cache(maxsize=128)
 def _rectangles(kind,d,steps):
     """Circle scanlines with a fixed metal rim, liquid surface and tonal bands.
