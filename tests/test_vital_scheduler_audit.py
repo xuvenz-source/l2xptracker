@@ -95,3 +95,60 @@ class VitalSchedulerAuditTests(unittest.TestCase):
         self.assertEqual(report['bars']['mp']['ocr_start_failed'],1)
         self.assertEqual(report['bars']['mp']['ocr_started'],0)
         self.assertFalse(report['workers_in_flight'])
+
+    def test_display_provenance_distinguishes_worker_gate_and_actual_value(self):
+        from vital_monitor import DISPLAY_SOURCES
+        m,a,config,key=self.setup_monitor()
+        crop=np.zeros((12,100,3),np.uint8);sig=vital_signature(crop)
+        m.next_capture=100;m.sample=(10,{'hp':.5,'mp':None})
+        m.latest={'hp':(10,crop,.5,sig)};m.ocr_busy={'hp'}
+        m.native={'hp':(50,100)}
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.tahoma_active',return_value=True):
+            self.assertEqual(m.tick(a,config,1,10)['hp'][1],'50/100 - 50%')
+            report=m.scheduler_report()
+            self.assertEqual(report['latest_gates']['hp'],'worker_busy')
+            self.assertEqual(report['latest_display_sources'],{'hp':'native','mp':'missing_fill'})
+            m.native.clear();m.remember('hp',sig,(50,100))
+            self.assertEqual(m.tick(a,config,1,10.1)['hp'][1],'50/100 - 50%')
+            self.assertEqual(m.scheduler_report()['latest_display_sources']['hp'],'ocr_cache')
+            m.cache['hp'].clear();m.provisional={'hp':(50,100)}
+            self.assertEqual(m.tick(a,config,1,10.2)['hp'][1],'~50/100 - ~50%')
+            self.assertEqual(m.scheduler_report()['latest_display_sources']['hp'],'provisional')
+            m.provisional.clear()
+            self.assertEqual(m.tick(a,config,1,10.3)['hp'][1],'— - ~50%')
+            self.assertEqual(m.scheduler_report()['latest_display_sources']['hp'],'fill_only')
+            self.assertEqual(m.tick(a,config,1,12)['hp'][1],'— - —')
+            self.assertEqual(m.scheduler_report()['latest_display_sources']['hp'],'stale_capture')
+            a.running=False
+            m.tick(a,config,1,12.1)
+            self.assertEqual(m.scheduler_report()['latest_display_sources'],{'hp':'inactive','mp':'inactive'})
+            worker.assert_not_called()
+        self.assertIn('no_capture',DISPLAY_SOURCES)
+        report=m.scheduler_report()
+        report['latest_display_sources'].clear()
+        self.assertEqual(m.scheduler_report()['latest_display_sources']['hp'],'inactive')
+
+    def test_capture_lifecycle_counts_and_detached_report(self):
+        from vital_monitor import CAPTURE_COUNTS
+        m,a,config,key=self.setup_monitor()
+        rgb=np.zeros((24,100,3),np.uint8);rgb[1:11,:50]=(180,20,20)
+        m.next_capture=100
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.recognise_vital_pair',return_value=(50,100)),patch('vital_monitor.tahoma_active',return_value=False),patch('vital_monitor.diagnostic'):
+            m.frames.put(((0,*key[1:]),9,rgb))
+            m.frames.put((key,10,rgb))
+            m.tick(a,config,1,10)
+            m.frames.put((key,10.25,None))
+            m.tick(a,config,1,10.25)
+            self.assertEqual(m.scheduler_report()['latest_display_sources']['hp'],'no_capture')
+            m.next_capture=0
+            worker.return_value.start.side_effect=RuntimeError('unavailable')
+            m.tick(a,config,1,11)
+            self.assertFalse(m.scheduler_report()['capture_in_flight'])
+            worker.return_value.start.side_effect=None
+            m.tick(a,config,1,12)
+            self.assertTrue(m.scheduler_report()['capture_in_flight'])
+        report=m.scheduler_report()
+        self.assertEqual(set(report['capture']),set(CAPTURE_COUNTS))
+        self.assertEqual(report['capture'],dict.fromkeys(CAPTURE_COUNTS,1))
+        report['capture']['accepted']=999
+        self.assertEqual(m.scheduler_report()['capture']['accepted'],1)
