@@ -1544,3 +1544,20 @@ for _threshold, _labels in YELLOW_POSSESSIVE_06322.items():
 # bt, of and m are not divided into guessed component shapes. A 12-row
 # glyph with three empty baseline-padding rows is stored at height 9.
 LOOT_06325 = 'eNrFVU1v1EAM/S85R+jZ40yc3oALXOCGhKo9pJNMqaCtBIVLtf8dT2Z2Nkt3+RIt2ihZ+cUfz/ab3DdXd/N1c3bfsEN6vGrOzs+H1reNerIrzumu0mw2bTNnsGsbAIG0nwGnzaZdG2Mx2vuX6X3ijJFFCt6RV0HAgn/K8ahtYtRs+lBTqPCUPTRHG1fZKRDGJdgCfVlDE9QpU58D3lZCVp4DL2wS2QRe3GV0sHQsxFOE6Cgd8wCxevNbV7XMi12ZN6uEP5Q57SHtKucFepehPmUDETPQYYRSDvo5w848OQwsJdezmh67it7vp0QEHQmyXHkUxYyV2Xy+rkt2B3V9W/fIxiNDGiWyX1f9YmAyqzDPGXpe+ZC11tJBormS8gJf1+ZaOKM0kfUoiLfs9qdQeVFzR2YdERnqETPoMii2egRvLdttzpvqFXpb0EF9p96VNQ3VK008ZSrj/rhers7y8MBlarexdBnJK0CcCzaBjsluYHFU2vGyxnAjW++F07oZtG0bi/l3GsJDueAp5QImj5WOdxryRzWEhQ2eSEPyMw0haUj+gYb+WCySt9rW3Z8WCo4IxSaRHJNQ8DhCkaNC0ccTCqpQ8DtCMaWM03wzJq2kadjD7XtnbctHdKH2uk50tnkOu7PnxKAPVrV3y3Hfc//LjXubIbVqg7AVSvlndYQHuqVp0CTqXo8vlxGkoTvk1Sdey+H5P3mh8MIJXunzTTjJa7v9DvxL5KQ='
+
+
+# 0.63.44 11:09 UTC diagnostic bundle. Manually isolated character spans
+# with blank adjacent columns at both thresholds, retaining internal gaps.
+# Source row index, colour profile, label, height, width, low/high packed masks.
+# XP 6 and item E have three empty descender rows removed, not rescaled.
+GLYPHS_06344=(
+    (4,"item","G",9,7,"3c860408f060a13c","1c820408f060a13c"),
+    (11,"item","E",9,5,"fc210fc210f8","fc210fc210f8"),
+    (8,"consumable","A",9,7,"1030a1004f900182","1010a0000f900082"),
+    (3,"consumable","D",9,7,"f10a0418306042f0","f10a0418306042f0"),
+    (9,"xp","6",9,6,"19002c82184030","19002c82184030"),
+    (2,"adena","1",9,4,"2e222222f0","2e222222f0"),
+    (2,"adena","4",9,6,"0862928bf08208","0862928bf08208"),
+    (2,"adena","7",9,6,"fc108210421840","fc108210421840"),
+    (5,"adena","8",9,5,"7463a7463370","7463a7463170"),
+)
