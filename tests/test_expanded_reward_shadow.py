@@ -4,22 +4,36 @@ from unittest.mock import patch
 import numpy as np
 import paired_glyphs as paired
 import expanded_reward_shadow as shadow
-from contextual_glyph_replay import run_context_replay,structural_negatives
+from contextual_glyph_replay import structural_negatives
+from targeted_glyph_replay import run_targeted_replay
 from historical_glyph_batch2 import reward_cases
 from historical_glyph_replay import validation_rows
 from test_paired_reward_glyphs import synthetic_adena
 from performance_stats import PerformanceStats
 
 class ExpandedRewardShadowTests(unittest.TestCase):
-    def test_exact_parity_with_offline_experiment_and_negatives(self):
-        report=run_context_replay()
-        cohorts={'batch2_reserved':list(reward_cases()),'earlier_reserved':list(validation_rows())}
-        for name,cases in cohorts.items():
-            for case,expected in zip(cases,report['alternate'][name]['details']):
-                source,p,row,_=case
-                self.assertEqual(shadow.candidate_details(row,p),(expected['candidate'],expected['reason']))
-            for _,p,variant,row in structural_negatives(cases):
-                self.assertIsNone(shadow.candidate_details(row,p)[0],variant)
+    def test_exact_parity_with_targeted_experiment_and_negatives(self):
+        report=run_targeted_replay()
+        cases=list(reward_cases())+list(validation_rows())
+        for case,expected in zip(cases,report['details']['rewards']):
+            source,p,row,_=case
+            self.assertEqual(shadow.candidate_details(row,p),(expected['candidate'],expected['reason']))
+        for _,p,variant,row in structural_negatives(cases):
+            self.assertIsNone(shadow.candidate_details(row,p)[0],variant)
+        self.assertEqual(report['expanded']['rewards']['outcomes'],{'correct':12})
+
+    def test_new_bundle_reward_parity_without_training_on_it(self):
+        from bundle_06344_1339_replay import cases,reward_row,run_bundle_replay
+        expected={r['row']:r for r in run_bundle_replay()['targeted']['details'] if r['profile']!='item'}
+        actual=[]
+        for number,profile,label,low,high in cases():
+            if profile=='item':continue
+            candidate,reason=shadow.candidate_details(reward_row(profile,low,high),profile)
+            self.assertEqual((candidate,reason),(expected[number]['candidate'],expected[number]['reason']))
+            self.assertTrue(candidate is None or candidate==label)
+            actual.append(candidate)
+        self.assertEqual(len(actual),14)
+        self.assertEqual(sum(x is not None for x in actual),7)
 
     def test_indexes_and_caches_are_separate(self):
         row=synthetic_adena('123')
@@ -74,7 +88,7 @@ class ExpandedRewardShadowTests(unittest.TestCase):
             for temp in ('cold','warm'):
                 self.assertGreaterEqual(data['timings'][temp]['median_wall_ms_per_row'],0)
                 self.assertGreaterEqual(data['timings'][temp]['median_thread_cpu_ms_per_row'],0)
-        self.assertEqual(report['expanded']['outcomes'],{'correct':10,'abstain':2})
+        self.assertEqual(report['expanded']['outcomes'],{'correct':12})
         self.assertEqual(shadow._shadow_word.cache_info().currsize,0)
         self.assertEqual(paired._paired_packed.cache_info().currsize,0)
 

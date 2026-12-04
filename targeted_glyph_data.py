@@ -5,14 +5,7 @@ The six training pairs are separate from the reserved replay source rows.
 The quantities are visually read from original green loot messages;
 some reserved masks repeat trained shapes and are not unseen glyph tests.
 """
-OBSERVATIONS=(
-    ('20261201T135841504470/row-08','adena','o',9,6,'0007b286187270','00073286187270'),
-    ('20261202T052544643582/row-01','item','O',9,8,'384280818181804238','184280818181804218'),
-    ('20261201T143007825111/row-04','item','4',9,6,'0862928bf08208','0862928bf08208'),
-    ('20261201T155510154462/row-01','item','2',9,5,'7042111000f8','7042110000f8'),
-    ('20261201T143007825111/row-05','item','3',9,4,'e1060110c0','e1040110c0'),
-    ('20261201T171228263372/row-07','item','5',9,5,'fc21c00422e0','fc21c00420e0'),
-)
+from targeted_glyph_training import OBSERVATIONS
 
 # The 12-row source baseline is preserved, including empty descender rows.
 QUANTITY_VALIDATION=(
