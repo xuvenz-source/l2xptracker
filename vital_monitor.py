@@ -46,7 +46,7 @@ class VitalMonitor:
             try:token,stamp,rgb=self.frames.get_nowait()
             except queue.Empty:break
             self.capture_busy=False
-            if token!=key or key is None:continue
+            if token!=key or key is None or stamp<self.invalid_since:continue
             if rgb is None:
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
             with performance.timed('vital_decode'):

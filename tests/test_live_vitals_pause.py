@@ -79,3 +79,26 @@ class LiveVitalsPauseTests(unittest.TestCase):
             m.tick(a,config,1,12.2)
             self.assertNotEqual(m.key,key)
             self.assertIsNone(m.sample)
+
+    def test_old_frame_cannot_reappear_after_selection_with_same_capture_key(self):
+        a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1;a.pause_gate=PauseGate()
+        m=VitalMonitor()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':REG,'bars':{
+            'hp':dict(top=2,left=0,width=100,height=10)}}}
+        frame=np.zeros((16,100,3),np.uint8);frame[2:12,:80]=(180,20,20)
+        with patch('vital_monitor.threading.Thread'),patch('vital_monitor.recognise_vital_pair',return_value=None),patch('vital_monitor.tahoma_active',return_value=False):
+            m.tick(a,config,1,10)
+            key=m.key
+            a.selecting=True;m.tick(a,config,1,10.1)
+            a.selecting=False
+            m.frames.put((key,10,frame))
+            m.tick(a,config,1,10.2)
+            self.assertEqual(m.key,key)
+            self.assertIsNone(m.sample)
+            self.assertEqual(m.readings['hp'],(None,None))
+            m.frames.put((key,10.3,frame))
+            m.tick(a,config,1,10.3)
+            self.assertEqual(m.readings['hp'],(.8,None))
+            a.pause_gate.toggle()
+            m.tick(a,config,1,10.4)
+            self.assertEqual(m.readings['hp'],(.8,None))
