@@ -293,6 +293,8 @@ class OverviewForecastCache:
     def __init__(self):
         self.key=None
         self.prepared=()
+        self.rate_key=None
+        self.forecast_rows=()
 
     def get(self,lib,counts,seconds):
         from decimal import getcontext
@@ -314,15 +316,22 @@ class OverviewForecastCache:
                 if len(items)>1:items.append((label+' · Any selected',any_selected_probability(drop)))
                 prepared.append((k,tuple(items)))
             self.prepared=tuple(prepared);self.key=key
-        result=[]
+            self.rate_key=None
+        rates=[]
         for k,items in self.prepared:
-            # Read the override and count every time; changing a farming
-            # rate must never invalidate or freeze the static probabilities.
+            # Read live rates every time, including edits to fixed overrides.
             override=lib['profiles'][k]['drop']['rate']
             kills=counts[k]
-            rate=float(override) if override else kills*3600/seconds if seconds>=30 and kills else 0
+            rates.append(float(override) if override else kills*3600/seconds if seconds>=30 and kills else 0)
+        # Preserve exact numeric type and decimal spelling consumed by
+        # wait_for_probability. Only cache immutable presentation results.
+        rate_key=tuple((type(rate),str(rate)) for rate in rates)
+        if self.rate_key==rate_key:return list(self.forecast_rows)
+        result=[]
+        for (_,items),rate in zip(self.prepared,rates):
             result.extend((name,'Verify groups' if p is None else time_label(wait_for_probability(p,rate)))
                           for name,p in items)
+        self.forecast_rows=tuple(result);self.rate_key=rate_key
         return result
 
 
