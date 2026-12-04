@@ -485,7 +485,7 @@ class VitalResponsivenessTests(unittest.TestCase):
         m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
         a.pause_gate=PauseGate();a.ocr_evidence=None
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10)}}}
-        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.next_capture=100
         with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.vital_signature',wraps=vital_signature) as signature:
             for i in (0,1,2,3):
                 expected,fraction,bar=sample(i)
@@ -506,7 +506,7 @@ class VitalResponsivenessTests(unittest.TestCase):
         m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
         a.pause_gate=PauseGate();a.ocr_evidence=None
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10)}}}
-        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.next_capture=100
         rgb=np.zeros((12,246,3),np.uint8);rgb[:,73:173]=sample(0)[2]
         with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.vital_signature',wraps=vital_signature) as signature,patch('vital_monitor.Image.fromarray',wraps=Image.fromarray) as convert,patch('vital_monitor.tahoma_active',return_value=False):
             with patch('vital_monitor.bar_fraction',return_value=1.):
