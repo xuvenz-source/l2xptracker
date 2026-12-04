@@ -60,6 +60,54 @@ def reward_details(row,profile,*,alternate=False):
 def numeric_reference(profile,expected):
     return dict(zip((3,6) if profile=='xp' else (3,),map(str,expected)))
 
+def structural_negatives(cases):
+    """Derive unambiguously invalid rows, never guess a corrupt digit's label.
+
+    Reordering whole words preserves their original glyph pixels and gaps.
+    These are synthetic controls, not independent gameplay observations.
+    """
+    for source,profile,row,_ in cases:
+        geometry,_=_reward_geometry(row,profile)
+        if geometry is None:continue
+        _,_,spans=geometry
+        def assemble(order):
+            chunks=[np.zeros((row.shape[0],4,3),row.dtype)]
+            for i,j in enumerate(order):
+                a,b=spans[j]
+                chunks.append(row[:,a:b])
+                if i+1<len(order):
+                    gap=spans[i+1][0]-spans[i][1]
+                    chunks.append(np.zeros((row.shape[0],gap,3),row.dtype))
+            chunks.append(np.zeros((row.shape[0],4,3),row.dtype))
+            return np.concatenate(chunks,axis=1)
+        order=list(range(len(spans)))
+        order[0],order[1]=order[1],order[0]
+        yield source,profile,'swapped_context',assemble(order)
+        order=list(range(len(spans)));order[3]=0
+        yield source,profile,'word_in_numeric_slot',assemble(order)
+        yield source,profile,'clipped_left',row[:,spans[0][0]:]
+        edge=row.copy()
+        edge[0,spans[0][0]]=(255,0,255) if profile=='xp' else (255,255,0)
+        yield source,profile,'edge_ink',edge
+        wrong=row.copy()
+        wrong[:,:,2 if profile=='xp' else 1]=0
+        yield source,profile,'wrong_colour',wrong
+
+def evaluate_negatives(cases,alternate):
+    details=[]
+    for source,profile,variant,row in cases:
+        value,reason,_=reward_details(row,profile,alternate=alternate)
+        details.append(dict(source=source,profile=profile,variant=variant,
+                            outcome='correct_reject' if value is None else 'false_accept',
+                            candidate=value,reason=reason))
+    by_variant={}
+    for item in details:
+        counts=by_variant.setdefault(item['variant'],Counter())
+        counts[item['outcome']]+=1
+    return dict(cases=len(details),outcomes=dict(Counter(x['outcome'] for x in details)),
+                by_variant={k:dict(v) for k,v in by_variant.items()},
+                false_accepts=[x for x in details if x['outcome']=='false_accept'])
+
 def run_context_replay():
     entries=tuple(observations())+tuple((s,'xp',l,h,w,lo,hi) for s,l,h,w,lo,hi in EARLIER_XP)
     indexes,_=build_indexes(entries)
@@ -74,6 +122,7 @@ def run_context_replay():
         return select
     rewards={'batch2_reserved':list(reward_cases()),'earlier_reserved':list(validation_rows())}
     words=list(word_cases())
+    negatives=list(structural_negatives(row for cases in rewards.values() for row in cases))
     def evaluate(alternate):
         result={}
         for name,cases in rewards.items():
@@ -106,6 +155,7 @@ def run_context_replay():
         with patch('paired_glyphs.profile_index',side_effect=select_from(indexes)):
             previous=evaluate(False)
             training_before=observed_glyphs()
+            previous_negatives=evaluate_negatives(negatives,False)
         paired._paired_packed.cache_clear()
         # The incremental overlay only contains changed profiles; retain
         # previous indexes for other profiles such as items/consumables.
@@ -113,6 +163,8 @@ def run_context_replay():
             strict=evaluate(False)
             alternate=evaluate(True)
             training_after=observed_glyphs()
+            strict_negatives=evaluate_negatives(negatives,False)
+            alternate_negatives=evaluate_negatives(negatives,True)
     finally:
         paired._paired_packed.cache_clear()
     transitions={name:dict(Counter(a['outcome']+'->'+b['outcome']
@@ -121,5 +173,6 @@ def run_context_replay():
                 new_observations=dict(Counter(x[1] for x in new)),incremental_index_changes=changes,
                 training_replay={'before':training_before,'after':training_after},
                 previous=previous,strict=strict,alternate=alternate,transitions=transitions,
+                synthetic_negatives={'previous':previous_negatives,'strict':strict_negatives,'alternate':alternate_negatives},
                 expansion_transitions={name:dict(Counter(a['outcome']+'->'+b['outcome']
                     for a,b in zip(previous[name]['details'],strict[name]['details']))) for name in strict})

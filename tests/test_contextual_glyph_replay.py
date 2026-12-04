@@ -80,3 +80,14 @@ class ContextualGlyphReplayTests(unittest.TestCase):
             self.assertEqual(sum(stats.values()),34)
         for group,count in (('batch2_reserved',7),('earlier_reserved',5),('reserved_words',26)):
             self.assertEqual(sum(report['expansion_transitions'][group].values()),count)
+
+    def test_adversarial_replays_preserve_rejection(self):
+        report=run_context_replay()['synthetic_negatives']
+        for mode in ('previous','strict','alternate'):
+            result=report[mode]
+            self.assertEqual(result['cases'],60)
+            self.assertEqual(result['outcomes'],{'correct_reject':60})
+            self.assertEqual(result['false_accepts'],[])
+            self.assertEqual(set(result['by_variant']),{'swapped_context','word_in_numeric_slot',
+                'clipped_left','edge_ink','wrong_colour'})
+            self.assertTrue(all(x=={'correct_reject':12} for x in result['by_variant'].values()))
