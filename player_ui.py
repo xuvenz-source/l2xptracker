@@ -251,10 +251,13 @@ class PlayerStatus:
         if self.app.target and self.config['binding']==binding_for(self.app.target):return tuple(self.config['regions'].values())
         return ()
     def protected_all(self):
-        regions=self.protected()
-        if self.app.target and self.config['binding']==binding_for(self.app.target) and self.config.get('vitals'):
-            return (*regions,self.config['vitals']['frame'])
-        return regions
+        # HUD placement asks frequently; evaluate one live target binding
+        # for both progress and vital regions, without caching window state.
+        target=self.app.target
+        if not target or self.config['binding']!=binding_for(target):return ()
+        regions=tuple(self.config['regions'].values())
+        vitals=self.config.get('vitals')
+        return (*regions,vitals['frame']) if vitals else regions
     def tick(self,finished=False):
         a=self.app;p=self.progress;now=time.monotonic();xp=a.totals['You','XP / SP'] if a.running or a.pending or finished else self.last_xp
         binding=binding_for(a.target) if a.target else None
