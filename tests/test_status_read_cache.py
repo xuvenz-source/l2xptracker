@@ -78,3 +78,28 @@ class StatusReadCacheTests(unittest.TestCase):
             self.assertNotEqual(status_context(*changed),baseline)
         regions['level']['left']=2
         self.assertNotEqual(status_context(*args),baseline)
+
+    def test_pair_budget_preflight_does_not_serialize_uncacheable_inputs(self):
+        from unittest.mock import patch
+        # Each crop fits separately, but the pair does not.
+        first=Image.new('RGB',(128,128))
+        for second in (Image.new('RGB',(128,128)),Image.new('L',(18,17))):
+            with self.subTest(mode=second.mode):
+                crops={'level':first,'percent':second}
+                with patch.object(first,'tobytes',wraps=first.tobytes) as first_bytes,patch.object(second,'tobytes',wraps=second.tobytes) as second_bytes:
+                    self.reader.reset_mock()
+                    lv,pct,witness,hit=read_status_pair(crops,self.context,self.prior,self.values,101,self.reader)
+                    self.assertEqual((lv,pct),self.values)
+                    self.assertIsNone(witness);self.assertFalse(hit)
+                    first_bytes.assert_not_called();second_bytes.assert_not_called()
+                    self.assertEqual(self.reader.call_count,2)
+
+    def test_pair_at_exact_budget_can_still_produce_witness(self):
+        from unittest.mock import patch
+        crops={'level':Image.new('RGB',(8,8)),'percent':Image.new('RGB',(16,16))}
+        size=3*(8*8+16*16)
+        with patch('status_read_cache.STATUS_CACHE_MAX_BYTES',size):
+            lv,pct,witness,hit=read_status_pair(crops,self.context,None,None,100,self.reader)
+            self.assertEqual((lv,pct),self.values)
+            self.assertIsNotNone(witness);self.assertFalse(hit)
+            self.assertTrue(read_status_pair(crops,self.context,witness,self.values,101,self.reader)[3])
