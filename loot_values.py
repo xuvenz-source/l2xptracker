@@ -1,7 +1,7 @@
 """Manual per-unit sale estimates. Never add estimates to observed cash totals."""
 from decimal import Decimal
 import csv
-from consumable_costs import key,clean_prices,money
+from consumable_costs import BatchPrices,clean_prices,money
 from preferences import read_preferences,write_preference
 from sweeper import claim as sweep_claim
 
@@ -12,16 +12,20 @@ def save_loot_prices(prices,path=None):
     write_preference('loot_prices',clean_prices(prices),path)
 
 def accumulate_loot(rows,prices,events):
+    lookup=BatchPrices(prices)
     for _,typ,who,item,qty,_,raw in events:
         if typ!='item' or qty is None or qty<=0:continue
-        r=rows.setdefault((who,item),dict(who=who,item=item,qty=0,priced=0,unpriced=0,value=Decimal(0),prices=set()))
+        row_key=(who,item)
+        r=rows.get(row_key)
+        if r is None:
+            r=rows[row_key]=dict(who=who,item=item,qty=0,priced=0,unpriced=0,value=Decimal(0),prices=set())
         r['qty']+=qty
         swept=(isinstance(raw,str) and 'sweeper' in raw.casefold()
                and sweep_claim(raw)==('item',who,item,qty,0))
         if swept:r['swept_qty']=r.get('swept_qty',0)+qty
-        k=key(item)
-        if k in prices:
-            unit=Decimal(prices[k]);r['priced']+=qty;r['value']+=unit*qty;r['prices'].add(unit)
+        _,unit=lookup.get(item)
+        if unit is not None:
+            r['priced']+=qty;r['value']+=unit*qty;r['prices'].add(unit)
             if swept:r['swept_value']=r.get('swept_value',Decimal(0))+unit*qty
         else:r['unpriced']+=qty
 

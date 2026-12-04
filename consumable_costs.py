@@ -37,14 +37,34 @@ def load_prices(path=None):
 def save_prices(prices,path=None):
     write_preference('consumable_prices',clean_prices(prices),path)
 
+class BatchPrices:
+    """Bound exact name/price lookups to this accumulation call and price map."""
+    LIMIT=256
+
+    def __init__(self,prices):
+        self.prices=prices
+        self.cache={}
+
+    def get(self,item):
+        cached=self.cache.get(item)
+        if cached is not None:return cached
+        k=key(item)
+        result=(k,Decimal(self.prices[k]) if k in self.prices else None)
+        if len(self.cache)<self.LIMIT:self.cache[item]=result
+        return result
+
+
 def accumulate_cost(rows,prices,events):
+    lookup=BatchPrices(prices)
     for _,typ,_,item,qty,_,_ in events:
         if typ!='consumable' or qty is None or qty<=0:continue
-        k=key(item)
-        row=rows.setdefault(k,dict(item=item,uses=0,priced=0,unpriced=0,cost=Decimal(0),prices=set()))
+        k,unit=lookup.get(item)
+        row=rows.get(k)
+        if row is None:
+            row=rows[k]=dict(item=item,uses=0,priced=0,unpriced=0,cost=Decimal(0),prices=set())
         row['uses']+=qty
-        if k in prices:
-            unit=Decimal(prices[k]);row['priced']+=qty;row['cost']+=unit*qty;row['prices'].add(unit)
+        if unit is not None:
+            row['priced']+=qty;row['cost']+=unit*qty;row['prices'].add(unit)
         else:row['unpriced']+=qty
 
 def summarize_cost(rows):
