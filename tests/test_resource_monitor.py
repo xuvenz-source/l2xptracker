@@ -212,3 +212,45 @@ class ResourceMonitorTests(unittest.TestCase):
             mem.assert_called_once()
             strip.labels[1].configure.assert_called_once_with(text='RAM 64 MiB')
             strip.labels[2].configure.assert_called_once_with(text='Queue 3')
+
+    def test_sparse_cpu_snapshots_preserve_call_baselines_and_tie_order(self):
+        from performance_stats import NAMES
+        stats=PerformanceStats()
+        self.assertEqual(stats.cpu_snapshot(sparse=True),{})
+        self.assertEqual(tuple(stats.cpu_snapshot()),NAMES)
+        # Reverse record order; output ties must retain canonical timer order.
+        stats.record('hud_globe_render',.1)
+        stats.record('chat_row_masks',.1,cpu=0)
+        baseline=stats.cpu_snapshot(sparse=True)
+        self.assertEqual(baseline,{'hud_globe_render':(0.,1),'chat_row_masks':(0.,1)})
+        monitor=ResourceMonitor(True)
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:None)
+        for name in ('chat_row_masks','hud_globe_render'):
+            stats.record(name,.1,cpu=.05)
+        monitor.poll(stats,{},wall=.5,cpu=.2,memory=lambda:None)
+        expected=[dict(operation=name,cpu_ms=50.,calls=1) for name in NAMES
+                  if name in baseline]
+        self.assertEqual(monitor.peak['top_operations'],expected)
+        self.assertEqual(baseline['chat_row_masks'],(0.,1))
+        self.assertEqual(stats.cpu_snapshot(sparse=True),
+                         {k:v for k,v in stats.cpu_snapshot().items() if v[1]})
+
+    def test_nonfinite_clock_and_invalid_ram_break_resource_comparisons(self):
+        from resource_monitor import RAM_JUMP_BYTES
+        stats=PerformanceStats();monitor=ResourceMonitor(True)
+        def tick(w,c,r):return monitor.poll(stats,{},wall=w,cpu=c,memory=lambda:r)
+        tick(0,0,100);tick(.5,.05,100)
+        for i,bad in enumerate((float('nan'),float('inf'),float('-inf'),-1)):
+            wall=2+i*3
+            self.assertIsNone(tick(wall,bad,100))
+            self.assertIsNone(monitor.previous)
+            self.assertIsNone(tick(wall+.5,.1+i,100))
+            self.assertIsNotNone(tick(wall+1,.15+i,2*RAM_JUMP_BYTES))
+        self.assertIsNone(tick(float('inf'),10,100))
+        self.assertIsNone(tick(20,10,100))
+        for i,bad in enumerate((float('nan'),float('inf'),-1,True)):
+            wall=20.5+i
+            self.assertIsNone(tick(wall,10+i,bad)['ram_bytes'])
+            tick(wall+.5,10.1+i,4*RAM_JUMP_BYTES)
+        self.assertEqual(monitor.ram_jump_count,0)
+        json.dumps(monitor.report(),allow_nan=False)

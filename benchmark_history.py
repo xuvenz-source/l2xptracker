@@ -1,5 +1,5 @@
 """Synthetic history table benchmark; no real saved data."""
-import argparse,json,time
+import argparse,json,time,tempfile,tracemalloc,gc
 from pathlib import Path
 from history import Archive
 
@@ -22,7 +22,65 @@ def run(sessions=100,events=150,groups=20):
             if s['totals'][key]!=full[k]['totals'][key]:raise AssertionError((k,key))
     return dict(scope='Synthetic in-memory summary computation, excluding disk and UI',sessions=sessions,events_per_session=events,groups=groups,full_ms=round(full_ms,2),table_ms=round(table_ms,2),equal_table_values=True)
 
+def measured(call):
+    """Trace only this call's Python allocations, not native SQLite/Tk memory."""
+    gc.collect()
+    if tracemalloc.is_tracing():raise RuntimeError('Run this benchmark without an existing allocation trace.')
+    tracemalloc.start()
+    start=time.perf_counter()
+    try:
+        result=call()
+        elapsed=time.perf_counter()-start
+        retained,peak=tracemalloc.get_traced_memory()
+    finally:tracemalloc.stop()
+    return result,dict(traced_retained_bytes=retained,traced_peak_bytes=peak,
+                       elapsed_with_tracing_ms=round(elapsed*1000,2))
+
+
+def run_archive(sessions=60,events=1000,groups=12):
+    """Compare the prior full History model with the streamed model on disk."""
+    if sessions<2 or events<1 or groups<1:raise ValueError('Use at least two sessions, one event and one group.')
+    ts='2026-01-01T00:00:00'
+    with tempfile.TemporaryDirectory() as directory:
+        arc=Archive(Path(directory)/'synthetic.sqlite3')
+        for i in range(sessions):
+            rows=[(ts,'xp','You','XP / SP',100,5,'You have acquired 100 XP and 5 SP.')
+                  if j%2==0 else (ts,'adena','You','Adena',50,0,'You have earned 50 Adena.')
+                  for j in range(events)]
+            payload=dict(start=ts,end=ts,seconds=600,events=rows,
+                         raw=[(row[0],'parsed',row[6]) for row in rows],
+                         reviews=[],next_review=1,gaps=0,complete=True)
+            arc.save(str(i),'Session '+str(i),payload)
+        del payload,rows
+        selected=None
+        span=min(sessions,10)
+        for i in range(groups):
+            selected=arc.merge([str(j) for j in range(i%max(1,sessions-span+1),i%max(1,sessions-span+1)+span)],'Report '+str(i))
+        folder=arc.create_folder('Farming')
+        arc.move_entries([selected],folder)
+        def old_overview():
+            records=arc.organised_records()
+            return records,arc.table_summaries(records)
+        (records,expected),old=measured(old_overview)
+        structure={k:dict(v,data={} if v['kind']=='original' else v['data']) for k,v in records.items()}
+        del records
+        (compact,actual),new=measured(arc.overview)
+        if compact!=structure or actual!=expected:raise AssertionError('Archive overview parity failed')
+        del compact,actual,expected,structure
+        full,detail_old=measured(lambda:arc.summary(selected))
+        expected={k:v for k,v in full.items() if k not in ('data','events','raw')}
+        del full
+        compact,detail_new=measured(lambda:arc.summary(selected,include_payload=False))
+        if compact!=expected:raise AssertionError('Selected detail parity failed')
+        return dict(scope='Synthetic SQLite archive; Python allocations traced within calls, not process working set. Timing includes tracing overhead and filesystem cache effects.',
+                    sessions=sessions,events_per_session=events,groups=groups,selected_group_originals=span,
+                    overview=dict(previous_full=old,streamed=new,equal_table_values=True),
+                    selected_detail=dict(full_payload=detail_old,aggregate_only=detail_new,equal_report_values=True))
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()
-    s=json.dumps(run(),indent=2);print(s)
+    result=run()
+    result['archive_memory']=run_archive()
+    s=json.dumps(result,indent=2);print(s)
     if a.output:a.output.write_text(s+'\n',encoding='utf-8')

@@ -11,6 +11,11 @@ from consumable_costs import clean_prices, accumulate_cost, summarize_cost
 from loot_values import accumulate_loot, summarize_loot
 
 
+def decimal_policy():
+    ctx=getcontext()
+    return (ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
+
+
 class PriceSnapshot:
     """Remember one ordered, immutable preference snapshot.
 
@@ -26,8 +31,7 @@ class PriceSnapshot:
         if type(raw) is not dict or not all(type(k) is str and type(v) is str for k,v in raw.items()):
             self.key=None;self.cleaned=None
             return clean_prices(raw)
-        ctx=getcontext()
-        key=(tuple(raw.items()),ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
+        key=(tuple(raw.items()),decimal_policy())
         if key!=self.key:
             cleaned=clean_prices(raw)
             self.key=key;self.cleaned=cleaned
@@ -46,6 +50,7 @@ class LiveStatistics:
         self.loot_rows={}
         self.cost_prices=None
         self.loot_prices=None
+        self.money_policy=None
         self.cost_snapshot=PriceSnapshot()
         self.loot_snapshot=PriceSnapshot()
         self.party=None
@@ -66,10 +71,12 @@ class LiveStatistics:
         # Canonical prices are normally tiny relative to the event history.
         cost_prices=self.cost_snapshot.get(cost_prices)
         loot_prices=self.loot_snapshot.get(loot_prices)
+        policy=decimal_policy()
+        monetary_context_changed=self.money_policy!=policy
         boundaries=[p['at'] for p in periods]
         delta=events[self.offset:]
         if delta:self.kills+=count_kills(delta)
-        if self.cost_prices!=cost_prices:
+        if monetary_context_changed or self.cost_prices!=cost_prices:
             self.cost_rows={}
             self.cost_prices=cost_prices
             accumulate_cost(self.cost_rows,cost_prices,events)
@@ -77,7 +84,7 @@ class LiveStatistics:
         elif any(e[1]=='consumable' for e in delta):
             accumulate_cost(self.cost_rows,cost_prices,delta)
             self.cost=summarize_cost(self.cost_rows)
-        if self.loot_prices!=loot_prices:
+        if monetary_context_changed or self.loot_prices!=loot_prices:
             self.loot_rows={}
             self.loot_prices=loot_prices
             accumulate_loot(self.loot_rows,loot_prices,events)
@@ -89,6 +96,7 @@ class LiveStatistics:
             self.party=PartyRewards(periods)
             self.party.add(events)
         elif delta:self.party.add(delta)
+        self.money_policy=policy
         self.offset=len(events)
 
     def party_report(self,periods,seconds):

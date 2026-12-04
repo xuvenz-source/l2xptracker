@@ -1,4 +1,5 @@
 import tempfile
+import os
 import threading
 import unittest
 from pathlib import Path
@@ -73,6 +74,49 @@ class ManagedBackupTests(unittest.TestCase):
         finally:lease.release()
         self.assertEqual(managed_files(self.directory),[])
         self.assertIsNotNone(daily_backup(self.archive.path,self.directory))
+
+    def test_retention_excludes_hardlinked_backup(self):
+        old=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        external=self.root/'external.sqlite3'
+        try:os.link(old,external)
+        except OSError:self.skipTest('Hard links unavailable')
+        latest=daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertTrue(old.exists());self.assertTrue(external.exists())
+        self.assertEqual(managed_files(self.directory),[latest])
+
+    def test_changed_backup_after_health_check_is_not_pruned(self):
+        from managed_backups import healthy
+        old=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        def changed(path):
+            valid=healthy(path)
+            if path==old:path.write_bytes(b'externally replaced after inspection')
+            return valid
+        with patch('managed_backups.healthy',side_effect=changed):
+            latest=daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertTrue(latest.exists())
+        self.assertEqual(old.read_bytes(),b'externally replaced after inspection')
+
+    def test_retention_preserves_backup_with_sqlite_sidecars(self):
+        old=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        sidecar=Path(str(old)+'-wal');sidecar.write_bytes(b'external')
+        before=old.read_bytes()
+        latest=daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertEqual(old.read_bytes(),before)
+        self.assertEqual(sidecar.read_bytes(),b'external')
+        self.assertEqual(managed_files(self.directory),[latest])
+
+    def test_sidecar_appearing_during_health_check_prevents_pruning(self):
+        from managed_backups import healthy
+        old=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        sidecar=Path(str(old)+'-journal')
+        def changed(path):
+            valid=healthy(path)
+            if path==old:sidecar.write_bytes(b'external')
+            return valid
+        with patch('managed_backups.healthy',side_effect=changed):
+            latest=daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertTrue(old.exists());self.assertTrue(latest.exists())
+        self.assertEqual(sidecar.read_bytes(),b'external')
 
 
 class BackupLifecycleTests(unittest.TestCase):

@@ -119,3 +119,17 @@ class TelemetryTests(unittest.TestCase):
             self.assertEqual(stats.operation('chat_ocr_call')['calls'],1)
         self.assertEqual(stats.operation('chat_ocr_call')['calls'],2)
         self.assertEqual(stats.operation('chat_ocr_call')['p95_ms'],150)
+
+    def test_cpu_sampler_does_not_bridge_invalid_clock_endpoints(self):
+        s=ProcessSampler()
+        self.assertIsNone(s.sample(0,0))
+        self.assertAlmostEqual(s.sample(1,.1),10)
+        for i,bad in enumerate((float('nan'),float('inf'),float('-inf'),-1)):
+            wall=3+i*3
+            self.assertIsNone(s.sample(wall,bad))
+            self.assertIsNone(s.previous)
+            self.assertIsNone(s.sample(wall+1,i+1))
+            self.assertAlmostEqual(s.sample(wall+2,i+1.1),10)
+        self.assertIsNone(s.sample(float('nan'),10))
+        self.assertIsNone(s.sample(20,10))
+        self.assertAlmostEqual(s.sample(21,10.1),10)

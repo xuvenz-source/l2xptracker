@@ -160,11 +160,34 @@ def inspect_archive(path):
     issues={k:v for k,v in issues.items() if v}
     return dict(ok=not issues,counts=dict(counts),issues=issues)
 
+SIDECAR_SUFFIXES=('-wal','-shm','-journal')
+
+
+def sqlite_sidecars(path):
+    """Return sidecar names even if they are dangling links.
+
+    Do not assume an apparently missing or empty WAL is safe to remove.
+    Other filesystem errors propagate, so callers can fail conservatively.
+    """
+    found=[]
+    for suffix in SIDECAR_SUFFIXES:
+        candidate=Path(str(path)+suffix)
+        try:candidate.lstat()
+        except FileNotFoundError:continue
+        found.append(candidate)
+    return found
+
+
 def backup_archive(source,destination):
     """Export a checked snapshot without overwriting any existing file."""
-    source=Path(source).resolve();destination=Path(destination).resolve()
-    if source==destination:raise ValueError('Choose a different file from the live archive.')
+    source=Path(source).resolve()
+    requested=Path(destination)
+    if requested.is_symlink():raise FileExistsError('Choose a new backup filename, not a link.')
+    destination=requested.resolve()
+    if source==destination or destination in [Path(str(source)+suffix) for suffix in SIDECAR_SUFFIXES]:
+        raise ValueError('Choose a different file from the live archive and its SQLite sidecars.')
     if destination.exists():raise FileExistsError('Choose a new backup filename.')
+    if sqlite_sidecars(destination):raise ValueError('Choose a backup filename without existing SQLite sidecars.')
     # SQLite's backup API handles committed WAL pages and concurrent readers.
     # Stage and validate before creating the user-visible destination.
     fd,tmp=tempfile.mkstemp(prefix='.l2-history-',suffix='.sqlite3',dir=destination.parent)
@@ -174,6 +197,7 @@ def backup_archive(source,destination):
             src.backup(dst,pages=128,sleep=.02)
             if list(dst.execute('PRAGMA quick_check'))!=[('ok',)]:
                 raise ValueError('Backup failed SQLite integrity check.')
+        if sqlite_sidecars(destination):raise ValueError('Backup destination now has SQLite sidecars.')
         with temp.open('rb') as src,destination.open('xb') as dst:
             created=True;shutil.copyfileobj(src,dst,1024*1024);dst.flush();os.fsync(dst.fileno())
         return destination

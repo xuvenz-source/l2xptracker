@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal
+from itertools import chain
 from pathlib import Path
 from review import Review, ReviewQueue
 from settings import settings_path
@@ -103,15 +104,33 @@ class Archive:
         from archive_health import backup_archive
         return backup_archive(self.path,destination)
     def records(self):
-        with self.db() as db: rows=db.execute('SELECT id,name,kind,data FROM sessions').fetchall()
-        return {i:dict(id=i,name=n,kind=k,data=json.loads(d)) for i,n,k,d in rows}
-    def record(self,id):
-        """Load only the selected session, never unrelated event histories."""
-        with self.db() as db:
-            row=db.execute('SELECT id,name,kind,data FROM sessions WHERE id=?',(id,)).fetchone()
+        # Decode one row at a time; do not retain all serialized payloads
+        # alongside their decoded event lists.
+        with self.db() as db:return self._session_records(db)
+
+    @staticmethod
+    def _record(db,id):
+        row=db.execute('SELECT id,name,kind,data FROM sessions WHERE id=?',(id,)).fetchone()
         if row is None:raise KeyError(id)
         i,n,k,d=row
         return dict(id=i,name=n,kind=k,data=json.loads(d))
+
+    def record(self,id):
+        """Load only the selected session, never unrelated event histories."""
+        with self.db() as db:return self._record(db,id)
+
+    def _report_records(self,id):
+        """Read one report and its unique originals in a consistent transaction."""
+        with self.db() as db:
+            db.execute('BEGIN')
+            selected=self._record(db,id)
+            records={id:selected}
+            if selected['kind']=='merged':
+                for source in dict.fromkeys(selected['data']['sources']):
+                    if source in records:continue
+                    try:records[source]=self._record(db,source)
+                    except KeyError:raise ValueError('Report references a missing or invalid original session. Check archive integrity.') from None
+            return records
 
     @staticmethod
     def _session_records(db,structure_only=False):
@@ -216,18 +235,36 @@ class Archive:
             for i,data in plan.items():
                 db.execute("UPDATE sessions SET data=? WHERE id=? AND kind='merged'",(json.dumps(data),i))
         return bool(plan)
+    @staticmethod
+    def _original_table(p):
+        totals=Counter();kills=0
+        for _,typ,who,item,q,sp,_ in p['events']:
+            if who=='You' and typ!='consumable' and item in ('XP / SP','Adena') and q is not None:
+                totals[who,item]+=q
+            if typ=='xp' and who.casefold()=='you' and (q is not None or sp is not None):kills+=1
+        return dict(seconds=p['seconds'],start=p['start'],totals=totals,kills=kills,pending=len(p['reviews']),complete=p['complete'])
+
+    def overview(self):
+        """Read structure and lightweight totals in one transaction.
+
+        Decode one original at a time; keep no raw chat or event lists in
+        the returned model. Selected detail reports use targeted reads.
+        """
+        with self.db() as db:
+            db.execute('BEGIN')
+            records=self._organised(db,structure_only=True)
+            originals={}
+            for i,raw in db.execute("SELECT id,data FROM sessions WHERE kind='original'"):
+                originals[i]=self._original_table(json.loads(raw))
+            return records,self._table_from_originals(records,originals)
+
     def table_summaries(self,records=None):
         """Compute each original's table totals once, without detail reports."""
-        if records is None:records=self.records()
-        originals={}
-        for i,r in records.items():
-            if r['kind']!='original':continue
-            p=r['data'];events=p['events'];totals=Counter();kills=0
-            for _,typ,who,item,q,sp,_ in events:
-                if who=='You' and typ!='consumable' and item in ('XP / SP','Adena') and q is not None:
-                    totals[who,item]+=q
-                if typ=='xp' and who.casefold()=='you' and (q is not None or sp is not None):kills+=1
-            originals[i]=dict(seconds=p['seconds'],start=p['start'],totals=totals,kills=kills,pending=len(p['reviews']),complete=p['complete'])
+        if records is None:return self.overview()[1]
+        originals={i:self._original_table(r['data']) for i,r in records.items() if r['kind']=='original'}
+        return self._table_from_originals(records,originals)
+
+    def _table_from_originals(self,records,originals):
         result={}
         for i,r in records.items():
             if r['kind']=='folder':continue
@@ -242,12 +279,23 @@ class Archive:
                 totals=totals,kills=sum(p['kills'] for p in parts),pending=sum(p['pending'] for p in parts),
                 complete=all(p['complete'] for p in parts))
         return result
-    def summary(self,id,records=None):
-        if records is None: records=self.records()
+    def summary(self,id,records=None,*,include_payload=True):
+        """Complete report by default; presentation may omit raw event payloads."""
+        if records is None: records=self._report_records(id)
         r=records[id]; sources=self.sources([id],records)
         parts=sorted((records[s]['data'] for s in sources),key=lambda p:p['start'])
-        events=[tuple(e) for p in parts for e in p['events']]; raw=[tuple(e) for p in parts for e in p['raw']]
-        return dict(**r,sources=sources,seconds=sum(p['seconds'] for p in parts),start=min(p['start'] for p in parts),end=max(p['end'] for p in parts),events=events,raw=raw,totals=totals_for(events),kills=count_kills(events),monsters=history_counts(parts),consumable_report=cost_report(parts),loot_report=loot_report(parts),party=party_report(parts),pending=sum(len(p['reviews']) for p in parts),gaps=sum(p['gaps'] for p in parts),complete=all(p['complete'] for p in parts))
+        if include_payload:
+            result=dict(r,events=[tuple(e) for p in parts for e in p['events']],
+                        raw=[tuple(e) for p in parts for e in p['raw']])
+            totals=totals_for(result['events']);kills=count_kills(result['events'])
+        else:
+            # The detail view uses aggregates only. Do not allocate flattened
+            # event/raw lists or keep the selected original's entire payload.
+            result={k:v for k,v in r.items() if k!='data'}
+            totals=totals_for(chain.from_iterable(p['events'] for p in parts))
+            kills=sum(count_kills(p['events']) for p in parts)
+        result.update(sources=sources,seconds=sum(p['seconds'] for p in parts),start=min(p['start'] for p in parts),end=max(p['end'] for p in parts),totals=totals,kills=kills,monsters=history_counts(parts),consumable_report=cost_report(parts),loot_report=loot_report(parts),party=party_report(parts),pending=sum(len(p['reviews']) for p in parts),gaps=sum(p['gaps'] for p in parts),complete=all(p['complete'] for p in parts))
+        return result
 
 
 def history_children(records):
@@ -260,13 +308,15 @@ def history_children(records):
     for i,r in records.items():
         if r['kind']!='merged':continue
         sources=set(r['data']['sources'])
-        valid=[]
+        valid=[];accepted=set();represented=set()
         # Only accept children actually represented in this report's totals.
+        # Reuse the validated source set immediately, rather than resolving
+        # each accepted child a second time to compute coverage.
         for child in r['data'].get('children',r['data']['sources']):
-            if child==i or child not in records or child in valid or records[child]['kind']=='folder':continue
+            if child==i or child not in records or child in accepted or records[child]['kind']=='folder':continue
             child_sources=set(Archive.sources([child],records))
-            if child_sources and child_sources<=sources:valid.append(child)
-        represented={s for child in valid for s in Archive.sources([child],records)}
+            if child_sources and child_sources<=sources:
+                valid.append(child);accepted.add(child);represented.update(child_sources)
         valid.extend(s for s in r['data']['sources'] if s not in represented and s in records)
         children[i]=valid
     return children
@@ -285,11 +335,21 @@ def history_forest(records,summaries):
         return folders+sessions
     reached=set()
     def walk(i,path):
-        if i in path:return
-        current=(*path,i);reached.add(i)
-        yield current
-        for child in ordered(children.get(i,[])):
-            yield from walk(child,current)
+        # Iterative depth-first traversal: shared children still appear
+        # beneath each valid parent, while only path-local cycles are skipped.
+        active=set(path);trail=list(path)
+        if i in active:return
+        trail.append(i);active.add(i);reached.add(i)
+        yield tuple(trail)
+        stack=[iter(ordered(children.get(i,[])))]
+        while stack:
+            child=next(stack[-1],None)
+            if child is None:
+                stack.pop();active.remove(trail.pop());continue
+            if child in active:continue
+            trail.append(child);active.add(child);reached.add(child)
+            yield tuple(trail)
+            stack.append(iter(ordered(children.get(child,[]))))
     roots=(set(records)-attached)|{i for i,r in records.items() if r.get('folder',None)==''}
     for i in ordered(roots):
         yield from walk(i,())
@@ -331,10 +391,11 @@ def group_drop_plan(records,target,ids):
             if i==target:continue
             if not any(c in plan for c in links):continue
             current=plan.get(i,records[i]['data'])
-            sources=list(current['sources'])
+            sources=list(current['sources']);known=set(sources)
             for c in links:
                 for source in (plan[c]['sources'] if c in plan else Archive.sources([c],records)):
-                    if source not in sources:sources.append(source)
+                    if source not in known:
+                        known.add(source);sources.append(source)
             if sources!=current['sources']:
                 plan[i]=dict(current,children=links,sources=sources);changed=True
         if not changed:break
@@ -388,10 +449,16 @@ def deletion_plan(records,ids,protected=()):
 def folder_options(records):
     """Stable, readable paths for the destination picker, including root."""
     out=[('','History root')]
-    def walk(parent,path,seen):
-        ids=sorted((i for i,r in records.items() if r['kind']=='folder' and r.get('folder','')==parent and i not in seen),key=lambda i:(records[i]['name'].casefold(),i))
-        for i in ids:
-            label=path+records[i]['name'];out.append((i,label))
-            walk(i,label+' / ',seen|{i})
-    walk('','',set())
+    # Index parent links once; a folder has only one parent. Disconnected
+    # or cyclic folders remain excluded from the destination picker.
+    children={}
+    for i,r in records.items():
+        if r['kind']=='folder':children.setdefault(r.get('folder',''),[]).append(i)
+    for ids in children.values():ids.sort(key=lambda i:(records[i]['name'].casefold(),i))
+    seen={''};stack=[(i,'') for i in reversed(children.get('',[]))]
+    while stack:
+        i,path=stack.pop()
+        if i in seen:continue
+        seen.add(i);label=path+records[i]['name'];out.append((i,label))
+        stack.extend((child,label+' / ') for child in reversed(children.get(i,[])))
     return out

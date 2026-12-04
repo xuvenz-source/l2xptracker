@@ -193,3 +193,28 @@ class LiveStatisticsTests(unittest.TestCase):
             self.assertEqual(tuple(after['data']['events'][-1]),self.events[-1])
             self.assertTrue(arc.inspect()['ok'])
         self.compare()
+
+    def test_context_change_rebuilds_monetary_accumulators_even_with_same_prices(self):
+        from decimal import localcontext, ROUND_DOWN, ROUND_UP
+        self.costs={'shot':'1.23'}
+        self.prices={'ore':'1.23'}
+        self.events=[event('consumable','You','Shot',12345),
+                     event('item','You','Ore',12345)]
+        with localcontext() as ctx:
+            ctx.prec=16
+            self.compare()
+            self.assertEqual(self.stats.cost['cost'],Decimal('15184.35'))
+            ctx.prec=4
+            ctx.rounding=ROUND_DOWN
+            self.compare()
+            self.assertEqual(self.stats.cost['cost'],Decimal('15180'))
+            self.assertEqual(self.stats.loot['value'],Decimal('15180'))
+            ctx.rounding=ROUND_UP
+            self.compare()
+            self.assertEqual(self.stats.cost['cost'],Decimal('15190'))
+            self.assertEqual(self.stats.loot['value'],Decimal('15190'))
+            self.events.append(event('item','You','Ore',1))
+            self.compare()
+            ctx.prec=16
+            self.compare()
+            self.assertEqual(self.stats.loot['value'],Decimal('15185.58'))

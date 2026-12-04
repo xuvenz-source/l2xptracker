@@ -79,3 +79,82 @@ class DragGroupingTests(unittest.TestCase):
         self.assertEqual(h.drag_end(event),'break')
         self.assertEqual(self.arc.summary(g)['seconds'],600)
         h.refresh.assert_called_with([g])
+
+    def test_history_children_resolves_each_accepted_link_once(self):
+        from unittest.mock import patch
+        g=self.arc.merge(['a','b'],'First')
+        h=self.arc.merge([g,'c'],'Parent')
+        records=self.arc.records()
+        with patch.object(Archive,'sources',wraps=Archive.sources) as sources:
+            children=history_children(records)
+        self.assertEqual(children[g],['a','b'])
+        self.assertEqual(children[h],[g,'c'])
+        self.assertEqual(sources.call_count,4)
+
+    def test_large_shared_group_propagation_preserves_source_order_and_no_duplicates(self):
+        records={str(i):dict(id=str(i),name=str(i),kind='original',data={}) for i in range(800)}
+        first=[str(i) for i in range(500)]
+        shared=[str(i) for i in range(300,600)]
+        records['g']=dict(id='g',name='First',kind='merged',data=dict(sources=first,children=first))
+        records['h']=dict(id='h',name='Shared',kind='merged',data=dict(sources=shared,children=shared))
+        records['parent']=dict(id='parent',name='Parent',kind='merged',data=dict(sources=[str(i) for i in range(600)],children=['g','h']))
+        records['top']=dict(id='top',name='Top',kind='merged',data=dict(sources=[str(i) for i in range(601)],children=['parent','600']))
+        added=[str(i) for i in range(550,800)]
+        before=json.dumps(records)
+        plan=group_drop_plan(records,'g',added)
+        self.assertEqual(plan['g']['sources'],first+added)
+        self.assertEqual(plan['parent']['sources'],[str(i) for i in range(800)])
+        self.assertEqual(plan['top']['sources'],[str(i) for i in range(800)])
+        self.assertNotIn('h',plan)
+        self.assertEqual(json.dumps(records),before)
+
+    def test_drag_preview_reuses_one_row_but_release_rechecks(self):
+        from history_ui import HistoryWindow
+        from unittest.mock import Mock,patch
+        from types import SimpleNamespace
+        h=HistoryWindow.__new__(HistoryWindow)
+        h.archive=self.arc
+        group=self.arc.merge(['a','b'],'Farm')
+        h.records=self.arc.records();h.drag_ids=['c']
+        h.row_records={'group-row':group,'a-row':'a'}
+        h.tree=Mock();h.tree.winfo_width.return_value=700;h.tree.winfo_height.return_value=400
+        h.tree.identify_row.return_value='group-row'
+        h.tree.item.return_value=()
+        h.drag_origin=(10,10);h.dragging=False;h.drop_row=None
+        h.drag_hint=Mock()
+        hint=[None]
+        h.drag_hint.get.side_effect=lambda:hint[0]
+        h.drag_hint.set.side_effect=lambda v:hint.__setitem__(0,v)
+        h.filtering=Mock(return_value=False);h.refresh=Mock()
+        event=SimpleNamespace(x=100,y=100)
+        with patch('history_ui.group_drop_plan',wraps=group_drop_plan) as plan:
+            for _ in range(100):self.assertEqual(h.drag_motion(event),'break')
+            self.assertEqual(plan.call_count,1)
+            h.drag_hint.set.assert_called_once()
+            self.assertEqual(h.tree.item.call_count,2)
+            # A new row has its own preview; a rejected action is cached too.
+            h.tree.identify_row.return_value='a-row'
+            for _ in range(10):h.drag_motion(event)
+            self.assertEqual(plan.call_count,1)
+            h.tree.identify_row.return_value='group-row'
+            h.drag_motion(event)
+            self.assertEqual(plan.call_count,2)
+            self.assertEqual(h.drag_end(event),'break')
+            self.assertEqual(plan.call_count,3)
+        self.assertIsNone(h._drop_preview)
+        self.assertEqual(self.arc.summary(group)['seconds'],600)
+
+    def test_preview_recalculates_after_record_snapshot_or_drag_selection_change(self):
+        from history_ui import HistoryWindow
+        from unittest.mock import Mock
+        h=HistoryWindow.__new__(HistoryWindow)
+        h.records={};h.drag_ids=['a']
+        h.drop_action=Mock(return_value=None)
+        self.assertIsNone(h.preview_drop_action('row'))
+        self.assertIsNone(h.preview_drop_action('row'))
+        h.drop_action.assert_called_once_with('row')
+        h.drag_ids=['b']
+        h.preview_drop_action('row')
+        h.records={}
+        h.preview_drop_action('row')
+        self.assertEqual(h.drop_action.call_count,3)

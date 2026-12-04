@@ -91,7 +91,7 @@ class DiagnosticActions:
 
     def diagnostic_export_available(self):
         if getattr(self,'diagnostic_export_busy',False):
-            messagebox.showinfo('Diagnostics','A diagnostic export is already running.',parent=self.root);return False
+            messagebox.showinfo('Diagnostics','A diagnostic operation is already running.',parent=self.root);return False
         if getattr(self,'closing',False) or getattr(self,'update_busy',False):
             messagebox.showinfo('Diagnostics','Finish closing or updating before exporting diagnostics.',parent=self.root);return False
         return True
@@ -114,42 +114,47 @@ class DiagnosticActions:
             return
         self.start_diagnostic_export(title,operation,writer,path,prepared,'')
 
-    def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
-        """Single bounded worker; only the UI thread schedules callbacks or touches Tk."""
-        if not self.diagnostic_export_available():return
+    def start_diagnostic_task(self,title,operation,task,complete,status):
+        """Run one diagnostic filesystem task; return whether the worker started."""
+        if not self.diagnostic_export_available():return False
         result=queue.Queue(maxsize=1)
         self.diagnostic_export_busy=True
-        self.diagnostic_export_state('Saving diagnostics…')
+        self.diagnostic_export_state(status)
         def work():
             try:
-                with diagnostic_memory(operation):path,counts=writer(directory,prepared)
-                result.put((True,(path,counts)))
+                with diagnostic_memory(operation):value=task()
+                result.put((True,value))
             except Exception as exc:
-                diagnostic('%s export failed',title,exc_info=True)
+                diagnostic('%s failed',title,exc_info=True)
                 result.put((False,str(exc)))
         def poll():
             try:ok,value=result.get_nowait()
             except queue.Empty:
                 self.root.after(100,poll);return
             self.diagnostic_export_busy=False
-            if ok:
-                path,counts=value
-                self.diagnostic_export_state('Diagnostic export saved.')
-                message='Saved '+str(path) if counts is None else f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\n{success_note}"
-                with diagnostic_memory('diagnostic_export_complete_dialog'):
-                    messagebox.showinfo(title,message,parent=self.root)
+            if ok:complete(value)
             else:
-                self.diagnostic_export_state('Diagnostic export failed — retry.')
+                self.diagnostic_export_state('Diagnostic operation failed — retry.')
                 with diagnostic_memory('diagnostic_export_complete_dialog'):
                     messagebox.showerror(title,value,parent=self.root)
         try:
             threading.Thread(target=work,daemon=True,name='DiagnosticExport').start()
         except Exception as exc:
             self.diagnostic_export_busy=False
-            self.diagnostic_export_state('Diagnostic export failed — retry.')
-            diagnostic('Could not start diagnostic export worker',exc_info=True)
-            messagebox.showerror(title,str(exc),parent=self.root);return
+            self.diagnostic_export_state('Diagnostic operation failed — retry.')
+            diagnostic('Could not start diagnostic worker',exc_info=True)
+            messagebox.showerror(title,str(exc),parent=self.root);return False
         self.root.after(100,poll)
+        return True
+
+    def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
+        def complete(value):
+            path,counts=value
+            self.diagnostic_export_state('Diagnostic export saved.')
+            message='Saved '+str(path) if counts is None else f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\n{success_note}"
+            with diagnostic_memory('diagnostic_export_complete_dialog'):
+                messagebox.showinfo(title,message,parent=self.root)
+        self.start_diagnostic_task(title,operation,lambda:writer(directory,prepared),complete,'Saving diagnostics…')
 
     def export_diagnostic_bundle(self):
         from diagnostic_bundle import prepare_bundle,write_bundle
@@ -218,21 +223,40 @@ class DiagnosticActions:
     def clear_outdated_diagnostics(self):
         from diagnostic_cleanup import cleanup_candidates,remove_confirmed,RETENTION_DAYS
         if not self.diagnostic_export_available():return
-        try:
-            directory=evidence_directory()
-            candidates=cleanup_candidates(directory)
+        title='Clean up diagnostics'
+        try:directory=evidence_directory()
+        except (OSError,ValueError) as exc:
+            messagebox.showwarning(title,str(exc),parent=self.root);return
+
+        def finish(value):
+            removed,skipped=value
+            self.diagnostic_export_state('Diagnostic cleanup complete.')
+            messagebox.showinfo(title,f'Deleted {len(removed)} old diagnostic ZIPs. Kept {len(skipped)} changed, unavailable or protected candidates.',parent=self.root)
+
+        def preview(candidates):
+            self.diagnostic_export_state('Diagnostic cleanup preview ready.')
             if not candidates:
-                messagebox.showinfo('Clean up diagnostics',f'No eligible diagnostic ZIPs older than {RETENTION_DAYS} days. The newest export of each type is kept.',parent=self.root)
+                self.diagnostic_export_state('No outdated diagnostics eligible.')
+                messagebox.showinfo(title,f'No eligible diagnostic ZIPs older than {RETENTION_DAYS} days. The newest export of each type is kept.',parent=self.root)
                 return
             size=sum(e.size for e in candidates)/1048576
-            if not messagebox.askyesno('Clean up diagnostics',
-                f'Permanently delete {len(candidates)} generated diagnostic ZIPs older than {RETENTION_DAYS} days ({size:.2f} MiB)?\n\nFolder: {directory}\n\nThe newest recognised ZIP of each type, recent or modified files, unrecognised archives, manually named exports, session history and application logs are kept. Copy any evidence you still need before continuing.',parent=self.root):return
-            # A modal confirmation may process other UI events. Recheck both
-            # the export guard and the exact approved file identities.
-            if not self.diagnostic_export_available():return
-            removed,skipped=remove_confirmed(directory,candidates)
-            messagebox.showinfo('Clean up diagnostics',f'Deleted {len(removed)} old diagnostic ZIPs. Kept {len(skipped)} changed, unavailable or protected candidates.',parent=self.root)
-        except (OSError,ValueError) as e:messagebox.showwarning('Clean up diagnostics',str(e),parent=self.root)
+            # Tk's modal dialog runs a nested event loop. Retain the same
+            # lifecycle guard while consent is pending, then release it on
+            # every exit before optionally launching the removal worker.
+            self.diagnostic_export_busy=True
+            try:
+                confirmed=messagebox.askyesno(title,
+                    f'Permanently delete {len(candidates)} generated diagnostic ZIPs older than {RETENTION_DAYS} days ({size:.2f} MiB)?\n\nFolder: {directory}\n\nThe newest recognised ZIP of each type, recent or modified files, unrecognised archives, manually named exports, session history and application logs are kept. Copy any evidence you still need before continuing.',parent=self.root)
+            finally:self.diagnostic_export_busy=False
+            if not confirmed:
+                self.diagnostic_export_state('Diagnostic cleanup cancelled.')
+                return
+            # Recheck lifecycle state before launching fresh identity validation.
+            self.start_diagnostic_task(title,'diagnostic_cleanup_remove',
+                lambda:remove_confirmed(directory,candidates),finish,'Removing confirmed old diagnostics…')
+
+        self.start_diagnostic_task(title,'diagnostic_cleanup_scan',
+            lambda:cleanup_candidates(directory),preview,'Checking outdated diagnostics…')
 
     def export_ocr_evidence(self):
         if not self.diagnostic_export_available():return
@@ -284,27 +308,54 @@ class DiagnosticActions:
             diagnostic('Evidence snapshot preparation failed',exc_info=True)
             messagebox.showerror('Evidence snapshot',str(exc),parent=self.root)
 
+    def archive_task_available(self,title):
+        if not self.diagnostic_export_available():return False
+        if not getattr(self,'archive',None):
+            messagebox.showerror(title,'Session archive is unavailable.',parent=self.root);return False
+        if self.running or self.pending or getattr(self,'selecting',False):
+            messagebox.showinfo(title,'Stop tracking and finish pending OCR before running this archive operation.',parent=self.root);return False
+        if self.archive_backup_lock.locked():
+            messagebox.showinfo(title,'A history backup is in progress. Try again when it finishes.',parent=self.root);return False
+        return True
+
+    def start_archive_task(self,title,operation,task,complete,status):
+        # Prevent new tracking, another archive task, and automatic backup
+        # maintenance while SQLite reads/copies the stopped session archive.
+        lock=self.archive_backup_lock
+        if not lock.acquire(blocking=False):
+            messagebox.showinfo(title,'A history backup is in progress. Try again when it finishes.',parent=self.root);return
+        def work():
+            try:return task()
+            finally:lock.release()
+        if not self.start_diagnostic_task(title,operation,work,complete,status):
+            lock.release()
+
     def check_session_archive(self):
-        try:
-            result=self.archive.inspect()
+        title='Archive integrity'
+        if not self.archive_task_available(title):return
+        archive=self.archive
+        def complete(result):
             counts='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['counts'].items()))
             issues='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['issues'].items()))
-            if result['ok']:messagebox.showinfo('Archive integrity','No issues found by this check.\n\n'+counts,parent=self.root)
-            else:messagebox.showwarning('Archive integrity','Potential issues found. No records changed.\n\n'+issues,parent=self.root)
-        except Exception as e:messagebox.showerror('Archive integrity',str(e),parent=self.root)
+            self.diagnostic_export_state('Archive check complete.')
+            if result['ok']:messagebox.showinfo(title,'No issues found by this check.\n\n'+counts,parent=self.root)
+            else:messagebox.showwarning(title,'Potential issues found. No records changed.\n\n'+issues,parent=self.root)
+        self.start_archive_task(title,'archive_integrity_check',archive.inspect,complete,'Checking session archive…')
+
     def export_session_archive(self):
-        lock=getattr(self,'archive_backup_lock',None)
-        if lock is not None and lock.locked():
-            messagebox.showinfo('Archive backup','An automatic backup is in progress. Try again when it finishes.',parent=self.root);return
-        if self.running or self.pending or self.update_busy:
-            messagebox.showinfo('Archive backup','Stop tracking and finish pending OCR before exporting the saved archive.',parent=self.root);return
-        if not self.save_session():return
+        title='Archive backup'
+        if not self.archive_task_available(title):return
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.sqlite3',filetypes=[('SQLite archive','*.sqlite3')],initialfile='l2-session-backup.sqlite3')
         if not path:return
-        try:
-            self.archive.backup(path)
-            messagebox.showinfo('Archive backup','Saved a checked copy of your session archive. Review before sharing; it contains saved game data.',parent=self.root)
-        except Exception as e:messagebox.showerror('Archive backup',str(e),parent=self.root)
+        # The native dialog runs a nested event loop. Recheck lifecycle and
+        # checkpoint after it closes so the worker includes the latest save.
+        if not self.archive_task_available(title) or not self.save_session():return
+        archive=self.archive
+        def complete(saved):
+            self.diagnostic_export_state('Archive backup saved.')
+            messagebox.showinfo(title,'Saved a checked copy of your session archive. Review before sharing; it contains saved game data.\n\n'+str(saved),parent=self.root)
+        self.start_archive_task(title,'archive_manual_backup',lambda:archive.backup(path),complete,'Saving session archive backup…')
+
     def managed_backup_directory(self):
         return self.archive.path.parent/'session-backups'
 

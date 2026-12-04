@@ -15,9 +15,13 @@ def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
     """Keep matching rows and their exact ancestor paths, not unrelated children."""
     words=query.casefold().split()
     if not words and kind=='All entries':return paths
-    visible=set()
+    visible=set();matches={}
     for path in paths:
-        record=records[path[-1]];summary=summaries.get(path[-1],{})
+        key=path[-1]
+        if key in matches:
+            if matches[key]:visible.update(tuple(path[:n]) for n in range(1,len(path)+1))
+            continue
+        record=records[key];summary=summaries.get(key,{})
         typ=record['kind']
         matches_kind=(kind=='All entries' or
                       kind=='Original sessions' and typ=='original' or
@@ -25,7 +29,8 @@ def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
                       kind=='Needs review' and summary.get('pending',0)>0 or
                       kind=='Checkpoints' and typ=='original' and not summary.get('complete',True))
         haystack=(record['name']+' '+str(summary.get('start',''))).casefold()
-        if matches_kind and all(word in haystack for word in words):
+        matches[key]=matches_kind and all(word in haystack for word in words)
+        if matches[key]:
             visible.update(tuple(path[:n]) for n in range(1,len(path)+1))
     return [path for path in paths if tuple(path) in visible]
 
@@ -121,8 +126,9 @@ class HistoryWindow:
         self.cancel_drag()
         try:
             with performance.timed('history_table'):
-                records=self.archive.organised_records();summaries=self.archive.table_summaries(records)
+                records,summaries=self.archive.overview()
             self.records=records;self.summaries=summaries;self.detail_cache=None;self._detail_view=None
+            self._history_paths=None
             self.archive_count.set(f'{sum(r["kind"]=="original" for r in records.values()):,} sessions')
             self.destination.set('New sessions: '+dict(folder_options(self.records)).get(self.archive.default_folder(),'History root'))
         except Exception as e:messagebox.showerror('History',str(e),parent=self.win);return
@@ -137,34 +143,49 @@ class HistoryWindow:
     def filter_changed(self,*_):
         if hasattr(self,'records') and not getattr(self,'_clearing_filters',False):
             self.cancel_drag();self.render_tree()
+    def history_paths(self):
+        """Reuse the hierarchy only for the current immutable overview snapshot."""
+        cached=getattr(self,'_history_paths',None)
+        if cached is None or cached[0] is not self.records or cached[1] is not self.summaries:
+            cached=(self.records,self.summaries,list(history_forest(self.records,self.summaries)))
+            self._history_paths=cached
+        return cached[2]
+
     def render_tree(self,select=None):
         old_paths=tuple(self.tree.selection())
         old_records=[self.row_records.get(i) for i in old_paths]
         opened={i for i in self.row_records if self.tree.exists(i) and self.tree.item(i,'open')}
-        filtering=self.filtering()
+        query=self.search.get();kind=self.kind_filter.get()
+        filtering=bool(query.strip() or kind!='All entries')
         if not getattr(self,'_was_filtering',False):self._normal_opened=opened
         if getattr(self,'_was_filtering',False) and not filtering:opened=self._normal_opened
         self._was_filtering=filtering
         self.tree.delete(*self.tree.get_children());self.row_records={}
         preferred={}
-        paths=list(history_forest(self.records,self.summaries))
-        visible=filtered_history_paths(paths,self.records,self.summaries,self.search.get(),self.kind_filter.get())
-        self.archive_count.set(f'{len(set(p[-1] for p in visible if self.records[p[-1]]["kind"]=="original")):,} / {sum(r["kind"]=="original" for r in self.records.values()):,} sessions' if self.filtering() else f'{sum(r["kind"]=="original" for r in self.records.values()):,} sessions')
+        paths=self.history_paths()
+        visible=filtered_history_paths(paths,self.records,self.summaries,query,kind)
+        total=sum(r['kind']=='original' for r in self.records.values())
+        count=f'{len({p[-1] for p in visible if self.records[p[-1]]["kind"]=="original"}):,} / {total:,} sessions' if filtering else f'{total:,} sessions'
+        if self.archive_count.get()!=count:self.archive_count.set(count)
+        explicit=set(select or ())
         for path in visible:
             i=path[-1];record=self.records[i]
             row=json.dumps(path,separators=(',',':'));parent=json.dumps(path[:-1],separators=(',',':')) if len(path)>1 else ''
             if record['kind']=='folder':
                 typ='Section' if not record.get('folder') else 'Folder'
-                self.tree.insert(parent,'end',iid=row,text=record['name'],open=self.filtering() or row in opened or i in (select or []),values=(typ,'','','','','',''))
+                self.tree.insert(parent,'end',iid=row,text=record['name'],open=filtering or row in opened or i in explicit,values=(typ,'','','','','',''))
             else:
                 s=self.summaries[i];t=s['totals']
                 typ=f"Report ({len(s['sources'])})" if s['kind']=='merged' else ('Session' if s['complete'] else 'Checkpoint')
-                self.tree.insert(parent,'end',iid=row,text=s['name'],open=self.filtering() or row in opened,
+                self.tree.insert(parent,'end',iid=row,text=s['name'],open=filtering or row in opened,
                     values=(typ,s['start'].replace('T',' '),duration(s['seconds']),rate(t['You','XP / SP'],s['seconds']),rate(t['You','Adena'],s['seconds']),rate(s['kills'],s['seconds']),s['pending']))
             self.row_records[row]=i;preferred.setdefault(i,row)
         if select is None:
             selected=[r for r in old_paths if r in self.row_records]
-            selected.extend(preferred[i] for i in old_records if i in preferred and not any(self.row_records[r]==i for r in selected))
+            restored={self.row_records[r] for r in selected}
+            for i in old_records:
+                if i in preferred and i not in restored:
+                    selected.append(preferred[i]);restored.add(i)
         else:selected=[preferred[i] for i in dict.fromkeys(select) if i in preferred]
         if selected:
             self.tree.selection_set(*selected);self.tree.focus(selected[0]);self.tree.see(selected[0])
@@ -194,7 +215,18 @@ class HistoryWindow:
         sources=Archive.sources(self.drag_ids,self.records)
         if target in sources:return None
         return ('merge',target)
+    def preview_drop_action(self,row):
+        # Motion events often arrive many times over the same row. Reuse
+        # only the latest preview; the actual release always plans afresh.
+        key=(row,tuple(self.drag_ids))
+        cached=getattr(self,'_drop_preview',None)
+        if cached is not None and cached[0] is self.records and cached[1]==key:
+            return cached[2]
+        action=self.drop_action(row)
+        self._drop_preview=(self.records,key,action)
+        return action
     def set_drop_target(self,row):
+        if self.drop_row==row:return
         if self.drop_row and self.tree.exists(self.drop_row):
             self.tree.item(self.drop_row,tags=tuple(t for t in self.tree.item(self.drop_row,'tags') if t!='drop_target'))
         self.drop_row=row
@@ -203,21 +235,24 @@ class HistoryWindow:
         if self.drag_origin is None:return
         x,y=self.drag_origin
         if not self.dragging and max(abs(event.x-x),abs(event.y-y))<7:return
-        self.dragging=True
-        self.tree.configure(cursor='hand2')
+        if not self.dragging:
+            self.dragging=True
+            self.tree.configure(cursor='hand2')
         height=self.tree.winfo_height()
         if event.y<35:self.tree.yview_scroll(-1,'units')
         elif event.y>height-22:self.tree.yview_scroll(1,'units')
         row=self.tree.identify_row(event.y) if 0<=event.x<self.tree.winfo_width() and 0<=event.y<height else ''
-        action=self.drop_action(row)
+        action=self.preview_drop_action(row)
         self.set_drop_target(row if action else None)
         if action:
             verb={'add':'Add to report','merge':'Merge with','move':'Move into'}[action[0]]
-            self.drag_hint.set(f"{verb} {self.records[action[1]]['name']} — release to confirm.")
-        else:self.drag_hint.set('Drag onto a folder, another session or a compatible report.')
+            hint=f"{verb} {self.records[action[1]]['name']} — release to confirm."
+        else:hint='Drag onto a folder, another session or a compatible report.'
+        if self.drag_hint.get()!=hint:self.drag_hint.set(hint)
         return 'break'
     def cancel_drag(self,*_):
         self.set_drop_target(None)
+        self._drop_preview=None
         self.drag_origin=None;self.drag_ids=[];self.dragging=False
         self.tree.configure(cursor='')
         self.drag_hint.set('Clear filters to drag or reorganise entries.' if self.filtering() else 'Drag to folders to organise, or to sessions/reports to merge.')
@@ -248,17 +283,22 @@ class HistoryWindow:
         self._detail_view=None
         self.loot.delete(*self.loot.get_children())
         if not ids:
+            self.detail_cache=None
             self.details.set('No matching entries.' if self.filtering() and not self.row_records else 'Select a saved session to inspect its details.');self._detail_view=view;return
-        if len(ids)!=1:self.details.set(f'{len(ids)} selected. Select one to inspect loot, or merge two or more.');self._detail_view=view;return
+        if len(ids)!=1:
+            self.detail_cache=None
+            self.details.set(f'{len(ids)} selected. Select one to inspect loot, or merge two or more.');self._detail_view=view;return
         record=self.records[ids[0]]
         if record['kind']=='folder':
+            self.detail_cache=None
             children=[r for r in self.records.values() if r.get('folder')==record['id']]
             self.details.set(f"{record['name']}  |  {sum(r['kind']=='folder' for r in children)} folders  |  {sum(r['kind']!='folder' for r in children)} sessions/reports\nOrganisational folder — statistics are not merged.")
             self._detail_view=view;return
         try:
             if getattr(self,'detail_cache',None) is None or self.detail_cache[0]!=ids[0]:
+                self.detail_cache=None
                 with performance.timed('history_detail'):
-                    self.detail_cache=(ids[0],self.archive.summary(ids[0],self.records))
+                    self.detail_cache=(ids[0],self.archive.summary(ids[0],include_payload=False))
             s=self.detail_cache[1];t=s['totals']
         except Exception as e:
             self.details.set('Could not load session details: '+str(e));return
