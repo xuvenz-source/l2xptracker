@@ -34,3 +34,51 @@ class ExperimentalTahomaTests(unittest.TestCase):
             baseline.assert_not_called()
             counter.assert_not_called()
 
+    def test_vital_tables_are_bounded_exact_and_immutable(self):
+        from experimental_tahoma import _vital_tables
+        verified=((140,(('a','7'),)),(175,(('b','2'),)))
+        generated=(('1','a'),('2','c'),('3','c'),('4','d'))
+        _vital_tables.cache_clear()
+        self.addCleanup(_vital_tables.cache_clear)
+        first=_vital_tables(verified,generated)
+        for _ in range(20):
+            self.assertIs(_vital_tables(verified,generated),first)
+        self.assertEqual(dict(first[140]),extend_lookup(dict(verified[0][1]),dict(generated)))
+        self.assertEqual(dict(first[175]),extend_lookup(dict(verified[1][1]),dict(generated)))
+        with self.assertRaises(TypeError):first[140]['a']='9'
+        with self.assertRaises(TypeError):first[140]={}
+        changed=((140,(('a','8'),)),verified[1])
+        self.assertEqual(_vital_tables(changed,generated)[140]['a'],'8')
+        self.assertEqual(_vital_tables(verified,(('5','e'),))[140]['e'],'5')
+        for i in range(12):
+            _vital_tables(verified,(('5',str(i)),))
+        self.assertLessEqual(_vital_tables.cache_info().currsize,8)
+
+    def test_vital_candidate_reuses_tables_but_reads_current_pixels_and_fraction(self):
+        from experimental_tahoma import _vital_tables
+        expected,fraction,bar=vital_sample(2)
+        _vital_tables.cache_clear()
+        self.addCleanup(_vital_tables.cache_clear)
+        with patch('experimental_tahoma.ENABLED',True),patch('experimental_tahoma.safe_candidates',return_value={'0':'1/1'}),patch('vital_digits.recognise_vital_pair',wraps=recognise_vital_pair) as read:
+            self.assertEqual(vital_candidate(bar,fraction),expected)
+            self.assertIsNone(vital_candidate(bar,.1))
+            self.assertIsNone(vital_candidate(np.zeros_like(bar),fraction))
+            self.assertEqual(read.call_count,3)
+            self.assertEqual(_vital_tables.cache_info().misses,1)
+            self.assertEqual(_vital_tables.cache_info().hits,2)
+
+    def test_counter_milestone_logging_does_not_hold_recognition_lock(self):
+        from collections import Counter
+        import experimental_tahoma as experiment
+        snapshots=[]
+        def log(message,snapshot):
+            self.assertTrue(experiment._lock.acquire(blocking=False))
+            try:snapshots.append(snapshot)
+            finally:experiment._lock.release()
+            # Simulate another recognition observation during slow log I/O.
+            experiment.count('other')
+        with patch.object(experiment,'_counts',Counter({'vitals_abstain':99})),patch.object(experiment,'diagnostic',side_effect=log) as logger:
+            experiment.count('vitals_abstain')
+            self.assertEqual(snapshots,[{'vitals_abstain':100}])
+            self.assertEqual(experiment.counters(),{'vitals_abstain':100,'other':1})
+            logger.assert_called_once()
