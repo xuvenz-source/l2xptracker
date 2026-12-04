@@ -66,3 +66,39 @@ def recognise_vital_gray(gray,fraction,tables=None):
     high=decode(gray>=175,175) if tables is None else decode(gray>=175,175,tables[175])
     if high!=low or abs(low[0]/low[1]-fraction)>.04:return None
     return low
+
+
+def native_miss_evidence(gray,fraction):
+    """Bounded threshold-only diagnostic, never used for recognition.
+
+    Exact foreground masks from the same native luminance input. Keep
+    each threshold separate, report unknown glyph locations, and never
+    infer a character from its position or the measured fill.
+    """
+    if (gray.ndim!=2 or gray.dtype!=np.uint8 or not 1<=gray.shape[0]<=28
+            or not 1<=gray.shape[1]<=100 or fraction is None or not 0<=fraction<=1):
+        return None
+    h,w=gray.shape
+    thresholds=[]
+    for threshold in (140,175):
+        mask=gray>=threshold
+        unknown=[];count=0
+        if mask.any():
+            xs=np.flatnonzero(mask.any(0))
+            for group in np.split(xs,np.where(np.diff(xs)>1)[0]+1):
+                left,right=int(group[0]),int(group[-1])+1
+                part=mask[:,left:right]
+                ys=np.flatnonzero(part.any(1))
+                top,bottom=int(ys[0]),int(ys[-1])+1
+                count+=1
+                if signature(part[top:bottom]) not in LOOKUP[threshold]:
+                    unknown.append(dict(left=left,right=right,top=top,bottom=bottom))
+        # The complete decoder still checks edges, alignment, slash and
+        # digit baselines, spacing, numeric syntax and value bounds.
+        value=decode(mask,threshold) if 10<=h<=16 and w>=40 else None
+        reason=('geometry' if not 10<=h<=16 or w<40 else
+                'edge_pixels' if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any() else
+                'unknown_glyph' if unknown else 'verified' if value is not None else 'layout_or_syntax')
+        thresholds.append(dict(threshold=threshold,packed_hex=np.packbits(mask).tobytes().hex(),
+                               glyph_groups=count,unknown_glyphs=unknown,reason=reason))
+    return dict(height=h,width=w,fill_fraction=float(fraction),thresholds=thresholds)

@@ -3,7 +3,7 @@ import queue,threading
 from collections import OrderedDict
 import numpy as np
 from leveling import binding_for
-from vital_digits import recognise_vital_pair
+from vital_digits import recognise_vital_pair,native_miss_evidence
 from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
@@ -31,6 +31,7 @@ class VitalMonitor:
         self.frames=queue.Queue();self.numbers=queue.Queue()
         self.capture_busy=False;self.ocr_busy=set();self.key=None
         self.next_capture=0;self.sample=None;self.readings={};self.invalid_since=0
+        self.native_misses={}
         self.clear_evidence()
     def tick(self,a,config,generation,now):
         layout=config.get('vitals');target=a.target
@@ -39,7 +40,10 @@ class VitalMonitor:
         # Manual pause freezes farming statistics, not the live HP/MP feed.
         active=bool(layout and target and config['binding']==binding_for(target) and a.running and not a.selecting)
         key=(generation,revision,a.run_id,target.hwnd,target.pid) if active else None
+        collect=getattr(a,'ocr_evidence',None) is not None
+        if not collect:self.native_misses.clear()
         if key!=self.key:
+            if key is not None:self.native_misses.clear()
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
             self.clear_evidence()
         while True:
@@ -80,6 +84,15 @@ class VitalMonitor:
                         native=recognise_vital_pair(bar,fraction,gray=gray)
                         provisional=vital_candidate(bar,fraction,gray=gray) if tahoma_active() and native is None else None
                         self.native_attempts[k]=(identity,native,provisional)
+                        if collect and native is None:
+                            # Use the exact already-decoded luminance, no additional
+                            # capture/OCR, no RGB or player-frame retention. Preserve
+                            # at most one native miss per bar for manual diagnostics.
+                            try:
+                                evidence=native_miss_evidence(gray,fraction)
+                                if evidence is not None:self.native_misses[k]=evidence
+                            except Exception:
+                                pass # optional diagnostics must not interrupt vitals
                     self.native[k]=native
                     self.provisional[k]=provisional
         while True:
@@ -166,6 +179,12 @@ class VitalMonitor:
                 text=f'~{candidate[0]}/{candidate[1]} - ~{round(fraction*100)}%'
             values[k]=(k.upper(),text)
         return values
+
+    def native_miss_report(self):
+        """Detached, bounded native-mask evidence from the current/last collection."""
+        from copy import deepcopy
+        return dict(scope='Most recent native recognition miss per bar during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks only; not screenshots.',
+                    bars=deepcopy(self.native_misses))
 
     def fraction_for(self,k,bar):
         """Skip repeated fill decoding only for byte-identical full bar crops."""

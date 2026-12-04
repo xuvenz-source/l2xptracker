@@ -86,6 +86,10 @@ class DiagnosticActions:
         from ornate_globe import cache_summary
         from status_telemetry import working_set
         report=tahoma_report();report['performance']=performance.report()
+        vital=getattr(getattr(self,'player',None),'vital_monitor',None)
+        if vital is not None:
+            misses=vital.native_miss_report()
+            if misses['bars']:report['vital_native_misses']=misses
         report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
         monitor=getattr(self,'resource_monitor',None)
         if include_resources and monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
@@ -163,7 +167,7 @@ class DiagnosticActions:
         if not self.diagnostic_export_available():return
         with diagnostic_memory('diagnostic_bundle_confirm'):
             confirmed=messagebox.askokcancel('Full diagnostic bundle',
-            'Save all currently retained OCR evidence, the latest queued chat crop, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
+            'Save all currently retained OCR evidence, the latest queued chat crop, any retained HP/MP threshold masks, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
         if not confirmed or not self.diagnostic_export_available():return
         try:
             with diagnostic_memory('diagnostic_bundle_prepare'):
