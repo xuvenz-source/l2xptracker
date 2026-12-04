@@ -62,7 +62,7 @@ class Native370Tests(unittest.TestCase):
         self.assertEqual(report['pair_outcome'],'fill_mismatch')
         self.assertFalse(any(x['fill_compatible'] for x in report['thresholds']))
         self.assertIsNone(recognise_vital_gray(gray,.8))
-        broken=gray.copy();broken[4,43]=140
+        broken=gray.copy();broken[2,39]=140 # remove a verified top-left pixel, not the known 7 variation
         report=native_miss_evidence(broken,1.)
         self.assertEqual(report['pair_outcome'],'single_threshold')
         self.assertEqual(report['thresholds'][0]['decoded_pair'],[370,370])

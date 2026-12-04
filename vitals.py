@@ -99,11 +99,12 @@ def read_vital_pair(bar,fraction):
     # Audit exact preprocessing identities without skipping any existing
     # OCR call. Different thresholds may produce the very same image.
     input_votes={}
-    calls=0
+    calls=0;pass_outcomes=[]
     def finish(answer):
         supporting=sum(answer is not None and answer in votes for votes in input_votes.values())
         conflict=any(len(votes)>1 for votes in input_votes.values())
         performance.record_vital_input_audit(calls,len(input_votes),supporting,answer is not None,conflict)
+        performance.record_vital_pass_audit(tuple(pass_outcomes))
         return answer
     # Compute the exact keys once. Keep a prepared image only if it has
     # another scheduled use (including non-adjacent identical masks).
@@ -136,7 +137,10 @@ def read_vital_pair(bar,fraction):
                 reads.append(text)
             pair=parse_pair(text)
             if pair is not None:votes.add(pair)
-        except RuntimeError:pass
+            pass_outcomes.append('unparseable' if pair is None else
+                                 'compatible' if abs(pair[0]/pair[1]-fraction)<=.04 else 'fill_mismatch')
+        except RuntimeError:
+            pass_outcomes.append('runtime_error')
     # Stop at the original three-mask consensus, or try the two
     # alternate luminance masks if necessary. Do not skip a conflicting
     # third standard read just because the first two matched.
