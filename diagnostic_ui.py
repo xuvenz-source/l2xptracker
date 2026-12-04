@@ -115,8 +115,8 @@ class DiagnosticActions:
         self.start_diagnostic_export(title,operation,writer,path,prepared,'')
 
     def start_diagnostic_task(self,title,operation,task,complete,status):
-        """Run one diagnostic filesystem task; callbacks and dialogs stay on Tk's thread."""
-        if not self.diagnostic_export_available():return
+        """Run one diagnostic filesystem task; return whether the worker started."""
+        if not self.diagnostic_export_available():return False
         result=queue.Queue(maxsize=1)
         self.diagnostic_export_busy=True
         self.diagnostic_export_state(status)
@@ -143,8 +143,9 @@ class DiagnosticActions:
             self.diagnostic_export_busy=False
             self.diagnostic_export_state('Diagnostic operation failed — retry.')
             diagnostic('Could not start diagnostic worker',exc_info=True)
-            messagebox.showerror(title,str(exc),parent=self.root);return
+            messagebox.showerror(title,str(exc),parent=self.root);return False
         self.root.after(100,poll)
+        return True
 
     def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
         def complete(value):
@@ -307,27 +308,54 @@ class DiagnosticActions:
             diagnostic('Evidence snapshot preparation failed',exc_info=True)
             messagebox.showerror('Evidence snapshot',str(exc),parent=self.root)
 
+    def archive_task_available(self,title):
+        if not self.diagnostic_export_available():return False
+        if not getattr(self,'archive',None):
+            messagebox.showerror(title,'Session archive is unavailable.',parent=self.root);return False
+        if self.running or self.pending or getattr(self,'selecting',False):
+            messagebox.showinfo(title,'Stop tracking and finish pending OCR before running this archive operation.',parent=self.root);return False
+        if self.archive_backup_lock.locked():
+            messagebox.showinfo(title,'A history backup is in progress. Try again when it finishes.',parent=self.root);return False
+        return True
+
+    def start_archive_task(self,title,operation,task,complete,status):
+        # Prevent new tracking, another archive task, and automatic backup
+        # maintenance while SQLite reads/copies the stopped session archive.
+        lock=self.archive_backup_lock
+        if not lock.acquire(blocking=False):
+            messagebox.showinfo(title,'A history backup is in progress. Try again when it finishes.',parent=self.root);return
+        def work():
+            try:return task()
+            finally:lock.release()
+        if not self.start_diagnostic_task(title,operation,work,complete,status):
+            lock.release()
+
     def check_session_archive(self):
-        try:
-            result=self.archive.inspect()
+        title='Archive integrity'
+        if not self.archive_task_available(title):return
+        archive=self.archive
+        def complete(result):
             counts='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['counts'].items()))
             issues='\n'.join(f"{k.replace('_',' ').title()}: {v}" for k,v in sorted(result['issues'].items()))
-            if result['ok']:messagebox.showinfo('Archive integrity','No issues found by this check.\n\n'+counts,parent=self.root)
-            else:messagebox.showwarning('Archive integrity','Potential issues found. No records changed.\n\n'+issues,parent=self.root)
-        except Exception as e:messagebox.showerror('Archive integrity',str(e),parent=self.root)
+            self.diagnostic_export_state('Archive check complete.')
+            if result['ok']:messagebox.showinfo(title,'No issues found by this check.\n\n'+counts,parent=self.root)
+            else:messagebox.showwarning(title,'Potential issues found. No records changed.\n\n'+issues,parent=self.root)
+        self.start_archive_task(title,'archive_integrity_check',archive.inspect,complete,'Checking session archive…')
+
     def export_session_archive(self):
-        lock=getattr(self,'archive_backup_lock',None)
-        if lock is not None and lock.locked():
-            messagebox.showinfo('Archive backup','An automatic backup is in progress. Try again when it finishes.',parent=self.root);return
-        if self.running or self.pending or self.update_busy:
-            messagebox.showinfo('Archive backup','Stop tracking and finish pending OCR before exporting the saved archive.',parent=self.root);return
-        if not self.save_session():return
+        title='Archive backup'
+        if not self.archive_task_available(title):return
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.sqlite3',filetypes=[('SQLite archive','*.sqlite3')],initialfile='l2-session-backup.sqlite3')
         if not path:return
-        try:
-            self.archive.backup(path)
-            messagebox.showinfo('Archive backup','Saved a checked copy of your session archive. Review before sharing; it contains saved game data.',parent=self.root)
-        except Exception as e:messagebox.showerror('Archive backup',str(e),parent=self.root)
+        # The native dialog runs a nested event loop. Recheck lifecycle and
+        # checkpoint after it closes so the worker includes the latest save.
+        if not self.archive_task_available(title) or not self.save_session():return
+        archive=self.archive
+        def complete(saved):
+            self.diagnostic_export_state('Archive backup saved.')
+            messagebox.showinfo(title,'Saved a checked copy of your session archive. Review before sharing; it contains saved game data.\n\n'+str(saved),parent=self.root)
+        self.start_archive_task(title,'archive_manual_backup',lambda:archive.backup(path),complete,'Saving session archive backup…')
+
     def managed_backup_directory(self):
         return self.archive.path.parent/'session-backups'
 
