@@ -22,9 +22,9 @@ class ExpandedRewardShadowTests(unittest.TestCase):
             self.assertIsNone(shadow.candidate_details(row,p)[0],variant)
         self.assertEqual(report['expanded']['rewards']['outcomes'],{'correct':12})
 
-    def test_new_bundle_reward_parity_without_training_on_it(self):
+    def test_new_bundle_reward_parity_with_historical_followup(self):
         from bundle_06344_1339_replay import cases,reward_row,run_bundle_replay
-        expected={r['row']:r for r in run_bundle_replay()['targeted']['details'] if r['profile']!='item'}
+        expected={r['row']:r for r in run_bundle_replay()['targeted_followup']['details'] if r['profile']!='item'}
         actual=[]
         for number,profile,label,low,high in cases():
             if profile=='item':continue
@@ -33,7 +33,7 @@ class ExpandedRewardShadowTests(unittest.TestCase):
             self.assertTrue(candidate is None or candidate==label)
             actual.append(candidate)
         self.assertEqual(len(actual),14)
-        self.assertEqual(sum(x is not None for x in actual),7)
+        self.assertEqual(sum(x is not None for x in actual),12)
 
     def test_indexes_and_caches_are_separate(self):
         row=synthetic_adena('123')
@@ -109,3 +109,34 @@ class ExpandedRewardShadowTests(unittest.TestCase):
                 self.assertTrue(all(len(rows)==len(set(rows)) for rows in groups.values()))
         finally:
             shadow._training.cache_clear()
+
+    def test_followup_reward_profiles_and_fresh_structural_negatives(self):
+        from fresh_targeted_glyph_data import OBSERVATIONS
+        from bundle_06344_1339_replay import cases,reward_row
+        groups=shadow._training()
+        for source,p,label,h,w,lo,hi in OBSERVATIONS:
+            if p in groups:self.assertIn((label,h,w,lo,hi),groups[p])
+        self.assertNotIn('item',groups)
+        rewards=[(str(n),p,reward_row(p,lo,hi),label)
+                 for n,p,label,lo,hi in cases() if p!='item']
+        negatives=list(structural_negatives(rewards))
+        self.assertEqual(len(negatives),70)
+        for source,p,variant,row in negatives:
+            with self.subTest(source=source,profile=p,variant=variant):
+                self.assertIsNone(shadow.candidate_details(row,p)[0])
+
+    def test_unresolved_fresh_numeric_token_remains_unverified(self):
+        from bundle_06344_1339_replay import cases,reward_row
+        from paired_reward_glyphs import _reward_geometry
+        for n,p,label,lo,hi in cases():
+            if n!=3:continue
+            row=reward_row(p,lo,hi)
+            geometry,reason=_reward_geometry(row,p)
+            self.assertIsNotNone(geometry,reason)
+            low,high,spans=geometry
+            a,b=spans[6]
+            self.assertEqual(shadow.word_details(low[:,a:b],high[:,a:b],p,numeric=True),
+                             (None,'no_common_segmentation'))
+            self.assertIsNone(shadow.candidate_details(row,p)[0])
+            break
+        else:self.fail('Missing SP regression fixture')

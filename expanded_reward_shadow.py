@@ -11,6 +11,7 @@ from paired_reward_glyphs import _reward_geometry,_numeric_position,PATTERNS
 from historical_glyph_training import EARLIER_XP,observations
 from historical_context_data import observations as context_observations
 from targeted_glyph_training import OBSERVATIONS as TARGETED
+from fresh_targeted_glyph_data import OBSERVATIONS as FOLLOWUP
 
 @lru_cache(maxsize=1)
 def _training():
@@ -19,7 +20,7 @@ def _training():
     groups={'xp':{},'adena':{}}
     for source,profile,label,h,w,lo,hi in (
         *tuple((s,'xp',l,h,w,lo,hi) for s,l,h,w,lo,hi in EARLIER_XP),
-        *tuple(observations(profiles=groups)),*tuple(context_observations()),*TARGETED):
+        *tuple(observations(profiles=groups)),*tuple(context_observations()),*TARGETED,*FOLLOWUP):
         if profile in groups:groups[profile][(label,h,w,lo,hi)]=None
     return {k:tuple(v) for k,v in groups.items()}
 
