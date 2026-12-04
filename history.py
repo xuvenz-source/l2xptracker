@@ -93,16 +93,15 @@ class Archive:
             with self.db() as db:
                 db.execute('BEGIN IMMEDIATE')
                 existing=db.execute('SELECT kind FROM sessions WHERE id=?',(id,)).fetchone()
-                if existing is not None:
-                    if existing[0]!='original':
-                        raise ValueError('Cannot checkpoint over a merged or non-original session.')
-                    # Preserve the user-assigned name and placement; a no-op
-                    # checkpoint need not dirty any SQLite pages.
-                    db.execute('UPDATE sessions SET data=? WHERE id=? AND data<>?',(payload,id,payload))
-                else:
-                    if db.execute('SELECT 1 FROM folders WHERE id=?',(id,)).fetchone():
-                        raise ValueError('Session ID conflicts with an archive folder.')
-                    db.execute('INSERT INTO sessions VALUES (?,?,?,?)',(id,name,'original',payload))
+                if existing is not None and existing[0]!='original':
+                    raise ValueError('Cannot checkpoint over a merged or non-original session.')
+                if existing is None and db.execute('SELECT 1 FROM folders WHERE id=?',(id,)).fetchone():
+                    raise ValueError('Session ID conflicts with an archive folder.')
+                # Keep the conflict-target UPSERT: SQLite also rejects a
+                # damaged schema without the required unique key. No-op
+                # writes preserve user-assigned names and avoid dirty pages.
+                db.execute("INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE sessions.kind='original' AND sessions.data<>excluded.data",(id,name,'original',payload))
+                if existing is None:
                     folder=self._default_folder(db)
                     if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
     def inspect(self):
