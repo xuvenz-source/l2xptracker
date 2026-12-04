@@ -1,0 +1,47 @@
+"""Forecast presentation remains safe for valid extreme probabilities."""
+import math,unittest
+from decimal import Decimal
+from collections import Counter
+from drop_targets import (any_selected_probability,wait_for_probability,kill_label,time_label,
+                          clean,display,display_kills,combined_wait)
+from monster_library import empty,forecasts,OverviewForecastCache,hud_forecasts,HudForecastCache
+
+class ForecastResilienceTests(unittest.TestCase):
+    def test_ordinary_forecasts_preserve_existing_labels(self):
+        self.assertEqual(kill_label(Decimal('0.1')),'~10 kills')
+        self.assertEqual(kill_label(Decimal(1)),'~1 kill')
+        self.assertEqual(time_label(wait_for_probability(Decimal('.1'),120)),'5m')
+        self.assertEqual(time_label(60),'1m')
+        self.assertEqual(time_label(3660),'1h 01m')
+        self.assertEqual(time_label(None),'Calc…')
+
+    def test_tiny_probability_does_not_round_to_zero_across_independent_groups(self):
+        config=clean(dict(monster='Rare',rate='120',selected=[0,1],rows=[
+            dict(name='A',group='100',chance='1e-40',group_id=1),
+            dict(name='B',group='100',chance='2e-40',group_id=2)]))
+        self.assertEqual(any_selected_probability(config),Decimal('3e-42'))
+        self.assertEqual(combined_wait(config,120),'>100 years')
+        self.assertEqual(display_kills(config),[('A','>1 billion kills'),('B','>1 billion kills')])
+
+    def test_extreme_values_produce_bounded_labels_and_unknown_rate_stays_unknown(self):
+        for value in ('1e-500','1e-999999'):
+            p=Decimal(value)
+            self.assertEqual(kill_label(p),'>1 billion kills')
+            self.assertTrue(math.isinf(wait_for_probability(p,120)))
+            self.assertEqual(time_label(wait_for_probability(p,120)), '>100 years')
+        for rate in (0,-1,float('nan'),float('inf')):
+            self.assertIsNone(wait_for_probability(Decimal('.1'),rate))
+        self.assertEqual(time_label(float('nan')),'Calc…')
+        self.assertEqual(time_label(float('inf')),'>100 years')
+
+    def test_cached_and_uncached_forecasts_agree_for_rare_drops(self):
+        lib=empty()
+        lib['active']=['rare']
+        lib['profiles']['rare']=dict(drop=clean(dict(monster='Rare',rate='120',selected=[0,1],rows=[
+            dict(name='A',group='100',chance='1e-400',group_id=1),
+            dict(name='B',group='100',chance='2e-400',group_id=2)])))
+        counts=Counter(rare=10)
+        cache=OverviewForecastCache()
+        self.assertEqual(cache.get(lib,counts,300),forecasts(lib,counts,300))
+        self.assertIn(('Rare · Any selected','>100 years'),cache.get(lib,counts,300))
+        self.assertIn(('Rare · Any selected','>1 billion kills'),hud_forecasts(lib))
