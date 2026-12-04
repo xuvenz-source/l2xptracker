@@ -91,10 +91,17 @@ def read_vital_pair(bar,fraction):
     import pytesseract
     masks=vital_masks(bar)
     reads=[]
+    previous_mask=None;previous_scale=None;prepared=None
     def read(mask,psm=7,scale=6):
-        im=Image.fromarray(np.where(mask,0,255).astype(np.uint8))
-        im=ImageOps.expand(im.resize((im.width*scale,im.height*scale),Image.Resampling.LANCZOS),border=12,fill=255)
-        try:reads.append(pytesseract.image_to_string(im,config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2))
+        nonlocal previous_mask,previous_scale,prepared
+        # Neighbouring thresholds often produce identical digit masks.
+        # Reuse only the exact same prepared image at the same scale;
+        # each OCR invocation still runs and contributes its own reading.
+        if previous_scale!=scale or previous_mask is None or not np.array_equal(mask,previous_mask):
+            im=Image.fromarray(np.where(mask,np.uint8(0),np.uint8(255)))
+            prepared=ImageOps.expand(im.resize((im.width*scale,im.height*scale),Image.Resampling.LANCZOS),border=12,fill=255)
+            previous_mask=mask;previous_scale=scale
+        try:reads.append(pytesseract.image_to_string(prepared,config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2))
         except RuntimeError:pass
     # Stop at the original three-mask consensus, or try the two
     # alternate luminance masks if necessary. Do not skip a conflicting
