@@ -270,3 +270,30 @@ class AutomaticPlayerForecastTests(unittest.TestCase):
             p.tick()
             observe.assert_not_called()
         self.assertIsNone(p.status_witness)
+
+    def test_fresh_status_delivery_rechecks_context_even_without_cache_witness(self):
+        from session_pause import PauseGate
+        from status_read_cache import status_context
+        for change in ('none','pause_resume','focus_policy','run','region','cap','stopped','selecting'):
+            with self.subTest(change=change):
+                p=self.make_player(draft());p.seed_auto_calibration(verified_auto_reading(draft()))
+                p.app.pause_gate=PauseGate();p.app.run_id=7;p.generation=1
+                p.next_read=time.monotonic()+100
+                ctx=status_context(1,7,TARGET,p.config['regions'],0,False,p.config['cap'])
+                p.results.put((1,20,Decimal('54.55'),None,None,None,False,ctx))
+                if change=='pause_resume':
+                    p.app.pause_gate.toggle();p.app.pause_gate.toggle()
+                elif change=='focus_policy':p.app.pause_gate.set_focus_policy(True)
+                elif change=='run':p.app.run_id=8
+                elif change=='region':p.config['regions']['level']['left']+=1
+                elif change=='cap':p.config['cap']=59
+                elif change=='stopped':p.app.running=False
+                elif change=='selecting':p.app.selecting=True
+                with patch('player_ui.TAHOMA_EXPERIMENT',True),patch('player_ui.diagnostic_count') as count:
+                    p.tick()
+                self.assertFalse(p.busy)
+                self.assertEqual(p.progress.percent,Decimal('54.55' if change=='none' else '54.40'))
+                if change!='none':
+                    self.assertIsNone(p.status_witness)
+                    self.assertEqual(p.last_capture_issue,'capture_invalidated')
+                    count.assert_called_once_with('player_status_capture_invalidated')

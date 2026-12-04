@@ -17,13 +17,13 @@ def status_context(generation,run_id,target,regions,revision,focus_only,cap):
 
 def exact_pixels(images):
     """Bound retained raw pixels; include geometry and mode in identity."""
-    fields=[]
-    size=0
-    for kind in ('level','percent'):
-        image=images[kind]
-        # Live captures are RGB. Other inputs remain on the original reader.
-        if image.mode!='RGB' or image.width*image.height*3>STATUS_CACHE_MAX_BYTES:
-            return None
+    crops=(images['level'],images['percent'])
+    # Preflight both inputs before serializing either. Oversized pairs and
+    # non-RGB captures must still use the original reader, but cannot cache.
+    if any(im.mode!='RGB' for im in crops):return None
+    if sum(im.width*im.height*3 for im in crops)>STATUS_CACHE_MAX_BYTES:return None
+    fields=[];size=0
+    for image in crops:
         raw=image.tobytes()
         size+=len(raw)
         if size>STATUS_CACHE_MAX_BYTES:return None

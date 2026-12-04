@@ -1,8 +1,9 @@
 """Run startup release check before constructing the tracker UI."""
 import queue,sys,threading,shutil
 from pathlib import Path
+from urllib.error import HTTPError
 from version import VERSION,BUILD_CHANNEL
-from preferences import load_auto_update,failed_update
+from preferences import load_auto_update,failed_update,load_update_channel
 from updater import check_release,stage_update,launch_helper,prune_backups
 from diagnostics import diagnostic
 from performance_stats import performance
@@ -18,7 +19,8 @@ class StartupUpdater:
         self.view.stage('Checking for updates…')
         self.view.actions([('Continue without checking',self.continue_tracker)])
         root.protocol('WM_DELETE_WINDOW',self.close)
-        threading.Thread(target=self.check,daemon=True).start()
+        try:threading.Thread(target=self.check,daemon=True,name='StartupUpdateCheck').start()
+        except Exception as e:self.q.put(('error','Could not start update check: '+str(e)))
         self.poll_job=root.after(75,self.poll)
     def check(self):
         # Also clean accumulated backups on an ordinary launch, including
@@ -53,8 +55,12 @@ class StartupUpdater:
             try:
                 staging=stage_update(info,root,lambda msg:self.q.put(('stage',msg)),lambda n,total:self.q.put(('bytes',(n,total))))
                 self.q.put(('staged',(root,staging,info['version'],info.get('channel',BUILD_CHANNEL))))
+            except HTTPError as e:
+                message='This release package is no longer available. Open the tracker and check for updates again.' if e.code in (404,410) else str(e)
+                self.q.put(('error',message))
             except Exception as e:self.q.put(('error',str(e)))
-        threading.Thread(target=work,daemon=True).start()
+        try:threading.Thread(target=work,daemon=True,name='StartupUpdateInstall').start()
+        except Exception as e:self.q.put(('error','Could not start update download: '+str(e)))
     def offer(self,info):
         self.info=info;self.state='offer'
         self.view.complete(f"Version {info['version']} ({info.get('channel',BUILD_CHANNEL).title()}) available." )
@@ -80,7 +86,9 @@ class StartupUpdater:
                 elif kind=='staged':
                     root,staging,version,channel=value
                     self.state='handoff';self.view.stage('Installing verified update…')
-                    try:launch_helper(root,staging,version,channel)
+                    try:
+                        if channel!=load_update_channel():raise ValueError('Update channel changed. Open the tracker and check again.')
+                        launch_helper(root,staging,version,channel)
                     except Exception as e:
                         shutil.rmtree(staging,ignore_errors=True)
                         self.state='error';self.view.error(str(e));self.view.actions([('Open tracker',self.continue_tracker)])

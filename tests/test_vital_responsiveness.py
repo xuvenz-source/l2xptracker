@@ -420,3 +420,30 @@ class VitalResponsivenessTests(unittest.TestCase):
         self.assertEqual(stats.report()['vital_fallback']['alternate_calls_skipped'],3)
         self.assertEqual(stats.operation('vital_ocr_call')['calls'],0)
         self.assertEqual(stats.cpu_snapshot(sparse=True),{})
+
+    def test_fallback_outcome_diagnostics_distinguish_rescue_from_abstention(self):
+        from performance_stats import PerformanceStats,VITAL_OUTCOMES
+        stats=PerformanceStats()
+        cases=[
+            (['58/187']*3,(58,187),'standard_consensus'),
+            (['58/187','','','58/187',''],(58,187),'alternate_consensus'),
+            (['58/187','59/187','58/187'],None,'conflict'),
+            (['58/187','','','',''],None,'single_compatible_vote'),
+            (['100/187']*5,None,'fill_mismatch'),
+            (['invalid','','','',''],None,'no_parseable_pair')]
+        for votes,expected,outcome in cases:
+            before=stats.report()['vital_fallback']['outcomes']
+            with patch('vitals.performance',stats),patch('pytesseract.image_to_string',side_effect=votes):
+                self.assertEqual(read_vital_pair(digits(),.31),expected)
+            after=stats.report()['vital_fallback']['outcomes']
+            self.assertEqual(after,{k:n+int(k==outcome) for k,n in before.items()})
+        report=stats.report()['vital_fallback']
+        self.assertEqual(report['completed_attempts'],6)
+        self.assertEqual(report['outcomes'],dict.fromkeys(VITAL_OUTCOMES,1))
+        self.assertEqual(report['conflicting_attempts'],1)
+        self.assertEqual(report['alternate_calls_skipped'],2)
+        with patch('vitals.performance',stats):
+            self.assertIsNone(read_vital_pair(digits(),None))
+        self.assertEqual(stats.report()['vital_fallback'],report)
+        report['outcomes']['conflict']=99
+        self.assertEqual(stats.report()['vital_fallback']['outcomes']['conflict'],1)

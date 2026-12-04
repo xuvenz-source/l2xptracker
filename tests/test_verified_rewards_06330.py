@@ -114,3 +114,27 @@ class VerifiedRewards06330Tests(unittest.TestCase):
         self.assertIsNone(recognise(changed,'adena'))
         changed=row.copy();changed[0,100]=(255,255,0)
         self.assertIsNone(recognise(changed,'adena'))
+
+    def test_low_witness_gate_skips_second_threshold_only_for_impossible_matches(self):
+        from verified_rewards_06330 import LOW_WITNESSES,PAIRS
+        from chat_native import colour_mask
+        self.assertEqual(LOW_WITNESSES,frozenset(key[:4] for key in PAIRS))
+        for kind,event,row in rows():
+            with self.subTest(kind=kind,event=event):
+                # Flip an interior foreground pixel at both thresholds.
+                altered=row.copy()
+                y,x=np.argwhere(altered[:,:,0]==255)[len(np.argwhere(altered[:,:,0]==255))//2]
+                altered[y,x]=0
+                with patch('verified_rewards_06330.colour_mask',wraps=colour_mask) as masks:
+                    self.assertIsNone(recognise(altered,kind))
+                    self.assertEqual(masks.call_count,1)
+                # Changing only high-threshold membership still requires
+                # the second exact witness, and must remain rejected.
+                altered=row.copy()
+                altered[y,x]=(235,0,235) if kind=='xp' else (180,180,0)
+                with patch('verified_rewards_06330.colour_mask',wraps=colour_mask) as masks:
+                    self.assertIsNone(recognise(altered,kind))
+                    self.assertEqual(masks.call_count,2)
+                with patch('verified_rewards_06330.colour_mask',wraps=colour_mask) as masks:
+                    self.assertEqual(parse(recognise(row,kind)),event)
+                    self.assertEqual(masks.call_count,2)

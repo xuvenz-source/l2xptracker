@@ -138,6 +138,40 @@ def packed_recognition_benchmark():
     return results
 
 
+def exact_witness_gate_benchmark(iterations):
+    """Compare paired recognition with and without the low-digest rejection gate."""
+    from unittest.mock import patch
+    from test_verified_rewards_06330 import rows
+    from verified_rewards_06330 import recognise
+    class AllWitnesses:
+        def __contains__(self,key):return True
+    known=[];negative=[]
+    for kind,_,row in rows():
+        known.append((row,kind))
+        changed=row.copy()
+        pixels=np.argwhere(changed[:,:,0]==255)
+        y,x=pixels[len(pixels)//2]
+        changed[y,x]=0
+        negative.append((changed,kind))
+    results={}
+    for label,cases in (('verified',known),('altered',negative)):
+        def batch():return [recognise(*args) for args in cases]
+        baseline=[];optimized=[]
+        with patch('verified_rewards_06330.LOW_WITNESSES',AllWitnesses()):
+            expected=batch()
+        actual=batch()
+        if actual!=expected:raise AssertionError('Exact witness gate decision parity failed')
+        for _ in range(3):
+            with patch('verified_rewards_06330.LOW_WITNESSES',AllWitnesses()):
+                _,elapsed=measure(batch,(),iterations)
+            baseline.append(elapsed/len(cases))
+            _,elapsed=measure(batch,(),iterations)
+            optimized.append(elapsed/len(cases))
+        results[label]=dict(cases=len(cases),identical=True,baseline_ms=round(float(np.median(baseline)),5),
+                            optimized_ms=round(float(np.median(optimized)),5))
+    return results
+
+
 def run(iterations=10):
     sys.path.insert(0,str(Path(__file__).parent/'tests'))
     from test_vital_digits import sample,SAMPLES
@@ -160,7 +194,7 @@ def run(iterations=10):
             chat.extend([((np.zeros_like(row),kind),None),((row[:,4:],kind),None)])
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark())
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()

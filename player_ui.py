@@ -282,6 +282,20 @@ class PlayerStatus:
             while True:
                 gen,level,percent,*outcome=self.results.get_nowait();self.busy=False
                 if gen==self.generation and self.config['mode']=='auto':
+                    # The worker's final gate check is not sufficient: a
+                    # session or capture policy may change before UI delivery.
+                    if len(outcome)>4:
+                        captured_context=outcome[4]
+                        current=None
+                        if a.running and not a.selecting and a.target:
+                            paused,rev,focus=a.pause_gate.capture_policy()
+                            if not paused:
+                                current=status_context(self.generation,a.run_id,a.target,self.config['regions'],rev,focus,self.config['cap'])
+                        if current!=captured_context:
+                            self.status_witness=None
+                            self.last_capture_issue='capture_invalidated'
+                            if TAHOMA_EXPERIMENT:diagnostic_count('player_status_capture_invalidated')
+                            continue
                     self.last_capture_issue=outcome[0] if outcome else None
                     if self.last_capture_issue:
                         self.status_witness=None
@@ -347,7 +361,7 @@ class PlayerStatus:
                     diagnostic('Player status capture failed',exc_info=True)
                 with gate.lock:
                     if not gate.accepts(revision):level=percent=None;outcome='capture_invalidated'
-                self.results.put((gen,level,percent,outcome,detail,witness,reused))
+                self.results.put((gen,level,percent,outcome,detail,witness,reused,context))
             try:threading.Thread(target=work,daemon=True).start()
             except Exception:
                 self.busy=False

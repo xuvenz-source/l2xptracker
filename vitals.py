@@ -117,7 +117,9 @@ def read_vital_pair(bar,fraction):
     for mask in masks[:3]:read(mask)
     counts=compatible_counts(reads,fraction)
     answer=consensus(counts)
-    if answer is not None:return answer
+    if answer is not None:
+        performance.record_vital_outcome('standard_consensus')
+        return answer
     # Once two distinct fill-compatible pairs exist, adding further votes
     # cannot make the existing unanimous-compatible consensus succeed.
     # Still execute all three original standard reads before this check.
@@ -130,7 +132,12 @@ def read_vital_pair(bar,fraction):
         if len(counts)>1:
             performance.record_vital_conflict(1-i)
             return None
-    return consensus(counts)
+    answer=consensus(counts)
+    outcome=('alternate_consensus' if answer is not None else
+             'single_compatible_vote' if counts else
+             'fill_mismatch' if any(parse_pair(text) is not None for text in reads) else 'no_parseable_pair')
+    performance.record_vital_outcome(outcome)
+    return answer
 
 DISPLAY_MODES=('Value','Percent','Both')
 
