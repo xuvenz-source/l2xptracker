@@ -54,6 +54,13 @@ PAIRS={
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
+def ink_bounds(mask):
+    """Find the exact extent without allocating coordinates for every pixel."""
+    ys=np.flatnonzero(mask.any(axis=1))
+    if not len(ys):return None
+    xs=np.flatnonzero(mask.any(axis=0))
+    return int(ys[0]),int(ys[-1])+1,int(xs[0]),int(xs[-1])+1
+
 def recognise(row,kind):
     if kind not in ('xp','adena','shot','item') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
@@ -65,10 +72,9 @@ def recognise(row,kind):
             mask=(g>=t)&(r<90)&(b<90)
         else:mask=colour_mask(row,kind,t)
         if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
-        ys,xs=np.where(mask)
-        if not len(ys):return None
-        top,bottom,left,right=int(ys.min()),int(ys.max())+1,int(xs.min()),int(xs.max())+1
-        current=(top,bottom,left,right)
+        current=ink_bounds(mask)
+        if current is None:return None
+        top,bottom,left,right=current
         if bounds is not None and current!=bounds:return None
         bounds=current
         h,w=bottom-top,right-left
