@@ -301,3 +301,19 @@ class EvidenceSnapshotTests(unittest.TestCase):
         legacy=summarize_samples([dict(interval_ms=500,cpu_core_pct=1),dict(interval_ms=500,cpu_core_pct=1,ocr_completed=[None,1,True,-1])])['ocr_activity']
         self.assertEqual(legacy['completed'],dict(chat_ocr_call=0,vital_ocr_call=1,vital_ocr=0,player_status_worker=0))
         self.assertEqual(legacy['classified_intervals'],dict(chat_ocr_call=0,vital_ocr_call=1,vital_ocr=0,player_status_worker=0))
+
+    def test_window_working_set_summary_excludes_older_and_invalid_endpoints(self):
+        from evidence_snapshot import summarize_samples
+        m=self.monitor
+        for i,(minutes,ram) in enumerate(((10,999),(4,200),(3,None),(2,100),(1,300))):
+            m.samples.append(dict(at=(NOW-timedelta(minutes=minutes)).isoformat(),interval_ms=500,cpu_core_pct=10,ram_bytes=ram))
+        m.samples.append(dict(at=NOW.isoformat(),interval_ms=0,cpu_core_pct=10,ram_bytes=9999))
+        path,_=export_snapshot(self.folder,5,None,m,{},now=NOW)
+        with zipfile.ZipFile(path) as z:
+            result=json.loads(z.read('l2-resource-diagnostics.json'))['window_summary']['working_set_summary']
+        self.assertEqual(result['valid_readings'],3)
+        self.assertEqual(result['missing_readings'],1)
+        self.assertEqual((result['first_bytes'],result['last_bytes'],result['min_bytes'],result['max_bytes']),(200,300,100,300))
+        self.assertEqual(result['net_change_bytes'],100)
+        for rows in ([],[dict(interval_ms=500,cpu_core_pct=10,ram_bytes=True)],[dict(interval_ms=500,cpu_core_pct=10,ram_bytes=0)]):
+            self.assertIsNone(summarize_samples(rows)['working_set_summary']['net_change_bytes'])

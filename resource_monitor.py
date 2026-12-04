@@ -21,6 +21,28 @@ def operation_delta(totals,prior,name):
     current=totals.get(name,(0.,0))[1];previous=prior.get(name,(0.,0))[1]
     return current-previous if current>=previous else None
 
+class MemoryEndpoints:
+    """Constant-space working-set summary; never infer missing readings."""
+    def __init__(self):
+        self.valid=0;self.missing=0
+        self.first=None;self.last=None;self.minimum=None;self.maximum=None
+        self.first_at=None;self.last_at=None
+    def observe(self,ram,stamp):
+        if type(ram) is not int or ram<0:
+            self.missing+=1;return
+        if not self.valid:
+            self.first=self.minimum=self.maximum=ram;self.first_at=stamp
+        else:
+            self.minimum=min(self.minimum,ram);self.maximum=max(self.maximum,ram)
+        self.valid+=1;self.last=ram;self.last_at=stamp
+    def report(self):
+        return dict(valid_readings=self.valid,missing_readings=self.missing,
+                    first_bytes=self.first,last_bytes=self.last,min_bytes=self.minimum,max_bytes=self.maximum,
+                    first_valid_at=self.first_at,last_valid_at=self.last_at,
+                    net_change_bytes=self.last-self.first if self.valid>=2 else None,
+                    scope='Working-set endpoint observations in recording order; missing samples excluded. Net change can span gaps and is not an allocation rate or evidence of a memory leak.')
+
+
 class ResourceMonitor:
     def __init__(self,enabled=False):
         self.enabled=bool(enabled)
@@ -35,6 +57,7 @@ class ResourceMonitor:
         self.longest_sample=None;self.peak_ram_sample=None;self.ram_jump_count=0
         self.count=0;self.spike_count=0;self.total_cpu=0.;self.total_wall=0.;self._peak_cpu=-1.
         self.started=None
+        self.memory_endpoints=MemoryEndpoints()
         self.state_totals={}
         self.delayed_samples=0;self.longest_interval=0.
 
@@ -70,8 +93,10 @@ class ResourceMonitor:
             self.previous_ram=None
             return None
         timestamp=stamp or datetime.now(timezone.utc).isoformat(timespec='milliseconds')
-        ram=memory()
+        try:ram=memory()
+        except (OSError,AttributeError):ram=None
         if type(ram) is not int or ram<0:ram=None
+        self.memory_endpoints.observe(ram,timestamp)
         ram_delta=ram-self.previous_ram if ram is not None and self.previous_ram is not None else None
         self.previous_ram=ram
         bucket=state if state==prior[3] else 'mixed'
@@ -138,6 +163,7 @@ class ResourceMonitor:
                     longest_interval_sample=self.longest_sample,recent_delays=list(self.delays),
                     ram_jump_threshold_bytes=RAM_JUMP_BYTES,ram_jumps_total=self.ram_jump_count,
                     recent_ram_jumps=list(self.ram_jumps),peak_ram_sample=self.peak_ram_sample,
+                    working_set_summary=self.memory_endpoints.report(),
                     memory_event_scope='Working-set endpoints only. Growth between consecutive valid samples is not allocation size or proof of a leak. Unknown readings and recording gaps break comparison. Sampling delays are not proof of UI freezes.',
                     state_summary=by_state,state_summary_scope='Lifetime intervals classified by endpoint state; changed endpoints are mixed. Changes between samples may be missed. Not exact session durations.',
                     peak=self.peak,peak_ram_bytes=self.peak_ram,

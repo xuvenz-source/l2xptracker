@@ -271,3 +271,24 @@ class ResourceMonitorTests(unittest.TestCase):
         reset=monitor.poll(PerformanceStats(),{},wall=1.5,cpu=.3,memory=lambda:None)
         self.assertEqual(reset['ocr_completed'],[None,None,None,None])
         self.assertEqual(monitor.report()['ocr_activity_columns'],list(OCR_ACTIVITY))
+
+    def test_working_set_endpoints_survive_eviction_and_memory_read_failure(self):
+        with patch('resource_monitor.LIMIT',2):
+            monitor=ResourceMonitor(True)
+        stats=PerformanceStats()
+        monitor.poll(stats,{},wall=0,cpu=0)
+        readings=[200,100,OSError('unavailable'),400,None,300]
+        memory=Mock(side_effect=readings)
+        for i in range(1,7):
+            row=monitor.poll(stats,{},wall=i,cpu=i*.1,memory=memory,stamp=str(i))
+            if i in (3,5,6):self.assertIsNone(row['ram_jump'])
+        result=monitor.report()['working_set_summary']
+        self.assertEqual(result['valid_readings'],4)
+        self.assertEqual(result['missing_readings'],2)
+        self.assertEqual((result['first_bytes'],result['last_bytes'],result['min_bytes'],result['max_bytes']),(200,300,100,400))
+        self.assertEqual((result['first_valid_at'],result['last_valid_at']),('1','6'))
+        self.assertEqual(result['net_change_bytes'],100)
+        self.assertEqual(monitor.count,6)
+        self.assertEqual(len(monitor.samples),2)
+        monitor.reset()
+        self.assertIsNone(monitor.report()['working_set_summary']['net_change_bytes'])
