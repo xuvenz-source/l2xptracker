@@ -42,7 +42,7 @@ class VitalMonitor:
         active=bool(layout and target and config['binding']==binding_for(target) and a.running and not a.selecting)
         key=(generation,revision,a.run_id,target.hwnd,target.pid) if active else None
         collect=getattr(a,'ocr_evidence',None) is not None
-        if not collect:self.clear_native_misses()
+        if not collect and (self.native_misses or self.miss_attempts):self.clear_native_misses()
         if key!=self.key:
             if key is not None:self.clear_native_misses()
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
