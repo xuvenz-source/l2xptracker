@@ -308,13 +308,15 @@ def history_children(records):
     for i,r in records.items():
         if r['kind']!='merged':continue
         sources=set(r['data']['sources'])
-        valid=[]
+        valid=[];accepted=set();represented=set()
         # Only accept children actually represented in this report's totals.
+        # Reuse the validated source set immediately, rather than resolving
+        # each accepted child a second time to compute coverage.
         for child in r['data'].get('children',r['data']['sources']):
-            if child==i or child not in records or child in valid or records[child]['kind']=='folder':continue
+            if child==i or child not in records or child in accepted or records[child]['kind']=='folder':continue
             child_sources=set(Archive.sources([child],records))
-            if child_sources and child_sources<=sources:valid.append(child)
-        represented={s for child in valid for s in Archive.sources([child],records)}
+            if child_sources and child_sources<=sources:
+                valid.append(child);accepted.add(child);represented.update(child_sources)
         valid.extend(s for s in r['data']['sources'] if s not in represented and s in records)
         children[i]=valid
     return children
@@ -389,10 +391,11 @@ def group_drop_plan(records,target,ids):
             if i==target:continue
             if not any(c in plan for c in links):continue
             current=plan.get(i,records[i]['data'])
-            sources=list(current['sources'])
+            sources=list(current['sources']);known=set(sources)
             for c in links:
                 for source in (plan[c]['sources'] if c in plan else Archive.sources([c],records)):
-                    if source not in sources:sources.append(source)
+                    if source not in known:
+                        known.add(source);sources.append(source)
             if sources!=current['sources']:
                 plan[i]=dict(current,children=links,sources=sources);changed=True
         if not changed:break

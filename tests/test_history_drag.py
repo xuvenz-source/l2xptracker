@@ -79,3 +79,31 @@ class DragGroupingTests(unittest.TestCase):
         self.assertEqual(h.drag_end(event),'break')
         self.assertEqual(self.arc.summary(g)['seconds'],600)
         h.refresh.assert_called_with([g])
+
+    def test_history_children_resolves_each_accepted_link_once(self):
+        from unittest.mock import patch
+        g=self.arc.merge(['a','b'],'First')
+        h=self.arc.merge([g,'c'],'Parent')
+        records=self.arc.records()
+        with patch.object(Archive,'sources',wraps=Archive.sources) as sources:
+            children=history_children(records)
+        self.assertEqual(children[g],['a','b'])
+        self.assertEqual(children[h],[g,'c'])
+        self.assertEqual(sources.call_count,4)
+
+    def test_large_shared_group_propagation_preserves_source_order_and_no_duplicates(self):
+        records={str(i):dict(id=str(i),name=str(i),kind='original',data={}) for i in range(800)}
+        first=[str(i) for i in range(500)]
+        shared=[str(i) for i in range(300,600)]
+        records['g']=dict(id='g',name='First',kind='merged',data=dict(sources=first,children=first))
+        records['h']=dict(id='h',name='Shared',kind='merged',data=dict(sources=shared,children=shared))
+        records['parent']=dict(id='parent',name='Parent',kind='merged',data=dict(sources=[str(i) for i in range(600)],children=['g','h']))
+        records['top']=dict(id='top',name='Top',kind='merged',data=dict(sources=[str(i) for i in range(601)],children=['parent','600']))
+        added=[str(i) for i in range(550,800)]
+        before=json.dumps(records)
+        plan=group_drop_plan(records,'g',added)
+        self.assertEqual(plan['g']['sources'],first+added)
+        self.assertEqual(plan['parent']['sources'],[str(i) for i in range(800)])
+        self.assertEqual(plan['top']['sources'],[str(i) for i in range(800)])
+        self.assertNotIn('h',plan)
+        self.assertEqual(json.dumps(records),before)
