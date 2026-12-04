@@ -57,3 +57,52 @@ class NativeVitalTests(unittest.TestCase):
         self.assertEqual(values['mp'],('MP','58/187 - 31%'))
         worker.assert_not_called()
         self.assertEqual(m.tick(a,config,1,12)['hp'],('HP','— - —'))
+
+    def test_shared_gray_decoding_matches_rgb_and_preserves_guards(self):
+        from PIL import Image
+        from vital_digits import recognise_vital_gray
+        for i in range(len(SAMPLES)):
+            expected,fraction,rgb=sample(i)
+            # Include coloured pixels and a non-contiguous source view.
+            wide=np.zeros((12,246,3),np.uint8)
+            wide[:,73:173]=rgb
+            wide[:,:20]=(180,20,20)
+            for bar in (rgb,wide,wide[:,::-1],np.zeros_like(wide)):
+                w=bar.shape[1]
+                gray=np.asarray(Image.fromarray(bar[:,max(0,w//2-50):min(w,w//2+50)]).convert('L'))
+                for fill in (fraction,0.,1.,None):
+                    baseline=recognise_vital_pair(bar,fill)
+                    self.assertEqual(recognise_vital_pair(bar,fill,gray=gray),baseline)
+                    self.assertEqual(recognise_vital_gray(gray,fill),baseline)
+                self.assertIsNone(recognise_vital_pair(bar,fraction,gray=gray[:,:-1]))
+                self.assertIsNone(recognise_vital_pair(bar,fraction,gray=gray.astype(np.int16)))
+        self.assertIsNone(recognise_vital_gray(np.zeros((9,100),np.uint8),.5))
+        self.assertIsNone(recognise_vital_gray(np.zeros((12,101),np.uint8),.5))
+
+    def test_monitor_shares_one_current_gray_conversion_on_native_miss(self):
+        from PIL import Image
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate.vital_policy.return_value=(0,False)
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.ocr_busy={'hp'}
+        frame=np.zeros((12,246,3),np.uint8)
+        frame[:,73:173]=sample(2)[2]
+        m.next_capture=100
+        observed=[]
+        def native(bar,fraction,*,gray):
+            observed.append(gray)
+            return None
+        def provisional(bar,fraction,*,gray):
+            self.assertIs(gray,observed[-1])
+            self.assertFalse(gray.flags.writeable)
+            return None
+        with patch('vital_monitor.bar_fraction',return_value=.89),patch('vital_monitor.tahoma_active',return_value=True),patch('vital_monitor.recognise_vital_pair',side_effect=native),patch('vital_monitor.vital_candidate',side_effect=provisional),patch('vital_monitor.Image.fromarray',wraps=Image.fromarray) as convert:
+            for stamp in (10,10.25):
+                m.frames.put((key,stamp,frame.copy()));m.tick(a,config,1,stamp)
+            self.assertEqual(convert.call_count,1)
+            self.assertEqual(len(observed),1)
+            changed=frame.copy();changed[3,123]=(255,255,255)
+            m.frames.put((key,10.5,changed));m.tick(a,config,1,10.5)
+            self.assertEqual(convert.call_count,2)
+            self.assertEqual(len(observed),2)
+            self.assertFalse(np.array_equal(observed[0],observed[1]))
