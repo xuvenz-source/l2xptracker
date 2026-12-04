@@ -85,6 +85,49 @@ def valid_review_state(data):
             if tuple(event[:6])!=(r.timestamp,'xp','You','XP / SP',r.xp_counted,r.sp_counted):return False
     return True
 
+def group_issues(sessions,groups):
+    """Reuse referenced group membership; release unreferenced parent sets."""
+    issues=Counter();edges={};source_sets={}
+    referenced=set()
+    # Only nested group links can reuse a membership set across rows.
+    # Ordinary original-session children need a single parent set lookup.
+    for data in groups.values():
+        children=data.get('children',data.get('sources'))
+        if isinstance(children,list):
+            referenced.update(c for c in children if isinstance(c,str) and c in groups)
+
+    def membership(key):
+        if key in source_sets:return source_sets[key]
+        sources=groups[key].get('sources')
+        if not isinstance(sources,list) or any(not isinstance(s,str) for s in sources):
+            result=None
+        else:
+            # Empty child source lists still fail their own group validation.
+            result=set(sources)
+        if key in referenced:source_sets[key]=result
+        return result
+
+    for key,data in groups.items():
+        sources=data.get('sources');source_set=membership(key)
+        if source_set is None or not sources:
+            issues['invalid_group_sources']+=1;continue
+        if len(sources)!=len(source_set):issues['duplicate_group_sources']+=1
+        if any(sessions.get(s)!='original' for s in source_set):issues['missing_or_invalid_source']+=1
+        children=data.get('children',sources)
+        if not isinstance(children,list) or any(not isinstance(c,str) for c in children):
+            issues['invalid_group_children']+=1;continue
+        if len(children)!=len(set(children)):issues['duplicate_group_children']+=1
+        edges[key]=[c for c in children if c in groups]
+        for child in children:
+            if child in groups:
+                child_set=membership(child)
+                valid=child_set is not None and child_set<=source_set
+            else:
+                valid=sessions.get(child)=='original' and child in source_set
+            if not valid:issues['invalid_group_child_reference']+=1
+    issues['group_cycle_back_targets']=len(group_cycles(edges))
+    return issues
+
 def inspect_archive(path):
     issues=Counter();counts=Counter()
     with closing(read_only(path)) as db:
@@ -140,23 +183,7 @@ def inspect_archive(path):
             if key not in sessions or (parent and parent not in folders):issues['invalid_placement']+=1
         destination=db.execute("SELECT value FROM history_preferences WHERE key='destination'").fetchone()
         if destination and destination[0] and destination[0] not in folders:issues['invalid_default_folder']+=1
-        edges={}
-        for key,data in groups.items():
-            sources=data.get('sources')
-            if not isinstance(sources,list) or not sources or any(not isinstance(s,str) for s in sources):
-                issues['invalid_group_sources']+=1;continue
-            if len(sources)!=len(set(sources)):issues['duplicate_group_sources']+=1
-            if any(sessions.get(s)!='original' for s in sources):issues['missing_or_invalid_source']+=1
-            children=data.get('children',sources)
-            if not isinstance(children,list) or any(not isinstance(c,str) for c in children):
-                issues['invalid_group_children']+=1;continue
-            if len(children)!=len(set(children)):issues['duplicate_group_children']+=1
-            edges[key]=[c for c in children if c in groups]
-            for child in children:
-                child_sources=groups.get(child,{}).get('sources') if child in groups else [child] if sessions.get(child)=='original' else None
-                if not isinstance(child_sources,list) or any(not isinstance(c,str) for c in child_sources) or not set(child_sources)<=set(sources):
-                    issues['invalid_group_child_reference']+=1
-        issues['group_cycle_back_targets']=len(group_cycles(edges))
+        issues.update(group_issues(sessions,groups))
     issues={k:v for k,v in issues.items() if v}
     return dict(ok=not issues,counts=dict(counts),issues=issues)
 

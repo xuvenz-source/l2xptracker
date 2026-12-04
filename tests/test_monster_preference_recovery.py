@@ -48,3 +48,27 @@ class MonsterPreferenceRecoveryTests(unittest.TestCase):
             self.assertEqual(result['active'],[])
             self.assertEqual(result['learned'],[])
             self.assertEqual(result['party_learned'],[])
+
+    def test_invalid_legacy_profile_does_not_break_startup_or_rewrite_preferences(self):
+        for name in ('   ',' , Lv.16','... Lv.20'):
+            with self.subTest(name=name):
+                self.path.write_text(json.dumps(dict(drop_targets=dict(monster=name,rows=[],selected=[],rate=''),theme='classic')),encoding='utf-8')
+                before=self.path.read_bytes()
+                self.assertEqual(load(self.path),empty())
+                self.assertEqual(self.path.read_bytes(),before)
+
+    def test_legacy_migration_preserves_valid_name_level_and_default(self):
+        self.path.write_text(json.dumps(dict(drop_targets=dict(monster='Pincher Lv.16',rows=[],selected=[],rate=''))),encoding='utf-8')
+        before=self.path.read_bytes()
+        result=load(self.path)
+        self.assertEqual(result['active'],[self.key])
+        self.assertEqual(result['default'],self.key)
+        self.assertEqual(result['profiles'][self.key]['level'],16)
+        self.assertEqual(self.path.read_bytes(),before)
+
+    def test_large_party_signature_library_deduplicates_in_first_seen_order(self):
+        base=[dict(id=self.key,level=20,xp=x,sp=12,party=['Bob','Alice']) for x in range(1,1501)]
+        alternate=[dict(x,party=['ALICE','bob','Bob']) for x in reversed(base)]
+        raw=dict(profiles={self.key:self.profile},active=[self.key],party_learned=base+alternate)
+        result=self.read(raw)
+        self.assertEqual(result['party_learned'],[dict(x,party=['alice','bob']) for x in base])

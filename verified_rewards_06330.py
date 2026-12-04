@@ -69,6 +69,13 @@ PAIRS={
 # 0.63.41 04:14 UTC bundle: visually verified personal Iron Ore and XP.
 ('item',9,157,'6943eaa19f394ef9daaf556bada0d72715b0ee8e3d43db45808be371b532cae2','0e3cdf3838f2822e60806200dd0a40436bc58218d29ef2d27584f548fb3923e5'):'You have obtained Iron Ore.',
 ('xp',12,201,'5810f4a00550e160ab32f09855d317e84fbbe702dd34546a3f1b805f977022b8','aceb2393d2d85ca114936e0347e398f2835dd2c52cd7c571c19900cfd3944227'):'You have acquired 154 XP and 6 SP.',
+# 0.63.42 08:40 UTC bundle, rows 01–04: visually verified exact foreground.
+("xp",12,207,"7de34bec2d8682980322b82741b00a366859e4e0fad8fcff2b9a785863eaa799","823afc82804e2d8890c79eeaa8939a4fdcd87ec9e3e448d212f0eefc8454bdfc"):"You have acquired 484 XP and 19 SP.",
+("adena",9,169,"66a422e6d2f0754467a4d7fd9fde820591a78abf957123b013483586b3e68313","ffcbc68ac553a0191f63021eb0a392dfe5be512b67667a4eadb92514f1bfff9e"):"You have obtained 182 Adena.",
+("item",12,259,"1126e1a5cab5bc90bc98588535378c4ab0affb12d5eac5af3a240b8c351b9f15","0b2722bad8add632252f54b79ef104421211f49d66ac7938a7d3de9ccbf609e8"):"You have obtained Necklace of Anguish Chain.",
+("item",9,151,"041af0dbecf549287bfc6829fdb8d6163e7d02f06d397580f4d3f57caa2d1a32","f64dad2a447cc7e9a4934efebba52230abc51f36cbaaf40031a060560ae5573e"):"You have obtained Varnish.",
+# Final 0.63.42 snapshot 08:55 UTC row 09: verified alternate Necklace foreground, no clipped descender.
+("item",12,259,"86852d111209a574e5bd0726b634499dcfaee02d8f7b9e16955463fcc6baecb5","7f7036c34798cd7445169668358306c115db21fa90a67077474d4b2a2922e492"):"You have obtained Necklace of Anguish Chain.",
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
@@ -103,6 +110,7 @@ def recognise(row,kind):
             xp_edge=kind=='xp' and row.shape[0] in (16,17) and edge==[left+74]
             arrow_edge=(kind,h,w)==('adena',12,215) and row.shape[0]==17 and edge==[left+200,left+209]
             fang_edge=(kind,h,w)==('adena',12,193) and row.shape[0]==16 and edge==[left+186,left+187,left+188]
-            if not (xp_edge or arrow_edge or fang_edge):return None
+            necklace_edge=(kind,h,w)==('item',12,259) and row.shape[0]==16 and edge==[left+193,left+194]
+            if not (xp_edge or arrow_edge or fang_edge or necklace_edge):return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
     return PAIRS.get((kind,h,w,*pair))

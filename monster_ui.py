@@ -188,13 +188,36 @@ class KillReviewWindow:
             ctx=r.get('context',{});matches=suggestions(e,ctx)
             self.tree.insert('','end',iid=str(i),values=(e[0],e[4] if e[4] is not None else '?',e[5] if e[5] is not None else '?',ctx.get('level') or '?',(r['name']+' (default)' if r.get('method')=='default' else r.get('name')) or r.get('method','unknown'),', '.join(matches)))
         self.status.set(f'{len(self.tree.get_children())} displayed kills. Reduced-share suggestions are approximate. Marked reduced rewards cannot be learned. XP/SP totals are unchanged.')
+    def mutation_available(self):
+        if not self.valid():return False
+        if getattr(self.app,'update_busy',False) or getattr(self.app,'reset_request',None) is not None:
+            self.status.set('Session is changing. Refresh monster reviews before trying again.')
+            return False
+        return True
+    def review_snapshot(self,ids):
+        a=self.app
+        return {i:(tuple(a.events[i]),deepcopy(a.monster_kills.get(str(i)))) for i in ids}
+    def confirmation_current(self,snapshot,profile):
+        """Revalidate only the confirmed rows; unrelated appended kills are safe."""
+        if not self.mutation_available():return False
+        a=self.app
+        if (profile!=a.monster_library['profiles'].get(profile['id']) or
+                any(i>=len(a.events) or tuple(a.events[i])!=event or a.monster_kills.get(str(i))!=record
+                    for i,(event,record) in snapshot.items())):
+            self.status.set('Selected rewards or monster profile changed. Refresh and confirm again.')
+            return False
+        return True
     def apply_default(self):
-        if not self.valid():return
+        if not self.mutation_available():return
         a=self.app;lib=a.monster_library;p=lib['profiles'].get(lib.get('default'))
         if not p:self.status.set('Set a default in Monster Library first.');return
         ids=[i for i,e in enumerate(a.events) if reward(e) and not a.monster_kills.get(str(i),{}).get('id') and a.monster_kills.get(str(i),{}).get('method')!='manual_unknown']
         if not ids:self.status.set('No unassigned kills.');return
+        snapshot=self.review_snapshot(ids);p=deepcopy(p)
         if not messagebox.askyesno('Assign unassigned kills',f"Assign {len(ids)} unassigned kills in this session to {p['drop']['monster']}? Only do this if these kills were of that monster.",parent=self.win):return
+        if not self.confirmation_current(snapshot,p):return
+        if a.monster_library.get('default')!=p['id']:
+            self.status.set('Default monster changed. Refresh and confirm again.');return
         records=deepcopy(a.monster_kills);assign(records,a.events,ids,p)
         a.monster_kills=records;a.monster_counts_cache=None;a.update_drop_targets();a.save_session(quiet=True);self.refresh()
     def correct_reward(self):
@@ -231,18 +254,24 @@ class KillReviewWindow:
         self.status.set(f'Reward corrected: {xp:,} XP / {sp:,} SP.'+(' Saved.' if saved else ' Save failed; retry before closing.')+' Previously learned signatures are not changed.')
 
     def matching(self):
-        ids=self.tree.selection()
-        if not ids:return
-        e=self.app.events[int(ids[0])]
-        self.tree.selection_set([i for i in self.tree.get_children() if self.app.events[int(i)][4:6]==e[4:6]])
-    def apply(self,unknown=False):
         if not self.valid():return
+        ids=self.tree.selection();events=self.app.events
+        if not ids or not 0<=int(ids[0])<len(events):return
+        e=events[int(ids[0])]
+        self.tree.selection_set([i for i in self.tree.get_children() if 0<=int(i)<len(events) and events[int(i)][4:6]==e[4:6]])
+    def apply(self,unknown=False):
+        if not self.mutation_available():return
         ids=[int(i) for i in self.tree.selection()]
         if not ids:self.status.set('Select at least one kill first.');return
         index=self.choice.current()
         if not unknown and not 0<=index<len(self.profiles):self.status.set('Choose a monster first.');return
-        p=None if unknown else self.profiles[index]
-        a=self.app;records=deepcopy(a.monster_kills);lib=deepcopy(a.monster_library)
+        p=None if unknown else deepcopy(self.profiles[index])
+        a=self.app
+        if any(not 0<=i<len(a.events) or not reward(a.events[i]) for i in ids):
+            self.status.set('Selected kill no longer exists. Refresh monster reviews.');return
+        snapshot=self.review_snapshot(ids)
+        if p is not None and not self.confirmation_current(snapshot,p):return
+        records=deepcopy(a.monster_kills);lib=deepcopy(a.monster_library)
         learned=None
         try:
             # For an unclassified capture, recover its recorded context, never
@@ -268,6 +297,13 @@ class KillReviewWindow:
                 scope='party reward with '+', '.join(signature[3]) if party else 'normal full-stamina solo reward'
                 matching='learned party matching' if party else 'exact solo matching (including predicted normal rewards)'
                 if not messagebox.askyesno('Remember and use signature',f'Confirm {xp:,} XP / {sp:,} SP at player level {level} is a repeatable {scope}, not reduced stamina, shared damage or another modifier. Party rewards may change as member levels and proximity change.\n\nYes saves the signature, adds {p["drop"]["monster"]} to the active roster and enables {matching} across sessions. Use Monster Library to change these settings.',parent=self.win):return
+                if not self.confirmation_current(snapshot,p):return
+                # Modal confirmation may have processed newly captured rewards
+                # or preference edits. Preserve those, applying only the
+                # specifically confirmed capture-time assignments.
+                current=deepcopy(a.monster_kills)
+                current.update((str(i),records[str(i)]) for i in ids)
+                records=current;lib=deepcopy(a.monster_library)
                 learned=learn(lib,records,ids,p,party)
                 activate_learned_signature(lib,learned)
                 a.set_monster_library(lib)

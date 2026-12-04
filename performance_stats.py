@@ -4,7 +4,7 @@ from collections import deque
 from contextlib import contextmanager
 
 LIMIT=256
-NAMES=('chat_ocr_call','chat_batch','history_table','history_detail','ui_tick','recognition_small','recognition_numeric','recognition_native','recognition_fallback','recognition_shared_item','recognition_shared_shadow','recognition_shared_item_strict','recognition_shared_consumable','recognition_exact_consumable','recognition_exact_item','recognition_shared_item_diagnosis','hud_paint','hud_buffer_alloc','hud_globe_render','hud_globe_present','evidence_frame','evidence_export','recognition_shared_stack_partial','hud_update','hud_alpha_alloc','dashboard_refresh','startup_ui','startup_update_check','chat_overlap','chat_capture_validate','chat_capture_grab','chat_row_masks','vital_capture','vital_decode','vital_ocr','vital_ocr_prepare','vital_ocr_call','player_status_worker','session_checkpoint','checkpoint_encode','checkpoint_commit','resource_export','tahoma_export','resource_export_dialog','tahoma_export_dialog','evidence_export_dialog','evidence_manual_export','evidence_snapshot','diagnostic_bundle','evidence_snapshot_prepare','diagnostic_bundle_prepare','resource_export_prepare','tahoma_export_prepare','evidence_manual_prepare','diagnostic_bundle_confirm','evidence_snapshot_confirm','evidence_manual_confirm','diagnostic_export_complete_dialog','diagnostic_cleanup_scan','diagnostic_cleanup_remove','archive_integrity_check','archive_manual_backup')
+NAMES=('chat_ocr_call','chat_batch','history_table','history_detail','ui_tick','recognition_small','recognition_numeric','recognition_native','recognition_fallback','recognition_shared_item','recognition_shared_shadow','recognition_shared_item_strict','recognition_shared_consumable','recognition_exact_consumable','recognition_exact_item','recognition_shared_item_diagnosis','hud_paint','hud_buffer_alloc','hud_globe_render','hud_globe_present','evidence_frame','evidence_export','recognition_shared_stack_partial','hud_update','hud_alpha_alloc','dashboard_refresh','startup_ui','startup_update_check','chat_overlap','chat_capture_validate','chat_capture_grab','chat_row_masks','vital_capture','vital_decode','vital_ocr','vital_ocr_prepare','vital_ocr_call','player_status_worker','session_checkpoint','checkpoint_encode','checkpoint_commit','resource_export','tahoma_export','resource_export_dialog','tahoma_export_dialog','evidence_export_dialog','evidence_manual_export','evidence_snapshot','diagnostic_bundle','evidence_snapshot_prepare','diagnostic_bundle_prepare','resource_export_prepare','tahoma_export_prepare','evidence_manual_prepare','diagnostic_bundle_confirm','evidence_snapshot_confirm','evidence_manual_confirm','diagnostic_export_complete_dialog','diagnostic_cleanup_scan','diagnostic_cleanup_remove','archive_integrity_check','archive_manual_backup','monster_import_ocr')
 ENGINES=('small','numeric','native','ocr','recovery','review','partial')
 class PerformanceStats:
     def __init__(self):
@@ -12,6 +12,7 @@ class PerformanceStats:
         self.counts={k:0 for k in NAMES};self.errors={k:0 for k in NAMES};self.cpu_seconds={k:0.0 for k in NAMES};self.cpu_samples={k:0 for k in NAMES};self.wall_seconds={k:0.0 for k in NAMES};self.queue_peak=0;self.inbox_peak=0;self.dropped_batches=0;self.dropped_rows=0;self.ui_messages=0
         self.recognition={k:0 for k in ENGINES};self.ocr_fallback_rows=0
         self._operation_cache={}
+        self.vital_conflict_attempts=0;self.vital_conflict_skipped_calls=0
     def record(self,name,elapsed,failed=False,cpu=None):
         if name not in self.samples or not math.isfinite(elapsed) or elapsed<0:return
         with self.lock:
@@ -31,6 +32,11 @@ class PerformanceStats:
             with self.lock:self.recognition[engine]+=1
     def record_ocr_fallback(self):
         with self.lock:self.ocr_fallback_rows+=1
+    def record_vital_conflict(self,skipped_calls):
+        if type(skipped_calls) is int and 0<=skipped_calls<=2:
+            with self.lock:
+                self.vital_conflict_attempts+=1
+                self.vital_conflict_skipped_calls+=skipped_calls
     def observe_queue(self,depth):
         if type(depth) is int and depth>=0:
             with self.lock:self.queue_peak=max(self.queue_peak,depth)
@@ -87,6 +93,7 @@ class PerformanceStats:
                     data[k]=(list(v),count,self.errors[k],self.wall_seconds[k],self.cpu_seconds[k],self.cpu_samples[k])
             peak=self.queue_peak;inbox_peak=self.inbox_peak;dropped_batches=self.dropped_batches;dropped_rows=self.dropped_rows;ui_messages=self.ui_messages
             recognition=dict(self.recognition);fallback=self.ocr_fallback_rows
+            vital_conflicts=self.vital_conflict_attempts;vital_skips=self.vital_conflict_skipped_calls
         for k,values in data.items():
             out[k]=self._summary(*values)
         # Cache only summaries still current after sorting outside the lock.
@@ -96,6 +103,6 @@ class PerformanceStats:
                     if self.counts[k]==values[1]:
                         self._operation_cache[k]=(values[1],dict(out[k]))
         out={k:out[k] for k in NAMES}
-        return dict(scope='Current process, latest 256 wall-clock latency samples per operation; totals are lifetime. Thread CPU excludes child processes and waiting, and nested timers overlap: do not sum them. Queue depth counts batches, not rows.',operations=out,recognition=dict(scope='Configured chat pipeline: emitted row outcomes, not session rewards; fallback includes ignored rows and recovery.',outcomes=recognition,ocr_fallback_rows=fallback),chat_queue_peak_batches=peak,ui_inbox_peak_messages=inbox_peak,chat_queue_dropped_batches=dropped_batches,chat_queue_dropped_rows=dropped_rows,ui_messages_processed=ui_messages)
+        return dict(scope='Current process, latest 256 wall-clock latency samples per operation; totals are lifetime. Thread CPU excludes child processes and waiting, and nested timers overlap: do not sum them. Queue depth counts batches, not rows.',operations=out,recognition=dict(scope='Configured chat pipeline: emitted row outcomes, not session rewards; fallback includes ignored rows and recovery.',outcomes=recognition,ocr_fallback_rows=fallback),vital_fallback=dict(scope='Lifetime fallback attempts with two distinct fill-compatible pairs; skipped calls are only unused alternate OCR passes.',conflicting_attempts=vital_conflicts,alternate_calls_skipped=vital_skips),chat_queue_peak_batches=peak,ui_inbox_peak_messages=inbox_peak,chat_queue_dropped_batches=dropped_batches,chat_queue_dropped_rows=dropped_rows,ui_messages_processed=ui_messages)
 
 performance=PerformanceStats()

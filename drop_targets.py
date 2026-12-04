@@ -1,5 +1,5 @@
 """User-confirmed drop probabilities and expected waiting times."""
-from decimal import Decimal,InvalidOperation
+from decimal import Decimal,InvalidOperation,DecimalException
 import re,math
 from preferences import read_preferences,write_preference
 
@@ -63,8 +63,29 @@ def parse_table(text):
 def format_table(rows):
     return '\n'.join('\t'.join(r[k] for k in ('name','group','chance'))+('\t'+str(r['group_id']) if r.get('group_id') is not None else '') for r in rows)
 def chance(row):return percent(row['group'])*percent(row['chance'])/10000
+
+def chance_label(row):
+    """Keep the existing precision while distinguishing rare positive drops from zero."""
+    probability=chance(row)
+    value=f'{probability*100:.6f}'
+    if value=='0.000000':return '<0.000001%'
+    return value+'%'
+
 def wait_for_probability(p,kph):
-    return float(Decimal(3600)/(Decimal(str(kph))*p)) if p and kph and kph>0 else None
+    if p is None or not p:return None
+    try:
+        rate=Decimal(str(kph))
+        probability=p if isinstance(p,Decimal) else Decimal(str(p))
+    except (DecimalException,ValueError,TypeError):return None
+    if not rate.is_finite() or rate<=0 or not probability.is_finite() or probability<=0:return None
+    try:
+        denominator=rate*probability
+        if not denominator:return math.inf
+        return float(Decimal(3600)/denominator)
+    except (DecimalException,OverflowError):
+        # A valid positive probability/rate can exceed the representation of
+        # an ETA. Keep this distinct from a missing or unverified rate.
+        return math.inf
 
 def estimate(row,kph):return wait_for_probability(chance(row),kph)
 
@@ -86,16 +107,30 @@ def any_selected_probability(config):
         total+=p
         if total>Decimal('100.05'):return None
         groups[gid]=(g,total)
-    miss=Decimal(1)
+    miss=Decimal(1);probabilities=[]
     for g,total in groups.values():
-        miss*=1-g*min(Decimal(100),total)/10000
-    return 1-miss
+        probability=g*min(Decimal(100),total)/10000
+        probabilities.append(probability)
+        miss*=1-probability
+    combined=1-miss
+    if not combined and any(probabilities):
+        # The normal complement calculation rounds tiny misses to one.
+        # Recover positive probabilities without subtracting from unity.
+        for probability in probabilities:
+            combined+=probability-combined*probability
+    return combined
 
 def kill_label(p):
     """Expected kills until a drop, rounded up; not a guaranteed drop count."""
     if p is None:return 'Verify groups'
     if not 0<p<=1:return '—'
-    kills=math.ceil(Decimal(1)/p)
+    # Keep HUD labels bounded even for a manually entered tiny chance.
+    # The cap is presentation-only; no probability or kill count is changed.
+    try:
+        expected=Decimal(1)/p
+        if expected>10**9:return '>1 billion kills'
+        kills=math.ceil(expected)
+    except (DecimalException,OverflowError):return '>1 billion kills'
     return f'~{kills:,} '+('kill' if kills==1 else 'kills')
 
 def display_kills(config):
@@ -108,6 +143,8 @@ def combined_wait(config,kph):
     return time_label(wait_for_probability(p,kph))
 def time_label(seconds):
     if seconds is None:return 'Calc…'
+    if math.isnan(seconds) or seconds<0:return 'Calc…'
+    if not math.isfinite(seconds) or seconds>36500*86400:return '>100 years'
     if seconds<60:return f'{math.ceil(seconds)}s'
     minutes=math.ceil(seconds/60);h,m=divmod(minutes,60);d,h=divmod(h,24)
     return f'{d}d {h}h' if d else f'{h}h {m:02}m' if h else f'{m}m'
@@ -125,6 +162,14 @@ def clean(raw):
     except (ValueError,TypeError,KeyError,InvalidOperation):return dict(monster='',rows=[],selected=[],rate='')
 def load(path=None):return clean(read_preferences(path).get('drop_targets'))
 def save(config,path=None):write_preference('drop_targets',clean(config),path)
+def effective_rate(override,kills,seconds):
+    if override:
+        rate=float(override)
+        # Ordinary rates keep their previous float representation. Preserve
+        # a positive override if conversion would underflow all the way to 0.
+        return rate if rate else Decimal(str(override))
+    return kills*3600/seconds if seconds>=30 and kills else 0
+
 def display(config,kills,seconds):
-    rate=float(config['rate']) if config['rate'] else kills*3600/seconds if seconds>=30 and kills else 0
+    rate=effective_rate(config['rate'],kills,seconds)
     return rate,[(config['rows'][i]['name'],time_label(estimate(config['rows'][i],rate))) for i in config['selected']]

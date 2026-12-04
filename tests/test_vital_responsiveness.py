@@ -328,8 +328,9 @@ class VitalResponsivenessTests(unittest.TestCase):
     def test_identical_vital_masks_reuse_preparation_not_ocr_votes(self):
         from PIL import ImageOps
         # All standard masks are identical for these white digits.
-        # Conflicting reads still force both alternate passes and abstention.
-        with patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',side_effect=['58/187','58/187','59/187','58/187','58/187']) as ocr:
+        # A single compatible vote still needs the alternate masks;
+        # a new conflicting vote on the final alternate forces abstention.
+        with patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',side_effect=['58/187','','','58/187','59/187']) as ocr:
             self.assertIsNone(read_vital_pair(digits(),.31))
             self.assertEqual(ocr.call_count,5)
             self.assertEqual(expand.call_count,2)
@@ -373,3 +374,49 @@ class VitalResponsivenessTests(unittest.TestCase):
         self.assertEqual(calls['calls'],3)
         self.assertEqual(calls['errors'],1)
         self.assertEqual(calls['thread_cpu_samples'],3)
+
+    def test_irreversible_vital_conflict_skips_only_unnecessary_alternate_reads(self):
+        cases=[
+            (['58/187','58/187','59/187','58/187','58/187'],3,None),
+            (['58/187','','','59/187','58/187'],4,None),
+            (['58/187','','','58/187','59/187'],5,None),
+            (['58/187','','','58/187',''],5,(58,187)),
+            (['100/187','58/187','','58/187',''],5,(58,187)),
+            (['58/187','58/187','100/187','59/187',''],3,(58,187))]
+        from performance_stats import PerformanceStats
+        for reads,calls,expected in cases:
+            with self.subTest(reads=reads):
+                stats=PerformanceStats()
+                with patch('vitals.performance',stats),patch('pytesseract.image_to_string',side_effect=reads) as ocr:
+                    self.assertEqual(read_vital_pair(digits(),.31),expected)
+                    self.assertEqual(ocr.call_count,calls)
+                self.assertEqual(stats.operation('vital_ocr_call')['calls'],calls)
+                report=stats.report()['vital_fallback']
+                self.assertEqual(report['conflicting_attempts'],int(expected is None))
+                self.assertEqual(report['alternate_calls_skipped'],5-calls if expected is None else 0)
+
+    def test_conflict_short_circuit_matches_original_consensus_for_all_vote_sequences(self):
+        from itertools import product
+        from vitals import verified_pair
+        # Model the previous three-standard-plus-two-alternate policy.
+        # Include incompatible fill, unreadable text and a different
+        # compatible reading; neither branch may accept an extra pair.
+        options=('58/187','59/187','100/187','')
+        mask=np.ones((8,12),dtype=bool)
+        with patch('vitals.vital_masks',return_value=(mask,)*5),patch('vitals.ImageOps.expand',return_value=object()):
+            for reads in product(options,repeat=5):
+                expected=verified_pair(reads[:3],.31) or verified_pair(reads,.31)
+                with patch('pytesseract.image_to_string',side_effect=reads):
+                    self.assertEqual(read_vital_pair(digits(),.31),expected,reads)
+
+    def test_conflict_diagnostics_are_bounded_detached_and_lifetime(self):
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        for n in (2,1,0,True,-1,3,None):stats.record_vital_conflict(n)
+        report=stats.report()['vital_fallback']
+        self.assertEqual(report['conflicting_attempts'],3)
+        self.assertEqual(report['alternate_calls_skipped'],3)
+        report['alternate_calls_skipped']=999
+        self.assertEqual(stats.report()['vital_fallback']['alternate_calls_skipped'],3)
+        self.assertEqual(stats.operation('vital_ocr_call')['calls'],0)
+        self.assertEqual(stats.cpu_snapshot(sparse=True),{})

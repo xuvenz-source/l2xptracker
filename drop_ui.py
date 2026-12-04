@@ -3,10 +3,12 @@ import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
 from PIL import Image,ImageOps,ImageTk
 import threading,queue
-from drop_targets import parse_ocr,parse_table,format_table,chance,clean,save
+from drop_targets import parse_ocr,parse_table,format_table,chance_label,clean,save
 from region_editor import rect_from_points
 from monster_library import profile
 from monster_header import read_header,split_name
+from performance_stats import performance
+from diagnostics import diagnostic
 
 def read_monster(image):
     import pytesseract
@@ -110,16 +112,25 @@ class DropEditor:
     def import_image(self):
         if self.busy:return
         path=filedialog.askopenfilename(parent=self.win,filetypes=[('Images','*.png *.jpg *.jpeg *.bmp')])
-        if path:
+        if path and not self.busy:
             try:
                 with Image.open(path) as im:self.read(im.convert('RGB'))
             except Exception as e:messagebox.showerror('Monster screenshot',str(e),parent=self.win)
     def read(self,image):
+        if self.busy:return
         self.busy=True;self.import_btn.config(state='disabled');self.status.set('Reading screenshot…')
         def work():
-            try:self.result.put((True,read_monster(image)))
+            try:
+                with performance.timed('monster_import_ocr'):result=read_monster(image)
+                self.result.put((True,result))
             except Exception as e:self.result.put((False,str(e)))
-        threading.Thread(target=work,daemon=True).start();self.win.after(100,self.poll)
+        try:threading.Thread(target=work,daemon=True,name='MonsterImport').start()
+        except Exception as e:
+            self.busy=False;self.import_btn.config(state='normal')
+            self.status.set('Could not start screenshot reader: '+str(e))
+            diagnostic('Monster screenshot worker startup failed',exc_info=True)
+            return
+        self.win.after(100,self.poll)
     def poll(self):
         try:ok,result=self.result.get_nowait()
         except queue.Empty:self.win.after(100,self.poll);return
@@ -129,7 +140,7 @@ class DropEditor:
         self.rate.set('')  # New table: never reuse another monster's rate override.
         self.level.set(fields['level']);self.xp.set(fields['xp']);self.sp.set(fields['sp'])
         self.monster.set(fields['name']);self.table.delete('1.0','end');self.table.insert('1.0',format_table(rows))
-        self.list.delete(0,'end');self.committed_text=None;self.update_selection_count()
+        self.list.delete(0,'end');self.rows=[];self.committed_text=None;self.update_selection_count()
         self.status.set(f'{len(rows)} rows read. Verify all names and percentages, then confirm. '+(' | '.join(warnings) if warnings else ''))
         win=tk.Toplevel(self.win);win.title('Raw OCR — verify against monster window');win.geometry('600x380')
         t=tk.Text(win,wrap='word');t.pack(fill='both',expand=True);t.insert('1.0',raw);t.config(state='disabled')
@@ -144,7 +155,7 @@ class DropEditor:
         except ValueError as e:self.status.set(str(e));return
         if selected is None:selected=retained_targets(self.rows,self.list.curselection(),rows)
         self.rows=rows;self.committed_text=text;self.list.delete(0,'end')
-        for r in self.rows:self.list.insert('end',f"{r['name']}  |  {chance(r)*100:.6f}% per kill  |  Group {r.get('group_id','?')}")
+        for r in self.rows:self.list.insert('end',f"{r['name']}  |  {chance_label(r)} per kill  |  Group {r.get('group_id','?')}")
         for i in selected:
             if i<len(self.rows):self.list.selection_set(i)
         self.update_selection_count()
