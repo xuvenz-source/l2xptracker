@@ -92,9 +92,17 @@ class Archive:
         with performance.timed('checkpoint_commit'):
             with self.db() as db:
                 db.execute('BEGIN IMMEDIATE')
-                exists=db.execute('SELECT 1 FROM sessions WHERE id=?',(id,)).fetchone()
-                db.execute('INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE sessions.kind=\'original\' AND sessions.data<>excluded.data',(id,name,'original',payload))
-                if not exists:
+                existing=db.execute('SELECT kind FROM sessions WHERE id=?',(id,)).fetchone()
+                if existing is not None:
+                    if existing[0]!='original':
+                        raise ValueError('Cannot checkpoint over a merged or non-original session.')
+                    # Preserve the user-assigned name and placement; a no-op
+                    # checkpoint need not dirty any SQLite pages.
+                    db.execute('UPDATE sessions SET data=? WHERE id=? AND data<>?',(payload,id,payload))
+                else:
+                    if db.execute('SELECT 1 FROM folders WHERE id=?',(id,)).fetchone():
+                        raise ValueError('Session ID conflicts with an archive folder.')
+                    db.execute('INSERT INTO sessions VALUES (?,?,?,?)',(id,name,'original',payload))
                     folder=self._default_folder(db)
                     if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
     def inspect(self):
@@ -148,7 +156,10 @@ class Archive:
             if i in records and records[i]['kind']!='folder':records[i]['folder']=p
         return records
     def organised_records(self):
-        with self.db() as db:return self._organised(db)
+        # Sessions, folders and placements form one logical snapshot.
+        with self.db() as db:
+            db.execute('BEGIN')
+            return self._organised(db)
     @staticmethod
     def _default_folder(db):
         row=db.execute("SELECT value FROM history_preferences WHERE key='destination'").fetchone()
