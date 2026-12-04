@@ -13,6 +13,22 @@ PATTERNS={
     'adena':re.compile(r'You have (?:earned|obtained) ([1-9][0-9]{0,6}) Adena\.'),
 }
 
+def word_layouts(mask,kind):
+    """Only the observed Small-chat 4/5-blank boundary conventions.
+
+    XP uses five or more blank columns; Adena has both conventions.
+    Keep the full geometry and never choose a layout using OCR or grammar.
+    """
+    count=8 if kind=='xp' else 5
+    layouts=[]
+    for gap in ((5,) if kind=='xp' else (4,5)):
+        spans=parts(mask,gap)
+        if len(spans)!=count:continue
+        if not all(gap<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):continue
+        if spans not in layouts:layouts.append(spans)
+    return layouts
+
+
 def candidate_details(row,kind):
     """Return (numeric tuple or None, fixed reason), never a game event."""
     if kind not in PATTERNS:return None,'unsupported_profile'
@@ -30,18 +46,17 @@ def candidate_details(row,kind):
     (y1,low),(y2,high)=bodies
     if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):
         return None,'threshold_geometry'
-    spans=parts(low,4)
-    if spans!=parts(high,4):return None,'word_bounds'
-    if len(spans)!=(8 if kind=='xp' else 5):
-        return None,'word_count'
-    if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):
-        return None,'word_spacing'
+    layouts=[word_layouts(mask,kind) for mask in (low,high)]
+    if not all(layouts):return None,'word_layout'
+    if any(len(v)!=1 for v in layouts):return None,'ambiguous_word_layout'
+    spans=layouts[0][0]
+    if spans!=layouts[1][0]:return None,'word_bounds'
     words=[]
     for i,(a,b) in enumerate(spans):
-        word,reason=paired_word_details(low[:,a:b],high[:,a:b],kind)
+        numeric=i in ((3,6) if kind=='xp' else (3,))
+        word,reason=paired_word_details(low[:,a:b],high[:,a:b],kind,max_gap=4 if numeric else 3)
         if word is None:
-            role='number' if i in ((3,6) if kind=='xp' else (3,)) else 'context'
-            return None,role+'_'+reason
+            return None,('number' if numeric else 'context')+'_'+reason
         words.append(word)
     match=PATTERNS[kind].fullmatch(' '.join(words))
     if match is None:return None,'grammar'

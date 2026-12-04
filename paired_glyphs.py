@@ -27,7 +27,7 @@ def paired_word(low,high,profile):
     return paired_word_details(low,high,profile)[0]
 
 
-def paired_word_details(low,high,profile):
+def paired_word_details(low,high,profile,*,max_gap=3):
     """Return (word or None, fixed reason), with no extra segmentation.
 
     Reasons describe verification conditions, not the identity of a glyph
@@ -36,6 +36,10 @@ def paired_word_details(low,high,profile):
     low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
     if profile not in THRESHOLDS:
         return None,'unsupported_profile'
+    # Four blank columns are witnessed inside Small numeric fields only.
+    # The caller must validate numeric grammar; ordinary words stay at 3.
+    if type(max_gap) is not int or max_gap not in (3,4):
+        return None,'geometry'
     if low.ndim!=2 or low.shape!=high.shape:
         return None,'geometry'
     h,w=low.shape
@@ -43,11 +47,12 @@ def paired_word_details(low,high,profile):
         return None,'geometry'
     if np.any(high & ~low):
         return None,'non_nested'
-    return _paired_packed(profile,h,w,np.packbits(low).tobytes(),np.packbits(high).tobytes())
+    args=(profile,h,w,np.packbits(low).tobytes(),np.packbits(high).tobytes())
+    return _paired_packed(*args) if max_gap==3 else _paired_packed(*args,max_gap)
 
 
 @lru_cache(maxsize=2048)
-def _paired_packed(profile,h,w,low_bits,high_bits):
+def _paired_packed(profile,h,w,low_bits,high_bits,max_gap=3):
     # Cache exact bounded word masks, not RGB screenshots or item events.
     # Both thresholds, dimensions and colour profile are part of the key.
     low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
@@ -82,7 +87,7 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
             ambiguous=len(one)!=1 or one!=two
             nxt=stop
             while nxt<w and not ink[nxt]:nxt+=1
-            if stop<w and not 1<=nxt-stop<=3:continue
+            if stop<w and not 1<=nxt-stop<=max_gap:continue
             label=min(common)
             for tail in recurse(recurse,nxt):
                 path=((start,stop,label),)+tail

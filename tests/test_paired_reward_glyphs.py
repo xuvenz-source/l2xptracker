@@ -19,16 +19,16 @@ def compatible_character(profile,label,h):
                 if paired_word(low,high,profile)==label:return low,high
     raise AssertionError('Missing paired character '+profile+':'+label)
 
-def synthetic_adena(amount):
+def synthetic_adena(amount,*,digit_gap=2,word_gap=6):
     # Synthetic recombination, not a newly captured game line.
     chunks=[[],[]]
     words=('You','have','earned',amount,'Adena.')
     for i,word in enumerate(words):
         if i:
-            for group in chunks:group.append(np.zeros((9,6),bool))
+            for group in chunks:group.append(np.zeros((9,word_gap),bool))
         for j,label in enumerate(word):
             if j:
-                for group in chunks:group.append(np.zeros((9,2),bool))
+                for group in chunks:group.append(np.zeros((9,digit_gap if i==3 else 2),bool))
             for group,glyph in zip(chunks,compatible_character('adena',label,9)):
                 group.append(glyph)
     low,high=(np.concatenate(group,axis=1) for group in chunks)
@@ -77,3 +77,30 @@ class PairedRewardGlyphTests(unittest.TestCase):
         synthetic=report['synthetic_rewards']
         self.assertEqual(synthetic['cases'],7)
         self.assertEqual(synthetic['outcomes']['paired'],{'correct':4,'correct_reject':3})
+
+    def test_observed_wider_numeric_spacing_is_scoped_to_numeric_words(self):
+        from paired_glyphs import paired_word_details
+        low,high=compatible_character('adena','1',9)
+        gap=np.zeros((9,4),bool)
+        a=np.concatenate((low,gap,low),axis=1);b=np.concatenate((high,gap,high),axis=1)
+        self.assertIsNone(paired_word(a,b,'adena'))
+        self.assertEqual(paired_word_details(a,b,'adena',max_gap=4),('11','verified'))
+        self.assertIsNone(paired_word(a,b,'adena')) # distinct cache keys
+        self.assertEqual(candidate_details(synthetic_adena('1174',digit_gap=4),'adena'),((1174,),'candidate'))
+        self.assertEqual(candidate_details(synthetic_adena('1174',word_gap=4),'adena'),((1174,),'candidate'))
+        self.assertIsNone(candidate(synthetic_adena('1174',digit_gap=5),'adena'))
+        self.assertIsNone(candidate(synthetic_adena('1174',digit_gap=4,word_gap=4),'adena'))
+        self.assertEqual(paired_word_details(a,b,'adena',max_gap=5),(None,'geometry'))
+
+    def test_historical_xp_four_blank_numeric_gap_is_not_a_word_boundary(self):
+        from chat_native import colour_mask
+        from paired_reward_glyphs import word_layouts
+        from test_small_xp_spacing import rows
+        for _,row in rows():
+            layouts=[word_layouts(colour_mask(row,'xp',threshold),'xp') for threshold in (235,245)]
+            self.assertEqual(len(layouts[0]),1)
+            self.assertEqual(layouts[0],layouts[1])
+            self.assertEqual(len(layouts[0][0]),8)
+            result,reason=candidate_details(row,'xp')
+            self.assertIn(result,(None,(292,11)))
+            self.assertNotIn(reason,('word_layout','ambiguous_word_layout','word_bounds'))
