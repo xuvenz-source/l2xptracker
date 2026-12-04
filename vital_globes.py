@@ -28,7 +28,8 @@ def _paint_rectangles(kind,d,steps):
     # Rim and interior are independent layers. Each occupies disjoint
     # scanlines within its layer; always paint the entire rim first.
     # Coalescing can never put rim paint over the inner liquid.
-    source=_rectangles(kind,d,steps)
+    # Avoid filling both LRUs for the live paint path.
+    source=_scanlines(kind,d,steps)
     layers=([],[])
     for l,t,r,b,colour in source:
         layer=layers[0 if colour==RIM else 1]
@@ -43,6 +44,10 @@ def _paint_rectangles(kind,d,steps):
 
 @lru_cache(maxsize=128)
 def _rectangles(kind,d,steps):
+    return _scanlines(kind,d,steps)
+
+
+def _scanlines(kind,d,steps):
     """Circle scanlines with a fixed metal rim, liquid surface and tonal bands.
 
     Coordinates are half-open and relative to the globe's top-left.
