@@ -162,3 +162,18 @@ class DiagnosticBundleTests(unittest.TestCase):
             self.assertTrue(App.close(app))
             app.save_session.assert_called_once()
             app.root.destroy.assert_called_once()
+
+    def test_export_rechecks_lifecycle_after_confirmation_before_preparing_payload(self):
+        for method,module in (('export_diagnostic_bundle','diagnostic_bundle.prepare_bundle'),('export_evidence_snapshot','evidence_snapshot.prepare_snapshot')):
+            for state in ('closing','update_busy','diagnostic_export_busy'):
+                with self.subTest(method=method,state=state):
+                    app=DiagnosticActions();app.root=Mock()
+                    app.snapshot_window=Mock();app.snapshot_window.get.return_value='5 minutes'
+                    app.build_tahoma_report=Mock()
+                    def confirm(*args,**kwargs):
+                        setattr(app,state,True)
+                        return True
+                    with patch('diagnostic_ui.messagebox.askokcancel',side_effect=confirm),patch('diagnostic_ui.messagebox.showinfo'),patch(module) as prepare,patch('diagnostic_ui.threading.Thread') as worker:
+                        getattr(app,method)()
+                    prepare.assert_not_called();worker.assert_not_called()
+                    app.build_tahoma_report.assert_not_called()

@@ -153,3 +153,14 @@ class BackupLifecycleTests(unittest.TestCase):
             app.schedule_archive_backup()
         self.assertFalse(app.archive_backup_lock.locked())
         app.root.after.assert_called_once_with(300000,app.schedule_archive_backup)
+
+    def test_backup_preparation_failure_releases_lock_and_schedules_retry(self):
+        app=DiagnosticActions()
+        app.archive=SimpleNamespace(path=Path('sessions.sqlite3'))
+        app.updates=Mock();app.updates.idle.return_value=True
+        app.archive_backup_lock=threading.Lock();app.root=Mock()
+        with patch.object(app,'managed_backup_directory',side_effect=OSError('unavailable')),patch('diagnostic_ui.threading.Thread') as thread:
+            app.schedule_archive_backup()
+        thread.assert_not_called()
+        self.assertFalse(app.archive_backup_lock.locked())
+        app.root.after.assert_called_once_with(300000,app.schedule_archive_backup)

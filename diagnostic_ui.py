@@ -162,7 +162,7 @@ class DiagnosticActions:
         with diagnostic_memory('diagnostic_bundle_confirm'):
             confirmed=messagebox.askokcancel('Full diagnostic bundle',
             'Save all currently retained OCR evidence, the latest queued chat crop, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
-        if not confirmed:return
+        if not confirmed or not self.diagnostic_export_available():return
         try:
             with diagnostic_memory('diagnostic_bundle_prepare'):
                 evidence=getattr(self,'ocr_evidence',None)
@@ -294,7 +294,7 @@ class DiagnosticActions:
         with diagnostic_memory('evidence_snapshot_confirm'):
             confirmed=messagebox.askokcancel('Evidence snapshot',
             f'Save retained OCR samples and resource readings from the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
-        if not confirmed:return
+        if not confirmed or not self.diagnostic_export_available():return
         try:
             with diagnostic_memory('evidence_snapshot_prepare'):
                 data=getattr(self,'ocr_evidence',None)
@@ -372,21 +372,21 @@ class DiagnosticActions:
         if not self.archive:return
         interval=300000
         if self.updates.idle() and self.archive_backup_lock.acquire(blocking=False):
-            source=self.archive.path
-            directory=self.managed_backup_directory()
-            def work():
-                try:
-                    saved=daily_backup(source,directory)
-                    if saved:diagnostic('Automatic session archive backup completed')
-                except Exception:
-                    diagnostic('Automatic session archive backup failed',exc_info=True)
-                finally:self.archive_backup_lock.release()
             try:
+                source=self.archive.path
+                directory=self.managed_backup_directory()
+                def work():
+                    try:
+                        saved=daily_backup(source,directory)
+                        if saved:diagnostic('Automatic session archive backup completed')
+                    except Exception:
+                        diagnostic('Automatic session archive backup failed',exc_info=True)
+                    finally:self.archive_backup_lock.release()
                 threading.Thread(target=work,daemon=True,name='ArchiveBackup').start()
                 interval=3600000
             except Exception:
                 self.archive_backup_lock.release()
-                diagnostic('Could not start archive backup worker',exc_info=True)
+                diagnostic('Could not prepare or start archive backup worker',exc_info=True)
         self.root.after(interval,self.schedule_archive_backup)
 
     def open_diagnostic_folder(self):
