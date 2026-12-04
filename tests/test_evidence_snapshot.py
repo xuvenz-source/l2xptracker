@@ -236,3 +236,48 @@ class EvidenceSnapshotTests(unittest.TestCase):
         self.assertEqual(empty['valid_intervals'],0)
         self.assertEqual(empty['spike_classified_intervals'],0)
         self.assertEqual(empty['delay_classified_intervals'],0)
+
+    def test_ram_jump_classifications_survive_detail_eviction_and_missing_memory(self):
+        from resource_monitor import RAM_JUMP_BYTES
+        with patch('resource_monitor.RAM_JUMP_LIMIT',2):
+            m=ResourceMonitor(True)
+        s=self.stats
+        values=(100,100,100+RAM_JUMP_BYTES,100,100+RAM_JUMP_BYTES,
+                100,100+RAM_JUMP_BYTES,None,100+4*RAM_JUMP_BYTES)
+        for i,ram in enumerate(values):
+            m.poll(s,{},wall=i,cpu=i*.1,memory=lambda:ram,
+                   stamp=(NOW-timedelta(seconds=10-i)).isoformat())
+        self.assertEqual([r['ram_jump'] for r in m.samples],
+                         [None,True,False,True,False,True,None,None])
+        self.assertEqual(m.ram_jump_count,3)
+        p,_=export_snapshot(self.folder,5,None,m,{},now=NOW)
+        with zipfile.ZipFile(p) as z:
+            report=json.loads(z.read('l2-resource-diagnostics.json'))
+        exact=report['window_summary']['exact_threshold_counts']
+        self.assertEqual(exact['ram_jumps'],3)
+        self.assertEqual(exact['ram_jump_classified_intervals'],5)
+        self.assertEqual(exact['valid_intervals'],8)
+        self.assertEqual(report['retained_event_counts']['ram_jumps'],2)
+
+    def test_ram_jump_classification_does_not_bridge_recording_gap(self):
+        from resource_monitor import RAM_JUMP_BYTES
+        m=self.monitor;s=self.stats
+        def tick(w,r):return m.poll(s,{},wall=w,cpu=w*.1,memory=lambda:r)
+        tick(0,100);first=tick(1,100)
+        self.assertIsNone(first['ram_jump'])
+        self.assertFalse(tick(2,100+RAM_JUMP_BYTES-1)['ram_jump'])
+        m.enable(False);m.enable(True)
+        tick(10,100)
+        self.assertIsNone(tick(11,100+4*RAM_JUMP_BYTES)['ram_jump'])
+        self.assertTrue(tick(12,100+5*RAM_JUMP_BYTES)['ram_jump'])
+        self.assertEqual(m.ram_jump_count,1)
+
+    def test_legacy_and_malformed_ram_flags_do_not_imply_no_jump(self):
+        from evidence_snapshot import summarize_samples
+        rows=[dict(interval_ms=500,cpu_core_pct=10,ram_jump=flag)
+              for flag in (True,False,None,1,'true')]
+        rows.append(dict(interval_ms=500,cpu_core_pct=10))
+        exact=summarize_samples(rows)['exact_threshold_counts']
+        self.assertEqual(exact['ram_jumps'],1)
+        self.assertEqual(exact['ram_jump_classified_intervals'],2)
+        self.assertEqual(exact['valid_intervals'],6)

@@ -75,9 +75,10 @@ class ResourceMonitor:
         # can distinguish a genuine threshold crossing from rounded values.
         delayed=elapsed>2*INTERVAL
         spike=percent>=SPIKE_CPU
+        ram_jump=ram_delta>=RAM_JUMP_BYTES if ram_delta is not None else None
         row=dict(context,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
                  cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,state=state,interval_state=bucket,
-                 cpu_spike=spike,sampling_delayed=delayed)
+                 cpu_spike=spike,sampling_delayed=delayed,ram_jump=ram_jump)
         self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
         longest=elapsed>self.longest_interval
         if delayed:self.delayed_samples+=1
@@ -92,7 +93,6 @@ class ResourceMonitor:
         if self.started is None:self.started=timestamp
         ram_peak=ram is not None and (self.peak_ram is None or ram>self.peak_ram)
         if ram_peak:self.peak_ram=ram
-        ram_jump=ram_delta is not None and ram_delta>=RAM_JUMP_BYTES
         is_peak=percent>self._peak_cpu
         if spike or is_peak or delayed or longest or ram_peak or ram_jump:
             # Timers are cumulative and can overlap or finish across a sample

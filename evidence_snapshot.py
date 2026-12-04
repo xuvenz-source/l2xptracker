@@ -25,18 +25,20 @@ def summarize_samples(samples):
     total_wall=total_cpu=0.
     peak_cpu=peak_ram=None
     longest_ms=None;delayed=spikes=0
-    exact_spikes=exact_delays=0;spike_classified=delay_classified=0;valid_intervals=0
+    exact_spikes=exact_delays=exact_jumps=0;spike_classified=delay_classified=jump_classified=0;valid_intervals=0
     for row in samples:
         ms=row.get('interval_ms');cpu=row.get('cpu_core_pct');ram=row.get('ram_bytes')
         if type(ms) not in (int,float) or type(cpu) not in (int,float) or not math.isfinite(ms) or not math.isfinite(cpu) or ms<=0 or cpu<0:continue
         valid_intervals+=1
         # Use only explicit boolean flags from the recorder. Older rows
         # or malformed flags cannot establish an exact threshold crossing.
-        spike=row.get('cpu_spike');delay=row.get('sampling_delayed')
+        spike=row.get('cpu_spike');delay=row.get('sampling_delayed');jump=row.get('ram_jump')
         if type(spike) is bool:
             spike_classified+=1;exact_spikes+=spike
         if type(delay) is bool:
             delay_classified+=1;exact_delays+=delay
+        if type(jump) is bool:
+            jump_classified+=1;exact_jumps+=jump
         seconds=ms/1000
         longest_ms=ms if longest_ms is None else max(longest_ms,ms)
         delayed+=ms>2*INTERVAL*1000
@@ -60,10 +62,10 @@ def summarize_samples(samples):
                 average_cpu_core_pct=round(100*total_cpu/total_wall,2) if total_wall else None,
                 peak_cpu_core_pct=peak_cpu,peak_ram_bytes=peak_ram,
                 longest_interval_ms=longest_ms,rounded_delayed_intervals=delayed,rounded_spike_intervals=spikes,
-                exact_threshold_counts=dict(cpu_spikes=exact_spikes,sampling_delays=exact_delays,
-                    spike_classified_intervals=spike_classified,delay_classified_intervals=delay_classified,
+                exact_threshold_counts=dict(cpu_spikes=exact_spikes,sampling_delays=exact_delays,ram_jumps=exact_jumps,
+                    spike_classified_intervals=spike_classified,delay_classified_intervals=delay_classified,ram_jump_classified_intervals=jump_classified,
                     valid_intervals=valid_intervals,
-                    scope='Unrounded recorder classifications among valid retained intervals. Missing flags are excluded, not inferred. Compare classified interval counts with valid intervals for coverage.'),
+                    scope='Unrounded recorder classifications among valid retained intervals. Missing flags and unknown RAM comparisons are excluded, not inferred. Compare classified interval counts with valid intervals for coverage.'),
                 by_endpoint_state=state_summary(states),by_interval_state=state_summary(interval_states),
                 interval_state_scope='Recorded start/end state classification; changed endpoints are mixed. Missing classifications are unknown. Intermediate changes may be missed.',
                 scope='Weighted estimates and threshold counts from rounded retained samples only; threshold-edge counts may differ from full recorder totals. State is the interval endpoint, not exact session duration. Intervals may start before the selected window; gaps and evicted samples are not reconstructed.')
