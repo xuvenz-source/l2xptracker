@@ -105,18 +105,29 @@ def read_vital_pair(bar,fraction):
         conflict=any(len(votes)>1 for votes in input_votes.values())
         performance.record_vital_input_audit(calls,len(input_votes),supporting,answer is not None,conflict)
         return answer
-    previous_mask=None;previous_scale=None;prepared=None
-    def read(mask,psm=7,scale=6):
-        nonlocal previous_mask,previous_scale,prepared,calls
-        # Neighbouring thresholds often produce identical digit masks.
-        # Reuse only the exact same prepared image at the same scale;
-        # each OCR invocation still runs and contributes its own reading.
-        if previous_scale!=scale or previous_mask is None or not np.array_equal(mask,previous_mask):
+    # Compute the exact keys once. Keep a prepared image only if it has
+    # another scheduled use (including non-adjacent identical masks).
+    # The two alternate masks have a different scale/PSM; never reuse
+    # across those configurations. All actual OCR votes still execute.
+    identities=tuple((mask.shape,np.packbits(mask).tobytes(),7 if i<3 else 8,6 if i<3 else 8)
+                     for i,mask in enumerate(masks))
+    remaining=Counter(identities)
+    prepared_images={}
+    def read(index):
+        nonlocal calls
+        mask=masks[index]
+        identity=identities[index]
+        _,_,psm,scale=identity
+        prepared=prepared_images.get(identity)
+        if prepared is None:
             with performance.timed('vital_ocr_prepare'):
                 im=Image.fromarray(np.where(mask,np.uint8(0),np.uint8(255)))
                 prepared=ImageOps.expand(im.resize((im.width*scale,im.height*scale),Image.Resampling.LANCZOS),border=12,fill=255)
-            previous_mask=mask;previous_scale=scale
-        identity=(mask.shape,np.packbits(mask).tobytes(),psm,scale)
+        remaining[identity]-=1
+        if remaining[identity]:
+            prepared_images[identity]=prepared
+        else:
+            prepared_images.pop(identity,None)
         votes=input_votes.setdefault(identity,set())
         calls+=1
         try:
@@ -129,7 +140,7 @@ def read_vital_pair(bar,fraction):
     # Stop at the original three-mask consensus, or try the two
     # alternate luminance masks if necessary. Do not skip a conflicting
     # third standard read just because the first two matched.
-    for mask in masks[:3]:read(mask)
+    for i in range(3):read(i)
     counts=compatible_counts(reads,fraction)
     answer=consensus(counts)
     if answer is not None:
@@ -141,8 +152,8 @@ def read_vital_pair(bar,fraction):
     if len(counts)>1:
         performance.record_vital_conflict(2)
         return finish(None)
-    for i,mask in enumerate(masks[3:]):
-        read(mask,psm=8,scale=8)
+    for i in range(2):
+        read(i+3)
         counts=compatible_counts(reads,fraction)
         if len(counts)>1:
             performance.record_vital_conflict(1-i)

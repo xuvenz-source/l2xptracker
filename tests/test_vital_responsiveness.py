@@ -447,3 +447,35 @@ class VitalResponsivenessTests(unittest.TestCase):
         self.assertEqual(stats.report()['vital_fallback'],report)
         report['outcomes']['conflict']=99
         self.assertEqual(stats.report()['vital_fallback']['outcomes']['conflict'],1)
+
+    def test_nonadjacent_identical_masks_reuse_exact_preparation_not_votes(self):
+        from PIL import ImageOps
+        from performance_stats import PerformanceStats
+        a=np.ones((12,100),bool);b=a.copy();b[4,4]=False
+        stats=PerformanceStats()
+        # A B A then B A, with a different scale for alternate reads.
+        # The last standard vote must still run, and a final conflicting
+        # alternate vote must still invalidate otherwise matching votes.
+        with patch('vitals.performance',stats),patch('vitals.vital_masks',return_value=(a,b,a,b,a)),patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',side_effect=['58/187','','','58/187','59/187']) as ocr:
+            self.assertIsNone(read_vital_pair(digits(),.31))
+            self.assertEqual(ocr.call_count,5)
+            self.assertEqual(expand.call_count,4)
+            images=[call.args[0] for call in ocr.call_args_list]
+            self.assertIs(images[0],images[2])
+            self.assertIsNot(images[0],images[1])
+            self.assertIsNot(images[0],images[4])
+            self.assertIsNot(images[1],images[3])
+        self.assertEqual(stats.operation('vital_ocr_prepare')['calls'],4)
+        self.assertEqual(stats.operation('vital_ocr_call')['calls'],5)
+        audit=stats.report()['vital_fallback']['input_audit']
+        self.assertEqual((audit['distinct_inputs'],audit['repeated_inputs']),(4,1))
+
+    def test_nonadjacent_preparation_cache_does_not_persist_between_attempts(self):
+        from PIL import ImageOps
+        a=np.ones((12,100),bool);b=a.copy();b[4,4]=False
+        with patch('vitals.vital_masks',return_value=(a,b,a,a,b)),patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',return_value='58/187') as ocr:
+            for _ in range(2):self.assertEqual(read_vital_pair(digits(),.31),(58,187))
+            self.assertEqual(expand.call_count,4)
+            self.assertEqual(ocr.call_count,6)
+            self.assertIs(ocr.call_args_list[0].args[0],ocr.call_args_list[2].args[0])
+            self.assertIsNot(ocr.call_args_list[0].args[0],ocr.call_args_list[3].args[0])
