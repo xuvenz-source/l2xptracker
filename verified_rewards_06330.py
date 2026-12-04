@@ -59,6 +59,13 @@ PAIRS={
 ('xp',12,206,'f33a1a5875da425c23fbb58e156a894247b981958ab2d76dc6584ae01ecac835','eca134db466cae1b6567a96344334ab0a04473a0d0bc0d31aff1d593f6337002'):'You have acquired 260 XP and 10 SP.',
 ('adena',9,162,'ca444bceec6fd5f361c2b139efdf511fb627ed9f239ba4cf1277c2724d8151b2','2d2fc94a6ace98216d57ffabae4924247b261bf5ba11d29eaee78aca92d31550'):'You have obtained 2 Varnish.',
 ('adena',9,168,'c26a8c488b515e8d8e5f2c6be05945d76d90874adf3f61761b2831c50c045a20','db74bf272dbc233581663530805f70cd987a78d5c0c79735c32076c7c795d976'):'You have obtained 2 Iron Ore.',
+# 0.63.40 03:38 UTC recent snapshot: visually verified yellow rewards.
+('adena',9,183,'b5b601e214f85487df38946b9d00779300ff145c5c78e8bbb86a79d57256f85b','0d6773df4206250036899d03e1bdb3ac64c8fc2340faadde889591bd0259c69f'):"You have earned Orc's Necklace.",
+('adena',9,183,'b95bf17f1f1a875c1282a4ac076aa70ea3e25f3736da24a116a9a1cd295887a9','c07278825f8ca2e95eb8730e7bc2b6a62f9ddc9e59fc817ce290d8c949e70d93'):"You have earned Orc's Necklace.",
+('adena',12,193,'1ee1c6696fed308135ec7f85175c0cdf512e9360abba7c0643f96d9c469fe332','a79e984813ca25375f23a91e2222fb2269519406233d53a4988860354d871efe'):"You have earned Werewolf's Fang.",
+('adena',9,183,'c085065b90e22a2382c28e1123e4e1f6d7f6c31d9e89fc7bdc3e4799e87ef207','45d9a7746ecfbe1396c5fcaaacd44dc8b2b757585334d6f0a1e2bb29b8cd1aba'):"You have earned Orc's Necklace.",
+('adena',9,162,'a0926efc1df1ffb29294c82256079c7c086222880b3abd4d70aef856ed72b01f','d67030d7a697f3b90c487f134897d3436811b36d074604acc7e920482528eadb'):'You have obtained 58 Adena.',
+('adena',9,162,'fec10e589baac983619afe3dfdc15e1aeff131ef8f819b779dea95b0774ad98a','bae8b7092130b818b355e8796bb115b2eb5bc5af3d0d0598b7ddb35e14604d1b'):'You have obtained 58 Adena.',
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
@@ -92,6 +99,7 @@ def recognise(row,kind):
             edge=np.flatnonzero(mask[-1]).tolist()
             xp_edge=kind=='xp' and row.shape[0] in (16,17) and edge==[left+74]
             arrow_edge=(kind,h,w)==('adena',12,215) and row.shape[0]==17 and edge==[left+200,left+209]
-            if not (xp_edge or arrow_edge):return None
+            fang_edge=(kind,h,w)==('adena',12,193) and row.shape[0]==16 and edge==[left+186,left+187,left+188]
+            if not (xp_edge or arrow_edge or fang_edge):return None
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
     return PAIRS.get((kind,h,w,*pair))
