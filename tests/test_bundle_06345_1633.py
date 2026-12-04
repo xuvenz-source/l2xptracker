@@ -38,3 +38,12 @@ class FinalBundleReplayTests(unittest.TestCase):
         self.assertEqual(_paired_packed.cache_info().currsize,0)
         self.assertEqual(_shadow_word.cache_info().currsize,0)
         self.assertEqual(run_final_bundle(),report)
+
+    def test_structural_controls_for_both_held_out_cohorts(self):
+        from snapshot_06345_1621_loot_replay import run_snapshot_loot
+        for report,size in ((run_snapshot_loot(),5),(run_final_bundle()['loot'],7)):
+            for mode in ('baseline','expanded'):
+                controls=report[mode]['synthetic_controls']
+                self.assertEqual(controls['cases'],4*size)
+                self.assertEqual(controls['false_accepts'],[])
+                self.assertEqual(controls['by_variant'],{name:{'correct_reject':size} for name in ('blank_boundary','non_nested','quantity_only','excess_word_gap')})
