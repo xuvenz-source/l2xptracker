@@ -15,9 +15,13 @@ def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
     """Keep matching rows and their exact ancestor paths, not unrelated children."""
     words=query.casefold().split()
     if not words and kind=='All entries':return paths
-    visible=set()
+    visible=set();matches={}
     for path in paths:
-        record=records[path[-1]];summary=summaries.get(path[-1],{})
+        key=path[-1]
+        if key in matches:
+            if matches[key]:visible.update(tuple(path[:n]) for n in range(1,len(path)+1))
+            continue
+        record=records[key];summary=summaries.get(key,{})
         typ=record['kind']
         matches_kind=(kind=='All entries' or
                       kind=='Original sessions' and typ=='original' or
@@ -25,7 +29,8 @@ def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
                       kind=='Needs review' and summary.get('pending',0)>0 or
                       kind=='Checkpoints' and typ=='original' and not summary.get('complete',True))
         haystack=(record['name']+' '+str(summary.get('start',''))).casefold()
-        if matches_kind and all(word in haystack for word in words):
+        matches[key]=matches_kind and all(word in haystack for word in words)
+        if matches[key]:
             visible.update(tuple(path[:n]) for n in range(1,len(path)+1))
     return [path for path in paths if tuple(path) in visible]
 
@@ -123,6 +128,7 @@ class HistoryWindow:
             with performance.timed('history_table'):
                 records,summaries=self.archive.overview()
             self.records=records;self.summaries=summaries;self.detail_cache=None;self._detail_view=None
+            self._history_paths=None
             self.archive_count.set(f'{sum(r["kind"]=="original" for r in records.values()):,} sessions')
             self.destination.set('New sessions: '+dict(folder_options(self.records)).get(self.archive.default_folder(),'History root'))
         except Exception as e:messagebox.showerror('History',str(e),parent=self.win);return
@@ -137,34 +143,49 @@ class HistoryWindow:
     def filter_changed(self,*_):
         if hasattr(self,'records') and not getattr(self,'_clearing_filters',False):
             self.cancel_drag();self.render_tree()
+    def history_paths(self):
+        """Reuse the hierarchy only for the current immutable overview snapshot."""
+        cached=getattr(self,'_history_paths',None)
+        if cached is None or cached[0] is not self.records or cached[1] is not self.summaries:
+            cached=(self.records,self.summaries,list(history_forest(self.records,self.summaries)))
+            self._history_paths=cached
+        return cached[2]
+
     def render_tree(self,select=None):
         old_paths=tuple(self.tree.selection())
         old_records=[self.row_records.get(i) for i in old_paths]
         opened={i for i in self.row_records if self.tree.exists(i) and self.tree.item(i,'open')}
-        filtering=self.filtering()
+        query=self.search.get();kind=self.kind_filter.get()
+        filtering=bool(query.strip() or kind!='All entries')
         if not getattr(self,'_was_filtering',False):self._normal_opened=opened
         if getattr(self,'_was_filtering',False) and not filtering:opened=self._normal_opened
         self._was_filtering=filtering
         self.tree.delete(*self.tree.get_children());self.row_records={}
         preferred={}
-        paths=list(history_forest(self.records,self.summaries))
-        visible=filtered_history_paths(paths,self.records,self.summaries,self.search.get(),self.kind_filter.get())
-        self.archive_count.set(f'{len(set(p[-1] for p in visible if self.records[p[-1]]["kind"]=="original")):,} / {sum(r["kind"]=="original" for r in self.records.values()):,} sessions' if self.filtering() else f'{sum(r["kind"]=="original" for r in self.records.values()):,} sessions')
+        paths=self.history_paths()
+        visible=filtered_history_paths(paths,self.records,self.summaries,query,kind)
+        total=sum(r['kind']=='original' for r in self.records.values())
+        count=f'{len({p[-1] for p in visible if self.records[p[-1]]["kind"]=="original"}):,} / {total:,} sessions' if filtering else f'{total:,} sessions'
+        if self.archive_count.get()!=count:self.archive_count.set(count)
+        explicit=set(select or ())
         for path in visible:
             i=path[-1];record=self.records[i]
             row=json.dumps(path,separators=(',',':'));parent=json.dumps(path[:-1],separators=(',',':')) if len(path)>1 else ''
             if record['kind']=='folder':
                 typ='Section' if not record.get('folder') else 'Folder'
-                self.tree.insert(parent,'end',iid=row,text=record['name'],open=self.filtering() or row in opened or i in (select or []),values=(typ,'','','','','',''))
+                self.tree.insert(parent,'end',iid=row,text=record['name'],open=filtering or row in opened or i in explicit,values=(typ,'','','','','',''))
             else:
                 s=self.summaries[i];t=s['totals']
                 typ=f"Report ({len(s['sources'])})" if s['kind']=='merged' else ('Session' if s['complete'] else 'Checkpoint')
-                self.tree.insert(parent,'end',iid=row,text=s['name'],open=self.filtering() or row in opened,
+                self.tree.insert(parent,'end',iid=row,text=s['name'],open=filtering or row in opened,
                     values=(typ,s['start'].replace('T',' '),duration(s['seconds']),rate(t['You','XP / SP'],s['seconds']),rate(t['You','Adena'],s['seconds']),rate(s['kills'],s['seconds']),s['pending']))
             self.row_records[row]=i;preferred.setdefault(i,row)
         if select is None:
             selected=[r for r in old_paths if r in self.row_records]
-            selected.extend(preferred[i] for i in old_records if i in preferred and not any(self.row_records[r]==i for r in selected))
+            restored={self.row_records[r] for r in selected}
+            for i in old_records:
+                if i in preferred and i not in restored:
+                    selected.append(preferred[i]);restored.add(i)
         else:selected=[preferred[i] for i in dict.fromkeys(select) if i in preferred]
         if selected:
             self.tree.selection_set(*selected);self.tree.focus(selected[0]);self.tree.see(selected[0])

@@ -181,3 +181,75 @@ class HistoryPerformanceTests(unittest.TestCase):
                 self.assertGreaterEqual(metrics['traced_peak_bytes'],metrics['traced_retained_bytes'])
                 self.assertGreaterEqual(metrics['elapsed_with_tracing_ms'],0)
         self.assertIn('not process working set',result['scope'])
+
+    def test_history_paths_cache_only_reuses_current_overview(self):
+        from history_ui import HistoryWindow,history_forest
+        with tempfile.TemporaryDirectory() as d:
+            arc=Archive(Path(d)/'archive.sqlite3')
+            arc.save('a','Morning',data(100,20,30))
+            arc.save('b','Evening',data(200,40,60))
+            group=arc.merge(['a','b'],'Group')
+            window=HistoryWindow.__new__(HistoryWindow)
+            window.records,window.summaries=arc.overview()
+            with patch('history_ui.history_forest',wraps=history_forest) as forest:
+                first=window.history_paths()
+                for _ in range(50):self.assertIs(window.history_paths(),first)
+                forest.assert_called_once()
+                arc.save('c','Later',data(100,10,20))
+                window.records,window.summaries=arc.overview()
+                fresh=window.history_paths()
+                self.assertEqual(forest.call_count,2)
+                self.assertIn(('c',),fresh)
+                self.assertIn((group,'a'),fresh)
+                self.assertIsNot(first,fresh)
+
+    def test_filter_shared_original_matches_keep_each_exact_ancestor(self):
+        from history_ui import filtered_history_paths
+        from history import history_forest
+        with tempfile.TemporaryDirectory() as d:
+            arc=Archive(Path(d)/'archive.sqlite3')
+            for key,name in [('a','Pincher'),('b','Wolf'),('c','Spider')]:
+                arc.save(key,name,data(100,20,30))
+            one=arc.merge(['a','b'],'First')
+            two=arc.merge(['a','c'],'Second')
+            records,summaries=arc.overview()
+            paths=list(history_forest(records,summaries))
+            actual=filtered_history_paths(paths,records,summaries,'pincher','Original sessions')
+            self.assertEqual(set(actual),{(one,),(one,'a'),(two,),(two,'a')})
+            self.assertEqual(actual,[p for p in paths if p in actual])
+
+    def test_render_tree_reads_filters_once_and_preserves_shared_selection(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from history_ui import HistoryWindow
+        from unittest.mock import Mock
+        import json
+        try:root=tk.Tk()
+        except tk.TclError:self.skipTest('Tk display unavailable')
+        self.addCleanup(root.destroy);root.withdraw()
+        with tempfile.TemporaryDirectory() as d:
+            arc=Archive(Path(d)/'archive.sqlite3')
+            for key,name in [('a','Pincher'),('b','Wolf'),('c','Spider')]:
+                arc.save(key,name,data(100,20,30))
+            one=arc.merge(['a','b'],'First')
+            two=arc.merge(['a','c'],'Second')
+            w=HistoryWindow.__new__(HistoryWindow)
+            w.records,w.summaries=arc.overview()
+            w.tree=ttk.Treeview(root,columns=tuple(str(i) for i in range(7)))
+            w.row_records={};w.archive_count=tk.StringVar(master=root)
+            w.search=Mock();w.search.get.return_value=''
+            w.kind_filter=Mock();w.kind_filter.get.return_value='All entries'
+            w.detail=Mock()
+            w.render_tree()
+            row=lambda *p:json.dumps(p,separators=(',',':'))
+            w.tree.selection_set(row(one,'a'),row(two,'a'))
+            w.tree.item(row(one),open=True)
+            w.search.get.return_value='pincher'
+            w.search.get.reset_mock();w.kind_filter.get.reset_mock()
+            w.render_tree()
+            w.search.get.assert_called_once();w.kind_filter.get.assert_called_once()
+            self.assertEqual(set(w.tree.selection()),{row(one,'a'),row(two,'a')})
+            self.assertEqual(w.archive_count.get(),'1 / 3 sessions')
+            w.search.get.return_value=''
+            w.render_tree()
+            self.assertTrue(w.tree.item(row(one),'open'))
