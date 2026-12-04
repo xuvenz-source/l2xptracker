@@ -67,8 +67,11 @@ def decode(record):
         raise ValueError('Historical glyph fixture checksum mismatch')
     return json.loads(raw)
 
-def observations():
+def observations(*,profiles=None):
+    """Decode only requested colour profiles; default preserves offline replay."""
+    selected=None if profiles is None else frozenset(profiles)
     for profile,record in TRAINING.items():
+        if selected is not None and profile not in selected:continue
         sources,rows=decode(record)
         for source,label,h,w,lo,hi in rows:
             yield sources[source],profile,label,h,w,lo,hi

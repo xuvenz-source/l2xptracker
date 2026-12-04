@@ -77,3 +77,21 @@ class ExpandedRewardShadowTests(unittest.TestCase):
         self.assertEqual(report['expanded']['outcomes'],{'correct':10,'abstain':2})
         self.assertEqual(shadow._shadow_word.cache_info().currsize,0)
         self.assertEqual(paired._paired_packed.cache_info().currsize,0)
+
+    def test_reward_training_decodes_only_relevant_profiles_and_deduplicates(self):
+        from historical_glyph_training import TRAINING,decode,observations
+        with patch('historical_glyph_training.decode',wraps=decode) as load:
+            entries=list(observations(profiles=('xp','adena')))
+            self.assertEqual([call.args[0] for call in load.call_args_list],
+                             [TRAINING['xp'],TRAINING['adena']])
+        self.assertEqual({record[1] for record in entries},{'xp','adena'})
+        self.assertEqual(len(entries),130)
+        shadow._training.cache_clear()
+        try:
+            with patch('expanded_reward_shadow.observations',wraps=observations) as read:
+                groups=shadow._training()
+                self.assertEqual(set(groups),{'xp','adena'})
+                self.assertEqual(set(read.call_args.kwargs['profiles']),{'xp','adena'})
+                self.assertTrue(all(len(rows)==len(set(rows)) for rows in groups.values()))
+        finally:
+            shadow._training.cache_clear()

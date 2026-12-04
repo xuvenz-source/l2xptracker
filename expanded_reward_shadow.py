@@ -13,11 +13,13 @@ from historical_context_data import observations as context_observations
 
 @lru_cache(maxsize=1)
 def _training():
-    groups={'xp':[],'adena':[]}
+    # Deduplicate exact pairs across historical batches, retaining all
+    # competing labels. Loot profiles are not needed in this reward path.
+    groups={'xp':{},'adena':{}}
     for source,profile,label,h,w,lo,hi in (
         *tuple((s,'xp',l,h,w,lo,hi) for s,l,h,w,lo,hi in EARLIER_XP),
-        *tuple(observations()),*tuple(context_observations())):
-        if profile in groups:groups[profile].append((label,h,w,lo,hi))
+        *tuple(observations(profiles=groups)),*tuple(context_observations())):
+        if profile in groups:groups[profile][(label,h,w,lo,hi)]=None
     return {k:tuple(v) for k,v in groups.items()}
 
 @lru_cache(maxsize=8)
