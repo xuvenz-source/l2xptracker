@@ -134,10 +134,12 @@ class DiagnosticActions:
                 path,counts=value
                 self.diagnostic_export_state('Diagnostic export saved.')
                 message='Saved '+str(path) if counts is None else f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\n{success_note}"
-                messagebox.showinfo(title,message,parent=self.root)
+                with diagnostic_memory('diagnostic_export_complete_dialog'):
+                    messagebox.showinfo(title,message,parent=self.root)
             else:
                 self.diagnostic_export_state('Diagnostic export failed — retry.')
-                messagebox.showerror(title,value,parent=self.root)
+                with diagnostic_memory('diagnostic_export_complete_dialog'):
+                    messagebox.showerror(title,value,parent=self.root)
         try:
             threading.Thread(target=work,daemon=True,name='DiagnosticExport').start()
         except Exception as exc:
