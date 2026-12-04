@@ -77,18 +77,20 @@ def centered(draw,text,n,y,size,maximum,stroke):
 def liquid_layer(kind,d,steps):
     # Cached supersampled background, independent of numerical text.
     x,y,r,base,alpha,cavity,gloss=art_layers(d)
+    # Allocate the final RGBA array once. The RGB view replaces the old
+    # full-size RGB copy followed by a second RGB+alpha stack allocation.
+    rgba=np.empty((*base.shape[:2],4),dtype=np.uint8)
+    rgb=rgba[:,:,:3];rgb[:]=base;rgba[:,:,3]=alpha
     if steps==0:
         # Empty glass needs only the small reflection patch. Keep the rest
         # of the already byte-valued background out of floating-point work.
-        rgb=base.copy()
         reflected=gloss>0
         colour=base[reflected].astype(np.float32)
         rgb[reflected]=np.clip(colour+(255-colour)*gloss[reflected,None],0,255).astype(np.uint8)
-        return Image.fromarray(np.dstack((rgb,alpha)),'RGBA')
+        return Image.fromarray(rgba,'RGBA')
     # Keep unchanged metal/glass pixels in the original uint8 image.
     # The previous float32 assignment was a precision boundary; preserve
     # it before edge and reflection calculations, then quantize only once.
-    rgb=base.copy()
     if steps is None:
         liquid=cavity
         colour=(base[liquid].astype(np.float32)*.77+np.array((13,13,15))).astype(np.float32)
@@ -115,17 +117,21 @@ def liquid_layer(kind,d,steps):
         depth=np.clip((y[:,0]+.784)/1.568,0,1)**1.4
         horizontal=((x[0]+.28)/.40)**2
         vertical=((y[:,0]-surface-.13)/.35)**2
-        depth=np.broadcast_to(depth[:,None],liquid.shape)[liquid]
         hotspot=np.exp(-(np.broadcast_to(horizontal[None,:],liquid.shape)[liquid]
                          +np.broadcast_to(vertical[:,None],liquid.shape)[liquid]))
         lr=r[liquid]
         if kind=='hp':top=np.array((173,24,31));bottom=np.array((65,8,16));highlight=np.array((95,66,51))
         else:top=np.array((25,88,179));bottom=np.array((5,19,68));highlight=np.array((81,146,120))
-        colour=top+(bottom-top)*depth[...,None]+hotspot[...,None]*highlight
+        # The vertical RGB gradient is the same at every x coordinate.
+        # Evaluate it once per row in the original precision, gather only
+        # liquid pixels, then add the original per-pixel hotspot term.
+        gradient=top+(bottom-top)*depth[:,None]
+        colour=np.broadcast_to(gradient[:,None,:],(*liquid.shape,3))[liquid]
+        colour+=hotspot[...,None]*highlight
         colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
         colour=colour.astype(np.float32)
         if steps<100:
-            edge=(liquid & (y<surface+wave+.012))[liquid]
+            edge=(y<surface+wave+.012)[liquid]
             colour[edge]=colour[edge]*.82+np.array((30,25,23))
     else:
         raise ValueError('Invalid fill steps')
@@ -140,7 +146,7 @@ def liquid_layer(kind,d,steps):
     reflected=(gloss>0)&~liquid
     patch=base[reflected].astype(np.float32)
     rgb[reflected]=np.clip(patch+(255-patch)*gloss[reflected,None],0,255).astype(np.uint8)
-    return Image.fromarray(np.dstack((rgb,alpha)),'RGBA')
+    return Image.fromarray(rgba,'RGBA')
 
 @lru_cache(maxsize=24)
 def _render(kind,d,steps,value):
