@@ -50,3 +50,24 @@ class GroupTests(unittest.TestCase):
         with self.archive.db() as db:db.execute('INSERT INTO sessions VALUES (?,?,?,?)',('legacy','Old','merged',json.dumps({'sources':['a','b'],'children':['c','legacy']})))
         r,paths=self.view()
         self.assertIn(('c',),paths);self.assertIn(('legacy','a'),paths)
+
+    def test_deep_folder_hierarchy_uses_iterative_display_and_picker(self):
+        from history import folder_options
+        count=1100
+        records={str(i):dict(id=str(i),name='F',kind='folder',data={},folder=str(i-1) if i else '') for i in range(count)}
+        paths=list(history_forest(records,{}))
+        self.assertEqual(len(paths),count)
+        self.assertEqual(paths[-1],tuple(str(i) for i in range(count)))
+        options=folder_options(records)
+        self.assertEqual(len(options),count+1)
+        self.assertEqual(options[-1],(str(count-1),' / '.join(['F']*count)))
+
+    def test_folder_picker_keeps_sorted_paths_and_omits_disconnected_cycles(self):
+        from history import folder_options
+        records={key:dict(id=key,name=name,kind='folder',data={},folder=parent)
+                 for key,name,parent in [('b','Beta',''),('a','alpha',''),('z','Zulu','a'),('c','Charlie','a'),('x','X','y'),('y','Y','x'),('orphan','Orphan','missing')]}
+        self.assertEqual(folder_options(records),[('','History root'),('a','alpha'),('c','alpha / Charlie'),('z','alpha / Zulu'),('b','Beta')])
+        paths=list(history_forest(records,{}))
+        self.assertEqual(paths[:4],[('a',),('a','c'),('a','z'),('b',)])
+        self.assertEqual({p[-1] for p in paths},set(records))
+        self.assertTrue(all(len(p)==len(set(p)) for p in paths))

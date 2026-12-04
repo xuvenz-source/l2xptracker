@@ -36,25 +36,31 @@ def party_key(members):
 
 def empty():return dict(profiles={},active=[],full_solo=False,learned=[],default=None,party_matching=False,party_learned=[])
 
+def _saved_list(raw,key):
+    value=raw.get(key,[])
+    return value if isinstance(value,list) else []
+
+
 def load(path=None):
     prefs=read_preferences(path);raw=prefs.get('monster_library')
     if isinstance(raw,dict):
         result=empty()
-        for p in raw.get('profiles',{}).values():
+        profiles=raw.get('profiles',{})
+        for p in (profiles.values() if isinstance(profiles,dict) else ()):
             try:
                 q=profile(p['drop'],p['level'] or '',p['xp'] if p['xp'] is not None else '',p['sp'] if p['sp'] is not None else '',True)
                 result['profiles'][q['id']]=q
             except (ValueError,KeyError,TypeError):continue
-        result['active']=[k for k in dict.fromkeys(raw.get('active',[])) if k in result['profiles']]
+        result['active']=list(dict.fromkeys(k for k in _saved_list(raw,'active') if isinstance(k,str) and k in result['profiles']))
         default=raw.get('default')
         # Migrate a previously selected single farming monster when exact matching was off.
         if 'default' not in raw and len(result['active'])==1 and not raw.get('full_solo'):default=result['active'][0]
         result['default']=default if isinstance(default,str) and default in result['active'] else None
         result['full_solo']=raw.get('full_solo') is True
-        result['learned']=[x for x in raw.get('learned',[]) if isinstance(x,dict) and x.get('id') in result['profiles'] and type(x.get('level')) is int and type(x.get('xp')) is int and type(x.get('sp')) is int]
+        result['learned']=[x for x in _saved_list(raw,'learned') if isinstance(x,dict) and isinstance(x.get('id'),str) and x['id'] in result['profiles'] and type(x.get('level')) is int and type(x.get('xp')) is int and type(x.get('sp')) is int]
         result['party_matching']=raw.get('party_matching') is True
-        for x in raw.get('party_learned',[]):
-            if not isinstance(x,dict) or x.get('id') not in result['profiles']:continue
+        for x in _saved_list(raw,'party_learned'):
+            if not isinstance(x,dict) or not isinstance(x.get('id'),str) or x['id'] not in result['profiles']:continue
             level,xp,sp=x.get('level'),x.get('xp'),x.get('sp')
             roster=party_key(x.get('party'))
             if roster and type(level) is int and 1<=level<=75 and type(xp) is int and xp>0 and type(sp) is int and sp>=0:

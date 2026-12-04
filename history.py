@@ -333,11 +333,21 @@ def history_forest(records,summaries):
         return folders+sessions
     reached=set()
     def walk(i,path):
-        if i in path:return
-        current=(*path,i);reached.add(i)
-        yield current
-        for child in ordered(children.get(i,[])):
-            yield from walk(child,current)
+        # Iterative depth-first traversal: shared children still appear
+        # beneath each valid parent, while only path-local cycles are skipped.
+        active=set(path);trail=list(path)
+        if i in active:return
+        trail.append(i);active.add(i);reached.add(i)
+        yield tuple(trail)
+        stack=[iter(ordered(children.get(i,[])))]
+        while stack:
+            child=next(stack[-1],None)
+            if child is None:
+                stack.pop();active.remove(trail.pop());continue
+            if child in active:continue
+            trail.append(child);active.add(child);reached.add(child)
+            yield tuple(trail)
+            stack.append(iter(ordered(children.get(child,[]))))
     roots=(set(records)-attached)|{i for i,r in records.items() if r.get('folder',None)==''}
     for i in ordered(roots):
         yield from walk(i,())
@@ -436,10 +446,16 @@ def deletion_plan(records,ids,protected=()):
 def folder_options(records):
     """Stable, readable paths for the destination picker, including root."""
     out=[('','History root')]
-    def walk(parent,path,seen):
-        ids=sorted((i for i,r in records.items() if r['kind']=='folder' and r.get('folder','')==parent and i not in seen),key=lambda i:(records[i]['name'].casefold(),i))
-        for i in ids:
-            label=path+records[i]['name'];out.append((i,label))
-            walk(i,label+' / ',seen|{i})
-    walk('','',set())
+    # Index parent links once; a folder has only one parent. Disconnected
+    # or cyclic folders remain excluded from the destination picker.
+    children={}
+    for i,r in records.items():
+        if r['kind']=='folder':children.setdefault(r.get('folder',''),[]).append(i)
+    for ids in children.values():ids.sort(key=lambda i:(records[i]['name'].casefold(),i))
+    seen={''};stack=[(i,'') for i in reversed(children.get('',[]))]
+    while stack:
+        i,path=stack.pop()
+        if i in seen:continue
+        seen.add(i);label=path+records[i]['name'];out.append((i,label))
+        stack.extend((child,label+' / ') for child in reversed(children.get(i,[])))
     return out
