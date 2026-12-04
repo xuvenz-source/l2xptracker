@@ -263,3 +263,12 @@ class HistoryPerformanceTests(unittest.TestCase):
             m=report[key]
             self.assertGreaterEqual(m['traced_peak_bytes'],m['traced_retained_bytes'])
             self.assertGreaterEqual(m['elapsed_with_tracing_ms'],0)
+
+    def test_backup_io_benchmark_verifies_data_parity_and_copy_size(self):
+        from benchmark_history import run_backup_io
+        report=run_backup_io(3,10,1)
+        self.assertTrue(report['equal_session_data'])
+        self.assertGreater(report['snapshot_bytes'],0)
+        self.assertEqual(report['snapshot_bytes'],report['redundant_copy_bytes_avoided'])
+        self.assertGreaterEqual(report['copy_based_median_ms'],0)
+        self.assertGreaterEqual(report['direct_median_ms'],0)

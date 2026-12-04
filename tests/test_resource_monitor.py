@@ -38,7 +38,7 @@ class ResourceMonitorTests(unittest.TestCase):
         stats=Mock();memory=Mock()
         monitor.poll(stats,{},wall=0,cpu=0,memory=memory)
         stats.cpu_snapshot.assert_not_called();memory.assert_not_called()
-        stats.cpu_snapshot.return_value={}
+        stats.cpu_snapshot.return_value=({},(0,)*7)
         memory.return_value=None
         monitor.enable(True);monitor.poll(stats,{},wall=10,cpu=1,memory=memory)
         monitor.poll(stats,{},wall=11,cpu=1.1,memory=memory)
@@ -271,3 +271,41 @@ class ResourceMonitorTests(unittest.TestCase):
         reset=monitor.poll(PerformanceStats(),{},wall=1.5,cpu=.3,memory=lambda:None)
         self.assertEqual(reset['ocr_completed'],[None,None,None,None])
         self.assertEqual(monitor.report()['ocr_activity_columns'],list(OCR_ACTIVITY))
+
+    def test_working_set_endpoints_survive_eviction_and_memory_read_failure(self):
+        with patch('resource_monitor.LIMIT',2):
+            monitor=ResourceMonitor(True)
+        stats=PerformanceStats()
+        monitor.poll(stats,{},wall=0,cpu=0)
+        readings=[200,100,OSError('unavailable'),400,None,300]
+        memory=Mock(side_effect=readings)
+        for i in range(1,7):
+            row=monitor.poll(stats,{},wall=i,cpu=i*.1,memory=memory,stamp=str(i))
+            if i in (3,5,6):self.assertIsNone(row['ram_jump'])
+        result=monitor.report()['working_set_summary']
+        self.assertEqual(result['valid_readings'],4)
+        self.assertEqual(result['missing_readings'],2)
+        self.assertEqual((result['first_bytes'],result['last_bytes'],result['min_bytes'],result['max_bytes']),(200,300,100,400))
+        self.assertEqual((result['first_valid_at'],result['last_valid_at']),('1','6'))
+        self.assertEqual(result['net_change_bytes'],100)
+        self.assertEqual(monitor.count,6)
+        self.assertEqual(len(monitor.samples),2)
+        monitor.reset()
+        self.assertIsNone(monitor.report()['working_set_summary']['net_change_bytes'])
+
+    def test_vital_activity_counters_share_timing_snapshot_and_break_on_reset(self):
+        from performance_stats import VITAL_ACTIVITY
+        stats=PerformanceStats();m=ResourceMonitor(True)
+        stats.record_vital_conflict(2)
+        with patch.object(stats,'cpu_snapshot',wraps=stats.cpu_snapshot) as snap:
+            m.poll(stats,{},wall=0,cpu=0,memory=lambda:100)
+            stats.record_vital_outcome('standard_consensus')
+            stats.record_vital_outcome('alternate_consensus')
+            stats.record_vital_conflict(1)
+            row=m.poll(stats,{},wall=1,cpu=.1,memory=lambda:100)
+            self.assertEqual(snap.call_count,2)
+        self.assertEqual(row['vital_activity'],[1,1,1,0,0,0,1])
+        self.assertEqual(m.report()['vital_activity_columns'],list(VITAL_ACTIVITY))
+        reset=m.poll(PerformanceStats(),{},wall=2,cpu=.2,memory=lambda:100)
+        self.assertEqual(reset['vital_activity'],[None,None,None,0,0,0,None])
+        self.assertIsInstance(stats.cpu_snapshot(),dict)

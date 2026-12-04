@@ -46,6 +46,13 @@ class ArchiveHealthTests(unittest.TestCase):
             db.execute('PRAGMA journal_mode=WAL')
             db.execute("UPDATE sessions SET name='WAL committed' WHERE id='a'");db.commit()
             out=self.root/'wal-copy.sqlite3';self.arc.backup(out)
+            from archive_health import read_only,sqlite_sidecars
+            from contextlib import closing
+            with closing(read_only(out)) as check:
+                self.assertEqual(check.execute('PRAGMA journal_mode').fetchone(),('delete',))
+                self.assertEqual(check.execute("SELECT name FROM sessions WHERE id='a'").fetchone(),('WAL committed',))
+            self.assertFalse(sqlite_sidecars(out))
+            self.assertEqual(db.execute('PRAGMA journal_mode').fetchone(),('wal',))
             self.assertEqual(Archive(out).records()['a']['name'],'WAL committed')
         finally:db.close()
     def test_merge_reads_inside_transaction(self):

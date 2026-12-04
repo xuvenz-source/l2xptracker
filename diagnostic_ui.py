@@ -63,7 +63,9 @@ class DiagnosticActions:
             messagebox.showinfo('Resource diagnostics','Enable recording and allow samples to accumulate first.',parent=self.root);return
         with diagnostic_memory('resource_export_dialog'):
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-resource-diagnostics.json')
-        if not path:return
+        if not path or not self.diagnostic_export_available():return
+        if monitor is not getattr(self,'resource_monitor',None) or not monitor.count:
+            messagebox.showinfo('Resource diagnostics','Recording changed while selecting the file. Please export again.',parent=self.root);return
         try:
             from diagnostic_json import write_prepared_report
             with diagnostic_memory('resource_export_prepare'):prepared=monitor.report()
@@ -74,7 +76,7 @@ class DiagnosticActions:
         if not self.diagnostic_export_available():return
         with diagnostic_memory('tahoma_export_dialog'):
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-tahoma-diagnostics.json')
-        if not path:return
+        if not path or not self.diagnostic_export_available():return
         try:
             from diagnostic_json import write_prepared_report
             with diagnostic_memory('tahoma_export_prepare'):prepared=self.build_tahoma_report()
@@ -84,6 +86,12 @@ class DiagnosticActions:
         from ornate_globe import cache_summary
         from status_telemetry import working_set
         report=tahoma_report();report['performance']=performance.report()
+        from vital_digits import native_cache_summary
+        report['vital_native_mask_cache']=native_cache_summary()
+        vital=getattr(getattr(self,'player',None),'vital_monitor',None)
+        if vital is not None:
+            misses=vital.native_miss_report()
+            if misses['bars']:report['vital_native_misses']=misses
         report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
         monitor=getattr(self,'resource_monitor',None)
         if include_resources and monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
@@ -161,7 +169,7 @@ class DiagnosticActions:
         if not self.diagnostic_export_available():return
         with diagnostic_memory('diagnostic_bundle_confirm'):
             confirmed=messagebox.askokcancel('Full diagnostic bundle',
-            'Save all currently retained OCR evidence, the latest queued chat crop, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
+            'Save all currently retained OCR evidence, the latest queued chat crop, any retained HP/MP threshold masks, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
         if not confirmed or not self.diagnostic_export_available():return
         try:
             with diagnostic_memory('diagnostic_bundle_prepare'):
@@ -177,8 +185,18 @@ class DiagnosticActions:
 
     def ocr_evidence_metadata(self):
         metadata=dict(colours=getattr(self,'session_colours',None),pitch=getattr(self,'session_pitch',None),templates=getattr(self,'session_templates',False))
-        try:metadata['tesseract']=str(pytesseract.get_tesseract_version())
-        except Exception:metadata['tesseract']='unavailable'
+        # The runtime is fixed within a normal launch. Avoid spawning
+        # another version subprocess on the UI thread for every export.
+        # A different command or failed query must still be checked again.
+        command=pytesseract.pytesseract.tesseract_cmd
+        cached=getattr(self,'_evidence_ocr_version',None)
+        if cached is not None and cached[0]==command:
+            metadata['tesseract']=cached[1]
+        else:
+            try:
+                metadata['tesseract']=str(pytesseract.get_tesseract_version())
+                self._evidence_ocr_version=(command,metadata['tesseract'])
+            except Exception:metadata['tesseract']='unavailable'
         return metadata
 
     def change_ocr_evidence_preference(self):
@@ -265,10 +283,14 @@ class DiagnosticActions:
             messagebox.showinfo('OCR evidence','Enable collection in Settings → Advanced, start a new session and generate chat messages first.',parent=self.root);return
         with diagnostic_memory('evidence_manual_confirm'):
             confirmed=messagebox.askokcancel('Export OCR evidence','This ZIP contains selected game chat images, OCR results and capture settings. Review its contents before sharing. Export now?',parent=self.root)
-        if not confirmed:return
+        if not confirmed or not self.diagnostic_export_available():return
+        if data is not getattr(self,'ocr_evidence',None):
+            messagebox.showinfo('OCR evidence','The evidence collection changed. Please review and export again.',parent=self.root);return
         with diagnostic_memory('evidence_export_dialog'):
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-ocr-evidence.zip')
-        if not path:return
+        if not path or not self.diagnostic_export_available():return
+        if data is not getattr(self,'ocr_evidence',None):
+            messagebox.showinfo('OCR evidence','The evidence collection changed. Please review and export again.',parent=self.root);return
         try:
             from ocr_evidence import OcrEvidence
             with diagnostic_memory('evidence_manual_prepare'):prepared=data.prepare_export(self.ocr_evidence_metadata())
@@ -377,7 +399,8 @@ class DiagnosticActions:
                 directory=self.managed_backup_directory()
                 def work():
                     try:
-                        saved=daily_backup(source,directory)
+                        with performance.timed('archive_automatic_backup'):
+                            saved=daily_backup(source,directory)
                         if saved:diagnostic('Automatic session archive backup completed')
                     except Exception:
                         diagnostic('Automatic session archive backup failed',exc_info=True)

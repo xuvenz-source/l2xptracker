@@ -118,6 +118,51 @@ class ManagedBackupTests(unittest.TestCase):
         self.assertTrue(old.exists());self.assertTrue(latest.exists())
         self.assertEqual(sidecar.read_bytes(),b'external')
 
+    def test_managed_snapshot_avoids_second_copy_and_includes_committed_wal(self):
+        import sqlite3
+        db=sqlite3.connect(self.archive.path)
+        try:
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute("UPDATE sessions SET name='Committed WAL' WHERE id='a'");db.commit()
+            with patch('archive_health.shutil.copyfileobj',side_effect=AssertionError('redundant file copy')):
+                snapshot=daily_backup(self.archive.path,self.directory)
+            self.assertTrue(snapshot.exists())
+            from archive_health import read_only,sqlite_sidecars
+            from contextlib import closing
+            with closing(read_only(snapshot)) as check:
+                self.assertEqual(check.execute('PRAGMA journal_mode').fetchone(),('delete',))
+                self.assertEqual(check.execute("SELECT name FROM sessions WHERE id='a'").fetchone(),('Committed WAL',))
+            self.assertFalse(sqlite_sidecars(snapshot))
+            self.assertEqual(db.execute('PRAGMA journal_mode').fetchone(),('wal',))
+            self.assertEqual(Archive(snapshot).records()['a']['name'],'Committed WAL')
+            self.assertFalse(list(self.directory.glob('.stage-*')))
+        finally:db.close()
+
+    def test_managed_snapshot_sync_failure_preserves_previous_backup(self):
+        good=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        before=good.read_bytes()
+        with patch('managed_backups.os.fsync',side_effect=OSError('sync failure')):
+            with self.assertRaisesRegex(OSError,'sync failure'):
+                daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertEqual(managed_files(self.directory),[good])
+        self.assertEqual(good.read_bytes(),before)
+        self.assertFalse(list(self.directory.glob('.stage-*')))
+
+    def test_managed_snapshot_rejects_destination_collision_without_overwriting(self):
+        from datetime import datetime,timezone
+        good=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        now=datetime(2026,12,4,12,tzinfo=timezone.utc)
+        ident='c'*32
+        target=self.directory/f'sessions-{now.strftime("%Y%m%dT%H%M%S%fZ")}-{ident}.sqlite3'
+        target.write_bytes(b'external file')
+        with patch('managed_backups.datetime') as clock,patch('managed_backups.uuid4',return_value=SimpleNamespace(hex=ident)):
+            clock.now.return_value=now
+            with self.assertRaisesRegex(ValueError,'no longer safe'):
+                daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertEqual(target.read_bytes(),b'external file')
+        self.assertTrue(good.exists())
+        self.assertFalse(list(self.directory.glob('.stage-*')))
+
 
 class BackupLifecycleTests(unittest.TestCase):
     def test_updater_blocks_while_backup_active(self):
@@ -164,3 +209,24 @@ class BackupLifecycleTests(unittest.TestCase):
         thread.assert_not_called()
         self.assertFalse(app.archive_backup_lock.locked())
         app.root.after.assert_called_once_with(300000,app.schedule_archive_backup)
+
+    def test_automatic_backup_timer_records_success_noop_and_failure(self):
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        for value in (Path('backup.sqlite3'),None,OSError('disk unavailable')):
+            with self.subTest(value=value):
+                app=DiagnosticActions();app.archive=SimpleNamespace(path=Path('sessions.sqlite3'))
+                app.updates=Mock();app.updates.idle.return_value=True
+                app.archive_backup_lock=threading.Lock();app.root=Mock()
+                with patch.object(app,'managed_backup_directory',return_value=Path('backups')),patch('diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.performance',stats),patch('diagnostic_ui.daily_backup',return_value=value,side_effect=value if isinstance(value,Exception) else None) as backup:
+                    app.schedule_archive_backup()
+                    self.assertTrue(app.archive_backup_lock.locked())
+                    thread.call_args.kwargs['target']()
+                    backup.assert_called_once_with(app.archive.path,Path('backups'))
+                    self.assertFalse(app.archive_backup_lock.locked())
+                app.root.after.assert_called_once_with(3600000,app.schedule_archive_backup)
+        report=stats.operation('archive_automatic_backup')
+        self.assertEqual(report['calls'],3)
+        self.assertEqual(report['errors'],1)
+        self.assertEqual(report['thread_cpu_samples'],3)
+        self.assertIn('archive_automatic_backup',stats.cpu_snapshot(sparse=True))

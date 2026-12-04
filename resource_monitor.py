@@ -5,6 +5,7 @@ import math,os,time
 from diagnostic_json import save_report
 from status_telemetry import working_set
 from version import VERSION
+from performance_stats import VITAL_ACTIVITY
 
 INTERVAL=.5
 SPIKE_CPU=30.0
@@ -21,6 +22,28 @@ def operation_delta(totals,prior,name):
     current=totals.get(name,(0.,0))[1];previous=prior.get(name,(0.,0))[1]
     return current-previous if current>=previous else None
 
+class MemoryEndpoints:
+    """Constant-space working-set summary; never infer missing readings."""
+    def __init__(self):
+        self.valid=0;self.missing=0
+        self.first=None;self.last=None;self.minimum=None;self.maximum=None
+        self.first_at=None;self.last_at=None
+    def observe(self,ram,stamp):
+        if type(ram) is not int or ram<0:
+            self.missing+=1;return
+        if not self.valid:
+            self.first=self.minimum=self.maximum=ram;self.first_at=stamp
+        else:
+            self.minimum=min(self.minimum,ram);self.maximum=max(self.maximum,ram)
+        self.valid+=1;self.last=ram;self.last_at=stamp
+    def report(self):
+        return dict(valid_readings=self.valid,missing_readings=self.missing,
+                    first_bytes=self.first,last_bytes=self.last,min_bytes=self.minimum,max_bytes=self.maximum,
+                    first_valid_at=self.first_at,last_valid_at=self.last_at,
+                    net_change_bytes=self.last-self.first if self.valid>=2 else None,
+                    scope='Working-set endpoint observations in recording order; missing samples excluded. Net change can span gaps and is not an allocation rate or evidence of a memory leak.')
+
+
 class ResourceMonitor:
     def __init__(self,enabled=False):
         self.enabled=bool(enabled)
@@ -35,6 +58,7 @@ class ResourceMonitor:
         self.longest_sample=None;self.peak_ram_sample=None;self.ram_jump_count=0
         self.count=0;self.spike_count=0;self.total_cpu=0.;self.total_wall=0.;self._peak_cpu=-1.
         self.started=None
+        self.memory_endpoints=MemoryEndpoints()
         self.state_totals={}
         self.delayed_samples=0;self.longest_interval=0.
 
@@ -59,8 +83,8 @@ class ResourceMonitor:
         if not math.isfinite(wall) or not math.isfinite(cpu) or cpu<0:
             self.previous=None;self.previous_ram=None
             return None
-        totals=stats.cpu_snapshot(sparse=True)
-        self.previous=(wall,cpu,totals,state)
+        totals,vital=stats.cpu_snapshot(sparse=True,include_vital=True)
+        self.previous=(wall,cpu,totals,state,vital)
         if prior is None or wall<=prior[0] or cpu<prior[1]:
             self.previous_ram=None
             return None
@@ -70,8 +94,10 @@ class ResourceMonitor:
             self.previous_ram=None
             return None
         timestamp=stamp or datetime.now(timezone.utc).isoformat(timespec='milliseconds')
-        ram=memory()
+        try:ram=memory()
+        except (OSError,AttributeError):ram=None
         if type(ram) is not int or ram<0:ram=None
+        self.memory_endpoints.observe(ram,timestamp)
         ram_delta=ram-self.previous_ram if ram is not None and self.previous_ram is not None else None
         self.previous_ram=ram
         bucket=state if state==prior[3] else 'mixed'
@@ -85,7 +111,8 @@ class ResourceMonitor:
         row=dict(context,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
                  cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,state=state,interval_state=bucket,
                  cpu_spike=spike,sampling_delayed=delayed,ram_jump=ram_jump,
-                 ocr_completed=[operation_delta(totals,prior[2],name) for name in OCR_ACTIVITY])
+                 ocr_completed=[operation_delta(totals,prior[2],name) for name in OCR_ACTIVITY],
+                 vital_activity=[n-old if n>=old else None for n,old in zip(vital,prior[4])])
         self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
         longest=elapsed>self.longest_interval
         if delayed:self.delayed_samples+=1
@@ -130,6 +157,7 @@ class ResourceMonitor:
                     scope='Tracker process only; excludes OCR subprocesses. CPU is averaged over actual sample interval. UI stalls can delay sampling. Operation deltas overlap and include work completed across interval boundaries.',
                     interval_target_ms=500,spike_threshold_core_pct=SPIKE_CPU,started=self.started,
                     ocr_activity_columns=list(OCR_ACTIVITY),ocr_activity_scope='Completed timer counts since the preceding valid sample; may include failed calls and overlapping work. Not subprocess CPU. Null means counters decreased.',
+                    vital_activity_columns=list(VITAL_ACTIVITY),vital_activity_scope='Fallback decisions and avoided alternate calls between valid sampled endpoints; null means a decreased counter. No image or text retained.',
                     samples_total=self.count,retained_samples=len(self.samples),
                     dropped_old_samples=self.count-len(self.samples),spikes_total=self.spike_count,
                     average_cpu_core_pct=round(100*self.total_cpu/self.total_wall,2) if self.total_wall else None,
@@ -138,6 +166,7 @@ class ResourceMonitor:
                     longest_interval_sample=self.longest_sample,recent_delays=list(self.delays),
                     ram_jump_threshold_bytes=RAM_JUMP_BYTES,ram_jumps_total=self.ram_jump_count,
                     recent_ram_jumps=list(self.ram_jumps),peak_ram_sample=self.peak_ram_sample,
+                    working_set_summary=self.memory_endpoints.report(),
                     memory_event_scope='Working-set endpoints only. Growth between consecutive valid samples is not allocation size or proof of a leak. Unknown readings and recording gaps break comparison. Sampling delays are not proof of UI freezes.',
                     state_summary=by_state,state_summary_scope='Lifetime intervals classified by endpoint state; changed endpoints are mixed. Changes between samples may be missed. Not exact session durations.',
                     peak=self.peak,peak_ram_bytes=self.peak_ram,

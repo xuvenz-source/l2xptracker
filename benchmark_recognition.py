@@ -172,6 +172,188 @@ def exact_witness_gate_benchmark(iterations):
     return results
 
 
+def reward_token_replay(cases):
+    """Position-specific gaps; a rejected geometry is not a token failure."""
+    from paired_reward_glyphs import audit_reward_tokens
+    profiles={}
+    for row,kind,expected in cases:
+        group=profiles.setdefault(kind,dict(rows=0,layout_eligible=0,
+                                            geometry_reasons=Counter(),positions={}))
+        group['rows']+=1
+        tokens,reason=audit_reward_tokens(row,kind)
+        group['geometry_reasons'][reason]+=1
+        if tokens is None:continue
+        if len(tokens)!=len(expected):raise AssertionError('Reference token count mismatch')
+        group['layout_eligible']+=1
+        for i,((actual,reason),reference) in enumerate(zip(tokens,expected)):
+            stats=group['positions'].setdefault(str(i),dict(outcomes=Counter(),reasons=Counter()))
+            if actual is None:outcome='abstain'
+            elif isinstance(reference,tuple):outcome='correct' if actual in reference else 'wrong'
+            else:outcome='correct' if actual==reference else 'wrong'
+            stats['outcomes'][outcome]+=1
+            stats['reasons'][reason]+=1
+    return profiles
+
+
+def captured_reward_token_replay():
+    """Keep historical and newest reconstructed foreground cohorts separate."""
+    import base64,zlib
+    from test_small_xp_spacing import rows as xp_rows
+    from test_small_reward_reliability import rows as reward_rows
+    from test_verified_rewards_06330 import rows as verified_rows
+    from test_bundle_06344 import SAMPLES
+    def xp_reference(xp,sp):
+        return ('You','have','acquired',str(xp),'XP','and',str(sp),'SP.')
+    def adena_reference(value):
+        # Older fixtures label the amount, not the exact verb.
+        return ('You','have',('earned','obtained'),str(value),'Adena.')
+    historical=[(row,'xp',xp_reference(292,11)) for _,row in xp_rows()]
+    historical.extend((row,'adena',adena_reference(value))
+                      for _,value,row in reward_rows() if value!='shot')
+    verified=[]
+    for kind,event,row in verified_rows():
+        if event[0]=='xp':verified.append((row,kind,xp_reference(event[3],event[4])))
+        elif event[0]=='adena':verified.append((row,kind,adena_reference(event[3])))
+    latest=[]
+    for kind,h,w,top,left,line,pair in SAMPLES:
+        if kind!='adena':continue
+        row=np.zeros((17,345,3),np.uint8)
+        for packed,t in zip(pair,(180,255)):
+            bits=np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(packed)),np.uint8),
+                               count=h*w).reshape(h,w).astype(bool)
+            row[top:top+h,left:left+w][bits]=(t,t,0)
+        latest.append((row,kind,tuple(line.split())))
+    return dict(scope='Offline token comparisons after exact shared row geometry; positions are zero-based. '
+                      'All eligible tokens are evaluated even after an earlier abstention. '
+                      'Historical amount-only labels allow either Adena verb. '
+                      'Reconstructed fixtures overlap training evidence and are not held-out accuracy.',
+                small_06311=reward_token_replay(historical),
+                witnesses_06330=reward_token_replay(verified),
+                witnesses_06344=reward_token_replay(latest))
+
+
+def expanded_shadow_benchmark(iterations):
+    """Compare real shadow paths on reconstructed rows, not capture/OCR."""
+    from historical_glyph_batch2 import reward_cases
+    from historical_glyph_replay import validation_rows
+    from paired_reward_glyphs import candidate_details as strict
+    from paired_glyphs import _paired_packed,THRESHOLDS
+    import expanded_reward_shadow as expanded
+    rows=[(row,profile,expected) for _,profile,row,expected in
+          (*tuple(reward_cases()),*tuple(validation_rows()))]
+    readers=(('strict',strict,_paired_packed),('expanded',expanded.candidate_details,expanded._shadow_word))
+    results={}
+    def execute(reader):
+        return [reader(row,profile) for row,profile,_ in rows]
+    def time_batch(reader,repetitions):
+        cpu=time.thread_time();wall=time.perf_counter()
+        for _ in range(repetitions):actual=execute(reader)
+        return actual,(time.perf_counter()-wall)*1000/(len(rows)*repetitions),(time.thread_time()-cpu)*1000/(len(rows)*repetitions)
+    try:
+        # Initial index/data construction is reported separately. These
+        # are process-local timings in this offline benchmark only.
+        expanded._training.cache_clear()
+        expanded.expanded_index.cache_clear()
+        started=time.perf_counter()
+        for profile in ('xp','adena'):
+            for h in (9,12):
+                for threshold in THRESHOLDS[profile]:
+                    expanded.expanded_index(profile,threshold,h)
+        init_ms=(time.perf_counter()-started)*1000
+        for name,reader,cache in readers:
+            expected=execute(reader)
+            results[name]=dict(cases=len(rows),outcomes=dict(Counter(classify(value,label)
+                    for (value,_),(_,_,label) in zip(expected,rows))),timings={})
+            times={'cold':[],'warm':[]}
+            for _ in range(3):
+                cache.cache_clear()
+                actual,wall,cpu=time_batch(reader,1)
+                if actual!=expected:raise AssertionError('Cold shadow decision changed')
+                times['cold'].append((wall,cpu))
+                actual,wall,cpu=time_batch(reader,iterations)
+                if actual!=expected:raise AssertionError('Warm shadow decision changed')
+                times['warm'].append((wall,cpu))
+            for temperature,values in times.items():
+                results[name]['timings'][temperature]=dict(
+                    median_wall_ms_per_row=round(float(np.median([v[0] for v in values])),5),
+                    median_thread_cpu_ms_per_row=round(float(np.median([v[1] for v in values])),5))
+            info=cache.cache_info()
+            results[name]['cache']=dict(entries=info.currsize,capacity=info.maxsize,hits=info.hits,misses=info.misses)
+    finally:
+        _paired_packed.cache_clear()
+        expanded._shadow_word.cache_clear()
+    return dict(scope='Offline reconstructed historical rows; cold word cache, warm indexes. Repeated words may be reused within a cold batch. Index construction includes training decode and any missing base indexes. No gameplay CPU or accuracy estimate.',
+                expanded_index_initialization_wall_ms=round(init_ms,5),**results)
+
+
+def glyph_composition_replay(iterations):
+    """Separate captured words, known character observations and synthetic amounts."""
+    from historical_glyph_replay import run_historical_overlay
+    from historical_glyph_batch2 import run_batch2
+    from contextual_glyph_replay import run_context_replay
+    from glyph_gap_audit import run_gap_audit
+    from targeted_glyph_replay import run_targeted_replay
+    from independent_stack_replay import run_stack_replay
+    from bundle_06344_1339_replay import run_bundle_replay
+    from bundle_gap_audit import run_fresh_gap_audit
+    from paired_glyphs import paired_word_details,_paired_packed
+    from chat_glyphs import decode_word_pair,reward_candidate
+    from paired_reward_glyphs import candidate_details
+    from chat_glyph_data import GLYPHS_06344,GLYPHS_06344_EXTENDED
+    from test_chat_glyphs import FIXTURES,mask
+    from test_paired_reward_glyphs import synthetic_adena
+    from test_small_xp_spacing import rows as xp_rows
+    from test_small_reward_reliability import rows as reward_rows
+    observations=[]
+    seen=set()
+    for _,profile,label,h,w,lo,hi in (*GLYPHS_06344,*GLYPHS_06344_EXTENDED):
+        key=(profile,label,h,w,lo,hi)
+        if key in seen:continue
+        seen.add(key)
+        observations.append((profile,label,mask(lo,h,w),mask(hi,h,w)))
+    captured=[(profile,label,mask(lo,h,w),mask(hi,h,w))
+              for profile,label,h,w,lo,hi in FIXTURES]
+    groups={}
+    for name,cases in (('observed_characters',observations),('captured_words',captured)):
+        counts={};reasons=Counter()
+        def batch():
+            return [paired_word_details(lo,hi,profile) for profile,_,lo,hi in cases]
+        _paired_packed.cache_clear()
+        expected=batch()
+        for (profile,label,lo,hi),(result,reason) in zip(cases,expected):
+            group=counts.setdefault(profile,{'pooled':Counter(),'paired':Counter()})
+            group['pooled'][classify(decode_word_pair(lo,hi),label)]+=1
+            group['paired'][classify(result,label)]+=1
+            reasons[reason]+=1
+        cold=[];warm=[]
+        for _ in range(3):
+            _paired_packed.cache_clear()
+            start=time.perf_counter()
+            actual=batch()
+            cold.append((time.perf_counter()-start)*1000/len(cases))
+            if actual!=expected:raise AssertionError('Cold paired glyph decision changed')
+            actual,ms=measure(batch,(),iterations)
+            warm.append(ms/len(cases))
+            if actual!=expected:raise AssertionError('Warm paired glyph decision changed')
+        groups[name]=dict(cases=len(cases),profiles={p:{k:dict(v) for k,v in g.items()} for p,g in counts.items()},
+                          reasons=dict(reasons),cold_batch_median_ms_per_word=round(float(np.median(cold)),5),
+                          warm_median_ms_per_word=round(float(np.median(warm)),5))
+    real=[(row,'xp',(292,11)) for _,row in xp_rows()]
+    real.extend((row,'adena',(value,)) for _,value,row in reward_rows() if value!='shot')
+    synthetic=[(synthetic_adena(str(value)),'adena',(value,)) for value in (7,123,9081726,54321)]
+    synthetic.extend((synthetic_adena(text),'adena',None) for text in ('0','01','12345678'))
+    for name,cases in (('captured_rewards',real),('synthetic_rewards',synthetic)):
+        counts={'pooled':Counter(),'paired':Counter()};reasons=Counter()
+        for row,kind,expected in cases:
+            result,reason=candidate_details(row,kind)
+            counts['pooled'][classify(reward_candidate(row,kind),expected)]+=1
+            counts['paired'][classify(result,expected)]+=1
+            reasons[reason]+=1
+        groups[name]=dict(cases=len(cases),outcomes={k:dict(v) for k,v in counts.items()},paired_reasons=dict(reasons))
+    _paired_packed.cache_clear()
+    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',token_audit=captured_reward_token_replay(),historical_overlay=run_historical_overlay(),historical_batch2=run_batch2(),contextual_replay=run_context_replay(),expanded_shadow_benchmark=expanded_shadow_benchmark(iterations),glyph_gap_audit=run_gap_audit(),targeted_glyph_replay=run_targeted_replay(),independent_stack_replay=run_stack_replay(),bundle_06344_1339=run_bundle_replay(),bundle_gap_audit=run_fresh_gap_audit(),bundle_gap_followup=run_fresh_gap_audit(followup=True),**groups)
+
+
 def run(iterations=10):
     sys.path.insert(0,str(Path(__file__).parent/'tests'))
     from test_vital_digits import sample,SAMPLES
@@ -192,9 +374,12 @@ def run(iterations=10):
         chat.append(((row,kind),expected if expected is not None else UNLABELLED))
         if expected is not None:
             chat.extend([((np.zeros_like(row),kind),None),((row[:,4:],kind),None)])
+    from chat_glyphs import inventory_summary
+    from paired_glyphs import geometry_coverage_summary
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
+                shared_glyph_inventory=inventory_summary(),paired_glyph_geometry=geometry_coverage_summary(),
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()

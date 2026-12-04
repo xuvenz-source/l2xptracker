@@ -2,7 +2,7 @@
 import ctypes as c
 from ctypes import wintypes as w
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 import numpy as np
 
 from glyph_core import add_variants,distinct_spellings
@@ -39,6 +39,67 @@ class GlyphCoreTests(unittest.TestCase):
         index={}
         add_variants(index,{'l':[[9,1,single.hex()]],'I':[[9,1,single.hex()]]},12)
         self.assertEqual(next(iter(index[1].values())),{'l','I'})
+
+    def test_segmentation_releases_word_mask_without_cyclic_gc(self):
+        import gc,weakref
+        from glyph_core import memoized_paths
+        def exercise():
+            word=np.ones((9,1),bool)
+            ref=weakref.ref(word)
+            bits=np.packbits(word).tobytes()
+            self.assertEqual(distinct_spellings(word,{1:{bits:{'l'}}}),('l',))
+            return ref
+        def captured_search():
+            word=np.ones((9,1),bool)
+            ref=weakref.ref(word)
+            calls=[]
+            def search(recurse,pos):
+                calls.append(pos)
+                if pos==1:return int(word.sum())
+                return recurse(recurse,1)+recurse(recurse,1)
+            self.assertEqual(memoized_paths(search,0),18)
+            self.assertEqual(calls,[0,1])
+            return ref
+        enabled=gc.isenabled()
+        gc.disable()
+        try:
+            self.assertIsNone(exercise()())
+            self.assertIsNone(captured_search()())
+        finally:
+            if enabled:gc.enable()
+
+    def test_acyclic_search_matches_previous_recursive_cache_on_corpus(self):
+        from functools import lru_cache
+        from paired_glyphs import paired_word_details,_paired_packed,THRESHOLDS
+        from chat_glyph_data import GLYPHS_06344,GLYPHS_06344_EXTENDED
+        def previous(search,start):
+            @lru_cache(maxsize=None)
+            def visit(recurse,pos):return search(recurse,pos)
+            return visit(visit,start)
+        cases=[]
+        for _,profile,label,h,w,lo,hi in (*GLYPHS_06344,*GLYPHS_06344_EXTENDED):
+            a,b=(np.unpackbits(np.frombuffer(bytes.fromhex(bits),np.uint8),count=h*w).reshape(h,w).astype(bool) for bits in (lo,hi))
+            for height in (h,12):
+                if height<h:continue
+                low,high=(np.pad(mask,((0,height-h),(0,0))) for mask in (a,b))
+                cases.append((profile,low,high))
+                changed=high.copy()
+                changed[tuple(np.argwhere(changed)[0])]=False
+                cases.append((profile,low,changed))
+        def evaluate():
+            result=[]
+            for profile,low,high in cases:
+                result.append(distinct_spellings(low,glyph_index(low.shape[0]),ordered_widths=True))
+                if profile in THRESHOLDS:
+                    result.append(paired_word_details(low,high,profile))
+            return result
+        _paired_packed.cache_clear()
+        self.addCleanup(_paired_packed.cache_clear)
+        with patch('glyph_core.memoized_paths',previous),patch('paired_glyphs.memoized_paths',previous):
+            expected=evaluate()
+        _paired_packed.cache_clear()
+        self.assertEqual(evaluate(),expected)
+        self.assertGreater(len(expected),300)
 
 
 class GearRenderingTests(unittest.TestCase):

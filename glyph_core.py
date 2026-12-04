@@ -3,7 +3,6 @@
 Evidence profiles remain separate. This module contains no acquisition
 grammar, colour thresholds, or authority to emit a tracked reward.
 """
-from functools import lru_cache
 import numpy as np
 
 
@@ -26,6 +25,20 @@ def add_variants(index,labels,height):
             index.setdefault(w,{}).setdefault(key,set()).add(label)
 
 
+def memoized_paths(search,start):
+    """Memoize a bounded segmentation search without recursive closure cycles.
+
+    The callback receives the visitor explicitly. The memo holds only
+    search results, so neither visitor nor captured word masks survive
+    the call merely because a recursive cache references itself.
+    """
+    memo={}
+    def visit(recurse,pos):
+        if pos not in memo:memo[pos]=search(recurse,pos)
+        return memo[pos]
+    return visit(visit,start)
+
+
 def distinct_spellings(mask,index,*,ordered_widths=False):
     """Return at most two distinct full-ink spellings.
 
@@ -40,8 +53,7 @@ def distinct_spellings(mask,index,*,ordered_widths=False):
     if not ink[0] or not ink[-1]:return ()
     widths=sorted(index) if ordered_widths else tuple(index)
     ends=ink & ~np.r_[ink[1:],False]
-    @lru_cache(maxsize=None)
-    def paths(start):
+    def paths(recurse,start):
         if start==end:return ('',)
         found=[]
         for width in widths:
@@ -56,10 +68,10 @@ def distinct_spellings(mask,index,*,ordered_widths=False):
             while nxt<end and not ink[nxt]:nxt+=1
             if stop<end and not 1<=nxt-stop<=3:continue
             for label in labels:
-                for tail in paths(nxt):
+                for tail in recurse(recurse,nxt):
                     candidate=label+tail
                     if candidate in found:continue
                     found.append(candidate)
                     if len(found)>1:return tuple(found)
         return tuple(found)
-    return paths(0)
+    return memoized_paths(paths,0)

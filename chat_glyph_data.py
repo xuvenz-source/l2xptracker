@@ -1544,3 +1544,80 @@ for _threshold, _labels in YELLOW_POSSESSIVE_06322.items():
 # bt, of and m are not divided into guessed component shapes. A 12-row
 # glyph with three empty baseline-padding rows is stored at height 9.
 LOOT_06325 = 'eNrFVU1v1EAM/S85R+jZ40yc3oALXOCGhKo9pJNMqaCtBIVLtf8dT2Z2Nkt3+RIt2ihZ+cUfz/ab3DdXd/N1c3bfsEN6vGrOzs+H1reNerIrzumu0mw2bTNnsGsbAIG0nwGnzaZdG2Mx2vuX6X3ijJFFCt6RV0HAgn/K8ahtYtRs+lBTqPCUPTRHG1fZKRDGJdgCfVlDE9QpU58D3lZCVp4DL2wS2QRe3GV0sHQsxFOE6Cgd8wCxevNbV7XMi12ZN6uEP5Q57SHtKucFepehPmUDETPQYYRSDvo5w848OQwsJdezmh67it7vp0QEHQmyXHkUxYyV2Xy+rkt2B3V9W/fIxiNDGiWyX1f9YmAyqzDPGXpe+ZC11tJBormS8gJf1+ZaOKM0kfUoiLfs9qdQeVFzR2YdERnqETPoMii2egRvLdttzpvqFXpb0EF9p96VNQ3VK008ZSrj/rhers7y8MBlarexdBnJK0CcCzaBjsluYHFU2vGyxnAjW++F07oZtG0bi/l3GsJDueAp5QImj5WOdxryRzWEhQ2eSEPyMw0haUj+gYb+WCySt9rW3Z8WCo4IxSaRHJNQ8DhCkaNC0ccTCqpQ8DtCMaWM03wzJq2kadjD7XtnbctHdKH2uk50tnkOu7PnxKAPVrV3y3Hfc//LjXubIbVqg7AVSvlndYQHuqVp0CTqXo8vlxGkoTvk1Sdey+H5P3mh8MIJXunzTTjJa7v9DvxL5KQ='
+
+
+# 0.63.44 11:09 UTC diagnostic bundle. Manually isolated character spans
+# with blank adjacent columns at both thresholds, retaining internal gaps.
+# Source row index, colour profile, label, height, width, low/high packed masks.
+# XP 6 and item E have three empty descender rows removed, not rescaled.
+GLYPHS_06344=(
+    (4,"item","G",9,7,"3c860408f060a13c","1c820408f060a13c"),
+    (11,"item","E",9,5,"fc210fc210f8","fc210fc210f8"),
+    (8,"consumable","A",9,7,"1030a1004f900182","1010a0000f900082"),
+    (3,"consumable","D",9,7,"f10a0418306042f0","f10a0418306042f0"),
+    (9,"xp","6",9,6,"19002c82184030","19002c82184030"),
+    (2,"adena","1",9,4,"2e222222f0","2e222222f0"),
+    (2,"adena","4",9,6,"0862928bf08208","0862928bf08208"),
+    (2,"adena","7",9,6,"fc108210421840","fc108210421840"),
+    (5,"adena","8",9,5,"7463a7463370","7463a7463170"),
+)
+
+# Second audit of the same 11:09 UTC bundle: complete, manually labelled
+# spans with common blank neighbours, including the joined ot group.
+# Retain original threshold/profile pairs; duplicates removed by inventory().
+GLYPHS_06344_EXTENDED=(
+    (3,"consumable","U",9,6,"86186186186030","86186186186030"),
+    (3,"consumable","s",9,5,"001d08382170","001d08302160"),
+    (3,"consumable","e",9,5,"000c187e0038","000c187e0030"),
+    (3,"consumable","S",9,6,"3a082030104070","3a082030004070"),
+    (3,"consumable","o",9,6,"00030286184230","00030086184030"),
+    (3,"consumable","u",9,5,"002318c63168","002318c63168"),
+    (3,"consumable","l",9,1,"ff80","ff80"),
+    (3,"consumable","h",9,5,"842d18c63188","842d18c63188"),
+    (3,"consumable","ot",9,10,"0100433c24852148502430c0","0100433c04852148500430c0"),
+    (3,"consumable",":",9,1,"3180","3180"),
+    (3,"consumable","-",9,3,"0001c000","0001c000"),
+    (3,"consumable","G",9,7,"1c820408f060a13c","1c800408f060a118"),
+    (3,"consumable","r",9,3,"02c92480","02c92480"),
+    (3,"consumable","a",9,5,"001c10a63168","001c10a63168"),
+    (3,"consumable","d",9,5,"085e18c63168","084a18c63168"),
+    (3,"consumable",".",9,1,"0180","0180"),
+    (8,"consumable","n",9,5,"002d18c63188","002d18c63188"),
+    (8,"consumable","t",9,4,"44f4444430","44f4444430"),
+    (8,"consumable","i",9,1,"bf80","bf80"),
+    (8,"consumable","d",9,5,"085e18c63168","084e18c63168"),
+    (9,"xp","7",9,6,"fc108210420040","fc108210020040"),
+    (9,"xp","1",9,3,"592492e0","592492e0"),
+    (9,"xp","3",9,4,"e1040110c0","e1040110c0"),
+    (9,"xp","X",9,5,"0454e2395100","045442295100"),
+    (9,"xp","P",9,5,"e42318721080","e42318721080"),
+    (9,"xp","S",9,6,"3a082030104070","3a082030004070"),
+    (4,"item","B",9,6,"f228a0f21861f0","f228a0f20860f0"),
+    (4,"item","l",9,1,"ff80","ff80"),
+    (4,"item","u",9,5,"002318c63168","002318c63168"),
+    (4,"item","e",9,5,"000c18fe1038","000c187e0038"),
+    (4,"item","D",9,7,"f10a0418306042f0","f10a0418306042f0"),
+    (4,"item","i",9,1,"bf80","bf80"),
+    (4,"item","a",9,5,"001c10a63168","001c10a63168"),
+    (4,"item","m",9,9,"00002cd1188c4623118880","00002cd1188c4623118880"),
+    (4,"item","o",9,6,"00030286184230","00030286184030"),
+    (4,"item","n",9,5,"002d18c63188","002d18c63188"),
+    (4,"item","d",9,5,"085f18c63168","085e18c63168"),
+    (12,"adena","1",9,4,"2e222222f0","2e222222f0"),
+    (12,"adena","3",9,5,"f042618423f0","f042608422f0"),
+    (12,"adena","9",9,6,"73286185f04270","72286185f00270"),
+    (13,"adena","8",9,5,"7463a74e3370","7463a7463370"),
+    (13,"adena","6",9,6,"39083e8e187378","39083e8e187378"),
+    (14,"adena","6",9,6,"39083e8e187378","39083e8e187278"),
+    (14,"adena","4",9,6,"1862928bf08208","0862928bf08208"),
+    (15,"adena","5",9,5,"fc21e18422e0","fc21e18422e0"),
+    (15,"adena","3",9,5,"f042618423f0","7042608422f0"),
+    (16,"adena","6",9,6,"39083e8e187278","39083e8e185270"),
+    (16,"adena","2",9,5,"7042111998f8","7042111198f8"),
+    (18,"adena","0",9,5,"74a318c63270","74a318c63270"),
+    (18,"adena","9",9,6,"73286185f00270","72286185f00270"),
+    (19,"adena","8",9,5,"7463a7463170","746387463170"),
+    (20,"adena","8",9,5,"7463a7463370","746387463170"),
+    (20,"adena","4",9,6,"0862928bf08208","0862928bf08208"),
+    (21,"adena","7",9,6,"fc108210421840","fc108210421840"),
+)

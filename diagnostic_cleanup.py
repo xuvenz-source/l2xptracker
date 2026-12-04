@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
-import json,re,stat,zipfile
+import json,re,stat,zipfile,zlib
 
 RETENTION_DAYS=30
 MANIFEST_LIMIT=2*1024*1024
@@ -47,7 +47,8 @@ def verified_manifest(path,entry):
             names={m.filename for m in members}
             if len(names)!=len(members) or 'manifest.json' not in names:return False
             info=archive.getinfo('manifest.json')
-            if info.file_size>MANIFEST_LIMIT or info.flag_bits&1:return False
+            if (info.file_size>MANIFEST_LIMIT or info.flag_bits&1
+                    or info.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED)):return False
             with archive.open(info) as source:
                 raw=source.read(MANIFEST_LIMIT+1)
             if len(raw)>MANIFEST_LIMIT:return False
@@ -84,7 +85,7 @@ def verified_manifest(path,entry):
             if entry.kind!='l2-ocr-evidence':
                 if not isinstance(stamp,str) or datetime.fromisoformat(stamp)!=entry.created:return False
             return names==expected
-    except (OSError,ValueError,TypeError,RuntimeError,NotImplementedError,zipfile.BadZipFile,EOFError,OverflowError,RecursionError):
+    except (OSError,ValueError,TypeError,RuntimeError,NotImplementedError,zipfile.BadZipFile,zlib.error,EOFError,OverflowError,RecursionError):
         return False
 
 def cleanup_candidates(directory,*,now=None):

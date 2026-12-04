@@ -1,0 +1,14 @@
+"""34 visually reviewed historical XP/Adena contextual glyph pairs.
+
+Earlier 0.63.23–0.63.38 source rows from diagnostics.7z. Each entry has
+source UTC/row, profile, label, dimensions and exact two threshold masks.
+Only visually checked You/have/acquired/earned/obtained spans; no
+reserved-replay rows or numeric OCR labels were used. No runtime learning.
+"""
+from historical_glyph_training import decode
+
+DATA=('1650964df3cd6e55552e36d323e7ea893878f3cb8debd0d76ebc3217c6eace2f',
+'eNqVlklu3EAMRe+itYJwrGLdw5vA8KKtAVnFiRHYOX5YmsduuTctUtArTp/S83NBQAEJ8AmVI1KUqMTf398+vyEXZXGrm183//9RlKmMZWHB0g0FgUDAEPyW0cb1Ui6xwgDRSBGxx+IptuIlNtzFeqxkFJgjdVhIJ9jXI+zC9QB7FG21x+5cCyx5EQQ0QkpR0z7aW8ZqWQBghdjmw60YTGgCY7A1DkyTsoIlHlp1hmNsmyVupC9w/ITsYZvGFDH0ODnEsT/frKLLJu5xmNS8cxiGGvIZjjfRNbvoPFklFQnCaj2uq/eIe/2beSlPoSDXLYvdRIkSScvWj6cg1S0ubqBt+gORUEPA4Aft2356Bveoa2f4ICszeZlJ+zx0cUYzN61O1jYIY1lqHM11yEn8KDNU6UeKlrifA86Ea7bKu2QZZ0KOG8xNldFlquJt032V3zIu5HAgvpIFtDi2bXLQOkLXUkD0OYA4Kh/oDMkToXfwGfKu6u8jRwd8RUsHyAuJ+6h6GUEkwl5P7xnJTqDK56Qbn+ny/uZcJTth+C7mUYIfc4KeiSRi8CXWJ2g6O9YKz2MS/EohzJ399zvvwcyTTt5g/htYnQE7DvtS1BhiMN1w6lEPpm0/saEru2kzmZsV6/JKBgai8+vrAas9Yh01MIysWadQee+bnFqxMdes7Wu1Wy1nLCs25tV6rVntmtXu4jrYH53gL7Ie1ktH1kJAPs1ZL0JjxUbHV2q24tExj/jhN4he49FJfOf5/ilKpGGRT5MqhANy7boK/ZgaQgAucAjQ8xbmgzd6XLEGwQtIckYFo+A7B3SOqw1Z8nR+fOLZnnc0fHTIy/vnjPfyH47TZqc=')
+
+def observations():
+    return decode(DATA)

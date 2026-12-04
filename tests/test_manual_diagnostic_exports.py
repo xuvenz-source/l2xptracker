@@ -80,3 +80,49 @@ class ManualDiagnosticExportTests(unittest.TestCase):
                 OcrEvidence.write_prepared(path,prepared)
         self.assertEqual(path.read_bytes(),b'previous')
         self.assertEqual(list(self.folder.iterdir()),[path])
+
+    def test_manual_export_rechecks_busy_state_before_preparing_after_picker(self):
+        for method in ('export_resource_diagnostics','export_tahoma_report','export_ocr_evidence'):
+            for state in ('closing','update_busy','diagnostic_export_busy'):
+                with self.subTest(method=method,state=state):
+                    for key in ('closing','update_busy','diagnostic_export_busy'):setattr(self.app,key,False)
+                    def choose(**kwargs):
+                        setattr(self.app,state,True)
+                        return str(self.folder/'not-written')
+                    with patch('diagnostic_ui.filedialog.asksaveasfilename',side_effect=choose),patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.messagebox.showinfo'),patch.object(self.app.ocr_evidence,'prepare_export') as prepare,patch('diagnostic_ui.threading.Thread') as thread:
+                        getattr(self.app,method)()
+                        self.app.resource_monitor.report.assert_not_called()
+                        self.app.build_tahoma_report.assert_not_called()
+                        prepare.assert_not_called();thread.assert_not_called()
+
+    def test_replaced_evidence_collection_requires_new_consent(self):
+        for phase in ('confirmation','picker'):
+            with self.subTest(phase=phase):
+                old=self.app.ocr_evidence
+                def confirm(*args,**kwargs):
+                    if phase=='confirmation':self.app.ocr_evidence=OcrEvidence()
+                    return True
+                def choose(**kwargs):
+                    self.app.ocr_evidence=OcrEvidence()
+                    return str(self.folder/'not-written.zip')
+                with patch('diagnostic_ui.messagebox.askokcancel',side_effect=confirm),patch('diagnostic_ui.filedialog.asksaveasfilename',side_effect=choose) as picker,patch('diagnostic_ui.messagebox.showinfo') as info,patch.object(old,'prepare_export') as prepare,patch('diagnostic_ui.threading.Thread') as thread:
+                    getattr(self.app,'export_ocr_evidence')()
+                    if phase=='confirmation':picker.assert_not_called()
+                    prepare.assert_not_called();thread.assert_not_called()
+                    self.app.ocr_evidence_metadata.assert_not_called()
+                    self.assertIn('collection changed',info.call_args.args[1])
+                self.app.ocr_evidence=old
+
+    def test_metadata_caches_success_per_runtime_command_and_retries_failures(self):
+        app=DiagnosticActions()
+        with patch('diagnostic_ui.pytesseract.pytesseract.tesseract_cmd','ocr-a'),patch('diagnostic_ui.pytesseract.get_tesseract_version',side_effect=[OSError('unavailable'),'5.4','5.5']) as version:
+            self.assertEqual(app.ocr_evidence_metadata()['tesseract'],'unavailable')
+            self.assertEqual(app.ocr_evidence_metadata()['tesseract'],'5.4')
+            app.session_pitch=19
+            self.assertEqual(app.ocr_evidence_metadata()['pitch'],19)
+            self.assertEqual(app.ocr_evidence_metadata()['tesseract'],'5.4')
+            self.assertEqual(version.call_count,2)
+            with patch('diagnostic_ui.pytesseract.pytesseract.tesseract_cmd','ocr-b'):
+                self.assertEqual(app.ocr_evidence_metadata()['tesseract'],'5.5')
+                self.assertEqual(app.ocr_evidence_metadata()['tesseract'],'5.5')
+            self.assertEqual(version.call_count,3)

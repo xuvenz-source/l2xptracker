@@ -12,7 +12,7 @@ from functools import lru_cache
 import numpy as np
 from glyph_core import add_variants, distinct_spellings
 
-from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319, YELLOW_06321, LOOT_06325
+from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319, YELLOW_06321, LOOT_06325, GLYPHS_06344, GLYPHS_06344_EXTENDED
 
 
 @lru_cache(maxsize=1)
@@ -32,6 +32,12 @@ def inventory():
         for threshold,labels in thresholds.items():
             for label,variants in labels.items():
                 data[profile][threshold].setdefault(label,[]).extend(variants)
+    thresholds={'item':('230','250'),'consumable':('230','250'),'xp':('235','245'),'adena':('180','195')}
+    for _,profile,label,h,w,low,high in (*GLYPHS_06344,*GLYPHS_06344_EXTENDED):
+        for threshold,bits in zip(thresholds[profile],(low,high)):
+            variants=data[profile][threshold].setdefault(label,[])
+            record=[h,w,bits]
+            if record not in variants:variants.append(record)
     data['white'] = WHITE_CALIBRATION
     return data
 

@@ -10,12 +10,12 @@ from functools import lru_cache
 import numpy as np
 
 from chat_glyphs import inventory
-from glyph_core import add_variants
+from glyph_core import add_variants,memoized_paths
 
-THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250)}
+THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp': (235,245)}
 
 
-@lru_cache(maxsize=12)
+@lru_cache(maxsize=16)
 def profile_index(profile,threshold,height):
     index={}
     add_variants(index,inventory().get(profile,{}).get(str(threshold),{}),height)
@@ -27,7 +27,7 @@ def paired_word(low,high,profile):
     return paired_word_details(low,high,profile)[0]
 
 
-def paired_word_details(low,high,profile):
+def paired_word_details(low,high,profile,*,max_gap=3):
     """Return (word or None, fixed reason), with no extra segmentation.
 
     Reasons describe verification conditions, not the identity of a glyph
@@ -36,6 +36,10 @@ def paired_word_details(low,high,profile):
     low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
     if profile not in THRESHOLDS:
         return None,'unsupported_profile'
+    # Four blank columns are witnessed inside Small numeric fields only.
+    # The caller must validate numeric grammar; ordinary words stay at 3.
+    if type(max_gap) is not int or max_gap not in (3,4):
+        return None,'geometry'
     if low.ndim!=2 or low.shape!=high.shape:
         return None,'geometry'
     h,w=low.shape
@@ -43,33 +47,43 @@ def paired_word_details(low,high,profile):
         return None,'geometry'
     if np.any(high & ~low):
         return None,'non_nested'
-    return _paired_packed(profile,h,w,np.packbits(low).tobytes(),np.packbits(high).tobytes())
+    args=(profile,h,w,np.packbits(low).tobytes(),np.packbits(high).tobytes())
+    return _paired_packed(*args) if max_gap==3 else _paired_packed(*args,max_gap)
 
 
 @lru_cache(maxsize=2048)
-def _paired_packed(profile,h,w,low_bits,high_bits):
+def _paired_packed(profile,h,w,low_bits,high_bits,max_gap=3):
+    return _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,profile_index)
+
+
+def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
+    """Same strict segmentation, with an explicit immutable index provider."""
     # Cache exact bounded word masks, not RGB screenshots or item events.
     # Both thresholds, dimensions and colour profile are part of the key.
     low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-    high=np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-    ink=low.any(0);strong=high.any(0)
+    identical=low_bits==high_bits
+    high=low if identical else np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    ink=low.any(0);strong=ink if identical else high.any(0)
     if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
     t1,t2=THRESHOLDS[profile]
-    a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
+    a=lookup(profile,t1,h);b=lookup(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
-    @lru_cache(maxsize=None)
-    def paths(start):
+    def paths(recurse,start):
         if start==w:return ((),)
+        if not strong[start]:return ()
         found=[]
         for width in widths:
             stop=start+width
             if stop>w:
                 break
-            if not strong[start] or not strong[stop-1] or (stop<w and ink[stop]):
+            if not strong[stop-1] or (stop<w and ink[stop]):
                 continue
-            one=a[width].get(np.packbits(low[:,start:stop]).tobytes())
+            key=np.packbits(low[:,start:stop]).tobytes()
+            one=a[width].get(key)
             if not one:continue
-            two=b[width].get(np.packbits(high[:,start:stop]).tobytes())
+            # Identical pixels do not imply identical labels: the two
+            # threshold indexes must still be consulted independently.
+            two=b[width].get(key if identical else np.packbits(high[:,start:stop]).tobytes())
             if not two:continue
             common=one & two
             if not common:continue
@@ -78,22 +92,22 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
             ambiguous=len(one)!=1 or one!=two
             nxt=stop
             while nxt<w and not ink[nxt]:nxt+=1
-            if stop<w and not 1<=nxt-stop<=3:continue
+            if stop<w and not 1<=nxt-stop<=max_gap:continue
             label=min(common)
-            for tail in paths(nxt):
+            for tail in recurse(recurse,nxt):
                 path=((start,stop,label),)+tail
                 if ambiguous:return (path,path)
                 found.append(path)
                 if len(found)>1:return tuple(found)
         return tuple(found)
-    result=paths(0)
+    result=memoized_paths(paths,0)
     if not result:return None,'no_common_segmentation'
     if len(result)!=1:return None,'ambiguous_segmentation'
     return ''.join(label for _,_,label in result[0]),'verified'
 
 
-def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=False):
-    """Return anchored letters and the boundary of the remaining ink."""
+def _anchor_context(low,high,profile):
+    """Validate shared geometry once for both directions of anchor search."""
     low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
     if profile not in THRESHOLDS or low.ndim!=2 or low.shape!=high.shape:
         return None
@@ -106,6 +120,19 @@ def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=
     t1,t2=THRESHOLDS[profile]
     a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
+    return low,high,ink,strong,a,b,widths
+
+
+def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=False):
+    """Return anchored letters and the boundary of the remaining ink."""
+    context=_anchor_context(low,high,profile)
+    if context is None:return None
+    return _search_anchor(context,reverse=reverse,terminal=terminal,digits=digits)
+
+
+def _search_anchor(context,*,reverse=False,terminal=False,digits=False):
+    low,high,ink,strong,a,b,widths=context
+    w=low.shape[1]
     cursor=w if reverse else 0
     letters='';first=True
     while (cursor>0 if reverse else cursor<w):
@@ -124,9 +151,10 @@ def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=
                 nxt=stop
                 while nxt<w and not ink[nxt]:nxt+=1
                 if stop<w and not 1<=nxt-stop<=3:continue
-            one=a[width].get(np.packbits(low[:,start:stop]).tobytes(),set())
-            two=b[width].get(np.packbits(high[:,start:stop]).tobytes(),set())
-            if not one or not two:continue
+            one=a[width].get(np.packbits(low[:,start:stop]).tobytes())
+            if not one:continue
+            two=b[width].get(np.packbits(high[:,start:stop]).tobytes())
+            if not two:continue
             # Even disjoint known labels are conflicting evidence, not an
             # unknown width that can be silently bypassed by a short anchor.
             if len(one)!=1 or one!=two:return None
@@ -166,8 +194,10 @@ def partial_word_pattern(low,high,profile,*,terminal=False,digits=False):
     Independent anchors must not overlap or touch. The question mark is
     an unknown span, not one character, and cannot authorize a spelling.
     """
-    left=_partial_word_anchor(low,high,profile,digits=digits)
-    right=_partial_word_anchor(low,high,profile,reverse=True,terminal=terminal,digits=digits)
+    context=_anchor_context(low,high,profile)
+    if context is None:return None
+    left=_search_anchor(context,digits=digits)
+    right=_search_anchor(context,reverse=True,terminal=terminal,digits=digits)
     if left is not None and right is not None:
         if left[1]>=right[1] or not np.asarray(low)[:,left[1]:right[1]].any():
             return None
@@ -175,3 +205,43 @@ def partial_word_pattern(low,high,profile,*,terminal=False,digits=False):
     if left is not None:return left[0]+'?'
     if right is not None:return '?'+right[0]
     return None
+
+
+def compatible_geometry(low_index,high_index,height):
+    """Static isolated-label compatibility, not observed pair provenance.
+
+    Both normalized shapes must have one identical label, the same width,
+    ink at both outer columns and a high mask nested within the low mask.
+    This deliberately does not claim unique full-word segmentation.
+    """
+    def collect(index):
+        by_label={}
+        for width,bucket in index.items():
+            if not 1<=width<=128:continue
+            for packed,labels in bucket.items():
+                if len(labels)!=1:continue
+                mask=np.unpackbits(np.frombuffer(packed,np.uint8),count=height*width).reshape(height,width)
+                if not mask[:,0].any() or not mask[:,-1].any():continue
+                label=next(iter(labels))
+                by_label.setdefault(label,{}).setdefault(width,[]).append(int.from_bytes(packed,'big'))
+        return by_label
+    low=collect(low_index);high=collect(high_index)
+    common=low.keys() & high.keys()
+    compatible=[]
+    for label in sorted(common):
+        a,b=low[label],high[label]
+        if any((hi & ~lo)==0 for w in a.keys() & b.keys() for lo in a[w] for hi in b[w]):
+            compatible.append(label)
+    singles=[label for label in compatible if len(label)==1]
+    return dict(common_unique_single_labels=sum(len(label)==1 for label in common),
+                compatible_single_labels=len(singles),single_labels=singles,
+                incompatible_common_single_labels=sorted(label for label in common if len(label)==1 and label not in singles),
+                compatible_joined_labels=[label for label in compatible if len(label)>1])
+
+
+def geometry_coverage_summary():
+    """Audit normalized corpus geometry without running the live decoder."""
+    profiles=THRESHOLDS
+    return dict(scope='Static possible same-label nested mask pairs at equal normalized dimensions. Cross-observation combinations are not verified captures or proof of unique word segmentation. XP remains comparison-only.',
+                profiles={profile:{str(h):compatible_geometry(profile_index(profile,ts[0],h),profile_index(profile,ts[1],h),h)
+                          for h in (9,12)} for profile,ts in profiles.items()})

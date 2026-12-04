@@ -95,3 +95,43 @@ class OfflineRestoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'onto itself'):
             restore_offline(self.live.path,self.live.path,self.recovery)
         self.assertFalse(self.recovery.exists())
+
+    def test_live_archive_change_during_recovery_never_overwritten(self):
+        from archive_health import backup_archive
+        def changed(source,destination):
+            saved=backup_archive(source,destination)
+            if Path(source)==self.live.path:
+                self.live.save('a','A',data(100,777,100))
+            return saved
+        with patch('archive_restore.backup_archive',side_effect=changed):
+            with self.assertRaisesRegex(ValueError,'changed during restore'):
+                self.restore()
+        self.assertEqual(self.live.summary(self.group)['totals']['You','XP / SP'],807)
+        copies=list(self.recovery.glob('pre-restore-*.sqlite3'))
+        self.assertEqual(len(copies),1)
+        self.assertEqual(Archive(copies[0]).summary(self.group)['totals']['You','XP / SP'],120)
+
+    def test_dangling_sidecar_link_blocks_restore(self):
+        sidecar=Path(str(self.live.path)+'-journal')
+        try:sidecar.symlink_to(self.root/'missing')
+        except OSError:self.skipTest('Symbolic links unavailable')
+        before=self.live.path.read_bytes()
+        with self.assertRaisesRegex(ValueError,'sidecars'):self.restore()
+        self.assertTrue(sidecar.is_symlink())
+        self.assertEqual(self.live.path.read_bytes(),before)
+        self.assertFalse(self.recovery.exists())
+
+    def test_recovery_destination_collision_preserves_existing_file(self):
+        from datetime import datetime,timezone
+        from types import SimpleNamespace
+        stamp=datetime(2026,12,4,12,tzinfo=timezone.utc)
+        ident='d'*32
+        self.recovery.mkdir()
+        existing=self.recovery/f'pre-restore-{stamp.strftime("%Y%m%dT%H%M%S%fZ")}-{ident}.sqlite3'
+        existing.write_bytes(b'previous recovery')
+        before=self.live.path.read_bytes()
+        with patch('archive_restore.datetime') as clock,patch('archive_restore.uuid4',return_value=SimpleNamespace(hex=ident)):
+            clock.now.return_value=stamp
+            with self.assertRaisesRegex(ValueError,'destination is no longer safe'):self.restore()
+        self.assertEqual(existing.read_bytes(),b'previous recovery')
+        self.assertEqual(self.live.path.read_bytes(),before)

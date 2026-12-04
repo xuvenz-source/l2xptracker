@@ -16,6 +16,7 @@ class ExperimentalDiagnosticsTests(unittest.TestCase):
             save.assert_called_once_with('experimental_tahoma_enabled',False)
             r=tahoma.report();self.assertFalse(r['active']);self.assertIn('counts',r)
             self.assertNotIn('screenshots',r)
+            self.assertIn('paired_glyph_geometry',r)
     def test_failed_save_keeps_previous_state(self):
         with patch.object(tahoma,'_active',True),patch.object(tahoma,'write_preference',side_effect=OSError):
             with self.assertRaises(OSError):tahoma.set_active(False)

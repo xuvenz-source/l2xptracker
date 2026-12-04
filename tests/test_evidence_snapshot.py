@@ -301,3 +301,39 @@ class EvidenceSnapshotTests(unittest.TestCase):
         legacy=summarize_samples([dict(interval_ms=500,cpu_core_pct=1),dict(interval_ms=500,cpu_core_pct=1,ocr_completed=[None,1,True,-1])])['ocr_activity']
         self.assertEqual(legacy['completed'],dict(chat_ocr_call=0,vital_ocr_call=1,vital_ocr=0,player_status_worker=0))
         self.assertEqual(legacy['classified_intervals'],dict(chat_ocr_call=0,vital_ocr_call=1,vital_ocr=0,player_status_worker=0))
+
+    def test_window_working_set_summary_excludes_older_and_invalid_endpoints(self):
+        from evidence_snapshot import summarize_samples
+        m=self.monitor
+        for i,(minutes,ram) in enumerate(((10,999),(4,200),(3,None),(2,100),(1,300))):
+            m.samples.append(dict(at=(NOW-timedelta(minutes=minutes)).isoformat(),interval_ms=500,cpu_core_pct=10,ram_bytes=ram))
+        m.samples.append(dict(at=NOW.isoformat(),interval_ms=0,cpu_core_pct=10,ram_bytes=9999))
+        path,_=export_snapshot(self.folder,5,None,m,{},now=NOW)
+        with zipfile.ZipFile(path) as z:
+            result=json.loads(z.read('l2-resource-diagnostics.json'))['window_summary']['working_set_summary']
+        self.assertEqual(result['valid_readings'],3)
+        self.assertEqual(result['missing_readings'],1)
+        self.assertEqual((result['first_bytes'],result['last_bytes'],result['min_bytes'],result['max_bytes']),(200,300,100,300))
+        self.assertEqual(result['net_change_bytes'],100)
+        for rows in ([],[dict(interval_ms=500,cpu_core_pct=10,ram_bytes=True)],[dict(interval_ms=500,cpu_core_pct=10,ram_bytes=0)]):
+            self.assertIsNone(summarize_samples(rows)['working_set_summary']['net_change_bytes'])
+
+    def test_recent_vital_outcomes_are_window_local_with_explicit_coverage(self):
+        from performance_stats import VITAL_ACTIVITY
+        from evidence_snapshot import summarize_samples
+        m=self.monitor;s=self.stats
+        for i in range(4):
+            s.record_vital_conflict(2) if i<2 else s.record_vital_outcome('alternate_consensus')
+            m.poll(s,{},wall=i,cpu=i*.1,memory=lambda:100,
+                   stamp=(NOW-timedelta(minutes=10 if i<2 else 1)).isoformat())
+        path,_=export_snapshot(self.folder,5,None,m,{},now=NOW)
+        with zipfile.ZipFile(path) as z:report=json.loads(z.read('l2-resource-diagnostics.json'))
+        self.assertEqual(report['vital_activity_columns'],list(VITAL_ACTIVITY))
+        activity=report['window_summary']['vital_activity']
+        expected=dict.fromkeys(VITAL_ACTIVITY,0);expected['alternate_consensus']=2
+        self.assertEqual(activity['completed'],expected)
+        self.assertEqual(activity['classified_intervals'],dict.fromkeys(VITAL_ACTIVITY,2))
+        rows=[dict(interval_ms=500,cpu_core_pct=10),dict(interval_ms=500,cpu_core_pct=10,vital_activity=[None,1,True,-1,0,0,2])]
+        partial=summarize_samples(rows)['vital_activity']
+        self.assertEqual(list(partial['classified_intervals'].values()),[0,1,0,0,1,1,1])
+        self.assertEqual(list(partial['completed'].values()),[0,1,0,0,0,0,2])

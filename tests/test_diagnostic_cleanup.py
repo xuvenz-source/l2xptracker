@@ -247,3 +247,32 @@ class DiagnosticCleanupTests(unittest.TestCase):
             candidates=cleanup_candidates(self.folder,now=NOW)
             self.assertEqual([e.name for e in candidates],[old.name])
             self.assertEqual([call.args[0] for call in verify.call_args_list],[modified,old])
+
+    def test_corrupt_deflate_manifest_does_not_abort_cleanup_of_other_files(self):
+        import struct
+        from diagnostic_cleanup import inspect_entry,verified_manifest
+        old=self.make('l2-ocr-evidence',90)
+        damaged=self.make('l2-ocr-evidence',80)
+        latest=self.make('l2-ocr-evidence',1)
+        with zipfile.ZipFile(damaged,'w',compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('manifest.json',json.dumps(dict(version='0.63.44',samples=[],context=None)))
+            info=archive.getinfo('manifest.json')
+        raw=bytearray(damaged.read_bytes())
+        name_len,extra_len=struct.unpack_from('<HH',raw,info.header_offset+26)
+        # Reserved DEFLATE block type: decompression fails before a CRC check.
+        raw[info.header_offset+30+name_len+extra_len]=255
+        damaged.write_bytes(raw)
+        mtime=(NOW-timedelta(days=80)).timestamp();os.utime(damaged,(mtime,mtime))
+        self.assertFalse(verified_manifest(damaged,inspect_entry(damaged)))
+        approved=cleanup_candidates(self.folder,now=NOW)
+        self.assertEqual([e.name for e in approved],[old.name])
+        self.assertEqual(remove_confirmed(self.folder,approved,now=NOW),((old.name,),()))
+        self.assertTrue(damaged.exists());self.assertTrue(latest.exists())
+
+    def test_unknown_manifest_compression_is_preserved_without_decoding(self):
+        from diagnostic_cleanup import inspect_entry,verified_manifest
+        path=self.make('l2-ocr-evidence',90)
+        with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_BZIP2) as archive:
+            archive.writestr('manifest.json',json.dumps(dict(version='0.63.44',samples=[],context=None)))
+        with patch('diagnostic_cleanup.zipfile.ZipFile.open',side_effect=AssertionError('unexpected compression')):
+            self.assertFalse(verified_manifest(path,inspect_entry(path)))

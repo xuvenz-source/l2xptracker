@@ -50,3 +50,42 @@ class SharedGlyphIntegrationTests(unittest.TestCase):
             with patch('chat_glyphs.reward_candidate',side_effect=ValueError):
                 self.assertIsNone(compare_chat(row,'adena',(97,)))
                 count.assert_called_once_with('shared_glyph_adena_error')
+
+
+    def test_strict_reward_shadow_is_bounded_non_authorizing_and_measured(self):
+        from experimental_tahoma import compare_paired_reward
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats();row=np.zeros((18,345,3),np.uint8)
+        with patch('experimental_tahoma.active',return_value=True),patch('experimental_tahoma.count') as count,patch('performance_stats.performance',stats),patch('paired_reward_glyphs.candidate_details',side_effect=[((97,),'candidate'),((999,),'candidate'),((97,),'candidate'),(None,'word_layout'),(None,'unexpected private text'),RuntimeError('failed')]):
+            for expected in ((97,),(97,),None,(97,),(97,),(97,)):
+                self.assertIsNone(compare_paired_reward(row,'adena',expected))
+            self.assertEqual([call.args[0] for call in count.call_args_list
+                              if call.args[0].startswith('paired_reward_')],[
+                'paired_reward_adena_agree','paired_reward_adena_disagree','paired_reward_adena_unconfirmed',
+                'paired_reward_adena_abstain','paired_reward_adena_reason_word_layout',
+                'paired_reward_adena_abstain','paired_reward_adena_reason_unknown','paired_reward_adena_error'])
+            self.assertEqual([call.args[0] for call in count.call_args_list
+                              if call.args[0].startswith('expanded_reward_')],
+                             ['expanded_reward_adena_abstain','expanded_reward_adena_reason_glyph_height']*6)
+        self.assertEqual(stats.operation('recognition_expanded_reward_shadow')['calls'],6)
+        report=stats.operation('recognition_paired_reward_shadow')
+        self.assertEqual(report['calls'],6)
+        self.assertEqual(report['errors'],1)
+        with patch('experimental_tahoma.active',return_value=False),patch('paired_reward_glyphs.candidate_details') as decode:
+            compare_paired_reward(row,'adena',(97,))
+            decode.assert_not_called()
+
+    def test_live_paired_reward_shadow_requires_evidence_and_never_changes_result(self):
+        from unittest.mock import Mock
+        from tracker import configured_ocr_rows
+        from chat_style import CUSTOM_COLOURS
+        from test_small_xp_spacing import rows
+        _,row=next(rows())
+        for evidence in (None,Mock()):
+            with self.subTest(evidence=evidence is not None):
+                with patch('tracker.tahoma_active',return_value=True),patch('tracker.compare_chat'),patch('experimental_tahoma.compare_paired_reward',return_value=(999,)) as compare:
+                    self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True,evidence=evidence)),[('template_line','You have acquired 292 XP and 11 SP.')])
+                    if evidence is None:compare.assert_not_called()
+                    else:
+                        self.assertEqual(compare.call_count,1)
+                        self.assertEqual(compare.call_args.args[1:],('xp',(292,11)))

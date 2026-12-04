@@ -1,0 +1,92 @@
+"""Offline comparison of complete rewards using same-colour paired glyphs.
+
+This module deliberately has no tracker integration or reward authority.
+No fuzzy matching, generated glyphs, or full-line witnesses are consulted.
+"""
+import re
+import numpy as np
+from chat_native import colour_mask,parts
+from paired_glyphs import THRESHOLDS,paired_word_details
+
+PATTERNS={
+    'xp':re.compile(r'You have acquired ([1-9][0-9]{0,6}) XP and (0|[1-9][0-9]{0,6}) SP\.'),
+    'adena':re.compile(r'You have (?:earned|obtained) ([1-9][0-9]{0,6}) Adena\.'),
+}
+
+def word_layouts(mask,kind):
+    """Only the observed Small-chat 4/5-blank boundary conventions.
+
+    XP uses five or more blank columns; Adena has both conventions.
+    Keep the full geometry and never choose a layout using OCR or grammar.
+    """
+    count=8 if kind=='xp' else 5
+    layouts=[]
+    for gap in ((5,) if kind=='xp' else (4,5)):
+        spans=parts(mask,gap)
+        if len(spans)!=count:continue
+        if not all(gap<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):continue
+        if spans not in layouts:layouts.append(spans)
+    return layouts
+
+
+def _reward_geometry(row,kind):
+    """Return shared masks and one common layout, or a fixed rejection reason."""
+    if kind not in PATTERNS:return None,'unsupported_profile'
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
+        return None,'geometry'
+    bodies=[]
+    for threshold in THRESHOLDS[kind]:
+        mask=colour_mask(row,kind,threshold)
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
+            return None,'edge_pixels'
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1!=(12 if kind=='xp' else 9):
+            return None,'glyph_height'
+        bodies.append((int(ys[0]),mask[ys[0]:ys[-1]+1]))
+    (y1,low),(y2,high)=bodies
+    if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):
+        return None,'threshold_geometry'
+    layouts=[word_layouts(mask,kind) for mask in (low,high)]
+    if not all(layouts):return None,'word_layout'
+    if any(len(v)!=1 for v in layouts):return None,'ambiguous_word_layout'
+    spans=layouts[0][0]
+    if spans!=layouts[1][0]:return None,'word_bounds'
+    return (low,high,spans),'layout_verified'
+
+
+def _numeric_position(kind,i):
+    return i in ((3,6) if kind=='xp' else (3,))
+
+
+def candidate_details(row,kind):
+    """Return (numeric tuple or None, fixed reason), never a game event."""
+    geometry,reason=_reward_geometry(row,kind)
+    if geometry is None:return None,reason
+    low,high,spans=geometry
+    words=[]
+    for i,(a,b) in enumerate(spans):
+        numeric=_numeric_position(kind,i)
+        word,reason=paired_word_details(low[:,a:b],high[:,a:b],kind,max_gap=4 if numeric else 3)
+        if word is None:
+            return None,('number' if numeric else 'context')+'_'+reason
+        words.append(word)
+    match=PATTERNS[kind].fullmatch(' '.join(words))
+    if match is None:return None,'grammar'
+    return tuple(map(int,match.groups())),'candidate'
+
+def candidate(row,kind):
+    return candidate_details(row,kind)[0]
+
+def audit_reward_tokens(row,kind):
+    """Offline-only: inspect every token after the exact common layout gate.
+
+    Unlike candidate_details, do not stop at the first unreadable token.
+    A failed row geometry yields no token results. Tokens are untrusted
+    comparisons; never join them to authorize rewards or learn glyphs.
+    """
+    geometry,reason=_reward_geometry(row,kind)
+    if geometry is None:return None,reason
+    low,high,spans=geometry
+    return tuple(paired_word_details(low[:,a:b],high[:,a:b],kind,
+                 max_gap=4 if _numeric_position(kind,i) else 3)
+                 for i,(a,b) in enumerate(spans)),reason

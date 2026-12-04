@@ -323,3 +323,10 @@ jobs:
             cmp "$file" "verify-$file"
           done
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --jq '{tag_name,draft,prerelease,html_url}'
+      - name: Retain three newest published experimental downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'from version import VERSION; print(VERSION)')
+          python3 release_retention.py "$GITHUB_REPOSITORY" "v$VERSION-experimental" --apply
