@@ -1293,7 +1293,7 @@ class App(DiagnosticActions):
                     self.hud.globes[kind]=GlobeHud(preferred=load_position(kind+'_globe_position',snapshot=prefs),on_move=lambda pos,k=kind:self.inbox.put((k+'_globe_move',pos)),opacity=self.hud_opacity,name_suffix='_'+kind+'_globe')
                 self.hud.configure_layout(self.hud_config)
             except Exception as e:
-                self.hud.close();self.hud=None;self.hud_enabled.set(False);self.status.set('HUD layout unavailable: '+str(e))
+                self.disable_failed_hud_setup(e)
         self.player=PlayerStatus(self)
         self.archive_backup_lock=threading.Lock()
         try: self.archive=Archive()
@@ -2251,6 +2251,25 @@ class App(DiagnosticActions):
             rates=' • '.join(f"{monster_names[k]}: {v:,} killed ({v*3600/max(1,self.active_seconds):,.0f}/h)" for k,v in counts_by_monster.items())
             summary=f'Monster kills: {rates or "none identified"} | Unidentified: {unknown:,}' + ('\nDesired drops (average waits): '+' • '.join(name+': '+value for name,value in rows) if rows else '')+('\nHUD shows first 12 targets; all listed here.' if len(rows)>12 else '')
             if self.drop_summary.get()!=summary:self.drop_summary.set(summary)
+    def disable_failed_hud_setup(self,error):
+        """A failed optional overlay must not abort the main application."""
+        failed,self.hud=self.hud,None
+        if failed is not None:
+            try:failed.close()
+            except Exception:
+                diagnostic('HUD setup cleanup failed',exc_info=True)
+                # Keep ownership for one final retry at application close.
+                self._failed_hud_setup=failed
+        self.hud_enabled.set(False)
+        self.status.set('HUD layout unavailable: '+str(error))
+
+    def retry_failed_hud_setup_cleanup(self):
+        failed=getattr(self,'_failed_hud_setup',None)
+        if failed is None:return
+        try:failed.close()
+        except Exception:diagnostic('HUD setup cleanup retry failed',exc_info=True)
+        else:self._failed_hud_setup=None
+
     def queue_hud_move(self,position):
         self.inbox.put(('hud_move',position))
     def save_hud_position(self,position):
@@ -3301,6 +3320,7 @@ class App(DiagnosticActions):
         if self.hud:
             try:self.hud.close()
             except Exception:diagnostic('HUD close failed during application shutdown',exc_info=True)
+        self.retry_failed_hud_setup_cleanup()
         self.save_resource_diagnostics()
         self.root.destroy();return True
 
