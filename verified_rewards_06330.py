@@ -54,6 +54,11 @@ PAIRS={
 ('item',9,148,'73d019d222725c1864fa9accab8507fae9825491d8e436281ae25be7e5e25f22','aed29f2e07e34095f3b5eca488ecc7308225ab432a7dfc33b0cdd98e17a1ee5f'):'You have obtained Gloves.',
 ('item',9,151,'7fbbf18f53f2a728b6ad50306dbc78a3b6d4a55ed8570127cdf7832de0025e81','133cb8ca04b8f9dd3eda235bf68fb91e316a50d22a49ebff85a8c00fa8a62d87'):'You have obtained Varnish.',
 ('item',9,151,'11a412f28a119b1106050c56f4e40a689c693ef28fc838e34eb672ad38a154db','3d9f1d1bc516125c00f9e91e15f4bbcb6a12dfc3125dede1042529e6257dcdaa'):'You have obtained Varnish.',
+# Final 0.63.40 bundle 02:59 UTC: exact XP and yellow stacked item witnesses.
+('xp',12,208,'439111cbb3790f6bd92040cb932ae7c601a3df45bba4eefe91eca87046ba3991','702abb9aa06d470acd5c7e58ed64cac0dc6e0d55c6b31db52dd8deabcc18584c'):'You have acquired 499 XP and 21 SP.',
+('xp',12,206,'f33a1a5875da425c23fbb58e156a894247b981958ab2d76dc6584ae01ecac835','eca134db466cae1b6567a96344334ab0a04473a0d0bc0d31aff1d593f6337002'):'You have acquired 260 XP and 10 SP.',
+('adena',9,162,'ca444bceec6fd5f361c2b139efdf511fb627ed9f239ba4cf1277c2724d8151b2','2d2fc94a6ace98216d57ffabae4924247b261bf5ba11d29eaee78aca92d31550'):'You have obtained 2 Varnish.',
+('adena',9,168,'c26a8c488b515e8d8e5f2c6be05945d76d90874adf3f61761b2831c50c045a20','db74bf272dbc233581663530805f70cd987a78d5c0c79735c32076c7c795d976'):'You have obtained 2 Iron Ore.',
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
