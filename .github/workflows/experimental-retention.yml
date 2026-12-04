@@ -1,0 +1,48 @@
+name: Experimental release retention
+on:
+  push:
+    branches: [main, maintenance/experimental-retention]
+    paths:
+      - '.github/workflows/experimental-retention.yml'
+      - 'release_retention.py'
+      - 'tests/test_release_retention.py'
+  workflow_run:
+    workflows: ["Windows tests and portable build"]
+    types: [completed]
+    branches: [experimental]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_release_retention.py -v
+  prune:
+    needs: validate
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'experimental' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: l2-tracker-experimental-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Prune obsolete experimental releases only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 release_retention.py "$GITHUB_REPOSITORY" --apply
