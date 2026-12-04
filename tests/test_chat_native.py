@@ -82,3 +82,49 @@ class ChatNativeTests(unittest.TestCase):
             self.assertIsNone(recognise(row,'xp'))
             self.assertEqual(mask.call_count,2)
             self.assertEqual(read.call_count,4)
+
+    def test_exact_reverse_digit_index_matches_all_calibrated_profiles(self):
+        from chat_native import library,digit_choices,matches
+        for profile,lib in library().items():
+            index=digit_choices(lib)
+            signatures={sig for d in '0123456789' for sig in lib.get('d:'+d,())}
+            for sig in signatures|{None,('1x1',0),('9x9',1234567)}:
+                expected=tuple(d for d in '0123456789' if matches(sig,lib.get('d:'+d,())))
+                self.assertEqual(index.get(sig,()),expected,profile)
+
+    def test_reverse_digit_index_preserves_conflicts_and_is_content_keyed(self):
+        from chat_native import digit_choices,_digit_index,digit_cache_summary
+        _digit_index.cache_clear()
+        self.addCleanup(_digit_index.cache_clear)
+        shape=('8x5',123)
+        lib={'d:1':(shape,shape),'d:7':(shape,)}
+        first=digit_choices(lib)
+        self.assertEqual(first[shape],('1','7'))
+        self.assertIs(first,digit_choices(dict(lib)))
+        self.assertEqual(digit_cache_summary()['hits'],1)
+        lib['d:7']=()
+        self.assertEqual(digit_choices(lib)[shape],('1',))
+        self.assertEqual(first[shape],('1','7'))
+        for i in range(40):digit_choices({'d:0':(('8x5',i),)})
+        self.assertEqual(digit_cache_summary()['entries'],32)
+
+    def test_generated_candidate_never_overrides_conflicting_verified_digits(self):
+        from chat_native import recognise_mask,colour_mask,signature,parts,library
+        for size,kind,text,expected,row in samples():
+            if expected is None or kind!='adena':continue
+            threshold=THRESHOLDS[kind][0]
+            body=colour_mask(row,kind,threshold)
+            if recognise_mask(body,size,kind,threshold) is None:continue
+            ys=np.flatnonzero(body.any(1));cropped=body[ys[0]:ys[-1]+1]
+            a,b=parts(cropped,4 if size=='Small' else 5)[3]
+            word=cropped[:,a:b]
+            l,r=parts(word,1)[0]
+            sig=signature(word[:,l:r])
+            key=f'{size}:{kind}:{threshold}'
+            lib=dict(library()[key])
+            lib['d:0']=lib.get('d:0',())+(sig,)
+            lib['d:9']=lib.get('d:9',())+(sig,)
+            with patch('chat_native.library',return_value={key:lib}):
+                self.assertIsNone(recognise_mask(body,size,kind,threshold,generated={'1':'irrelevant'}))
+            break
+        else:self.fail('No usable captured Adena fixture')
