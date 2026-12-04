@@ -42,13 +42,15 @@ def decode(mask,threshold,lookup=None):
     current,maximum=map(int,text.split('/'))
     return (current,maximum) if current<=maximum else None
 
-def recognise_vital_pair(bar,fraction,tables=None):
+def recognise_vital_pair(bar,fraction,tables=None,*,gray=None):
     """Return exact current/max or abstain; accepts only native-size pixels."""
     if fraction is None or not 0<=fraction<=1:return None
     if bar.ndim!=3 or bar.shape[2]!=3 or not 10<=bar.shape[0]<=16 or bar.shape[1]<40:return None
     w=bar.shape[1]
-    crop=bar[:,max(0,w//2-50):min(w,w//2+50)]
-    gray=np.asarray(Image.fromarray(crop).convert('L'))
+    if gray is None:
+        crop=bar[:,max(0,w//2-50):min(w,w//2+50)]
+        gray=np.asarray(Image.fromarray(crop).convert('L'))
+    elif gray.shape!=(bar.shape[0],min(w,100)):return None
     return recognise_vital_gray(gray,fraction,tables)
 
 def recognise_vital_gray(gray,fraction,tables=None):
