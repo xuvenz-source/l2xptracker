@@ -154,10 +154,53 @@ def run_group_validation(originals=500,parents=40):
                 previous=old,eager_source_sets=eager_metrics,reused_source_sets=new,equal_issue_counts=True)
 
 
+def run_backup_io(sessions=30,events=1000,repetitions=3):
+    """Compare copy-based staging with managed direct staging on one archive."""
+    import os,statistics
+    from contextlib import closing
+    from archive_health import backup_archive,inspect_archive,read_only,sqlite_sidecars
+    from managed_backups import daily_backup
+    if min(sessions,events,repetitions)<1:raise ValueError('Use positive workload sizes.')
+    ts='2026-01-01T00:00:00'
+    with tempfile.TemporaryDirectory() as directory:
+        root=Path(directory);arc=Archive(root/'source.sqlite3')
+        rows=[(ts,'xp','You','XP / SP',100,5,'You have acquired 100 XP and 5 SP.') for _ in range(events)]
+        for i in range(sessions):
+            arc.save(str(i),str(i),dict(start=ts,end=ts,seconds=600,events=rows,
+                     raw=[(ts,'parsed',row[6]) for row in rows],reviews=[],next_review=1,gaps=0,complete=True))
+        def contents(path):
+            with closing(read_only(path)) as db:
+                return list(db.execute('SELECT id,name,kind,data FROM sessions ORDER BY id'))
+        expected=contents(arc.path);times=[[],[]];sizes=[]
+        for i in range(repetitions):
+            # Alternate execution order to reduce systematic warm-cache bias.
+            for variant in ((0,1) if i%2==0 else (1,0)):
+                dest=root/f'backup-{i}-{variant}';dest.mkdir()
+                start=time.perf_counter()
+                if variant==0:
+                    # Historical staging design, using the current checked
+                    # manual export helper to isolate the redundant copy.
+                    with tempfile.TemporaryDirectory(prefix='.stage-',dir=dest) as stage:
+                        staged=backup_archive(arc.path,Path(stage)/'snapshot.sqlite3')
+                        if not inspect_archive(staged)['ok']:raise AssertionError('Backup invalid')
+                        result=dest/'published.sqlite3';os.replace(staged,result)
+                else:result=daily_backup(arc.path,dest)
+                times[variant].append((time.perf_counter()-start)*1000)
+                if not result or sqlite_sidecars(result) or contents(result)!=expected or not inspect_archive(result)['ok']:
+                    raise AssertionError('Backup data or integrity parity failed')
+                sizes.append(result.stat().st_size)
+        if len(set(sizes))!=1:raise AssertionError('Snapshot sizes differ')
+        return dict(scope='Synthetic SQLite backups including validation, sync and publication; direct path includes maintenance lease and inventory checks. Timings depend on storage and cache. Extra copy bytes describe logical file size, not physical disk counters.',
+                    sessions=sessions,events_per_session=events,repetitions=repetitions,snapshot_bytes=sizes[0],
+                    redundant_copy_bytes_avoided=sizes[0],copy_based_median_ms=round(statistics.median(times[0]),2),
+                    direct_median_ms=round(statistics.median(times[1]),2),equal_session_data=True)
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()
     result=run()
     result['archive_memory']=run_archive()
     result['group_validation']=run_group_validation()
+    result['backup_io']=run_backup_io()
     s=json.dumps(result,indent=2);print(s)
     if a.output:a.output.write_text(s+'\n',encoding='utf-8')
