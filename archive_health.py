@@ -209,6 +209,11 @@ def _snapshot_into_empty_file(source,path):
     """Write a checked SQLite snapshot into a caller-owned empty staging file."""
     with closing(read_only(source)) as src,closing(sqlite3.connect(path)) as dst:
         src.backup(dst,pages=128,sleep=.02)
+        # A backup inherits the source's journal mode. A standalone file
+        # must not depend on a WAL or create sidecars on read-only inspection.
+        # Change only the private destination, never the live source.
+        if dst.execute('PRAGMA journal_mode=DELETE').fetchone()!=('delete',):
+            raise ValueError('Backup could not be converted to a standalone SQLite file.')
         if list(dst.execute('PRAGMA quick_check'))!=[('ok',)]:
             raise ValueError('Backup failed SQLite integrity check.')
 

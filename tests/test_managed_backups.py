@@ -127,6 +127,13 @@ class ManagedBackupTests(unittest.TestCase):
             with patch('archive_health.shutil.copyfileobj',side_effect=AssertionError('redundant file copy')):
                 snapshot=daily_backup(self.archive.path,self.directory)
             self.assertTrue(snapshot.exists())
+            from archive_health import read_only,sqlite_sidecars
+            from contextlib import closing
+            with closing(read_only(snapshot)) as check:
+                self.assertEqual(check.execute('PRAGMA journal_mode').fetchone(),('delete',))
+                self.assertEqual(check.execute("SELECT name FROM sessions WHERE id='a'").fetchone(),('Committed WAL',))
+            self.assertFalse(sqlite_sidecars(snapshot))
+            self.assertEqual(db.execute('PRAGMA journal_mode').fetchone(),('wal',))
             self.assertEqual(Archive(snapshot).records()['a']['name'],'Committed WAL')
             self.assertFalse(list(self.directory.glob('.stage-*')))
         finally:db.close()
