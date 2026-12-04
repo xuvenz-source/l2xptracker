@@ -242,3 +242,9 @@ def with_move_bar(image,kind):
     # Paste copies pixels: the cached toolbar is never exposed or modified.
     canvas.paste(_move_bar_layer(w,kind),(0,0))
     return canvas
+
+
+def move_bar_cache_summary():
+    """Counters for static move handles; never materialize an image."""
+    info=_move_bar_layer.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
