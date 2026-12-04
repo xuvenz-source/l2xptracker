@@ -168,3 +168,47 @@ class ResourceMonitorTests(unittest.TestCase):
             path=Path(d)/'resource.json';monitor.save(path)
             self.assertLess(path.stat().st_size,3*1024*1024)
             self.assertEqual(json.loads(path.read_text()),report)
+
+
+    def test_coincident_status_refresh_reuses_current_recorder_queue_and_ram(self):
+        monitor=Mock(enabled=True,count=1,spike_count=0,peak=None)
+        monitor.due.return_value=True
+        monitor.poll.return_value={'queue_batches':2,'ram_bytes':128*1048576}
+        app=SimpleNamespace(resource_monitor=monitor,running=True,pending=0,
+                            jobs=Mock(),pause_gate=Mock(),hud_config={})
+        app.jobs.qsize.side_effect=[2,9]
+        app.pause_gate.snapshot.return_value=(False,0)
+        strip=SimpleNamespace(app=app,next_sample=0,sampler=Mock(),labels=[Mock() for _ in range(4)])
+        strip.sampler.sample.return_value=12.
+        with patch('status_strip.performance') as stats,patch('status_strip.working_set') as mem:
+            stats.operation.return_value={'p50_ms':20.}
+            StatusStrip.refresh(strip,now=10)
+            app.jobs.qsize.assert_called_once()
+            mem.assert_not_called()
+            strip.labels[1].configure.assert_called_once_with(text='RAM 128 MiB')
+            strip.labels[2].configure.assert_called_once_with(text='Queue 2')
+            # A later visible-only refresh must not use the old recording.
+            monitor.due.return_value=False
+            mem.return_value=130*1048576
+            StatusStrip.refresh(strip,now=12)
+            self.assertEqual(app.jobs.qsize.call_count,2)
+            mem.assert_called_once()
+            strip.labels[1].configure.assert_called_with(text='RAM 130 MiB')
+            strip.labels[2].configure.assert_called_with(text='Queue 9')
+
+    def test_status_refresh_with_recorder_baseline_uses_fresh_values(self):
+        monitor=Mock(enabled=True,count=0,spike_count=0,peak=None)
+        monitor.due.return_value=True;monitor.poll.return_value=None
+        app=SimpleNamespace(resource_monitor=monitor,running=True,pending=0,
+                            jobs=Mock(),pause_gate=Mock(),hud_config={})
+        app.jobs.qsize.side_effect=[1,3]
+        app.pause_gate.snapshot.return_value=(False,0)
+        strip=SimpleNamespace(app=app,next_sample=0,sampler=Mock(),labels=[Mock() for _ in range(4)])
+        strip.sampler.sample.return_value=None
+        with patch('status_strip.performance') as stats,patch('status_strip.working_set',return_value=64*1048576) as mem:
+            stats.operation.return_value={'p50_ms':None}
+            StatusStrip.refresh(strip,now=10)
+            self.assertEqual(app.jobs.qsize.call_count,2)
+            mem.assert_called_once()
+            strip.labels[1].configure.assert_called_once_with(text='RAM 64 MiB')
+            strip.labels[2].configure.assert_called_once_with(text='Queue 3')
