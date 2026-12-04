@@ -314,7 +314,7 @@ def history_children(records):
     Shared originals or reports may appear in more than one parent; the archive
     retains a single record and all calculations still use unique sources.
     """
-    children={}
+    children={};source_cache={}
     for i,r in records.items():
         if r['kind']!='merged':continue
         sources=set(r['data']['sources'])
@@ -324,7 +324,10 @@ def history_children(records):
         # each accepted child a second time to compute coverage.
         for child in r['data'].get('children',r['data']['sources']):
             if child==i or child not in records or child in accepted or records[child]['kind']=='folder':continue
-            child_sources=set(Archive.sources([child],records))
+            # Shared groups/originals can occur under many parents. The
+            # structural snapshot is immutable for this traversal.
+            if child not in source_cache:source_cache[child]=set(Archive.sources([child],records))
+            child_sources=source_cache[child]
             if child_sources and child_sources<=sources:
                 valid.append(child);accepted.add(child);represented.update(child_sources)
         valid.extend(s for s in r['data']['sources'] if s not in represented and s in records)
@@ -343,7 +346,10 @@ def history_forest(records,summaries):
         folders=sorted((i for i in ids if records[i]['kind']=='folder'),key=lambda i:(records[i]['name'].casefold(),i))
         sessions=sorted((i for i in ids if records[i]['kind']!='folder'),key=lambda i:(summaries[i]['start'],i),reverse=True)
         return folders+sessions
-    reached=set()
+    reached=set();ordered_children={}
+    def child_order(i):
+        if i not in ordered_children:ordered_children[i]=tuple(ordered(children.get(i,[])))
+        return ordered_children[i]
     def walk(i,path):
         # Iterative depth-first traversal: shared children still appear
         # beneath each valid parent, while only path-local cycles are skipped.
@@ -351,7 +357,7 @@ def history_forest(records,summaries):
         if i in active:return
         trail.append(i);active.add(i);reached.add(i)
         yield tuple(trail)
-        stack=[iter(ordered(children.get(i,[])))]
+        stack=[iter(child_order(i))]
         while stack:
             child=next(stack[-1],None)
             if child is None:
@@ -359,7 +365,7 @@ def history_forest(records,summaries):
             if child in active:continue
             trail.append(child);active.add(child);reached.add(child)
             yield tuple(trail)
-            stack.append(iter(ordered(children.get(child,[]))))
+            stack.append(iter(child_order(child)))
     roots=(set(records)-attached)|{i for i,r in records.items() if r.get('folder',None)==''}
     for i in ordered(roots):
         yield from walk(i,())
