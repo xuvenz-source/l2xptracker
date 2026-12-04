@@ -83,3 +83,34 @@ class UpdateWorkerRecoveryTests(unittest.TestCase):
         with patch('update_ui.messagebox.askyesno',return_value=True),patch('update_ui.load_update_channel',return_value='experimental'):
             u.manual_offer()
         u.begin_install.assert_called_once_with(u.available)
+
+    def test_removed_release_returns_to_check_instead_of_retrying_dead_offer(self):
+        from urllib.error import HTTPError
+        for code in (404,410,503):
+            with self.subTest(code=code):
+                u=self.ui()
+                with patch('update_ui.tk.Toplevel'),patch('update_ui.UpdateView'),patch('update_ui.threading.Thread') as thread,patch('update_ui.stage_update',side_effect=HTTPError('https://example.invalid/package',code,'unavailable',None,None)):
+                    u.begin_install(u.available)
+                    thread.call_args.kwargs['target']()
+                    u.poll()
+                self.assertFalse(u.app.update_busy)
+                if code in (404,410):
+                    self.assertIsNone(u.available)
+                    self.assertEqual(u.button.configure.call_args.kwargs['text'],'Check for updates')
+                    self.assertIn('no longer available',u.app.status.set.call_args.args[0])
+                else:
+                    self.assertIsNotNone(u.available)
+                    self.assertEqual(u.button.configure.call_args.kwargs['text'],'Retry update v0.99')
+                u.app.save_session.assert_called_once()
+
+    def test_removed_startup_offer_explains_how_to_recheck(self):
+        from urllib.error import HTTPError
+        root=Mock();opened=Mock()
+        with patch('startup_update.UpdateView'),patch('startup_update.threading.Thread'):
+            u=StartupUpdater(root,opened)
+        u.state='offer';u.info={'version':'0.99'}
+        with patch('startup_update.threading.Thread') as thread,patch('startup_update.stage_update',side_effect=HTTPError('https://example.invalid/package',404,'missing',None,None)):
+            u.install();thread.call_args.kwargs['target']();u.poll()
+        self.assertEqual(u.state,'error')
+        self.assertIn('check for updates again',u.view.error.call_args.args[0])
+        u.continue_tracker();opened.assert_called_once()

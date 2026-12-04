@@ -1,6 +1,7 @@
 """Run startup release check before constructing the tracker UI."""
 import queue,sys,threading,shutil
 from pathlib import Path
+from urllib.error import HTTPError
 from version import VERSION,BUILD_CHANNEL
 from preferences import load_auto_update,failed_update
 from updater import check_release,stage_update,launch_helper,prune_backups
@@ -54,6 +55,9 @@ class StartupUpdater:
             try:
                 staging=stage_update(info,root,lambda msg:self.q.put(('stage',msg)),lambda n,total:self.q.put(('bytes',(n,total))))
                 self.q.put(('staged',(root,staging,info['version'],info.get('channel',BUILD_CHANNEL))))
+            except HTTPError as e:
+                message='This release package is no longer available. Open the tracker and check for updates again.' if e.code in (404,410) else str(e)
+                self.q.put(('error',message))
             except Exception as e:self.q.put(('error',str(e)))
         try:threading.Thread(target=work,daemon=True,name='StartupUpdateInstall').start()
         except Exception as e:self.q.put(('error','Could not start update download: '+str(e)))

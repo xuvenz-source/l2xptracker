@@ -1,6 +1,7 @@
 """Integrated release updater; only the file replacement helper is separate."""
 import queue, sys, threading, shutil
 from pathlib import Path
+from urllib.error import HTTPError
 from tkinter import ttk, messagebox
 import tkinter as tk
 from updater import check_release, stage_update, launch_helper
@@ -108,6 +109,11 @@ class UpdateUI:
         root=Path(sys.executable).resolve().parent
         def work():
             try:self.queue.put(('staged',(root,stage_update(info,root,lambda msg:self.queue.put(('progress',msg,False)),lambda n,total:self.queue.put(('bytes',(n,total),False))),version,info.get('channel',BUILD_CHANNEL)),True))
+            except HTTPError as e:
+                # Older experimental offers may disappear under the release
+                # retention policy while an application remains open.
+                kind='offer_expired' if e.code in (404,410) else 'install_error'
+                self.queue.put((kind,str(e),True))
             except Exception as e:self.queue.put(('install_error',str(e),True))
         try:threading.Thread(target=work,daemon=True,name='UpdateInstall').start()
         except Exception as e:self.queue.put(('install_error','Could not start update download: '+str(e),True))
@@ -152,6 +158,10 @@ class UpdateUI:
                     if self.progress_view:self.progress_view.bytes(*payload)
                 elif kind=='install_error':
                     self.fail(payload)
+                elif kind=='offer_expired':
+                    self.available=None
+                    self.fail(payload)
+                    self.app.status.set('Update package no longer available — check for updates again.')
                 elif kind=='staged':
                     root,staging,version,channel=payload
                     try:
