@@ -121,3 +121,32 @@ class VitalMissEvidenceTests(unittest.TestCase):
         self.assertEqual(len(history),2)
         self.assertEqual(history[0]['thresholds'],history[1]['thresholds'])
         self.assertNotEqual(history[0]['neutral_comparison']['thresholds'],history[1]['neutral_comparison']['thresholds'])
+
+    def test_identical_threshold_masks_unpack_once_but_use_both_decoders(self):
+        from vital_digits import _native_mask_pair
+        bits=np.packbits(np.ones((12,100),bool)).tobytes()
+        _native_mask_pair.cache_clear()
+        self.addCleanup(_native_mask_pair.cache_clear)
+        with patch('vital_digits.np.unpackbits',wraps=np.unpackbits) as unpack,patch('vital_digits.decode',side_effect=[(50,100),(51,100)]) as read:
+            self.assertIsNone(_native_mask_pair(12,100,bits,bits))
+            self.assertEqual(unpack.call_count,1)
+            self.assertEqual(read.call_count,2)
+            self.assertIs(read.call_args_list[0].args[0],read.call_args_list[1].args[0])
+            self.assertEqual([c.args[1] for c in read.call_args_list],[140,175])
+
+    def test_miss_diagnostics_only_decode_thresholds_that_can_be_valid(self):
+        from vital_digits import decode
+        from test_native_vital_1536 import CASES as earlier
+        from test_native_vital_1633 import CASES as final
+        for _,current,maximum,fraction,data in (*earlier,*final):
+            gray=gray_for(data)
+            edge=gray.copy();edge[0,0]=255
+            unknown=np.zeros_like(gray);unknown[2:5,48:50]=255
+            for sample in (gray,edge,unknown,np.zeros_like(gray),gray[:,::-1]):
+                expected=[decode(sample>=t,t) for t in (140,175)]
+                with patch('vital_digits.decode',wraps=decode) as read:
+                    report=native_miss_evidence(sample,fraction)
+                self.assertEqual([t['decoded_pair'] for t in report['thresholds']],
+                                 [list(p) if p is not None else None for p in expected])
+                viable=sum(t['reason'] not in ('geometry','edge_pixels','unknown_glyph') for t in report['thresholds'])
+                self.assertEqual(read.call_count,viable)
