@@ -68,13 +68,28 @@ class PerformanceStats:
         return result
 
     def report(self):
+        # All counters and histograms belong to the same locked snapshot.
+        # Reuse unchanged summaries, but never mix a later operation() read
+        # into this report or share mutable summary dictionaries with callers.
+        data={};out={}
         with self.lock:
-            data={k:(list(v),self.counts[k],self.errors[k],self.wall_seconds[k],self.cpu_seconds[k],self.cpu_samples[k]) for k,v in self.samples.items()}
+            for k,v in self.samples.items():
+                count=self.counts[k];cached=self._operation_cache.get(k)
+                if cached is not None and cached[0]==count:
+                    out[k]=dict(cached[1])
+                else:
+                    data[k]=(list(v),count,self.errors[k],self.wall_seconds[k],self.cpu_seconds[k],self.cpu_samples[k])
             peak=self.queue_peak;inbox_peak=self.inbox_peak;dropped_batches=self.dropped_batches;dropped_rows=self.dropped_rows;ui_messages=self.ui_messages
             recognition=dict(self.recognition);fallback=self.ocr_fallback_rows
-        out={}
         for k,values in data.items():
             out[k]=self._summary(*values)
+        # Cache only summaries still current after sorting outside the lock.
+        if data:
+            with self.lock:
+                for k,values in data.items():
+                    if self.counts[k]==values[1]:
+                        self._operation_cache[k]=(values[1],dict(out[k]))
+        out={k:out[k] for k in NAMES}
         return dict(scope='Current process, latest 256 wall-clock latency samples per operation; totals are lifetime. Thread CPU excludes child processes and waiting, and nested timers overlap: do not sum them. Queue depth counts batches, not rows.',operations=out,recognition=dict(scope='Configured chat pipeline: emitted row outcomes, not session rewards; fallback includes ignored rows and recovery.',outcomes=recognition,ocr_fallback_rows=fallback),chat_queue_peak_batches=peak,ui_inbox_peak_messages=inbox_peak,chat_queue_dropped_batches=dropped_batches,chat_queue_dropped_rows=dropped_rows,ui_messages_processed=ui_messages)
 
 performance=PerformanceStats()
