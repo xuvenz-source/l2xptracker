@@ -3320,7 +3320,8 @@ class App(DiagnosticActions):
         if self.hud:
             try:self.hud.close()
             except Exception:diagnostic('HUD close failed during application shutdown',exc_info=True)
-        self.retry_failed_hud_setup_cleanup()
+        if getattr(self,'_failed_hud_setup',None) is not None:
+            self.retry_failed_hud_setup_cleanup()
         self.save_resource_diagnostics()
         self.root.destroy();return True
 
