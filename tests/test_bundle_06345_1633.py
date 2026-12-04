@@ -42,8 +42,24 @@ class FinalBundleReplayTests(unittest.TestCase):
     def test_structural_controls_for_both_held_out_cohorts(self):
         from snapshot_06345_1621_loot_replay import run_snapshot_loot
         for report,size in ((run_snapshot_loot(),5),(run_final_bundle()['loot'],7)):
-            for mode in ('baseline','expanded'):
+            for mode in ('baseline','expanded_strict','expanded'):
                 controls=report[mode]['synthetic_controls']
                 self.assertEqual(controls['cases'],4*size)
                 self.assertEqual(controls['false_accepts'],[])
                 self.assertEqual(controls['by_variant'],{name:{'correct_reject':size} for name in ('blank_boundary','non_nested','quantity_only','excess_word_gap')})
+
+    def test_expansion_and_contextual_effects_have_separate_denominators(self):
+        from snapshot_06345_1621_loot_replay import run_snapshot_loot
+        for report,size in ((run_snapshot_loot(),5),(run_final_bundle()['loot'],7)):
+            for mode in ('baseline','expanded_strict','expanded'):
+                result=report[mode]
+                self.assertEqual(sum(result['outcomes'].values()),size)
+                self.assertEqual(sum(result['amount_outcomes'].values()),size)
+            for stage in ('index_expansion','contextual_agreement'):
+                for field in ('outcome','amount_outcome'):
+                    self.assertEqual(sum(report['transitions'][stage][field].values()),size)
+            # Independent spelling may affect names, never the numeric token.
+            strict=report['expanded_strict']['details']
+            contextual=report['expanded']['details']
+            self.assertEqual([r['amount_token'] for r in strict],[r['amount_token'] for r in contextual])
+            self.assertTrue(all(a==b for a,b in (k.split('->') for k in report['transitions']['contextual_agreement']['amount_outcome'])))
