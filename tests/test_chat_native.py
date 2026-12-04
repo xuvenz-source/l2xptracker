@@ -50,3 +50,35 @@ class ChatNativeTests(unittest.TestCase):
             with patch('tracker.recognise_numeric',return_value=None),patch('tracker.single_ocr',return_value=line) as ocr:
                 self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('line',line)])
                 self.assertGreaterEqual(ocr.call_count,2)
+
+    def test_lazy_threshold_search_matches_original_captured_and_negative_rows(self):
+        from chat_native import colour_mask,recognise_mask,HEIGHT
+        def original(row,kind,generated=None):
+            masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
+            results=[]
+            for size in HEIGHT:
+                reads=[recognise_mask(m,size,kind,t) if generated is None else recognise_mask(m,size,kind,t,generated.get(size)) for m,t in zip(masks,THRESHOLDS[kind])]
+                if reads[0] is not None and reads[0]==reads[1]:results.append(reads[0])
+            return results[0] if len(results)==1 else None
+        for _,kind,_,_,row in samples():
+            damaged=row.copy();damaged[0,0]=(255,0,255) if kind=='xp' else (255,255,0) if kind=='adena' else (0,170,255)
+            for sample in (row,row[:,::-1],row[:,4:],damaged,np.zeros_like(row)):
+                for generated in (None,{}):
+                    self.assertEqual(recognise(sample,kind,generated),original(sample,kind,generated))
+
+    def test_no_second_threshold_without_first_candidate(self):
+        from chat_native import colour_mask,HEIGHT
+        row=np.zeros((17,345,3),np.uint8)
+        with patch('chat_native.colour_mask',wraps=colour_mask) as mask,patch('chat_native.recognise_mask',return_value=None) as read:
+            self.assertIsNone(recognise(row,'xp'))
+            mask.assert_called_once_with(row,'xp',THRESHOLDS['xp'][0])
+            self.assertEqual(read.call_count,len(HEIGHT))
+
+    def test_second_verified_size_remains_ambiguous_even_with_same_value(self):
+        from chat_native import colour_mask,HEIGHT
+        row=np.zeros((17,345,3),np.uint8)
+        self.assertGreaterEqual(len(HEIGHT),2)
+        with patch('chat_native.colour_mask',wraps=colour_mask) as mask,patch('chat_native.recognise_mask',return_value=(10,1)) as read:
+            self.assertIsNone(recognise(row,'xp'))
+            self.assertEqual(mask.call_count,2)
+            self.assertEqual(read.call_count,4)
