@@ -62,14 +62,16 @@ class ResourceMonitor:
         ram=memory()
         ram_delta=ram-self.previous_ram if ram is not None and self.previous_ram is not None else None
         self.previous_ram=ram
-        row=dict(at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
-                 cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,**context)
+        bucket=state if state==prior[3] else 'mixed'
+        # Preserve the actual interval classification for bounded snapshots.
+        # The endpoint alone cannot establish whether a pause/resume occurred.
+        row=dict(context,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
+                 cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,state=state,interval_state=bucket)
         self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
         delayed=elapsed>2*INTERVAL
         longest=elapsed>self.longest_interval
         if delayed:self.delayed_samples+=1
         self.longest_interval=max(self.longest_interval,elapsed)
-        bucket=state if state==prior[3] else 'mixed'
         summary=self.state_totals.setdefault(bucket,dict(samples=0,wall=0.,cpu=0.,peak_cpu=0.,peak_ram=None,spikes=0))
         summary['samples']+=1;summary['wall']+=elapsed;summary['cpu']+=used
         summary['peak_cpu']=max(summary['peak_cpu'],percent)
