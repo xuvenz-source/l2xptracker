@@ -48,10 +48,16 @@ class PerformanceStats:
         def percentile(p):return round(values[max(0,math.ceil(n*p)-1)],3) if n else None
         return dict(calls=total,errors=errors,recent_samples=n,p50_ms=percentile(.5),p95_ms=percentile(.95),total_wall_ms=round(wall*1000,3),total_thread_cpu_ms=round(cpu*1000,3) if cpu_samples else None,thread_cpu_samples=cpu_samples)
 
-    def cpu_snapshot(self):
-        """Cheap cumulative counters for resource sampling; no histogram sort."""
+    def cpu_snapshot(self,*,sparse=False):
+        """Cheap cumulative counters; sparse snapshots omit never-called timers.
+
+        Retain called timers even with no measured CPU: their call baseline
+        is needed if a later measurement has positive CPU. Canonical order
+        is unchanged, including the tie order of resource attributions.
+        """
         with self.lock:
-            return {k:(self.cpu_seconds[k],self.counts[k]) for k in self.samples}
+            return {k:(self.cpu_seconds[k],count) for k,count in self.counts.items()
+                    if not sparse or count}
 
     def operation(self,name):
         """Reuse a summary until this operation receives a new measurement."""

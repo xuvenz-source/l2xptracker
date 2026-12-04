@@ -48,18 +48,24 @@ class ResourceMonitor:
         state=context.get('state','unknown')
         if state not in STATES:state='unknown'
         cpu=time.process_time() if cpu is None else cpu
-        totals=stats.cpu_snapshot()
+        # A bad clock endpoint breaks the interval, rather than producing
+        # non-finite diagnostics or attributing work across an unknown gap.
+        if not math.isfinite(wall) or not math.isfinite(cpu) or cpu<0:
+            self.previous=None;self.previous_ram=None
+            return None
+        totals=stats.cpu_snapshot(sparse=True)
         self.previous=(wall,cpu,totals,state)
         if prior is None or wall<=prior[0] or cpu<prior[1]:
             self.previous_ram=None
             return None
         elapsed=wall-prior[0];used=cpu-prior[1]
         percent=100*used/elapsed
-        if not math.isfinite(percent):
+        if not math.isfinite(elapsed) or not math.isfinite(percent):
             self.previous_ram=None
             return None
         timestamp=stamp or datetime.now(timezone.utc).isoformat(timespec='milliseconds')
         ram=memory()
+        if type(ram) is not int or ram<0:ram=None
         ram_delta=ram-self.previous_ram if ram is not None and self.previous_ram is not None else None
         self.previous_ram=ram
         bucket=state if state==prior[3] else 'mixed'

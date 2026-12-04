@@ -1,6 +1,6 @@
 """Low-frequency local process telemetry, no external dependencies or uploads."""
 import ctypes as c
-import os,time
+import math,os,time
 from ctypes import wintypes as w
 from functools import lru_cache
 
@@ -32,9 +32,14 @@ class ProcessSampler:
     def sample(self,wall=None,cpu=None):
         wall=time.monotonic() if wall is None else wall
         cpu=time.process_time() if cpu is None else cpu
+        if not math.isfinite(wall) or not math.isfinite(cpu) or cpu<0:
+            self.previous=None
+            return None
         prior=self.previous;self.previous=(wall,cpu)
         if prior is None or wall<=prior[0] or cpu<prior[1]:return None
-        return 100*(cpu-prior[1])/(wall-prior[0])
+        elapsed=wall-prior[0]
+        value=100*(cpu-prior[1])/elapsed
+        return value if math.isfinite(elapsed) and math.isfinite(value) else None
 
 def telemetry_values(cpu,memory,depth,ocr_ms):
     return (
