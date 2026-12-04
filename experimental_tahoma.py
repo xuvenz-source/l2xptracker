@@ -45,9 +45,10 @@ def set_active(value):
 def report():
     from chat_glyphs import _decode_packed,inventory_summary,normalized_ambiguity_summary
     from paired_glyphs import _paired_packed,geometry_coverage_summary
+    from expanded_reward_shadow import cache_summary as expanded_cache_summary
     cache=_decode_packed.cache_info()
     paired=_paired_packed.cache_info()
-    return dict(shared_glyph_inventory=inventory_summary(),normalized_glyph_ambiguity=normalized_ambiguity_summary(),paired_glyph_geometry=geometry_coverage_summary(),paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
+    return dict(expanded_reward_shadow_cache=expanded_cache_summary(),shared_glyph_inventory=inventory_summary(),normalized_glyph_ambiguity=normalized_ambiguity_summary(),paired_glyph_geometry=geometry_coverage_summary(),paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
 
 def count(label):
     # Snapshot the milestone under the lock, but never make recognition
@@ -202,6 +203,9 @@ _PAIRED_REWARD_REASONS=frozenset(('unsupported_profile','geometry','edge_pixels'
     tuple(role+'_'+reason for role in ('context','number') for reason in
           ('unsupported_profile','geometry','non_nested','boundary','no_common_segmentation','ambiguous_segmentation')))
 
+_EXPANDED_REASONS=_PAIRED_REWARD_REASONS | frozenset('context_'+r for r in (
+    'independent_ambiguous','independent_missing','independent_conflict','not_contextual'))
+
 def compare_paired_reward(row,kind,expected):
     """Observe a strict candidate without changing recognition or rewards."""
     if not active() or kind not in ('xp','adena'):return
@@ -218,3 +222,21 @@ def compare_paired_reward(row,kind,expected):
             count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
     except Exception:
         count(prefix+'error')
+
+    # Separate experimental observation of the larger historical index.
+    # This method is called only from the evidence-gated tracker branch;
+    # a failure in either comparison cannot suppress the other or alter
+    # the already decided event.
+    expanded_prefix='expanded_reward_'+kind+'_'
+    try:
+        from expanded_reward_shadow import candidate_details as expanded_candidate
+        from performance_stats import performance
+        with performance.timed('recognition_expanded_reward_shadow'):
+            candidate,reason=expanded_candidate(row,kind)
+        if candidate is None:
+            count(expanded_prefix+'abstain')
+            count(expanded_prefix+'reason_'+(reason if reason in _EXPANDED_REASONS else 'unknown'))
+        else:
+            count(expanded_prefix+('unconfirmed' if expected is None else 'agree' if candidate==expected else 'disagree'))
+    except Exception:
+        count(expanded_prefix+'error')

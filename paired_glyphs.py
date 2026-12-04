@@ -53,6 +53,11 @@ def paired_word_details(low,high,profile,*,max_gap=3):
 
 @lru_cache(maxsize=2048)
 def _paired_packed(profile,h,w,low_bits,high_bits,max_gap=3):
+    return _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,profile_index)
+
+
+def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
+    """Same strict segmentation, with an explicit immutable index provider."""
     # Cache exact bounded word masks, not RGB screenshots or item events.
     # Both thresholds, dimensions and colour profile are part of the key.
     low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
@@ -61,7 +66,7 @@ def _paired_packed(profile,h,w,low_bits,high_bits,max_gap=3):
     ink=low.any(0);strong=ink if identical else high.any(0)
     if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
     t1,t2=THRESHOLDS[profile]
-    a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
+    a=lookup(profile,t1,h);b=lookup(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
     def paths(recurse,start):
         if start==w:return ((),)
