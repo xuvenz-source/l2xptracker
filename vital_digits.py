@@ -59,9 +59,12 @@ def _native_mask_pair(h,w,low_bits,high_bits):
     """Decode immutable verified masks; fill compatibility is checked by caller."""
     def unpack(bits):
         return np.unpackbits(np.frombuffer(bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-    low=decode(unpack(low_bits),140)
+    low_mask=unpack(low_bits)
+    low=decode(low_mask,140)
     if low is None:return None
-    high=decode(unpack(high_bits),175)
+    # Identical input still needs the separate threshold-specific table
+    # and slash geometry, but no duplicate unpack allocation.
+    high=decode(low_mask if low_bits==high_bits else unpack(high_bits),175)
     return low if high==low else None
 
 def native_cache_summary():
@@ -116,9 +119,13 @@ def native_miss_evidence(gray,fraction):
                     unknown.append(dict(left=left,right=right,top=top,bottom=bottom))
         # The complete decoder still checks edges, alignment, slash and
         # digit baselines, spacing, numeric syntax and value bounds.
-        value=decode(mask,threshold) if 10<=h<=16 and w>=40 else None
-        reason=('geometry' if not 10<=h<=16 or w<40 else
-                'edge_pixels' if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any() else
+        valid_geometry=10<=h<=16 and w>=40
+        edge_pixels=mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any()
+        # The preceding exact glyph audit already proves these masks
+        # cannot decode. Avoid re-segmenting them solely to return None.
+        value=decode(mask,threshold) if valid_geometry and not edge_pixels and not unknown else None
+        reason=('geometry' if not valid_geometry else
+                'edge_pixels' if edge_pixels else
                 'unknown_glyph' if unknown else 'verified' if value is not None else 'layout_or_syntax')
         pairs.append(value)
         thresholds.append(dict(threshold=threshold,packed_hex=np.packbits(mask).tobytes().hex(),
