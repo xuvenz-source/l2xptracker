@@ -232,6 +232,60 @@ def captured_reward_token_replay():
                 witnesses_06344=reward_token_replay(latest))
 
 
+def expanded_shadow_benchmark(iterations):
+    """Compare real shadow paths on reconstructed rows, not capture/OCR."""
+    from historical_glyph_batch2 import reward_cases
+    from historical_glyph_replay import validation_rows
+    from paired_reward_glyphs import candidate_details as strict
+    from paired_glyphs import _paired_packed,THRESHOLDS
+    import expanded_reward_shadow as expanded
+    rows=[(row,profile,expected) for _,profile,row,expected in
+          (*tuple(reward_cases()),*tuple(validation_rows()))]
+    readers=(('strict',strict,_paired_packed),('expanded',expanded.candidate_details,expanded._shadow_word))
+    results={}
+    def execute(reader):
+        return [reader(row,profile) for row,profile,_ in rows]
+    def time_batch(reader,repetitions):
+        cpu=time.thread_time();wall=time.perf_counter()
+        for _ in range(repetitions):actual=execute(reader)
+        return actual,(time.perf_counter()-wall)*1000/(len(rows)*repetitions),(time.thread_time()-cpu)*1000/(len(rows)*repetitions)
+    try:
+        # Initial index/data construction is reported separately. These
+        # are process-local timings in this offline benchmark only.
+        expanded._training.cache_clear()
+        expanded.expanded_index.cache_clear()
+        started=time.perf_counter()
+        for profile in ('xp','adena'):
+            for h in (9,12):
+                for threshold in THRESHOLDS[profile]:
+                    expanded.expanded_index(profile,threshold,h)
+        init_ms=(time.perf_counter()-started)*1000
+        for name,reader,cache in readers:
+            expected=execute(reader)
+            results[name]=dict(cases=len(rows),outcomes=dict(Counter(classify(value,label)
+                    for (value,_),(_,_,label) in zip(expected,rows))),timings={})
+            times={'cold':[],'warm':[]}
+            for _ in range(3):
+                cache.cache_clear()
+                actual,wall,cpu=time_batch(reader,1)
+                if actual!=expected:raise AssertionError('Cold shadow decision changed')
+                times['cold'].append((wall,cpu))
+                actual,wall,cpu=time_batch(reader,iterations)
+                if actual!=expected:raise AssertionError('Warm shadow decision changed')
+                times['warm'].append((wall,cpu))
+            for temperature,values in times.items():
+                results[name]['timings'][temperature]=dict(
+                    median_wall_ms_per_row=round(float(np.median([v[0] for v in values])),5),
+                    median_thread_cpu_ms_per_row=round(float(np.median([v[1] for v in values])),5))
+            info=cache.cache_info()
+            results[name]['cache']=dict(entries=info.currsize,capacity=info.maxsize,hits=info.hits,misses=info.misses)
+    finally:
+        _paired_packed.cache_clear()
+        expanded._shadow_word.cache_clear()
+    return dict(scope='Offline reconstructed historical rows; cold word cache, warm indexes. Repeated words may be reused within a cold batch. Index construction includes training decode and any missing base indexes. No gameplay CPU or accuracy estimate.',
+                expanded_index_initialization_wall_ms=round(init_ms,5),**results)
+
+
 def glyph_composition_replay(iterations):
     """Separate captured words, known character observations and synthetic amounts."""
     from historical_glyph_replay import run_historical_overlay
@@ -292,7 +346,7 @@ def glyph_composition_replay(iterations):
             reasons[reason]+=1
         groups[name]=dict(cases=len(cases),outcomes={k:dict(v) for k,v in counts.items()},paired_reasons=dict(reasons))
     _paired_packed.cache_clear()
-    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',token_audit=captured_reward_token_replay(),historical_overlay=run_historical_overlay(),historical_batch2=run_batch2(),contextual_replay=run_context_replay(),**groups)
+    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',token_audit=captured_reward_token_replay(),historical_overlay=run_historical_overlay(),historical_batch2=run_batch2(),contextual_replay=run_context_replay(),expanded_shadow_benchmark=expanded_shadow_benchmark(iterations),**groups)
 
 
 def run(iterations=10):

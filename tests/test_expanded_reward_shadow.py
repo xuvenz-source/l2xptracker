@@ -56,7 +56,24 @@ class ExpandedRewardShadowTests(unittest.TestCase):
         _,row=next(rows())
         class Evidence:
             def record(self,*args,**kwargs):pass
-        with patch('experimental_tahoma.active',return_value=True),patch('expanded_reward_shadow.candidate_details',return_value=((999,99),'candidate')),patch('tracker.single_ocr',side_effect=AssertionError('native reward')):
+        with patch('experimental_tahoma.active',return_value=True),patch('expanded_reward_shadow.candidate_details',return_value=((999,99),'candidate')) as read,patch('tracker.single_ocr',side_effect=AssertionError('native reward')):
             baseline=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+            read.assert_not_called()
             observed=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True,evidence=Evidence()))
+            read.assert_called_once()
         self.assertEqual(baseline,observed)
+
+    def test_shadow_benchmark_reports_cpu_wall_and_correct_denominators(self):
+        from benchmark_recognition import expanded_shadow_benchmark
+        report=expanded_shadow_benchmark(1)
+        for mode in ('strict','expanded'):
+            data=report[mode]
+            self.assertEqual(data['cases'],12)
+            self.assertEqual(sum(data['outcomes'].values()),12)
+            self.assertLessEqual(data['cache']['entries'],data['cache']['capacity'])
+            for temp in ('cold','warm'):
+                self.assertGreaterEqual(data['timings'][temp]['median_wall_ms_per_row'],0)
+                self.assertGreaterEqual(data['timings'][temp]['median_thread_cpu_ms_per_row'],0)
+        self.assertEqual(report['expanded']['outcomes'],{'correct':10,'abstain':2})
+        self.assertEqual(shadow._shadow_word.cache_info().currsize,0)
+        self.assertEqual(paired._paired_packed.cache_info().currsize,0)
