@@ -73,3 +73,48 @@ class HistoryQueryEfficiencyTests(unittest.TestCase):
             after=db.execute("SELECT id,data FROM sessions WHERE kind='original' ORDER BY id").fetchall()
         self.assertEqual(before,after)
         self.assertEqual(archive.default_folder(),'')
+
+
+    def test_targeted_summary_decodes_only_selected_unique_originals(self):
+        archive=self.archive
+        group=archive.merge(['session-0','session-1'],'Group')
+        parent=archive.merge([group,'session-1','session-2'],'Parent')
+        full=archive.records()
+        expected=archive.summary(parent,full)
+        with patch('history.json.loads',wraps=json.loads) as loads:
+            actual=archive.summary(parent)
+            self.assertEqual(actual,expected)
+            self.assertEqual(loads.call_count,4)
+            self.assertNotIn('session-3',' '.join(c.args[0] for c in loads.call_args_list))
+            self.assertNotIn('session-4',' '.join(c.args[0] for c in loads.call_args_list))
+        with patch('history.json.loads',wraps=json.loads) as loads:
+            self.assertEqual(archive.summary('session-0'),archive.summary('session-0',full))
+            loads.assert_called_once()
+
+    def test_targeted_report_reads_share_transaction_and_missing_sources_fail(self):
+        archive=self.archive
+        group=archive.merge(['session-0','session-1'],'Group')
+        original=archive._record
+        connections=[]
+        def checked(db,key):
+            self.assertTrue(db.in_transaction)
+            connections.append(db)
+            return original(db,key)
+        with patch.object(archive,'_record',side_effect=checked):
+            self.assertEqual(archive.summary(group)['kills'],200)
+        self.assertEqual(len(connections),3)
+        self.assertTrue(all(db is connections[0] for db in connections))
+        with archive.db() as db:
+            db.execute("DELETE FROM sessions WHERE id='session-1'")
+        with self.assertRaisesRegex(ValueError,'missing or invalid'):
+            archive.summary(group)
+
+    def test_unrelated_invalid_json_does_not_prevent_targeted_report(self):
+        archive=self.archive
+        expected=archive.summary('session-0')
+        with archive.db() as db:
+            db.execute("UPDATE sessions SET data='not json' WHERE id='session-4'")
+        self.assertEqual(archive.summary('session-0'),expected)
+        self.assertFalse(archive.inspect()['ok'])
+        with self.assertRaises(ValueError):archive.records()
+        with self.assertRaises(ValueError):archive.summary('session-4')
