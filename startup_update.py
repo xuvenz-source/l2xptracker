@@ -3,7 +3,7 @@ import queue,sys,threading,shutil
 from pathlib import Path
 from urllib.error import HTTPError
 from version import VERSION,BUILD_CHANNEL
-from preferences import load_auto_update,failed_update
+from preferences import load_auto_update,failed_update,load_update_channel
 from updater import check_release,stage_update,launch_helper,prune_backups
 from diagnostics import diagnostic
 from performance_stats import performance
@@ -86,7 +86,9 @@ class StartupUpdater:
                 elif kind=='staged':
                     root,staging,version,channel=value
                     self.state='handoff';self.view.stage('Installing verified update…')
-                    try:launch_helper(root,staging,version,channel)
+                    try:
+                        if channel!=load_update_channel():raise ValueError('Update channel changed. Open the tracker and check again.')
+                        launch_helper(root,staging,version,channel)
                     except Exception as e:
                         shutil.rmtree(staging,ignore_errors=True)
                         self.state='error';self.view.error(str(e));self.view.actions([('Open tracker',self.continue_tracker)])

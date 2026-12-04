@@ -70,8 +70,8 @@ class DownloadOfferTests(unittest.TestCase):
         u.view.detail.set.assert_called_once_with(download_offer(info))
 
     def test_dashboard_manual_offer_displays_estimate(self):
-        u=UpdateUI.__new__(UpdateUI);u.app=Mock();u.idle=Mock(return_value=True);u.begin_install=Mock()
+        u=UpdateUI.__new__(UpdateUI);u.app=Mock();u.idle=Mock(return_value=True);u.begin_install=Mock();u.checking=False
         u.available=dict(version=TARGET,notes='',channel='experimental',size=80*1024**2,delta=dict(size=16*1024**2))
-        with patch('update_ui.messagebox.askyesno',return_value=True) as ask:u.manual_offer()
+        with patch('update_ui.messagebox.askyesno',return_value=True) as ask,patch('update_ui.load_update_channel',return_value='experimental'):u.manual_offer()
         self.assertIn(download_offer(u.available),ask.call_args.args[1])
         u.begin_install.assert_called_once_with(u.available)

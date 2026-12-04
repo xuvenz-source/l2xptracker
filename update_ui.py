@@ -166,6 +166,9 @@ class UpdateUI:
                     root,staging,version,channel=payload
                     try:
                         if not self.app.save_session():raise RuntimeError('Session could not be saved')
+                        if channel!=load_update_channel():
+                            self.available=None
+                            raise ValueError('Update channel changed. Check for updates again.')
                         if self.progress_view:self.progress_view.stage('Installing verified update…')
                         launch_helper(root,staging,version,channel)
                     except Exception as e:

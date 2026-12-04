@@ -114,3 +114,48 @@ class UpdateWorkerRecoveryTests(unittest.TestCase):
         self.assertEqual(u.state,'error')
         self.assertIn('check for updates again',u.view.error.call_args.args[0])
         u.continue_tracker();opened.assert_called_once()
+
+    def test_startup_rechecks_selected_channel_before_helper_handoff(self):
+        from pathlib import Path
+        for channel in ('stable','experimental'):
+            with self.subTest(channel=channel):
+                root=Mock();opened=Mock()
+                with patch('startup_update.UpdateView'),patch('startup_update.threading.Thread'):
+                    u=StartupUpdater(root,opened)
+                u.state='installing';staging=Path('test-stage')
+                u.q.put(('staged',(Path('installation'),staging,'0.99','experimental')))
+                with patch('startup_update.load_update_channel',return_value=channel),patch('startup_update.launch_helper') as launch,patch('startup_update.shutil.rmtree') as remove:
+                    u.poll()
+                if channel=='stable':
+                    launch.assert_not_called()
+                    remove.assert_called_once_with(staging,ignore_errors=True)
+                    self.assertEqual(u.state,'error')
+                    root.destroy.assert_not_called()
+                else:
+                    launch.assert_called_once_with(Path('installation'),staging,'0.99','experimental')
+                    remove.assert_not_called()
+                    root.destroy.assert_called_once()
+
+    def test_dashboard_rechecks_channel_after_final_save(self):
+        from pathlib import Path
+        for change in (False,True):
+            with self.subTest(change=change):
+                u=self.ui();u.app.update_busy=True;u.app.hud=None;staging=Path('test-stage')
+                u.queue.put(('staged',(Path('installation'),staging,'0.99','experimental'),True))
+                def save():
+                    if change:channel.return_value='stable'
+                    return True
+                u.app.save_session.side_effect=save
+                with patch('update_ui.load_update_channel',return_value='experimental') as channel,patch('update_ui.launch_helper') as launch,patch('update_ui.shutil.rmtree') as remove:
+                    u.poll()
+                if change:
+                    launch.assert_not_called()
+                    remove.assert_called_once_with(staging,ignore_errors=True)
+                    self.assertFalse(u.app.update_busy)
+                    self.assertIsNone(u.available)
+                    u.app.root.destroy.assert_not_called()
+                    self.assertIn('Update channel changed',u.app.append.call_args.args[0])
+                else:
+                    launch.assert_called_once_with(Path('installation'),staging,'0.99','experimental')
+                    remove.assert_not_called()
+                    u.app.root.destroy.assert_called_once()
