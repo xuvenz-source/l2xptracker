@@ -34,17 +34,16 @@ class HudPair:
     def hide(self):
         for h in self.panels():h.hide()
     def close(self):
-        try:self.primary.close()
-        finally:
-            try:self.loot.close()
-            finally:
-                try:
-                    if self.main:self.main.close()
-                finally:
-                    try:
-                        if self.vitals:self.vitals.close()
-                    finally:
-                        for globe in self.globes.values():globe.close()
+        # Every panel owns native resources. A failed cleanup must not
+        # prevent later panels (including the second globe) from closing.
+        first_error=None
+        for h in (self.primary,self.loot,self.main,self.vitals,*self.globes.values()):
+            if h is None:continue
+            try:h.close()
+            except Exception as exc:
+                diagnostic('HUD panel cleanup failed: %s',self.panel_name(h),exc_info=True)
+                if first_error is None:first_error=exc
+        if first_error is not None:raise first_error
     def set_opacity(self,value):
         for h in self.panels():h.set_opacity(value)
     def configure_layout(self,config):
