@@ -165,3 +165,25 @@ class DiagnosticCleanupTests(unittest.TestCase):
                 entry=inspect_entry(path)
                 self.assertIsNotNone(entry)
                 self.assertTrue(verified_manifest(path,entry))
+
+    def test_large_recent_history_skips_unneeded_zip_reads(self):
+        from diagnostic_cleanup import verified_manifest
+        old=self.make('l2-evidence-snapshot',60)
+        latest=self.make('l2-evidence-snapshot',1)
+        invalid=self.make('l2-evidence-snapshot',0)
+        invalid.write_bytes(b'not an archive')
+        for i in range(100):
+            self.make('l2-evidence-snapshot',2+i%20,suffix=f'{i:012x}')
+        with patch('diagnostic_cleanup.verified_manifest',wraps=verified_manifest) as verify:
+            candidates=cleanup_candidates(self.folder,now=NOW)
+            self.assertEqual([e.name for e in candidates],[old.name])
+            self.assertEqual([call.args[0] for call in verify.call_args_list],[invalid,latest,old])
+        self.assertEqual(len(list(self.folder.iterdir())),103)
+
+    def test_modified_older_archive_remains_newest_protection_candidate(self):
+        old=self.make('l2-ocr-evidence',90)
+        modified=self.make('l2-ocr-evidence',60,modified=2)
+        with patch('diagnostic_cleanup.verified_manifest',wraps=__import__('diagnostic_cleanup').verified_manifest) as verify:
+            candidates=cleanup_candidates(self.folder,now=NOW)
+            self.assertEqual([e.name for e in candidates],[old.name])
+            self.assertEqual([call.args[0] for call in verify.call_args_list],[modified,old])
