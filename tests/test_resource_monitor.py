@@ -254,3 +254,20 @@ class ResourceMonitorTests(unittest.TestCase):
             tick(wall+.5,10.1+i,4*RAM_JUMP_BYTES)
         self.assertEqual(monitor.ram_jump_count,0)
         json.dumps(monitor.report(),allow_nan=False)
+
+    def test_sample_ocr_activity_uses_counter_deltas_without_extra_snapshot(self):
+        from resource_monitor import OCR_ACTIVITY
+        stats=PerformanceStats();monitor=ResourceMonitor(True)
+        stats.record('vital_ocr_call',.1)
+        with patch.object(stats,'cpu_snapshot',wraps=stats.cpu_snapshot) as snapshot:
+            monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:None)
+            for name in OCR_ACTIVITY:stats.record(name,.1,failed=True)
+            first=monitor.poll(stats,{},wall=.5,cpu=.1,memory=lambda:None)
+            second=monitor.poll(stats,{},wall=1,cpu=.2,memory=lambda:None)
+            self.assertEqual(snapshot.call_count,3)
+        self.assertEqual(first['ocr_completed'],[1,1,1,1])
+        self.assertEqual(second['ocr_completed'],[0,0,0,0])
+        # A replacement counter set is not a negative activity count.
+        reset=monitor.poll(PerformanceStats(),{},wall=1.5,cpu=.3,memory=lambda:None)
+        self.assertEqual(reset['ocr_completed'],[None,None,None,None])
+        self.assertEqual(monitor.report()['ocr_activity_columns'],list(OCR_ACTIVITY))

@@ -281,3 +281,23 @@ class EvidenceSnapshotTests(unittest.TestCase):
         self.assertEqual(exact['ram_jumps'],1)
         self.assertEqual(exact['ram_jump_classified_intervals'],2)
         self.assertEqual(exact['valid_intervals'],6)
+
+    def test_recent_ocr_activity_counts_are_window_local_and_coverage_aware(self):
+        from resource_monitor import OCR_ACTIVITY
+        from evidence_snapshot import summarize_samples
+        m=self.monitor;s=self.stats
+        s.record('vital_ocr_call',.1)
+        for i in range(4):
+            if i:s.record('vital_ocr_call',.1)
+            if i==2:s.record('chat_ocr_call',.2,failed=True)
+            m.poll(s,{},wall=i,cpu=i*.1,memory=lambda:100,
+                   stamp=(NOW-timedelta(minutes=10 if i<2 else 1)).isoformat())
+        path,_=export_snapshot(self.folder,5,None,m,{},now=NOW)
+        with zipfile.ZipFile(path) as z:report=json.loads(z.read('l2-resource-diagnostics.json'))
+        self.assertEqual(report['ocr_activity_columns'],list(OCR_ACTIVITY))
+        actual=report['window_summary']['ocr_activity']
+        self.assertEqual(actual['completed'],dict(chat_ocr_call=1,vital_ocr_call=2,vital_ocr=0,player_status_worker=0))
+        self.assertEqual(actual['classified_intervals'],dict.fromkeys(OCR_ACTIVITY,2))
+        legacy=summarize_samples([dict(interval_ms=500,cpu_core_pct=1),dict(interval_ms=500,cpu_core_pct=1,ocr_completed=[None,1,True,-1])])['ocr_activity']
+        self.assertEqual(legacy['completed'],dict(chat_ocr_call=0,vital_ocr_call=1,vital_ocr=0,player_status_worker=0))
+        self.assertEqual(legacy['classified_intervals'],dict(chat_ocr_call=0,vital_ocr_call=1,vital_ocr=0,player_status_worker=0))

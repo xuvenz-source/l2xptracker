@@ -14,6 +14,12 @@ DELAY_LIMIT=64
 RAM_JUMP_LIMIT=64
 RAM_JUMP_BYTES=16*1024**2
 STATES=('tracking','paused','idle','draining','mixed','unknown')
+# Completed timers, not successful recognition or subprocess CPU.
+OCR_ACTIVITY=('chat_ocr_call','vital_ocr_call','vital_ocr','player_status_worker')
+
+def operation_delta(totals,prior,name):
+    current=totals.get(name,(0.,0))[1];previous=prior.get(name,(0.,0))[1]
+    return current-previous if current>=previous else None
 
 class ResourceMonitor:
     def __init__(self,enabled=False):
@@ -78,7 +84,8 @@ class ResourceMonitor:
         ram_jump=ram_delta>=RAM_JUMP_BYTES if ram_delta is not None else None
         row=dict(context,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
                  cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,state=state,interval_state=bucket,
-                 cpu_spike=spike,sampling_delayed=delayed,ram_jump=ram_jump)
+                 cpu_spike=spike,sampling_delayed=delayed,ram_jump=ram_jump,
+                 ocr_completed=[operation_delta(totals,prior[2],name) for name in OCR_ACTIVITY])
         self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
         longest=elapsed>self.longest_interval
         if delayed:self.delayed_samples+=1
@@ -122,6 +129,7 @@ class ResourceMonitor:
         return dict(schema=1,version=VERSION,enabled=self.enabled,logical_cpus=self.logical_cpus,
                     scope='Tracker process only; excludes OCR subprocesses. CPU is averaged over actual sample interval. UI stalls can delay sampling. Operation deltas overlap and include work completed across interval boundaries.',
                     interval_target_ms=500,spike_threshold_core_pct=SPIKE_CPU,started=self.started,
+                    ocr_activity_columns=list(OCR_ACTIVITY),ocr_activity_scope='Completed timer counts since the preceding valid sample; may include failed calls and overlapping work. Not subprocess CPU. Null means counters decreased.',
                     samples_total=self.count,retained_samples=len(self.samples),
                     dropped_old_samples=self.count-len(self.samples),spikes_total=self.spike_count,
                     average_cpu_core_pct=round(100*self.total_cpu/self.total_wall,2) if self.total_wall else None,
