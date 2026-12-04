@@ -7,9 +7,13 @@ from PIL import Image
 from version import VERSION
 from performance_stats import performance
 
-def evidence_directory():
+def evidence_directory_path():
+    """Canonical portable export location without creating or opening it."""
     root=Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent
-    folder=root/'diagnostics'
+    return root/'diagnostics'
+
+def evidence_directory():
+    folder=evidence_directory_path()
     if folder.is_symlink() or (folder.exists() and (not folder.is_dir() or folder.resolve()!=folder)):
         raise OSError('Diagnostics must be an ordinary local folder.')
     folder.mkdir(exist_ok=True)
