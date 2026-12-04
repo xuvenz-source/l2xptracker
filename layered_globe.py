@@ -93,9 +93,10 @@ class LayeredSurface:
         newly allocated or failed surface requires a complete fresh upload.
         """
         if not self.ready or self.buffer is None:return False
+        buffer=self.buffer
         try:
             self._show(user,hwnd,opacity)
-            return True
+            return self.ready and self.buffer is buffer
         except Exception:
             self.release()
             raise
