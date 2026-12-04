@@ -94,10 +94,11 @@ def native_miss_evidence(gray,fraction):
 
     Exact foreground masks from the same native luminance input. Keep
     each threshold separate, report unknown glyph locations, and never
-    infer a character from its position or the measured fill.
+    infer a character from its position or the measured fill. A missing
+    fill permits geometry-only diagnostic decoding, never verification.
     """
     if (gray.ndim!=2 or gray.dtype!=np.uint8 or not 1<=gray.shape[0]<=28
-            or not 1<=gray.shape[1]<=100 or fraction is None or not 0<=fraction<=1):
+            or not 1<=gray.shape[1]<=100 or (fraction is not None and not 0<=fraction<=1)):
         return None
     h,w=gray.shape
     thresholds=[];pairs=[]
@@ -124,13 +125,14 @@ def native_miss_evidence(gray,fraction):
         thresholds.append(dict(threshold=threshold,packed_hex=np.packbits(mask).tobytes().hex(),
                                glyph_groups=count,unknown_glyphs=unknown,reason=reason,
                                decoded_pair=list(value) if value is not None else None,
-                               fill_compatible=value is not None and abs(value[0]/value[1]-fraction)<=.04))
+                               fill_compatible=None if fraction is None else value is not None and abs(value[0]/value[1]-fraction)<=.04))
     low,high=pairs
     outcome=('both_unverified' if low is None and high is None else
              'single_threshold' if low is None or high is None else
              'threshold_conflict' if low!=high else
+             'fill_unavailable' if fraction is None else
              'fill_mismatch' if abs(low[0]/low[1]-fraction)>.04 else 'verified')
-    return dict(height=h,width=w,fill_fraction=float(fraction),thresholds=thresholds,
+    return dict(height=h,width=w,fill_fraction=None if fraction is None else float(fraction),thresholds=thresholds,
                 pair_outcome=outcome)
 
 
