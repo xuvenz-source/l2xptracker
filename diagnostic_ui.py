@@ -91,6 +91,7 @@ class DiagnosticActions:
         vital=getattr(getattr(self,'player',None),'vital_monitor',None)
         if vital is not None:
             misses=vital.native_miss_report()
+            report['vital_scheduler']=vital.scheduler_report()
             if misses['bars'] or misses.get('missing_fill'):report['vital_native_misses']=misses
         report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary())
         monitor=getattr(self,'resource_monitor',None)
