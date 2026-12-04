@@ -51,24 +51,29 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
     # Cache exact bounded word masks, not RGB screenshots or item events.
     # Both thresholds, dimensions and colour profile are part of the key.
     low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-    high=np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-    ink=low.any(0);strong=high.any(0)
+    identical=low_bits==high_bits
+    high=low if identical else np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    ink=low.any(0);strong=ink if identical else high.any(0)
     if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
     t1,t2=THRESHOLDS[profile]
     a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
     def paths(recurse,start):
         if start==w:return ((),)
+        if not strong[start]:return ()
         found=[]
         for width in widths:
             stop=start+width
             if stop>w:
                 break
-            if not strong[start] or not strong[stop-1] or (stop<w and ink[stop]):
+            if not strong[stop-1] or (stop<w and ink[stop]):
                 continue
-            one=a[width].get(np.packbits(low[:,start:stop]).tobytes())
+            key=np.packbits(low[:,start:stop]).tobytes()
+            one=a[width].get(key)
             if not one:continue
-            two=b[width].get(np.packbits(high[:,start:stop]).tobytes())
+            # Identical pixels do not imply identical labels: the two
+            # threshold indexes must still be consulted independently.
+            two=b[width].get(key if identical else np.packbits(high[:,start:stop]).tobytes())
             if not two:continue
             common=one & two
             if not common:continue
@@ -91,8 +96,8 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
     return ''.join(label for _,_,label in result[0]),'verified'
 
 
-def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=False):
-    """Return anchored letters and the boundary of the remaining ink."""
+def _anchor_context(low,high,profile):
+    """Validate shared geometry once for both directions of anchor search."""
     low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
     if profile not in THRESHOLDS or low.ndim!=2 or low.shape!=high.shape:
         return None
@@ -105,6 +110,19 @@ def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=
     t1,t2=THRESHOLDS[profile]
     a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
+    return low,high,ink,strong,a,b,widths
+
+
+def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=False):
+    """Return anchored letters and the boundary of the remaining ink."""
+    context=_anchor_context(low,high,profile)
+    if context is None:return None
+    return _search_anchor(context,reverse=reverse,terminal=terminal,digits=digits)
+
+
+def _search_anchor(context,*,reverse=False,terminal=False,digits=False):
+    low,high,ink,strong,a,b,widths=context
+    w=low.shape[1]
     cursor=w if reverse else 0
     letters='';first=True
     while (cursor>0 if reverse else cursor<w):
@@ -123,9 +141,10 @@ def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=
                 nxt=stop
                 while nxt<w and not ink[nxt]:nxt+=1
                 if stop<w and not 1<=nxt-stop<=3:continue
-            one=a[width].get(np.packbits(low[:,start:stop]).tobytes(),set())
-            two=b[width].get(np.packbits(high[:,start:stop]).tobytes(),set())
-            if not one or not two:continue
+            one=a[width].get(np.packbits(low[:,start:stop]).tobytes())
+            if not one:continue
+            two=b[width].get(np.packbits(high[:,start:stop]).tobytes())
+            if not two:continue
             # Even disjoint known labels are conflicting evidence, not an
             # unknown width that can be silently bypassed by a short anchor.
             if len(one)!=1 or one!=two:return None
@@ -165,8 +184,10 @@ def partial_word_pattern(low,high,profile,*,terminal=False,digits=False):
     Independent anchors must not overlap or touch. The question mark is
     an unknown span, not one character, and cannot authorize a spelling.
     """
-    left=_partial_word_anchor(low,high,profile,digits=digits)
-    right=_partial_word_anchor(low,high,profile,reverse=True,terminal=terminal,digits=digits)
+    context=_anchor_context(low,high,profile)
+    if context is None:return None
+    left=_search_anchor(context,digits=digits)
+    right=_search_anchor(context,reverse=True,terminal=terminal,digits=digits)
     if left is not None and right is not None:
         if left[1]>=right[1] or not np.asarray(low)[:,left[1]:right[1]].any():
             return None

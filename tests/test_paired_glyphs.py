@@ -111,3 +111,35 @@ class ProfilePairedTests(unittest.TestCase):
         self.assertIsNone(paired_word(blank,blank,'adena'))
         self.assertEqual(_paired_packed.cache_info().misses,4)
         self.assertEqual(_paired_packed.cache_info().maxsize,2048)
+
+    def test_identical_masks_reuse_packing_but_keep_threshold_authority(self):
+        from paired_glyphs import paired_word_details
+        one=np.ones((9,1),bool)
+        word=np.concatenate((one,np.zeros((9,2),bool),one),axis=1)
+        bits=np.packbits(one).tobytes()
+        index={1:{bits:{'l'}}}
+        with patch('paired_glyphs.profile_index',return_value=index),patch('paired_glyphs.np.unpackbits',wraps=np.unpackbits) as unpack,patch('paired_glyphs.np.packbits',wraps=np.packbits) as pack:
+            self.assertEqual(paired_word_details(word,word,'item'),('ll','verified'))
+            self.assertEqual(unpack.call_count,1)
+            self.assertEqual(pack.call_count,4) # two input keys, two glyphs
+        _paired_packed.cache_clear()
+        with patch('paired_glyphs.profile_index',side_effect=[index,{1:{bits:{'I'}}}]):
+            self.assertEqual(paired_word_details(word,word,'item'),(None,'no_common_segmentation'))
+
+    def test_partial_pattern_reuses_geometry_and_preserves_directional_results(self):
+        from paired_glyphs import partial_word_pattern,partial_word_prefix,partial_word_suffix
+        one=np.ones((9,1),bool)
+        gap=np.zeros((9,2),bool)
+        unknown=np.zeros((9,2),bool);unknown[4,:]=True
+        word=np.concatenate((one,gap,one,gap,unknown,gap,one,gap,one),axis=1)
+        index={1:{np.packbits(one).tobytes():{'l'}}}
+        with patch('paired_glyphs.profile_index',return_value=index) as lookup:
+            self.assertEqual(partial_word_prefix(word,word,'item'),'ll')
+            self.assertEqual(partial_word_suffix(word,word,'item'),'ll')
+            self.assertEqual(lookup.call_count,4)
+            lookup.reset_mock()
+            self.assertEqual(partial_word_pattern(word,word,'item'),'ll?ll')
+            self.assertEqual(lookup.call_count,2)
+            lookup.reset_mock()
+            self.assertIsNone(partial_word_pattern(word[:8],word[:8],'item'))
+            lookup.assert_not_called()
