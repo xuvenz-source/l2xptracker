@@ -16,9 +16,17 @@ def colour_mask(row,kind,threshold):
     if kind=='adena':return (r>=threshold)&(g>=threshold)&(b<100)
     return (r<90)&(g>=120)&(b>=threshold)&(b-r>=120)
 
+def column_spans(xs,gap,*,differences=None):
+    """Exact occupied-column spans without allocating an array per group."""
+    if not len(xs):return []
+    differences=np.diff(xs) if differences is None else differences
+    breaks=np.flatnonzero(differences>gap)
+    starts=[int(xs[0]),*(int(xs[i+1]) for i in breaks)]
+    stops=[*(int(xs[i])+1 for i in breaks),int(xs[-1])+1]
+    return list(zip(starts,stops))
+
 def parts(mask,gap):
-    xs=np.flatnonzero(mask.any(0))
-    return [(int(g[0]),int(g[-1])+1) for g in np.split(xs,np.where(np.diff(xs)>gap)[0]+1) if len(g)]
+    return column_spans(np.flatnonzero(mask.any(0)),gap)
 
 def signature(mask):
     ys=np.flatnonzero(mask.any(1))
