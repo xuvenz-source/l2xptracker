@@ -134,7 +134,8 @@ def read_vital_pair(bar,fraction):
     if fraction is None:return None
     import pytesseract
     masks=vital_masks(bar)
-    reads=[]
+    counts=Counter()
+    any_parseable=False
     # Audit exact preprocessing identities without skipping any existing
     # OCR call. Different thresholds may produce the very same image.
     input_votes={}
@@ -154,7 +155,7 @@ def read_vital_pair(bar,fraction):
     remaining=Counter(identities)
     prepared_images={}
     def read(index):
-        nonlocal calls
+        nonlocal calls,any_parseable
         mask=masks[index]
         identity=identities[index]
         _,_,psm,scale=identity
@@ -173,18 +174,24 @@ def read_vital_pair(bar,fraction):
         try:
             with performance.timed('vital_ocr_call'):
                 text=pytesseract.image_to_string(prepared,config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2)
-                reads.append(text)
             pair=parse_pair(text)
-            if pair is not None:votes.add(pair)
-            pass_outcomes.append('unparseable' if pair is None else
-                                 'compatible' if abs(pair[0]/pair[1]-fraction)<=.04 else 'fill_mismatch')
+            # Parse once per successful OCR invocation. Update the same
+            # compatible-vote counter incrementally; no raw strings retained.
+            if pair is None:
+                pass_outcomes.append('unparseable')
+            else:
+                any_parseable=True
+                votes.add(pair)
+                if abs(pair[0]/pair[1]-fraction)<=.04:
+                    counts[pair]+=1
+                    pass_outcomes.append('compatible')
+                else:pass_outcomes.append('fill_mismatch')
         except RuntimeError:
             pass_outcomes.append('runtime_error')
     # Stop at the original three-mask consensus, or try the two
     # alternate luminance masks if necessary. Do not skip a conflicting
     # third standard read just because the first two matched.
     for i in range(3):read(i)
-    counts=compatible_counts(reads,fraction)
     answer=consensus(counts)
     if answer is not None:
         performance.record_vital_outcome('standard_consensus')
@@ -197,14 +204,13 @@ def read_vital_pair(bar,fraction):
         return finish(None)
     for i in range(2):
         read(i+3)
-        counts=compatible_counts(reads,fraction)
         if len(counts)>1:
             performance.record_vital_conflict(1-i)
             return finish(None)
     answer=consensus(counts)
     outcome=('alternate_consensus' if answer is not None else
              'single_compatible_vote' if counts else
-             'fill_mismatch' if any(parse_pair(text) is not None for text in reads) else 'no_parseable_pair')
+             'fill_mismatch' if any_parseable else 'no_parseable_pair')
     performance.record_vital_outcome(outcome)
     return finish(answer)
 
