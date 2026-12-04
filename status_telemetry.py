@@ -25,6 +25,30 @@ def working_set():
     except (OSError,AttributeError):pass
     return None
 
+@lru_cache(maxsize=1)
+def _gui_api():
+    kernel=c.WinDLL('kernel32',use_last_error=True)
+    user=c.WinDLL('user32',use_last_error=True)
+    kernel.GetCurrentProcess.argtypes=[];kernel.GetCurrentProcess.restype=w.HANDLE
+    user.GetGuiResources.argtypes=[w.HANDLE,w.DWORD];user.GetGuiResources.restype=w.DWORD
+    return kernel,user
+
+
+def gui_resources():
+    """Current process GDI/USER handle counts; no game process queries."""
+    if os.name!='nt':return None,None
+    try:
+        kernel,user=_gui_api()
+        process=kernel.GetCurrentProcess()
+        values=[]
+        for flag in (0,1):
+            c.set_last_error(0)
+            value=user.GetGuiResources(process,flag)
+            values.append(None if value==0 and c.get_last_error() else value)
+        return tuple(values)
+    except (OSError,AttributeError):return None,None
+
+
 class ProcessSampler:
     """CPU percent of one logical core; includes tracker threads, excludes OCR subprocesses."""
     def __init__(self):
