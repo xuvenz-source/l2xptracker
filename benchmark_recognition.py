@@ -172,6 +172,66 @@ def exact_witness_gate_benchmark(iterations):
     return results
 
 
+def glyph_composition_replay(iterations):
+    """Separate captured words, known character observations and synthetic amounts."""
+    from paired_glyphs import paired_word_details,_paired_packed
+    from chat_glyphs import decode_word_pair,reward_candidate
+    from paired_reward_glyphs import candidate_details
+    from chat_glyph_data import GLYPHS_06344,GLYPHS_06344_EXTENDED
+    from test_chat_glyphs import FIXTURES,mask
+    from test_paired_reward_glyphs import synthetic_adena
+    from test_small_xp_spacing import rows as xp_rows
+    from test_small_reward_reliability import rows as reward_rows
+    observations=[]
+    seen=set()
+    for _,profile,label,h,w,lo,hi in (*GLYPHS_06344,*GLYPHS_06344_EXTENDED):
+        key=(profile,label,h,w,lo,hi)
+        if key in seen:continue
+        seen.add(key)
+        observations.append((profile,label,mask(lo,h,w),mask(hi,h,w)))
+    captured=[(profile,label,mask(lo,h,w),mask(hi,h,w))
+              for profile,label,h,w,lo,hi in FIXTURES]
+    groups={}
+    for name,cases in (('observed_characters',observations),('captured_words',captured)):
+        counts={};reasons=Counter()
+        def batch():
+            return [paired_word_details(lo,hi,profile) for profile,_,lo,hi in cases]
+        _paired_packed.cache_clear()
+        expected=batch()
+        for (profile,label,lo,hi),(result,reason) in zip(cases,expected):
+            group=counts.setdefault(profile,{'pooled':Counter(),'paired':Counter()})
+            group['pooled'][classify(decode_word_pair(lo,hi),label)]+=1
+            group['paired'][classify(result,label)]+=1
+            reasons[reason]+=1
+        cold=[];warm=[]
+        for _ in range(3):
+            _paired_packed.cache_clear()
+            start=time.perf_counter()
+            actual=batch()
+            cold.append((time.perf_counter()-start)*1000/len(cases))
+            if actual!=expected:raise AssertionError('Cold paired glyph decision changed')
+            actual,ms=measure(batch,(),iterations)
+            warm.append(ms/len(cases))
+            if actual!=expected:raise AssertionError('Warm paired glyph decision changed')
+        groups[name]=dict(cases=len(cases),profiles={p:{k:dict(v) for k,v in g.items()} for p,g in counts.items()},
+                          reasons=dict(reasons),cold_batch_median_ms_per_word=round(float(np.median(cold)),5),
+                          warm_median_ms_per_word=round(float(np.median(warm)),5))
+    real=[(row,'xp',(292,11)) for _,row in xp_rows()]
+    real.extend((row,'adena',(value,)) for _,value,row in reward_rows() if value!='shot')
+    synthetic=[(synthetic_adena(str(value)),'adena',(value,)) for value in (7,123,9081726,54321)]
+    synthetic.extend((synthetic_adena(text),'adena',None) for text in ('0','01','12345678'))
+    for name,cases in (('captured_rewards',real),('synthetic_rewards',synthetic)):
+        counts={'pooled':Counter(),'paired':Counter()};reasons=Counter()
+        for row,kind,expected in cases:
+            result,reason=candidate_details(row,kind)
+            counts['pooled'][classify(reward_candidate(row,kind),expected)]+=1
+            counts['paired'][classify(result,expected)]+=1
+            reasons[reason]+=1
+        groups[name]=dict(cases=len(cases),outcomes={k:dict(v) for k,v in counts.items()},paired_reasons=dict(reasons))
+    _paired_packed.cache_clear()
+    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',**groups)
+
+
 def run(iterations=10):
     sys.path.insert(0,str(Path(__file__).parent/'tests'))
     from test_vital_digits import sample,SAMPLES
@@ -197,7 +257,7 @@ def run(iterations=10):
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 shared_glyph_inventory=inventory_summary(),paired_glyph_geometry=geometry_coverage_summary(),
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()

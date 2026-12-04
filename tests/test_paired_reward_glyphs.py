@@ -67,3 +67,13 @@ class PairedRewardGlyphTests(unittest.TestCase):
             self.assertEqual(candidate_details(row,'adena'),(None,'context_no_common_segmentation'))
         self.assertEqual(candidate_details(row,'item'),(None,'unsupported_profile'))
         self.assertEqual(candidate_details(np.zeros((17,100,3),np.uint8),'adena'),(None,'glyph_height'))
+
+    def test_replay_reports_observations_and_synthetic_rewards_separately(self):
+        from benchmark_recognition import glyph_composition_replay
+        report=glyph_composition_replay(1)
+        self.assertGreater(report['observed_characters']['cases'],0)
+        self.assertEqual(report['captured_words']['cases'],len(FIXTURES))
+        self.assertGreater(report['captured_rewards']['cases'],0)
+        synthetic=report['synthetic_rewards']
+        self.assertEqual(synthetic['cases'],7)
+        self.assertEqual(synthetic['outcomes']['paired'],{'correct':4,'correct_reject':3})
