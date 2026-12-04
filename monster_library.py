@@ -79,22 +79,31 @@ def context(lib,level,solo,party_members=(),reduced_rewards=False):
     enabled=bool(lib['full_solo'] and solo and type(level) is int and not reduced)
     party=party_key(party_members) if not solo else ()
     party_enabled=bool(lib.get('party_matching') and party and type(level) is int and not reduced)
+    # Index only eligible learned rewards once, instead of traversing
+    # the entire learned library separately for every active monster.
+    # Keep each profile's original order and duplicate observations.
+    learned={}
+    if (enabled or party_enabled) and lib['active']:
+        active=set(lib['active'])
+        source=lib['learned'] if enabled else lib.get('party_learned',[])
+        for x in source:
+            if x['id'] in active and x['level']==level and (enabled or party_key(x['party'])==party):
+                learned.setdefault(x['id'],[]).append([x['xp'],x['sp']])
     candidates=[]
     for k in lib['active']:
         p=lib['profiles'][k];pair=expected(p,level) if enabled else None
         pairs=[list(pair)] if pair is not None else []
-        if enabled:
-            pairs.extend([x['xp'],x['sp']] for x in lib['learned'] if x['id']==k and x['level']==level)
-        if party_enabled:
-            pairs.extend([x['xp'],x['sp']] for x in lib.get('party_learned',[]) if x['id']==k and x['level']==level and party_key(x['party'])==party)
+        pairs.extend(learned.get(k,()))
         candidates.append(dict(id=k,name=p['drop']['monster'],pairs=pairs))
     default=next((dict(id=p['id'],name=p['name']) for p in candidates if p['id']==lib.get('default')),None)
     result=dict(level=level,normal=enabled,solo=bool(solo),party=list(party),party_matching=party_enabled,candidates=candidates,default=default)
     if reduced:result['reduced_rewards']=True
     return result
 
+def _context_timestamp(entry):return entry['at']
+
 def at_context(timeline,ts):
-    i=bisect_right([c['at'] for c in timeline],ts)-1
+    i=bisect_right(timeline,ts,key=_context_timestamp)-1
     return timeline[i]['context'] if i>=0 else dict(level=None,normal=False,candidates=[])
 
 def reward(e):
@@ -139,7 +148,6 @@ def classify(e,ctx):
 
 def sync(events,records,timeline,start=0):
     # Indexes are stable: OCR reviews append or replace in place, never reorder.
-    boundaries=[c['at'] for c in timeline]
     for i in range(start,len(events)):
         e=events[i]
         if not reward(e):continue
@@ -147,9 +155,7 @@ def sync(events,records,timeline,start=0):
         if old and old['method'] in ('manual','manual_unknown'):continue
         if old and (old['xp'],old['sp'])==tuple(e[4:6]):continue
         if old:ctx=old['context']
-        else:
-            index=bisect_right(boundaries,e[0])-1
-            ctx=timeline[index]['context'] if index>=0 else dict(level=None,normal=False,candidates=[])
+        else:ctx=at_context(timeline,e[0])
         records[key]=classify(e,ctx)
 
 def assign(records,events,indices,p):
