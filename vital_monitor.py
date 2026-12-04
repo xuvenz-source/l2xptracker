@@ -63,17 +63,19 @@ class VitalMonitor:
                 # The worker must not retain the unused full bar or frame.
                 numeric_bars={k:numeric_crop(rgb,r) for k,r in layout['bars'].items() if fractions[k] is not None}
                 self.sample=(stamp,fractions)
-                self.latest={k:(stamp,bar,fractions[k],self.signature_for(k,bar)) for k,bar in numeric_bars.items()}
+                self.latest={}
                 for k in tuple(self.signature_attempts):
-                    if k not in self.latest:self.signature_attempts.pop(k,None)
+                    if k not in numeric_bars:self.signature_attempts.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
                 self.native={};self.provisional={}
-                for k,(_,bar,fraction,_) in self.latest.items():
+                for k,bar in numeric_bars.items():
+                    fraction=fractions[k]
+                    raw=self.crop_identity(bar)
                     # Native decoder thresholds differ from the OCR signature.
                     # Cache only the exact luminance crop and measured fraction;
                     # never reuse a different visible digit or fill measurement.
-                    gray_shape,gray_bytes=self.gray_identity_for(k,bar)
+                    gray_shape,gray_bytes=self.gray_identity_for(k,bar,raw=raw)
                     identity=(bar.shape,gray_shape,gray_bytes,fraction,tahoma_active())
                     previous=self.native_attempts.get(k)
                     if previous is not None and previous[0]==identity:
@@ -85,12 +87,17 @@ class VitalMonitor:
                         native=recognise_vital_pair(bar,fraction,gray=gray)
                         provisional=vital_candidate(bar,fraction,gray=gray) if tahoma_active() and native is None else None
                         self.native_attempts[k]=(identity,native,provisional)
+                    # Only unresolved native reads need the five-mask OCR
+                    # signature. Native successes never consult OCR cache
+                    # or schedule fallback work; None is not a cache key.
+                    signature=None if native is not None else self.signature_for(k,bar,raw=raw)
+                    self.latest[k]=(stamp,bar,fraction,signature)
                     if collect and native is None:
                         # Diagnostic identity includes actual RGB, not merely
                         # luminance. Neutral masks can change at equal gray.
                         # It is independent of the native decision cache so
                         # starting collection on a static frame works too.
-                        diagnostic_identity=(self.signature_attempts[k][0],fraction)
+                        diagnostic_identity=(raw,fraction)
                         if self.miss_attempts.get(k)!=diagnostic_identity:
                             try:
                                 gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
@@ -224,27 +231,38 @@ class VitalMonitor:
         self.fill_attempts[k]=(identity,fraction)
         return fraction
 
-    def signature_for(self,k,bar):
-        """Reuse only identical raw centre pixels; bounded to one per bar."""
+    @staticmethod
+    def crop_identity(bar):
         width=bar.shape[1]
         crop=bar[:,max(0,width//2-50):min(width,width//2+50)]
-        identity=(crop.shape,crop.dtype.str,crop.tobytes())
+        return (crop.shape,crop.dtype.str,crop.tobytes())
+
+    def crop_state(self,k,bar,raw=None):
+        """One exact raw centre identity per bar, lazily populated."""
+        identity=self.crop_identity(bar) if raw is None else raw
         prior=self.signature_attempts.get(k)
-        if prior is not None and prior[0]==identity:return prior[1]
-        signature=vital_signature(bar)
-        self.signature_attempts[k]=(identity,signature,None)
+        if prior is not None and prior[0]==identity:return prior
+        state=(identity,None,None)
+        self.signature_attempts[k]=state
+        return state
+
+    def signature_for(self,k,bar,*,raw=None):
+        """Build the exact OCR identity only when fallback is needed."""
+        identity,signature,gray=self.crop_state(k,bar,raw)
+        if signature is None:
+            signature=vital_signature(bar)
+            self.signature_attempts[k]=(identity,signature,gray)
         return signature
 
-    def gray_identity_for(self,k,bar):
-        """Share the exact centre-pixel identity; no extra retained image."""
-        # Caller must first obtain signature_for(k, bar) for this frame.
-        raw,signature,gray=self.signature_attempts[k]
+    def gray_identity_for(self,k,bar,*,raw=None):
+        """Share the exact centre identity without computing OCR masks."""
+        identity,signature,gray=self.crop_state(k,bar,raw)
         if gray is None:
             width=bar.shape[1]
             crop=bar[:,max(0,width//2-50):min(width,width//2+50)]
             image=np.asarray(Image.fromarray(crop).convert('L'))
             gray=(image.shape,image.tobytes())
-            self.signature_attempts[k]=(raw,signature,gray)
+            self.signature_attempts[k]=(identity,signature,gray)
         return gray
 
     def clear_evidence(self):

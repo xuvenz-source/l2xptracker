@@ -479,3 +479,52 @@ class VitalResponsivenessTests(unittest.TestCase):
             self.assertEqual(ocr.call_count,6)
             self.assertIs(ocr.call_args_list[0].args[0],ocr.call_args_list[2].args[0])
             self.assertIsNot(ocr.call_args_list[0].args[0],ocr.call_args_list[3].args[0])
+
+    def test_native_success_never_builds_ocr_signature_even_when_pixels_change(self):
+        from test_vital_digits import sample
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate();a.ocr_evidence=None
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.vital_signature',wraps=vital_signature) as signature:
+            for i in (0,1,2,3):
+                expected,fraction,bar=sample(i)
+                rgb=np.zeros((12,246,3),np.uint8);rgb[:,73:173]=bar
+                now=10+i*.25
+                m.frames.put((key,now,rgb))
+                with patch('vital_monitor.bar_fraction',return_value=fraction):
+                    self.assertEqual(m.tick(a,config,1,now)['hp'][1],
+                        f'{expected[0]}/{expected[1]} - {round(100*expected[0]/expected[1])}%')
+                self.assertIsNone(m.latest['hp'][3])
+            signature.assert_not_called()
+            worker.assert_not_called()
+            self.assertFalse(m.cache['hp'])
+
+    def test_native_to_fallback_transition_builds_current_signature_and_reuses_gray(self):
+        from test_vital_digits import sample
+        from PIL import Image
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate();a.ocr_evidence=None
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
+        rgb=np.zeros((12,246,3),np.uint8);rgb[:,73:173]=sample(0)[2]
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.vital_signature',wraps=vital_signature) as signature,patch('vital_monitor.Image.fromarray',wraps=Image.fromarray) as convert,patch('vital_monitor.tahoma_active',return_value=False):
+            with patch('vital_monitor.bar_fraction',return_value=1.):
+                m.frames.put((key,10.,rgb));self.assertEqual(m.tick(a,config,1,10.)['hp'][1],'505/505 - 100%')
+            # Same visible digits with incompatible fill: native must
+            # abstain and fallback must receive the exact current pixels.
+            with patch('vital_monitor.bar_fraction',return_value=.5):
+                m.fill_attempts.clear()
+                m.frames.put((key,10.5,rgb.copy()));self.assertEqual(m.tick(a,config,1,10.5)['hp'][1],'— - ~50%')
+            signature.assert_called_once()
+            convert.assert_called_once()
+            worker.assert_called_once()
+            self.assertEqual(m.latest['hp'][3],vital_signature(rgb))
+            self.assertIsNotNone(m.signature_attempts['hp'][2])
+            # An older fallback cannot override a newly verified native pair.
+            m.numbers.put((key,10.5,'hp',m.latest['hp'][3],.5,(50,100)))
+            with patch('vital_monitor.bar_fraction',return_value=1.):
+                m.fill_attempts.clear()
+                m.frames.put((key,11.,rgb.copy()));self.assertEqual(m.tick(a,config,1,11.)['hp'][1],'505/505 - 100%')
+            signature.assert_called_once()
+            self.assertIsNone(m.latest['hp'][3])
