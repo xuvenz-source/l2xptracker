@@ -175,3 +175,43 @@ def partial_word_pattern(low,high,profile,*,terminal=False,digits=False):
     if left is not None:return left[0]+'?'
     if right is not None:return '?'+right[0]
     return None
+
+
+def compatible_geometry(low_index,high_index,height):
+    """Static isolated-label compatibility, not observed pair provenance.
+
+    Both normalized shapes must have one identical label, the same width,
+    ink at both outer columns and a high mask nested within the low mask.
+    This deliberately does not claim unique full-word segmentation.
+    """
+    def collect(index):
+        by_label={}
+        for width,bucket in index.items():
+            if not 1<=width<=128:continue
+            for packed,labels in bucket.items():
+                if len(labels)!=1:continue
+                mask=np.unpackbits(np.frombuffer(packed,np.uint8),count=height*width).reshape(height,width)
+                if not mask[:,0].any() or not mask[:,-1].any():continue
+                label=next(iter(labels))
+                by_label.setdefault(label,{}).setdefault(width,[]).append(int.from_bytes(packed,'big'))
+        return by_label
+    low=collect(low_index);high=collect(high_index)
+    common=low.keys() & high.keys()
+    compatible=[]
+    for label in sorted(common):
+        a,b=low[label],high[label]
+        if any((hi & ~lo)==0 for w in a.keys() & b.keys() for lo in a[w] for hi in b[w]):
+            compatible.append(label)
+    singles=[label for label in compatible if len(label)==1]
+    return dict(common_unique_single_labels=sum(len(label)==1 for label in common),
+                compatible_single_labels=len(singles),single_labels=singles,
+                incompatible_common_single_labels=sorted(label for label in common if len(label)==1 and label not in singles),
+                compatible_joined_labels=[label for label in compatible if len(label)>1])
+
+
+def geometry_coverage_summary():
+    """Audit normalized corpus geometry without running the live decoder."""
+    profiles=dict(THRESHOLDS,xp=(235,245))
+    return dict(scope='Static possible same-label nested mask pairs at equal normalized dimensions. Cross-observation combinations are not verified captures or proof of unique word segmentation. XP included for inventory comparison only.',
+                profiles={profile:{str(h):compatible_geometry(profile_index(profile,ts[0],h),profile_index(profile,ts[1],h),h)
+                          for h in (9,12)} for profile,ts in profiles.items()})

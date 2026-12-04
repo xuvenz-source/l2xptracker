@@ -56,3 +56,35 @@ class GlyphInventoryAuditTests(unittest.TestCase):
             mask=np.concatenate(chunks,axis=1)
             self.assertEqual(decode_word(mask),word)
             self.assertIsNone(decode_word(np.pad(mask,((0,0),(1,0)))))
+
+    def test_geometry_coverage_excludes_width_nesting_and_label_conflicts(self):
+        from paired_glyphs import compatible_geometry
+        def packed(rows):
+            m=np.zeros((9,len(rows[0])),bool)
+            for y,row in enumerate(rows):m[y]=[c=='1' for c in row]
+            return np.packbits(m).tobytes()
+        lo={2:{packed(['11','01']):{'A'},packed(['11','10']):{'B'},
+               packed(['11','11']):{'D','E'},packed(['11','00']):{'ot'}},
+            1:{packed(['1']):{'C'}}}
+        hi={2:{packed(['11']):{'A'},packed(['01','11']):{'B'},
+               packed(['10','01']):{'D'},packed(['00','11']):{'ot'},packed(['10','10']):{'C'}}}
+        # Use a separately nested joined group with a unique pair.
+        hi[2][packed(['11','01'])]={'ot'}
+        lo[2][packed(['11','11','11'])]={'ot'}
+        report=compatible_geometry(lo,hi,9)
+        self.assertEqual(report['common_unique_single_labels'],3)
+        self.assertEqual(report['single_labels'],['A'])
+        self.assertEqual(report['incompatible_common_single_labels'],['B','C'])
+        self.assertEqual(report['compatible_joined_labels'],['ot'])
+
+    def test_real_geometry_coverage_is_bounded_and_has_all_yellow_digits(self):
+        from paired_glyphs import geometry_coverage_summary
+        report=geometry_coverage_summary()
+        self.assertEqual(set(report['profiles']),{'item','adena','consumable','xp'})
+        for profile,heights in report['profiles'].items():
+            for h,result in heights.items():
+                self.assertLessEqual(result['compatible_single_labels'],result['common_unique_single_labels'])
+                self.assertEqual(len(result['single_labels']),result['compatible_single_labels'])
+                self.assertFalse(set(result['single_labels']) & set(result['incompatible_common_single_labels']))
+                self.assertEqual(len(result['incompatible_common_single_labels'])+result['compatible_single_labels'],result['common_unique_single_labels'])
+        self.assertTrue(set('0123456789')<=set(report['profiles']['adena']['9']['single_labels']))
