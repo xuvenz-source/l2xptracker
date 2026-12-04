@@ -97,3 +97,35 @@ class ArchiveHealthTests(unittest.TestCase):
         self.assertFalse(out.exists())
         self.assertEqual(Path(str(out)+'-wal').read_bytes(),b'external')
         self.assertFalse(list(self.root.glob('.l2-history-*')))
+
+    def test_large_shared_groups_validate_source_membership_once(self):
+        from archive_health import group_issues
+        class CountingList(list):
+            traversals=0
+            def __iter__(self):
+                self.traversals+=1
+                return super().__iter__()
+        originals=[str(i) for i in range(1000)]
+        shared=CountingList(originals)
+        groups={'shared':dict(sources=shared,children=originals)}
+        for i in range(100):
+            groups['parent-'+str(i)]=dict(sources=CountingList(originals),children=['shared'])
+        sessions=dict.fromkeys(originals,'original')
+        sessions.update(dict.fromkeys(groups,'merged'))
+        self.assertFalse(any(group_issues(sessions,groups).values()))
+        self.assertEqual(shared.traversals,2)
+        self.assertTrue(all(g['sources'].traversals==2 for g in groups.values()))
+
+    def test_group_source_cache_preserves_invalid_children_and_duplicate_counts(self):
+        from archive_health import group_issues
+        sessions={'a':'original','b':'original','empty':'merged','bad':'merged','child':'merged','parent':'merged'}
+        groups={
+            'empty':dict(sources=[]),
+            'bad':dict(sources=[['a']]),
+            'child':dict(sources=['b'],children=['b']),
+            'parent':dict(sources=['a','a','missing'],children=['empty','bad','child','missing','a','a','parent'])}
+        result=group_issues(sessions,groups)
+        self.assertEqual({k:v for k,v in result.items() if v},{
+            'invalid_group_sources':2,'duplicate_group_sources':1,
+            'missing_or_invalid_source':1,'duplicate_group_children':1,
+            'invalid_group_child_reference':3,'group_cycle_back_targets':1})
