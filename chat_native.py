@@ -62,12 +62,21 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
 
 def recognise(row,kind,generated=None):
     if kind not in THRESHOLDS or row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return None
-    masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
+    low_t,high_t=THRESHOLDS[kind]
+    low=colour_mask(row,kind,low_t);high=None
     results=[]
     for size in HEIGHT:
-        reads=[recognise_mask(m,size,kind,t) if generated is None else recognise_mask(m,size,kind,t,generated.get(size)) for m,t in zip(masks,THRESHOLDS[kind])]
-        if reads[0] is not None and reads[0]==reads[1]:results.append(reads[0])
-    return results[0] if len(results)==1 else None
+        def read(mask,threshold):
+            return recognise_mask(mask,size,kind,threshold) if generated is None else recognise_mask(mask,size,kind,threshold,generated.get(size))
+        first=read(low,low_t)
+        # A failed first threshold cannot produce a verified result for
+        # this size. Build the second mask only when a size needs it.
+        if first is None:continue
+        if high is None:high=colour_mask(row,kind,high_t)
+        if first==read(high,high_t):results.append(first)
+        # A second verified size is already ambiguous, even if identical.
+        if len(results)>1:return None
+    return results[0] if results else None
 
 
 # Full Small No Grade Soulshot masks, from four rows in one supplied native
