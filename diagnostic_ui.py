@@ -89,7 +89,9 @@ class DiagnosticActions:
         from status_telemetry import working_set
         report=tahoma_report();report['performance']=performance.report()
         from vital_digits import native_cache_summary
+        from chat_native import digit_cache_summary
         report['vital_native_mask_cache']=native_cache_summary()
+        report['native_reward_digit_index_cache']=digit_cache_summary()
         vital=getattr(getattr(self,'player',None),'vital_monitor',None)
         if vital is not None:
             misses=vital.native_miss_report()
