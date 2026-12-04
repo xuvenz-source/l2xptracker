@@ -66,8 +66,11 @@ class VitalMonitor:
                     if previous is not None and previous[0]==identity:
                         native,provisional=previous[1:]
                     else:
-                        native=recognise_vital_pair(bar,fraction)
-                        provisional=vital_candidate(bar,fraction) if tahoma_active() and native is None else None
+                        # Decode the same luminance bytes already used by the
+                        # exact cache identity. Both paths share a read-only view.
+                        gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
+                        native=recognise_vital_pair(bar,fraction,gray=gray)
+                        provisional=vital_candidate(bar,fraction,gray=gray) if tahoma_active() and native is None else None
                         self.native_attempts[k]=(identity,native,provisional)
                     self.native[k]=native
                     self.provisional[k]=provisional
