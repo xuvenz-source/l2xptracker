@@ -2251,15 +2251,19 @@ class App(DiagnosticActions):
             rates=' • '.join(f"{monster_names[k]}: {v:,} killed ({v*3600/max(1,self.active_seconds):,.0f}/h)" for k,v in counts_by_monster.items())
             summary=f'Monster kills: {rates or "none identified"} | Unidentified: {unknown:,}' + ('\nDesired drops (average waits): '+' • '.join(name+': '+value for name,value in rows) if rows else '')+('\nHUD shows first 12 targets; all listed here.' if len(rows)>12 else '')
             if self.drop_summary.get()!=summary:self.drop_summary.set(summary)
-    def disable_failed_hud_setup(self,error):
-        """A failed optional overlay must not abort the main application."""
+    def retire_failed_hud(self):
+        """Detach a broken overlay, but keep failed native ownership alive."""
         failed,self.hud=self.hud,None
         if failed is not None:
             try:failed.close()
             except Exception:
-                diagnostic('HUD setup cleanup failed',exc_info=True)
-                # Keep ownership for one final retry at application close.
+                diagnostic('HUD retirement cleanup failed',exc_info=True)
+                # One HUD owner per launch; retry at final application close.
                 self._failed_hud_setup=failed
+
+    def disable_failed_hud_setup(self,error):
+        """A failed optional overlay must not abort the main application."""
+        self.retire_failed_hud()
         self.hud_enabled.set(False)
         self.status.set('HUD layout unavailable: '+str(error))
 
@@ -2699,9 +2703,7 @@ class App(DiagnosticActions):
             try:self.hud.cancel_placement();self.hud.hide()
             except Exception:
                 diagnostic('HUD shutdown failed',exc_info=True)
-                hud,self.hud=self.hud,None
-                try:hud.close()
-                except Exception:diagnostic('HUD cleanup failed',exc_info=True)
+                self.retire_failed_hud()
         if hasattr(self,'reset_btn'):self.lifecycle_ui(self.reset_btn.config,state='disabled')
     @staticmethod
     def clear_table_rows(tree):
@@ -3249,10 +3251,9 @@ class App(DiagnosticActions):
                     self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,vital_widgets=getattr(player,'widgets',{}),protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
             except Exception as e:
                 diagnostic('HUD update exception',exc_info=True)
-                hud,self.hud=self.hud,None
-                self.hud_enabled.set(False);self.append(f'HUD disabled: {e}')
-                try:hud.close()
-                except Exception:diagnostic('HUD close exception',exc_info=True)
+                self.retire_failed_hud()
+                self.lifecycle_ui(self.hud_enabled.set,False)
+                self.lifecycle_ui(self.append,f'HUD disabled: {e}')
         label='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game'
         if self.move_btn.cget('text')!=label:self.move_btn.config(text=label)
         # Full-rate input/position polling matters only for enabled overlays.
