@@ -1,5 +1,6 @@
 """Conservative native reward recognition. No runtime font synthesis or learning."""
 import hashlib
+from functools import lru_cache
 import numpy as np
 from glyph_core import column_spans
 from font_library import CHAT_DATA as DATA,CHAT_HEIGHT as HEIGHT,chat_library as library
@@ -29,6 +30,27 @@ def signature(mask):
 def matches(sig,variants,tolerance=0):
     return sig is not None and any(sig[0]==shape and (sig[1]^bits).bit_count()<=tolerance for shape,bits in variants)
 
+@lru_cache(maxsize=32)
+def _digit_index(variants):
+    """Exact per-profile reverse index; keep every conflicting label."""
+    index={}
+    for char,shapes in zip('0123456789',variants):
+        for sig in shapes:
+            index.setdefault(sig,set()).add(char)
+    return {sig:tuple(sorted(chars)) for sig,chars in index.items()}
+
+
+def digit_choices(lib):
+    # Content is the key: a replaced calibration table cannot reuse a
+    # stale index. Duplicate observations of one digit are not ambiguity.
+    return _digit_index(tuple(tuple(lib.get('d:'+d,())) for d in '0123456789'))
+
+
+def digit_cache_summary():
+    info=_digit_index.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
+
+
 def recognise_mask(mask,size,kind,threshold,generated=None):
     if mask.ndim!=2 or min(mask.shape)<3 or mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     ys=np.flatnonzero(mask.any(1))
@@ -36,7 +58,7 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
     mask=mask[ys[0]:ys[-1]+1]
     words=parts(mask,4 if size=='Small' else 5);pattern=PATTERNS[kind]
     if len(words)!=len(pattern) or any(not 4<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return None
-    lib=library().get(f'{size}:{kind}:{threshold}',{});values=[]
+    lib=library().get(f'{size}:{kind}:{threshold}',{});values=[];index=None
     for label,(a,b) in zip(pattern,words):
         word=mask[:,a:b]
         if label is not None:
@@ -44,9 +66,10 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
         else:
             digits=parts(word,1)
             if not 1<=len(digits)<=7 or any(not 1<=b-c<=4 for (_,c),(b,_) in zip(digits,digits[1:])):return None
+            if index is None:index=digit_choices(lib)
             text=''
             for left,right in digits:
-                sig=signature(word[:,left:right]);choices=[d for d in '0123456789' if matches(sig,lib.get('d:'+d,()))]
+                sig=signature(word[:,left:right]);choices=index.get(sig,())
                 if not choices and generated:
                     from font_library import mask_string
                     ys=np.flatnonzero(word[:,left:right].any(1))
