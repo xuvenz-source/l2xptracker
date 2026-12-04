@@ -391,6 +391,9 @@ class VitalResponsivenessTests(unittest.TestCase):
                     self.assertEqual(read_vital_pair(digits(),.31),expected)
                     self.assertEqual(ocr.call_count,calls)
                 self.assertEqual(stats.operation('vital_ocr_call')['calls'],calls)
+                report=stats.report()['vital_fallback']
+                self.assertEqual(report['conflicting_attempts'],int(expected is None))
+                self.assertEqual(report['alternate_calls_skipped'],5-calls if expected is None else 0)
 
     def test_conflict_short_circuit_matches_original_consensus_for_all_vote_sequences(self):
         from itertools import product
@@ -405,3 +408,15 @@ class VitalResponsivenessTests(unittest.TestCase):
                 expected=verified_pair(reads[:3],.31) or verified_pair(reads,.31)
                 with patch('pytesseract.image_to_string',side_effect=reads):
                     self.assertEqual(read_vital_pair(digits(),.31),expected,reads)
+
+    def test_conflict_diagnostics_are_bounded_detached_and_lifetime(self):
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        for n in (2,1,0,True,-1,3,None):stats.record_vital_conflict(n)
+        report=stats.report()['vital_fallback']
+        self.assertEqual(report['conflicting_attempts'],3)
+        self.assertEqual(report['alternate_calls_skipped'],3)
+        report['alternate_calls_skipped']=999
+        self.assertEqual(stats.report()['vital_fallback']['alternate_calls_skipped'],3)
+        self.assertEqual(stats.operation('vital_ocr_call')['calls'],0)
+        self.assertEqual(stats.cpu_snapshot(sparse=True),{})

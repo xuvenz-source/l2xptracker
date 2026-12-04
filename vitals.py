@@ -121,11 +121,15 @@ def read_vital_pair(bar,fraction):
     # Once two distinct fill-compatible pairs exist, adding further votes
     # cannot make the existing unanimous-compatible consensus succeed.
     # Still execute all three original standard reads before this check.
-    if len(counts)>1:return None
-    for mask in masks[3:]:
+    if len(counts)>1:
+        performance.record_vital_conflict(2)
+        return None
+    for i,mask in enumerate(masks[3:]):
         read(mask,psm=8,scale=8)
         counts=compatible_counts(reads,fraction)
-        if len(counts)>1:return None
+        if len(counts)>1:
+            performance.record_vital_conflict(1-i)
+            return None
     return consensus(counts)
 
 DISPLAY_MODES=('Value','Percent','Both')
