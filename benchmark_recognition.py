@@ -85,6 +85,39 @@ def capture_palette_benchmark(iterations):
     return results
 
 
+def legacy_colour_benchmark(iterations):
+    """Isolated one-colour OCR preparation, synthetic data, pixel parity."""
+    from tracker import colour_mask_for,LEGACY_COLOUR_KINDS
+    rng=np.random.default_rng(6346)
+    rows=[rng.integers(0,256,(17,345,3),dtype=np.uint8) for _ in range(32)]
+    thresholds=((140,75),(115,60),(165,95),(110,72),(170,110))
+    cases=[(row,t,c) for row in rows for t,c in thresholds]
+    def original(rgb,t,c):
+        r,g,b=np.moveaxis(rgb.astype(np.int16),-1,0)
+        return {'xp':(np.minimum(r,b)>t)&(np.minimum(r,b)-g>c),
+                'adena':(np.minimum(r,g)>t)&(np.minimum(r,g)-b>c),
+                'item':(g>t)&(g-np.maximum(r,b)>c),
+                'consumable':(b>t)&(g>t-50)&(np.minimum(g,b)-r>c)&(b-g>15)}
+    results={}
+    for kind in LEGACY_COLOUR_KINDS:
+        for row,t,c in cases:
+            if not np.array_equal(original(row,t,c)[kind],colour_mask_for(row,kind,t,c)):
+                raise AssertionError('Legacy mask parity')
+        def batch(old):
+            for row,t,c in cases:
+                if old:original(row,t,c)[kind]
+                else:colour_mask_for(row,kind,t,c)
+        times=[[],[]]
+        for repeat in range(3):
+            for mode in ((0,1) if repeat%2==0 else (1,0)):
+                _,ms=measure(batch,(mode==0,),iterations)
+                times[mode].append(ms/len(cases))
+        results[kind]=dict(cases=len(cases),identical=True,
+                           original_ms_per_mask=round(float(np.median(times[0])),5),
+                           isolated_ms_per_mask=round(float(np.median(times[1])),5))
+    return dict(scope='Synthetic 17x345 RGB masks; isolated wall time, excludes capture, Tesseract and tracker processing.',profiles=results)
+
+
 def column_span_benchmark(iterations):
     """Original versus direct occupied-column segmentation, synthetic only."""
     from chat_native import parts
@@ -412,7 +445,7 @@ def run(iterations=10):
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 shared_glyph_inventory=inventory_summary(),paired_glyph_geometry=geometry_coverage_summary(),
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),column_spans=column_span_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),column_spans=column_span_benchmark(iterations),legacy_colour_masks=legacy_colour_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()
