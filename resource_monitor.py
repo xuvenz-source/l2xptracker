@@ -65,24 +65,30 @@ class ResourceMonitor:
         bucket=state if state==prior[3] else 'mixed'
         # Preserve the actual interval classification for bounded snapshots.
         # The endpoint alone cannot establish whether a pause/resume occurred.
-        row=dict(context,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
-                 cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,state=state,interval_state=bucket)
-        self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
+        # Classify once using the unrounded measurements. Recent exports
+        # can distinguish a genuine threshold crossing from rounded values.
         delayed=elapsed>2*INTERVAL
+        spike=percent>=SPIKE_CPU
+        row=dict(context,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
+                 cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,state=state,interval_state=bucket,
+                 cpu_spike=spike,sampling_delayed=delayed)
+        self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
         longest=elapsed>self.longest_interval
         if delayed:self.delayed_samples+=1
         self.longest_interval=max(self.longest_interval,elapsed)
-        summary=self.state_totals.setdefault(bucket,dict(samples=0,wall=0.,cpu=0.,peak_cpu=0.,peak_ram=None,spikes=0))
+        summary=self.state_totals.get(bucket)
+        if summary is None:
+            summary=self.state_totals[bucket]=dict(samples=0,wall=0.,cpu=0.,peak_cpu=0.,peak_ram=None,spikes=0)
         summary['samples']+=1;summary['wall']+=elapsed;summary['cpu']+=used
         summary['peak_cpu']=max(summary['peak_cpu'],percent)
         if ram is not None:summary['peak_ram']=max(summary['peak_ram'] or 0,ram)
-        if percent>=SPIKE_CPU:summary['spikes']+=1
+        if spike:summary['spikes']+=1
         if self.started is None:self.started=timestamp
         ram_peak=ram is not None and (self.peak_ram is None or ram>self.peak_ram)
         if ram_peak:self.peak_ram=ram
         ram_jump=ram_delta is not None and ram_delta>=RAM_JUMP_BYTES
         is_peak=percent>self._peak_cpu
-        if percent>=SPIKE_CPU or is_peak or delayed or longest or ram_peak or ram_jump:
+        if spike or is_peak or delayed or longest or ram_peak or ram_jump:
             # Timers are cumulative and can overlap or finish across a sample
             # boundary. These deltas are leads, not exclusive attribution.
             work=[]
@@ -98,7 +104,7 @@ class ResourceMonitor:
             if ram_jump:
                 self.ram_jumps.append(dict(detail,ram_delta_bytes=ram_delta));self.ram_jump_count+=1
             if is_peak:self.peak=detail;self._peak_cpu=percent
-            if percent>=SPIKE_CPU:
+            if spike:
                 self.spikes.append(detail);self.spike_count+=1
         return row
 
