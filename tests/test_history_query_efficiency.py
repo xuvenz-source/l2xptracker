@@ -150,3 +150,15 @@ class HistoryQueryEfficiencyTests(unittest.TestCase):
         self.assertTrue(any("SELECT id,data FROM sessions WHERE kind='original'" in sql for sql in seen))
         self.assertEqual(set(records),set(summaries))
         self.assertTrue(all(r['data']=={} for r in records.values()))
+
+    def test_payload_free_details_match_full_original_and_merged_reports(self):
+        archive=self.archive
+        group=archive.merge(['session-0','session-1'],'Group')
+        parent=archive.merge([group,'session-1','session-2'],'Parent')
+        for key in ('session-0',group,parent):
+            full=archive.summary(key)
+            compact=archive.summary(key,include_payload=False)
+            self.assertEqual(compact,{k:v for k,v in full.items() if k not in ('data','raw','events')})
+            self.assertIn('events',full)
+            self.assertIn('raw',full)
+            self.assertIn('data',full)

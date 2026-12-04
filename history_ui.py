@@ -248,17 +248,22 @@ class HistoryWindow:
         self._detail_view=None
         self.loot.delete(*self.loot.get_children())
         if not ids:
+            self.detail_cache=None
             self.details.set('No matching entries.' if self.filtering() and not self.row_records else 'Select a saved session to inspect its details.');self._detail_view=view;return
-        if len(ids)!=1:self.details.set(f'{len(ids)} selected. Select one to inspect loot, or merge two or more.');self._detail_view=view;return
+        if len(ids)!=1:
+            self.detail_cache=None
+            self.details.set(f'{len(ids)} selected. Select one to inspect loot, or merge two or more.');self._detail_view=view;return
         record=self.records[ids[0]]
         if record['kind']=='folder':
+            self.detail_cache=None
             children=[r for r in self.records.values() if r.get('folder')==record['id']]
             self.details.set(f"{record['name']}  |  {sum(r['kind']=='folder' for r in children)} folders  |  {sum(r['kind']!='folder' for r in children)} sessions/reports\nOrganisational folder — statistics are not merged.")
             self._detail_view=view;return
         try:
             if getattr(self,'detail_cache',None) is None or self.detail_cache[0]!=ids[0]:
+                self.detail_cache=None
                 with performance.timed('history_detail'):
-                    self.detail_cache=(ids[0],self.archive.summary(ids[0]))
+                    self.detail_cache=(ids[0],self.archive.summary(ids[0],include_payload=False))
             s=self.detail_cache[1];t=s['totals']
         except Exception as e:
             self.details.set('Could not load session details: '+str(e));return

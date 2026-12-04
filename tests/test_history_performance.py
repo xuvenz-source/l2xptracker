@@ -146,5 +146,24 @@ class HistoryPerformanceTests(unittest.TestCase):
                 window.row_records={'row':'a'}
                 with patch.object(arc,'summary',wraps=arc.summary) as detail:
                     window.detail();window.detail()
-                    detail.assert_called_once_with('a')
+                    detail.assert_called_once_with('a',include_payload=False)
                 self.assertIn('Morning',window.details.set.call_args.args[0])
+
+    def test_detail_cache_drops_payloads_and_releases_on_deselection(self):
+        from history_ui import HistoryWindow
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as d:
+            arc=Archive(Path(d)/'archive.sqlite3')
+            arc.save('a','Morning',data(100,20,30))
+            window=HistoryWindow.__new__(HistoryWindow)
+            window.archive=arc;window.records,window.summaries=arc.overview()
+            window.selected_records=Mock(return_value=['a'])
+            window.loot=Mock();window.details=Mock()
+            window.loot.get_children.return_value=()
+            window.row_records={'row':'a'}
+            window.detail()
+            for key in ('data','events','raw'):
+                self.assertNotIn(key,window.detail_cache[1])
+            window.selected_records.return_value=[]
+            window.detail()
+            self.assertIsNone(window.detail_cache)

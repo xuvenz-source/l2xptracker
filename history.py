@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal
+from itertools import chain
 from pathlib import Path
 from review import Review, ReviewQueue
 from settings import settings_path
@@ -278,12 +279,23 @@ class Archive:
                 totals=totals,kills=sum(p['kills'] for p in parts),pending=sum(p['pending'] for p in parts),
                 complete=all(p['complete'] for p in parts))
         return result
-    def summary(self,id,records=None):
+    def summary(self,id,records=None,*,include_payload=True):
+        """Complete report by default; presentation may omit raw event payloads."""
         if records is None: records=self._report_records(id)
         r=records[id]; sources=self.sources([id],records)
         parts=sorted((records[s]['data'] for s in sources),key=lambda p:p['start'])
-        events=[tuple(e) for p in parts for e in p['events']]; raw=[tuple(e) for p in parts for e in p['raw']]
-        return dict(**r,sources=sources,seconds=sum(p['seconds'] for p in parts),start=min(p['start'] for p in parts),end=max(p['end'] for p in parts),events=events,raw=raw,totals=totals_for(events),kills=count_kills(events),monsters=history_counts(parts),consumable_report=cost_report(parts),loot_report=loot_report(parts),party=party_report(parts),pending=sum(len(p['reviews']) for p in parts),gaps=sum(p['gaps'] for p in parts),complete=all(p['complete'] for p in parts))
+        if include_payload:
+            result=dict(r,events=[tuple(e) for p in parts for e in p['events']],
+                        raw=[tuple(e) for p in parts for e in p['raw']])
+            totals=totals_for(result['events']);kills=count_kills(result['events'])
+        else:
+            # The detail view uses aggregates only. Do not allocate flattened
+            # event/raw lists or keep the selected original's entire payload.
+            result={k:v for k,v in r.items() if k!='data'}
+            totals=totals_for(chain.from_iterable(p['events'] for p in parts))
+            kills=sum(count_kills(p['events']) for p in parts)
+        result.update(sources=sources,seconds=sum(p['seconds'] for p in parts),start=min(p['start'] for p in parts),end=max(p['end'] for p in parts),totals=totals,kills=kills,monsters=history_counts(parts),consumable_report=cost_report(parts),loot_report=loot_report(parts),party=party_report(parts),pending=sum(len(p['reviews']) for p in parts),gaps=sum(p['gaps'] for p in parts),complete=all(p['complete'] for p in parts))
+        return result
 
 
 def history_children(records):
