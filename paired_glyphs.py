@@ -10,7 +10,7 @@ from functools import lru_cache
 import numpy as np
 
 from chat_glyphs import inventory
-from glyph_core import add_variants
+from glyph_core import add_variants,memoized_paths
 
 THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250)}
 
@@ -57,8 +57,7 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
     t1,t2=THRESHOLDS[profile]
     a=profile_index(profile,t1,h);b=profile_index(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
-    @lru_cache(maxsize=None)
-    def paths(start):
+    def paths(recurse,start):
         if start==w:return ((),)
         found=[]
         for width in widths:
@@ -80,13 +79,13 @@ def _paired_packed(profile,h,w,low_bits,high_bits):
             while nxt<w and not ink[nxt]:nxt+=1
             if stop<w and not 1<=nxt-stop<=3:continue
             label=min(common)
-            for tail in paths(nxt):
+            for tail in recurse(recurse,nxt):
                 path=((start,stop,label),)+tail
                 if ambiguous:return (path,path)
                 found.append(path)
                 if len(found)>1:return tuple(found)
         return tuple(found)
-    result=paths(0)
+    result=memoized_paths(paths,0)
     if not result:return None,'no_common_segmentation'
     if len(result)!=1:return None,'ambiguous_segmentation'
     return ''.join(label for _,_,label in result[0]),'verified'
