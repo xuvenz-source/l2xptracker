@@ -11,7 +11,8 @@ from unittest.mock import patch
 from glyph_core import distinct_spellings
 import paired_glyphs as paired
 from paired_reward_glyphs import _reward_geometry,_numeric_position,PATTERNS
-from historical_glyph_batch2 import build_indexes,reward_cases,word_cases,classify
+from historical_glyph_batch2 import build_indexes,reward_cases,word_cases,classify,unpack
+from historical_context_data import observations as contextual_observations
 from historical_glyph_batch2_data import observations
 from historical_glyph_evidence import OBSERVATIONS as EARLIER_XP
 from historical_glyph_replay import validation_rows
@@ -62,11 +63,15 @@ def numeric_reference(profile,expected):
 def run_context_replay():
     entries=tuple(observations())+tuple((s,'xp',l,h,w,lo,hi) for s,l,h,w,lo,hi in EARLIER_XP)
     indexes,_=build_indexes(entries)
+    new=tuple(contextual_observations())
+    expanded,changes=build_indexes(new,base=lambda p,t,h:indexes.get((p,t,h),paired.profile_index(p,t,h)))
     # Capture original before installing patch (fallback must not recurse).
     original=paired.profile_index
-    def select(profile,t,h):
-        key=(profile,t,h)
-        return indexes[key] if key in indexes else original(*key)
+    def select_from(selected):
+        def select(profile,t,h):
+            key=(profile,t,h)
+            return selected[key] if key in selected else original(*key)
+        return select
     rewards={'batch2_reserved':list(reward_cases()),'earlier_reserved':list(validation_rows())}
     words=list(word_cases())
     def evaluate(alternate):
@@ -93,14 +98,28 @@ def run_context_replay():
                                 outcome=classify(value,expected),reason=reason))
         result['reserved_words']=dict(cases=len(details),outcomes=dict(Counter(x['outcome'] for x in details)),details=details)
         return result
+    def observed_glyphs():
+        return dict(Counter(classify(paired.paired_word_details(unpack(h,w,lo),unpack(h,w,hi),p)[0],label)
+                            for _,p,label,h,w,lo,hi in new))
     paired._paired_packed.cache_clear()
     try:
-        with patch('paired_glyphs.profile_index',side_effect=select):
+        with patch('paired_glyphs.profile_index',side_effect=select_from(indexes)):
+            previous=evaluate(False)
+            training_before=observed_glyphs()
+        paired._paired_packed.cache_clear()
+        # The incremental overlay only contains changed profiles; retain
+        # previous indexes for other profiles such as items/consumables.
+        with patch('paired_glyphs.profile_index',side_effect=select_from({**indexes,**expanded})):
             strict=evaluate(False)
             alternate=evaluate(True)
+            training_after=observed_glyphs()
     finally:
         paired._paired_packed.cache_clear()
     transitions={name:dict(Counter(a['outcome']+'->'+b['outcome']
                       for a,b in zip(strict[name]['details'],alternate[name]['details']))) for name in strict}
     return dict(scope='Offline historical overlay. Context only: exact independent spelling agreement may admit different boundaries. Numeric positions retain strict common-boundary verification. Reserved masks may overlap older corpus; not live accuracy.',
-                strict=strict,alternate=alternate,transitions=transitions)
+                new_observations=dict(Counter(x[1] for x in new)),incremental_index_changes=changes,
+                training_replay={'before':training_before,'after':training_after},
+                previous=previous,strict=strict,alternate=alternate,transitions=transitions,
+                expansion_transitions={name:dict(Counter(a['outcome']+'->'+b['outcome']
+                    for a,b in zip(previous[name]['details'],strict[name]['details']))) for name in strict})

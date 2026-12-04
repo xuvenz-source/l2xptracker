@@ -56,3 +56,27 @@ class ContextualGlyphReplayTests(unittest.TestCase):
                 self.assertEqual(report['strict'][name]['numeric_tokens'],report['alternate'][name]['numeric_tokens'])
         self.assertEqual(_paired_packed.cache_info().currsize,0)
         self.assertEqual(run_context_replay(),report)
+
+    def test_context_observations_are_new_and_source_separate(self):
+        from collections import Counter
+        from historical_context_data import observations
+        from historical_glyph_batch2_data import observations as previous
+        from historical_glyph_batch2 import unpack,word_cases
+        from historical_glyph_replay import validation_rows
+        entries=observations()
+        self.assertEqual(Counter(x[1] for x in entries),{'adena':19,'xp':15})
+        keys={tuple(x[1:]) for x in entries}
+        self.assertEqual(len(keys),34)
+        self.assertFalse(keys & {tuple(x[1:]) for x in previous()})
+        validation={r[0] for r in list(reward_cases())+list(word_cases())}
+        self.assertFalse(validation & {r[0] for r in entries})
+        for _,profile,label,h,w,lo,hi in entries:
+            a,b=unpack(h,w,lo),unpack(h,w,hi)
+            self.assertFalse(np.any(b & ~a))
+            self.assertTrue(a[:,0].any() and a[:,-1].any() and b[:,0].any() and b[:,-1].any())
+        report=run_context_replay()
+        self.assertEqual(report['new_observations'],{'adena':19,'xp':15})
+        for stats in report['training_replay'].values():
+            self.assertEqual(sum(stats.values()),34)
+        for group,count in (('batch2_reserved',7),('earlier_reserved',5),('reserved_words',26)):
+            self.assertEqual(sum(report['expansion_transitions'][group].values()),count)
