@@ -48,3 +48,13 @@ class LegacyColourEfficiencyTests(unittest.TestCase):
             colour_mask_for(rgb,'adena',115,60)
             read.assert_called_once()
             self.assertEqual(read.call_args.args[3:],('adena',115,60))
+
+    def test_benchmark_reports_parity_and_separate_mask_timings(self):
+        from benchmark_recognition import legacy_colour_benchmark
+        report=legacy_colour_benchmark(1)
+        self.assertEqual(tuple(report['profiles']),LEGACY_COLOUR_KINDS)
+        for stats in report['profiles'].values():
+            self.assertTrue(stats['identical'])
+            self.assertEqual(stats['cases'],160)
+            self.assertGreaterEqual(stats['original_ms_per_mask'],0)
+            self.assertGreaterEqual(stats['isolated_ms_per_mask'],0)
