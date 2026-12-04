@@ -2,6 +2,8 @@
 import os
 from pathlib import Path
 from functools import lru_cache
+from collections import OrderedDict
+from weakref import ref
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from vital_globes import fill_steps
@@ -65,12 +67,33 @@ def font_at(size):
     try:return ImageFont.load_default(size=size)
     except TypeError:return ImageFont.load_default()
 
+TEXT_BOUNDS_LIMIT=128
+_text_bounds=OrderedDict()
+
+def text_bounds(draw,text,font,stroke):
+    """Bound exact text metrics; retain neither images nor evicted fonts."""
+    mode=draw.fontmode
+    if type(mode) is not str or len(text)>64:
+        return draw.textbbox((0,0),text,font=font,stroke_width=stroke)
+    try:
+        key=(ref(font),mode,text,stroke)
+        hash(key)
+    except TypeError:
+        return draw.textbbox((0,0),text,font=font,stroke_width=stroke)
+    if key in _text_bounds:
+        _text_bounds.move_to_end(key)
+        return _text_bounds[key]
+    box=draw.textbbox((0,0),text,font=font,stroke_width=stroke)
+    _text_bounds[key]=box
+    if len(_text_bounds)>TEXT_BOUNDS_LIMIT:_text_bounds.popitem(last=False)
+    return box
+
 def centered(draw,text,n,y,size,maximum,stroke):
     font=font_at(max(8,size))
-    box=draw.textbbox((0,0),text,font=font,stroke_width=stroke)
+    box=text_bounds(draw,text,font,stroke)
     while size>8 and box[2]>maximum:
         size-=1;font=font_at(size)
-        box=draw.textbbox((0,0),text,font=font,stroke_width=stroke)
+        box=text_bounds(draw,text,font,stroke)
     draw.text(((n-(box[2]-box[0]))/2-box[0],y-(box[3]-box[1])/2-box[1]),text,font=font,fill=(250,247,242,255),stroke_width=stroke,stroke_fill=(11,10,14,255))
 
 @lru_cache(maxsize=8)
