@@ -191,3 +191,48 @@ class EvidenceSnapshotTests(unittest.TestCase):
             summary=json.loads(z.read('l2-resource-diagnostics.json'))['window_summary']
         self.assertEqual(summary['observed_interval_seconds'],.5)
         self.assertEqual(summary['average_cpu_core_pct'],40)
+
+
+    def test_unrounded_threshold_classifications_match_lifetime_counts(self):
+        m=self.monitor;s=self.stats
+        # Both CPU percentages round to 30.00 and both durations round
+        # to 1000.0 ms, yet only the second crosses either threshold.
+        m.poll(s,{},wall=0,cpu=0,memory=lambda:100)
+        a=m.poll(s,{},wall=.99998,cpu=.99998*.29998,memory=lambda:100,stamp=(NOW-timedelta(seconds=2)).isoformat())
+        b=m.poll(s,{},wall=2.00002,cpu=.99998*.29998+1.00004*.30002,memory=lambda:100,stamp=(NOW-timedelta(seconds=1)).isoformat())
+        self.assertEqual([a['cpu_core_pct'],b['cpu_core_pct']],[30.,30.])
+        self.assertEqual([a['interval_ms'],b['interval_ms']],[1000.,1000.])
+        self.assertEqual([a['cpu_spike'],b['cpu_spike']],[False,True])
+        self.assertEqual([a['sampling_delayed'],b['sampling_delayed']],[False,True])
+        path,_=export_snapshot(self.folder,5,None,m,{},now=NOW)
+        with zipfile.ZipFile(path) as z:
+            summary=json.loads(z.read('l2-resource-diagnostics.json'))['window_summary']
+        exact=summary['exact_threshold_counts']
+        self.assertEqual(exact['cpu_spikes'],m.report()['spikes_total'])
+        self.assertEqual(exact['sampling_delays'],m.report()['delayed_samples'])
+        self.assertEqual(exact['cpu_spikes'],1)
+        self.assertEqual(exact['sampling_delays'],1)
+        self.assertEqual(exact['valid_intervals'],2)
+        self.assertEqual(exact['spike_classified_intervals'],2)
+        self.assertEqual(exact['delay_classified_intervals'],2)
+        self.assertEqual(summary['rounded_spike_intervals'],2)
+        self.assertEqual(summary['rounded_delayed_intervals'],0)
+
+    def test_exact_threshold_coverage_excludes_missing_and_nonboolean_flags(self):
+        from evidence_snapshot import summarize_samples
+        rows=[dict(interval_ms=500,cpu_core_pct=30,cpu_spike=False,sampling_delayed=False),
+              dict(interval_ms=1000,cpu_core_pct=30),
+              dict(interval_ms=1500,cpu_core_pct=40,cpu_spike=True,sampling_delayed=1),
+              dict(interval_ms=1000,cpu_core_pct=20,cpu_spike='true',sampling_delayed=True),
+              dict(interval_ms=0,cpu_core_pct=50,cpu_spike=True,sampling_delayed=True)]
+        summary=summarize_samples(rows)
+        exact=summary['exact_threshold_counts']
+        self.assertEqual(exact['valid_intervals'],4)
+        self.assertEqual(exact['spike_classified_intervals'],2)
+        self.assertEqual(exact['delay_classified_intervals'],2)
+        self.assertEqual(exact['cpu_spikes'],1)
+        self.assertEqual(exact['sampling_delays'],1)
+        empty=summarize_samples([])['exact_threshold_counts']
+        self.assertEqual(empty['valid_intervals'],0)
+        self.assertEqual(empty['spike_classified_intervals'],0)
+        self.assertEqual(empty['delay_classified_intervals'],0)
