@@ -8,7 +8,7 @@ import stat
 import tempfile
 from uuid import uuid4
 
-from archive_health import backup_archive, inspect_archive
+from archive_health import backup_archive, inspect_archive, sqlite_sidecars
 from instance_lock import InstanceLease
 
 KEEP=7
@@ -19,6 +19,7 @@ def file_identity(path):
     """Reject non-ordinary, hard-linked or reparse-point backup files."""
     try:
         info=path.lstat()
+        if sqlite_sidecars(path):return None
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1
                 or getattr(info,'st_file_attributes',0)&getattr(stat,'FILE_ATTRIBUTE_REPARSE_POINT',0)):
             return None

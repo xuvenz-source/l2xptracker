@@ -62,3 +62,38 @@ class ArchiveHealthTests(unittest.TestCase):
         self.assertEqual(cycle_nodes(chain),{'1999','2000'})
         self.assertEqual(group_cycles({'a':['b','c'],'b':['c'],'c':[]}),set())
         self.assertTrue(group_cycles({'a':['b'],'b':['a']}))
+
+    def test_backup_refuses_destination_with_existing_sidecars(self):
+        out=self.root/'backup.sqlite3'
+        for suffix in ('-wal','-shm','-journal'):
+            with self.subTest(suffix=suffix):
+                sidecar=Path(str(out)+suffix)
+                sidecar.write_bytes(b'preserve')
+                with self.assertRaisesRegex(ValueError,'sidecars'):self.arc.backup(out)
+                self.assertFalse(out.exists())
+                self.assertEqual(sidecar.read_bytes(),b'preserve')
+                sidecar.unlink()
+        self.arc.backup(out)
+        self.assertEqual(Archive(out).records(),self.arc.records())
+
+    def test_backup_never_creates_a_live_archive_sidecar(self):
+        for suffix in ('-wal','-shm','-journal'):
+            with self.subTest(suffix=suffix):
+                path=Path(str(self.arc.path)+suffix)
+                self.assertFalse(path.exists())
+                with self.assertRaisesRegex(ValueError,'sidecars'):self.arc.backup(path)
+                self.assertFalse(path.exists())
+
+    def test_backup_rechecks_sidecars_after_staging(self):
+        from archive_health import sqlite_sidecars
+        out=self.root/'backup.sqlite3'
+        calls=[]
+        def appeared(path):
+            calls.append(path)
+            if len(calls)==2:Path(str(path)+'-wal').write_bytes(b'external')
+            return sqlite_sidecars(path)
+        with patch('archive_health.sqlite_sidecars',side_effect=appeared):
+            with self.assertRaisesRegex(ValueError,'now has'):self.arc.backup(out)
+        self.assertFalse(out.exists())
+        self.assertEqual(Path(str(out)+'-wal').read_bytes(),b'external')
+        self.assertFalse(list(self.root.glob('.l2-history-*')))

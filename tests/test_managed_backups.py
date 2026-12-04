@@ -96,6 +96,28 @@ class ManagedBackupTests(unittest.TestCase):
         self.assertTrue(latest.exists())
         self.assertEqual(old.read_bytes(),b'externally replaced after inspection')
 
+    def test_retention_preserves_backup_with_sqlite_sidecars(self):
+        old=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        sidecar=Path(str(old)+'-wal');sidecar.write_bytes(b'external')
+        before=old.read_bytes()
+        latest=daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertEqual(old.read_bytes(),before)
+        self.assertEqual(sidecar.read_bytes(),b'external')
+        self.assertEqual(managed_files(self.directory),[latest])
+
+    def test_sidecar_appearing_during_health_check_prevents_pruning(self):
+        from managed_backups import healthy
+        old=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        sidecar=Path(str(old)+'-journal')
+        def changed(path):
+            valid=healthy(path)
+            if path==old:sidecar.write_bytes(b'external')
+            return valid
+        with patch('managed_backups.healthy',side_effect=changed):
+            latest=daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertTrue(old.exists());self.assertTrue(latest.exists())
+        self.assertEqual(sidecar.read_bytes(),b'external')
+
 
 class BackupLifecycleTests(unittest.TestCase):
     def test_updater_blocks_while_backup_active(self):
