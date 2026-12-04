@@ -12,10 +12,10 @@ import numpy as np
 from chat_glyphs import inventory
 from glyph_core import add_variants,memoized_paths
 
-THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250)}
+THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp': (235,245)}
 
 
-@lru_cache(maxsize=12)
+@lru_cache(maxsize=16)
 def profile_index(profile,threshold,height):
     index={}
     add_variants(index,inventory().get(profile,{}).get(str(threshold),{}),height)
@@ -231,7 +231,7 @@ def compatible_geometry(low_index,high_index,height):
 
 def geometry_coverage_summary():
     """Audit normalized corpus geometry without running the live decoder."""
-    profiles=dict(THRESHOLDS,xp=(235,245))
-    return dict(scope='Static possible same-label nested mask pairs at equal normalized dimensions. Cross-observation combinations are not verified captures or proof of unique word segmentation. XP included for inventory comparison only.',
+    profiles=THRESHOLDS
+    return dict(scope='Static possible same-label nested mask pairs at equal normalized dimensions. Cross-observation combinations are not verified captures or proof of unique word segmentation. XP remains comparison-only.',
                 profiles={profile:{str(h):compatible_geometry(profile_index(profile,ts[0],h),profile_index(profile,ts[1],h),h)
                           for h in (9,12)} for profile,ts in profiles.items()})

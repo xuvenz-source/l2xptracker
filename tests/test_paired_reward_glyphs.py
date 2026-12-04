@@ -1,0 +1,69 @@
+"""Comparison-only reward composition from verified single-glyph masks."""
+import unittest
+from unittest.mock import patch
+import numpy as np
+from paired_glyphs import profile_index,paired_word,THRESHOLDS
+from paired_reward_glyphs import candidate_details,candidate
+from test_chat_glyphs import FIXTURES,mask
+
+def compatible_character(profile,label,h):
+    """Find a unique exact normalized pair for synthetic recombination."""
+    a,b=(profile_index(profile,t,h) for t in THRESHOLDS[profile])
+    for w in sorted(a.keys() & b.keys()):
+        for lo,labels in a[w].items():
+            if labels!={label}:continue
+            for hi,labels2 in b[w].items():
+                if labels2!={label}:continue
+                if int.from_bytes(hi,'big') & ~int.from_bytes(lo,'big'):continue
+                low,high=mask(lo.hex(),h,w),mask(hi.hex(),h,w)
+                if paired_word(low,high,profile)==label:return low,high
+    raise AssertionError('Missing paired character '+profile+':'+label)
+
+def synthetic_adena(amount):
+    # Synthetic recombination, not a newly captured game line.
+    chunks=[[],[]]
+    words=('You','have','earned',amount,'Adena.')
+    for i,word in enumerate(words):
+        if i:
+            for group in chunks:group.append(np.zeros((9,6),bool))
+        for j,label in enumerate(word):
+            if j:
+                for group in chunks:group.append(np.zeros((9,2),bool))
+            for group,glyph in zip(chunks,compatible_character('adena',label,9)):
+                group.append(glyph)
+    low,high=(np.concatenate(group,axis=1) for group in chunks)
+    row=np.zeros((17,low.shape[1]+8,3),np.uint8)
+    body=row[4:13,4:-4]
+    body[low]=(180,180,0);body[high]=(255,255,0)
+    return row
+
+class PairedRewardGlyphTests(unittest.TestCase):
+    def test_arbitrary_adena_quantities_without_full_line_witnesses(self):
+        for text in ('9081726','54321','7'):
+            with self.subTest(text=text):
+                row=synthetic_adena(text)
+                self.assertEqual(candidate_details(row,'adena'),((int(text),),'candidate'))
+                self.assertIsNone(candidate(row,'xp'))
+                self.assertIsNone(candidate(row[:,5:],'adena'))
+                bad=row.copy();bad[0,4]=(255,255,0)
+                self.assertEqual(candidate_details(bad,'adena'),(None,'edge_pixels'))
+        for text in ('0','01','12345678'):
+            self.assertEqual(candidate_details(synthetic_adena(text),'adena'),(None,'grammar'))
+
+    def test_magenta_profile_uses_independent_threshold_indexes(self):
+        profile,label,h,w,lo,hi=FIXTURES[0]
+        a,b=mask(lo,h,w),mask(hi,h,w)
+        # The actual word may abstain under the stricter profile; never
+        # substitute a pooled spelling for a failed same-colour match.
+        result=paired_word(a,b,profile)
+        self.assertIn(result,(None,label))
+        from chat_glyph_data import GLYPHS_06344
+        _,_,_,h,w,lo,hi=next(x for x in GLYPHS_06344 if x[1:3]==('xp','6'))
+        self.assertEqual(paired_word(mask(lo,h,w),mask(hi,h,w),'xp'),'6')
+
+    def test_candidate_is_non_authorizing_and_rejects_unknown_word(self):
+        row=synthetic_adena('123')
+        with patch('paired_reward_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')):
+            self.assertEqual(candidate_details(row,'adena'),(None,'context_no_common_segmentation'))
+        self.assertEqual(candidate_details(row,'item'),(None,'unsupported_profile'))
+        self.assertEqual(candidate_details(np.zeros((17,100,3),np.uint8),'adena'),(None,'glyph_height'))
