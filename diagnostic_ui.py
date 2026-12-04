@@ -62,7 +62,7 @@ class DiagnosticActions:
         if not monitor.count:
             messagebox.showinfo('Resource diagnostics','Enable recording and allow samples to accumulate first.',parent=self.root);return
         with diagnostic_memory('resource_export_dialog'):
-            path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-resource-diagnostics.json')
+            path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-resource-diagnostics.json')
         if not path:return
         try:
             from diagnostic_json import write_prepared_report
@@ -73,7 +73,7 @@ class DiagnosticActions:
     def export_tahoma_report(self):
         if not self.diagnostic_export_available():return
         with diagnostic_memory('tahoma_export_dialog'):
-            path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='l2-tahoma-diagnostics.json')
+            path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.json',filetypes=[('JSON','*.json')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-tahoma-diagnostics.json')
         if not path:return
         try:
             from diagnostic_json import write_prepared_report
@@ -205,8 +205,32 @@ class DiagnosticActions:
         return True
 
     def open_ocr_diagnostics(self):
-        try:os.startfile(evidence_directory())
-        except OSError as e:messagebox.showwarning('OCR diagnostics',str(e),parent=self.root)
+        self.open_diagnostic_folder()
+
+    def diagnostic_initial_dir(self):
+        # Manual exports default to the same location as automatic exports,
+        # but a read-only portable install can still choose another folder.
+        try:return str(evidence_directory())
+        except OSError:return None
+
+    def clear_outdated_diagnostics(self):
+        from diagnostic_cleanup import cleanup_candidates,remove_confirmed,RETENTION_DAYS
+        if not self.diagnostic_export_available():return
+        try:
+            directory=evidence_directory()
+            candidates=cleanup_candidates(directory)
+            if not candidates:
+                messagebox.showinfo('Clean up diagnostics',f'No eligible diagnostic ZIPs older than {RETENTION_DAYS} days. The newest export of each type is kept.',parent=self.root)
+                return
+            size=sum(e.size for e in candidates)/1048576
+            if not messagebox.askyesno('Clean up diagnostics',
+                f'Permanently delete {len(candidates)} generated diagnostic ZIPs older than {RETENTION_DAYS} days ({size:.2f} MiB)?\n\nFolder: {directory}\n\nThe newest ZIP of each type, recent or modified files, manually named exports, session history and application logs are kept. Copy any evidence you still need before continuing.',parent=self.root):return
+            # A modal confirmation may process other UI events. Recheck both
+            # the export guard and the exact approved file identities.
+            if not self.diagnostic_export_available():return
+            removed,skipped=remove_confirmed(directory,candidates)
+            messagebox.showinfo('Clean up diagnostics',f'Deleted {len(removed)} old diagnostic ZIPs. Kept {len(skipped)} changed, unavailable or protected candidates.',parent=self.root)
+        except (OSError,ValueError) as e:messagebox.showwarning('Clean up diagnostics',str(e),parent=self.root)
 
     def export_ocr_evidence(self):
         if not self.diagnostic_export_available():return
@@ -217,7 +241,7 @@ class DiagnosticActions:
             confirmed=messagebox.askokcancel('Export OCR evidence','This ZIP contains selected game chat images, OCR results and capture settings. Review its contents before sharing. Export now?',parent=self.root)
         if not confirmed:return
         with diagnostic_memory('evidence_export_dialog'):
-            path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialfile='l2-ocr-evidence.zip')
+            path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-ocr-evidence.zip')
         if not path:return
         try:
             from ocr_evidence import OcrEvidence
@@ -313,6 +337,10 @@ class DiagnosticActions:
         self.root.after(interval,self.schedule_archive_backup)
 
     def open_diagnostic_folder(self):
+        try:os.startfile(evidence_directory())
+        except OSError as e:messagebox.showwarning('Diagnostics',str(e),parent=self.root)
+
+    def open_application_logs(self):
         try:
             folder=settings.settings_path().parent;folder.mkdir(parents=True,exist_ok=True);os.startfile(folder)
-        except OSError as e:messagebox.showwarning('Diagnostics',str(e),parent=self.root)
+        except OSError as e:messagebox.showwarning('Application logs',str(e),parent=self.root)
