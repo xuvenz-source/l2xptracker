@@ -133,7 +133,7 @@ class DiagnosticActions:
             if ok:
                 path,counts=value
                 self.diagnostic_export_state('Diagnostic export saved.')
-                message='Saved '+str(path) if counts is None else f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\\n\\n{path}\\n\\n{success_note}"
+                message='Saved '+str(path) if counts is None else f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\n{success_note}"
                 messagebox.showinfo(title,message,parent=self.root)
             else:
                 self.diagnostic_export_state('Diagnostic export failed — retry.')
@@ -150,8 +150,10 @@ class DiagnosticActions:
     def export_diagnostic_bundle(self):
         from diagnostic_bundle import prepare_bundle,write_bundle
         if not self.diagnostic_export_available():return
-        if not messagebox.askokcancel('Full diagnostic bundle',
-            'Save all currently retained OCR evidence, the latest queued chat crop, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root):return
+        with diagnostic_memory('diagnostic_bundle_confirm'):
+            confirmed=messagebox.askokcancel('Full diagnostic bundle',
+            'Save all currently retained OCR evidence, the latest queued chat crop, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
+        if not confirmed:return
         try:
             with diagnostic_memory('diagnostic_bundle_prepare'):
                 evidence=getattr(self,'ocr_evidence',None)
@@ -209,7 +211,9 @@ class DiagnosticActions:
         data=getattr(self,'ocr_evidence',None)
         if data is None or not any(data.count()):
             messagebox.showinfo('OCR evidence','Enable collection in Settings → Advanced, start a new session and generate chat messages first.',parent=self.root);return
-        if not messagebox.askokcancel('Export OCR evidence','This ZIP contains selected game chat images, OCR results and capture settings. Review its contents before sharing. Export now?',parent=self.root):return
+        with diagnostic_memory('evidence_manual_confirm'):
+            confirmed=messagebox.askokcancel('Export OCR evidence','This ZIP contains selected game chat images, OCR results and capture settings. Review its contents before sharing. Export now?',parent=self.root)
+        if not confirmed:return
         with diagnostic_memory('evidence_export_dialog'):
             path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',filetypes=[('ZIP','*.zip')],initialfile='l2-ocr-evidence.zip')
         if not path:return
@@ -235,8 +239,10 @@ class DiagnosticActions:
         from evidence_snapshot import prepare_snapshot,write_snapshot,NoRecentEvidence
         if not self.diagnostic_export_available():return
         minutes={'5 minutes':5,'15 minutes':15,'30 minutes':30}.get(self.snapshot_window.get(),5)
-        if not messagebox.askokcancel('Evidence snapshot',
-            f'Save retained OCR samples and resource readings from the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root):return
+        with diagnostic_memory('evidence_snapshot_confirm'):
+            confirmed=messagebox.askokcancel('Evidence snapshot',
+            f'Save retained OCR samples and resource readings from the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
+        if not confirmed:return
         try:
             with diagnostic_memory('evidence_snapshot_prepare'):
                 data=getattr(self,'ocr_evidence',None)
