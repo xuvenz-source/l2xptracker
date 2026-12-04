@@ -47,3 +47,16 @@ class InboxProcessingTests(unittest.TestCase):
         self.assertEqual(r['chat_queue_dropped_batches'],2)
         self.assertEqual(r['chat_queue_dropped_rows'],6)
         self.assertEqual(r['ui_messages_processed'],2)
+
+    def test_abandoned_rows_are_separate_from_overflow_and_invalid_counts(self):
+        stats=PerformanceStats()
+        stats.record_drop(4)
+        stats.record_unread_capture(2,5)
+        stats.record_unread_capture(1,1)
+        for args in ((0,1),(3,2),(1,-1),(True,2),(1,2.5)):
+            stats.record_unread_capture(*args)
+        report=stats.report()
+        self.assertEqual(report['chat_queue_dropped_batches'],1)
+        self.assertEqual(report['chat_queue_dropped_rows'],4)
+        self.assertEqual(report['chat_queue_unread_batches'],3)
+        self.assertEqual(report['chat_queue_unread_rows'],6)
