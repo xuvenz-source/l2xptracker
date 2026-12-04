@@ -43,10 +43,14 @@ class GlyphGapAuditTests(unittest.TestCase):
         self.assertEqual(audit_pair(self.x,np.ones_like(self.x),'item','x',lambda *_:{}),{'status':'geometry'})
 
     def test_tied_gap_explanations_are_not_selected(self):
-        # Both terminal regions can be read as a, but the middle ink
-        # can only be consumed by including one adjacent region.
         a=self.a;unknown=self.x
         m=word(a,unknown,a)
+        # The exact a can be on either side of the gap, with the same
+        # minimum number of unexplained transcript characters.
+        result=audit_mask(m,self.index,'aa')
+        self.assertEqual(result['status'],'ambiguous_gap')
+        self.assertEqual(result['explanations'],2)
+        self.assertEqual({(g['start'],g['stop']) for g in result['examples']},{(0,4),(3,7)})
         joined=np.concatenate((a,np.zeros((9,1),bool),unknown),axis=1)
         # The joined left region decodes as a; the separate right a does
         # too, so the entire mask is already recognised as aa. Do not
@@ -54,6 +58,14 @@ class GlyphGapAuditTests(unittest.TestCase):
         index={**self.index,joined.shape[1]:{np.packbits(joined).tobytes():{'a'}}}
         self.assertEqual(audit_mask(m,index,'axa'),{'status':'conflicting_spelling'})
 
+    def test_threshold_specific_gap_is_not_reported_as_common(self):
+        m=word(self.a,self.x,self.b)
+        low={**self.index,1:{np.packbits(self.x).tobytes():{'x'}}}
+        result=audit_pair(m,m,'item','axb',lambda p,t,h:low if t==230 else self.index)
+        self.assertEqual(result['status'],'threshold_reports')
+        self.assertEqual(result['low'],{'status':'verified'})
+        self.assertEqual(result['high']['status'],'review_gap')
+    
     def test_reserved_audit_has_three_known_problem_words(self):
         result=run_gap_audit()
         self.assertEqual(result['cases'],3)
