@@ -45,8 +45,8 @@ class Bundle1339Tests(unittest.TestCase):
         from bundle_gap_audit import token_geometry
         from historical_glyph_batch2 import unpack
         cohort={n:(p,lo,hi) for n,p,_,lo,hi in cases()}
-        targets=((7,4,0,5),(14,0,0,7),(14,4,0,7),(17,3,14,20),(13,0,0,7))
-        self.assertEqual(len(OBSERVATIONS),5)
+        targets=((7,4,0,5),(14,0,0,7),(14,4,0,7),(17,3,14,20),(13,0,0,7),(16,0,0,7))
+        self.assertEqual(len(OBSERVATIONS),6)
         for (source,p,label,h,w,lo,hi),(row,i,start,stop) in zip(OBSERVATIONS,targets):
             self.assertFalse(source.startswith('20261204T133904'))
             profile,a,b=cohort[row]
@@ -63,7 +63,7 @@ class Bundle1339Tests(unittest.TestCase):
     def test_followup_replay_keeps_original_results_and_checks_regressions(self):
         report=run_bundle_replay()
         prior=report['targeted'];new=report['targeted_followup']
-        self.assertEqual(new['observations'],5)
+        self.assertEqual(new['observations'],6)
         self.assertEqual(new['source_rows'],22)
         self.assertEqual(new['distinct_pairs'],prior['distinct_pairs'])
         for before,after in zip(prior['details'],new['details']):
@@ -72,4 +72,6 @@ class Bundle1339Tests(unittest.TestCase):
             self.assertNotEqual(after['outcome'],'wrong')
             if before['outcome']=='correct':self.assertEqual(after['outcome'],'correct')
         self.assertEqual(sum(report['followup_transitions'].values()),22)
+        self.assertEqual(new['source_outcomes'],{'item':{'correct':8},'xp':{'correct':4,'abstain':1},'adena':{'correct':9}})
+        self.assertEqual([r['row'] for r in new['details'] if r['outcome']!='correct'],[3])
         self.assertEqual(_paired_packed.cache_info().currsize,0)

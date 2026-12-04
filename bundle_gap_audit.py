@@ -16,6 +16,7 @@ from historical_glyph_batch2 import build_indexes
 from historical_glyph_training import observations,EARLIER_XP
 from historical_context_data import observations as context_observations
 from targeted_glyph_training import OBSERVATIONS
+from fresh_targeted_glyph_data import OBSERVATIONS as FOLLOWUP
 
 def reference_tokens(profile,label):
     if profile=='xp':
@@ -35,8 +36,9 @@ def token_geometry(profile,low,high):
         return (low,high,spans),'layout_verified'
     return _reward_geometry(reward_row(profile,low,high),profile)
 
-def run_fresh_gap_audit():
+def run_fresh_gap_audit(*,followup=False):
     entries=tuple(observations())+tuple((s,'xp',l,h,w,lo,hi) for s,l,h,w,lo,hi in EARLIER_XP)+tuple(context_observations())+OBSERVATIONS
+    if followup:entries+=FOLLOWUP
     indexes,_=build_indexes(entries)
     original=paired.profile_index
     def lookup(p,t,h):
@@ -72,12 +74,21 @@ def run_fresh_gap_audit():
                     counts[outcome]+=1
                     if is_number:numeric[outcome]+=1
                     if outcome=='correct':continue
+                    audit=audit_pair(lo,hi,profile,expected,lookup)
+                    # An isolated unreadable digit cannot provide a verified
+                    # prefix or suffix. Preserve its entire bounded token as
+                    # a review location, not a proposed character variant.
+                    if is_number and len(expected)==1:
+                        for threshold in ('low','high'):
+                            report=audit.get(threshold,{})
+                            if report.get('status')=='unlocated':
+                                audit[threshold]=dict(status='unverified_single_token',start=0,stop=hi.shape[1])
                     details.append(dict(row=row,profile=profile,position=i,
                         role='number' if is_number else 'name' if profile=='item' else 'context',
                         expected=expected,candidate=value,reason=reason,outcome=outcome,
-                        audit=audit_pair(lo,hi,profile,expected,lookup)))
+                        audit=audit))
     finally:
         paired._paired_packed.cache_clear()
     return dict(scope='Offline threshold-gap suggestions only, on a fresh source cohort excluded from training. Numeric verification remains strict; independent threshold suggestions are not numeric votes.',
-                token_outcomes=dict(counts),numeric_outcomes=dict(numeric),
+                followup=followup,token_outcomes=dict(counts),numeric_outcomes=dict(numeric),
                 unresolved_tokens=len(details),details=details,skipped=skipped)

@@ -21,3 +21,18 @@ class FreshBundleGapAuditTests(unittest.TestCase):
         self.assertEqual(report['skipped'],[])
         self.assertEqual(_paired_packed.cache_info().currsize,0)
         self.assertEqual(run_fresh_gap_audit(),report)
+
+    def test_followup_audit_keeps_only_unverified_sp_token(self):
+        report=run_fresh_gap_audit(followup=True)
+        self.assertEqual(report['numeric_outcomes'],{'correct':18,'abstain':1})
+        self.assertEqual(report['unresolved_tokens'],1)
+        detail=report['details'][0]
+        self.assertEqual((detail['row'],detail['role'],detail['expected']),(3,'number','8'))
+        self.assertIsNone(detail['candidate'])
+        for threshold in ('low','high'):
+            span=detail['audit'][threshold]
+            self.assertEqual(span['status'],'unverified_single_token')
+            self.assertEqual(span['start'],0)
+            self.assertGreater(span['stop'],0)
+        self.assertEqual(report['skipped'],[])
+        self.assertEqual(_paired_packed.cache_info().currsize,0)

@@ -33,7 +33,7 @@ class ExpandedRewardShadowTests(unittest.TestCase):
             self.assertTrue(candidate is None or candidate==label)
             actual.append(candidate)
         self.assertEqual(len(actual),14)
-        self.assertEqual(sum(x is not None for x in actual),12)
+        self.assertEqual(sum(x is not None for x in actual),13)
 
     def test_indexes_and_caches_are_separate(self):
         row=synthetic_adena('123')
