@@ -12,7 +12,7 @@ from experimental_tahoma import report as tahoma_report
 from performance_stats import performance
 from diagnostics import diagnostic
 from managed_backups import daily_backup
-from ocr_evidence import evidence_directory
+from ocr_evidence import evidence_directory,evidence_directory_path
 from preferences import save_ocr_evidence
 
 @contextmanager
@@ -105,7 +105,9 @@ class DiagnosticActions:
         # Keep that one destination serialized on the UI thread so a newer
         # automatic checkpoint cannot be overwritten by an older worker.
         if not self.diagnostic_export_available():return
-        automatic=evidence_directory()/'l2-resource-diagnostics.json'
+        try:folder=evidence_directory()
+        except OSError:folder=evidence_directory_path()
+        automatic=folder/'l2-resource-diagnostics.json'
         if Path(path).resolve()==automatic.resolve():
             with diagnostic_memory(operation):saved,_=writer(path,prepared)
             messagebox.showinfo(title,'Saved '+str(saved),parent=self.root)
@@ -224,7 +226,7 @@ class DiagnosticActions:
                 return
             size=sum(e.size for e in candidates)/1048576
             if not messagebox.askyesno('Clean up diagnostics',
-                f'Permanently delete {len(candidates)} generated diagnostic ZIPs older than {RETENTION_DAYS} days ({size:.2f} MiB)?\n\nFolder: {directory}\n\nThe newest ZIP of each type, recent or modified files, manually named exports, session history and application logs are kept. Copy any evidence you still need before continuing.',parent=self.root):return
+                f'Permanently delete {len(candidates)} generated diagnostic ZIPs older than {RETENTION_DAYS} days ({size:.2f} MiB)?\n\nFolder: {directory}\n\nThe newest recognised ZIP of each type, recent or modified files, unrecognised archives, manually named exports, session history and application logs are kept. Copy any evidence you still need before continuing.',parent=self.root):return
             # A modal confirmation may process other UI events. Recheck both
             # the export guard and the exact approved file identities.
             if not self.diagnostic_export_available():return
