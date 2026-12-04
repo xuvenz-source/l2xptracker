@@ -194,7 +194,18 @@ class HistoryWindow:
         sources=Archive.sources(self.drag_ids,self.records)
         if target in sources:return None
         return ('merge',target)
+    def preview_drop_action(self,row):
+        # Motion events often arrive many times over the same row. Reuse
+        # only the latest preview; the actual release always plans afresh.
+        key=(row,tuple(self.drag_ids))
+        cached=getattr(self,'_drop_preview',None)
+        if cached is not None and cached[0] is self.records and cached[1]==key:
+            return cached[2]
+        action=self.drop_action(row)
+        self._drop_preview=(self.records,key,action)
+        return action
     def set_drop_target(self,row):
+        if self.drop_row==row:return
         if self.drop_row and self.tree.exists(self.drop_row):
             self.tree.item(self.drop_row,tags=tuple(t for t in self.tree.item(self.drop_row,'tags') if t!='drop_target'))
         self.drop_row=row
@@ -203,21 +214,24 @@ class HistoryWindow:
         if self.drag_origin is None:return
         x,y=self.drag_origin
         if not self.dragging and max(abs(event.x-x),abs(event.y-y))<7:return
-        self.dragging=True
-        self.tree.configure(cursor='hand2')
+        if not self.dragging:
+            self.dragging=True
+            self.tree.configure(cursor='hand2')
         height=self.tree.winfo_height()
         if event.y<35:self.tree.yview_scroll(-1,'units')
         elif event.y>height-22:self.tree.yview_scroll(1,'units')
         row=self.tree.identify_row(event.y) if 0<=event.x<self.tree.winfo_width() and 0<=event.y<height else ''
-        action=self.drop_action(row)
+        action=self.preview_drop_action(row)
         self.set_drop_target(row if action else None)
         if action:
             verb={'add':'Add to report','merge':'Merge with','move':'Move into'}[action[0]]
-            self.drag_hint.set(f"{verb} {self.records[action[1]]['name']} — release to confirm.")
-        else:self.drag_hint.set('Drag onto a folder, another session or a compatible report.')
+            hint=f"{verb} {self.records[action[1]]['name']} — release to confirm."
+        else:hint='Drag onto a folder, another session or a compatible report.'
+        if self.drag_hint.get()!=hint:self.drag_hint.set(hint)
         return 'break'
     def cancel_drag(self,*_):
         self.set_drop_target(None)
+        self._drop_preview=None
         self.drag_origin=None;self.drag_ids=[];self.dragging=False
         self.tree.configure(cursor='')
         self.drag_hint.set('Clear filters to drag or reorganise entries.' if self.filtering() else 'Drag to folders to organise, or to sessions/reports to merge.')

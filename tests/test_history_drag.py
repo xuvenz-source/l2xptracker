@@ -107,3 +107,54 @@ class DragGroupingTests(unittest.TestCase):
         self.assertEqual(plan['top']['sources'],[str(i) for i in range(800)])
         self.assertNotIn('h',plan)
         self.assertEqual(json.dumps(records),before)
+
+    def test_drag_preview_reuses_one_row_but_release_rechecks(self):
+        from history_ui import HistoryWindow
+        from unittest.mock import Mock,patch
+        from types import SimpleNamespace
+        h=HistoryWindow.__new__(HistoryWindow)
+        h.archive=self.arc
+        group=self.arc.merge(['a','b'],'Farm')
+        h.records=self.arc.records();h.drag_ids=['c']
+        h.row_records={'group-row':group,'a-row':'a'}
+        h.tree=Mock();h.tree.winfo_width.return_value=700;h.tree.winfo_height.return_value=400
+        h.tree.identify_row.return_value='group-row'
+        h.tree.item.return_value=()
+        h.drag_origin=(10,10);h.dragging=False;h.drop_row=None
+        h.drag_hint=Mock()
+        hint=[None]
+        h.drag_hint.get.side_effect=lambda:hint[0]
+        h.drag_hint.set.side_effect=lambda v:hint.__setitem__(0,v)
+        h.filtering=Mock(return_value=False);h.refresh=Mock()
+        event=SimpleNamespace(x=100,y=100)
+        with patch('history_ui.group_drop_plan',wraps=group_drop_plan) as plan:
+            for _ in range(100):self.assertEqual(h.drag_motion(event),'break')
+            self.assertEqual(plan.call_count,1)
+            h.drag_hint.set.assert_called_once()
+            self.assertEqual(h.tree.item.call_count,2)
+            # A new row has its own preview; a rejected action is cached too.
+            h.tree.identify_row.return_value='a-row'
+            for _ in range(10):h.drag_motion(event)
+            self.assertEqual(plan.call_count,1)
+            h.tree.identify_row.return_value='group-row'
+            h.drag_motion(event)
+            self.assertEqual(plan.call_count,2)
+            self.assertEqual(h.drag_end(event),'break')
+            self.assertEqual(plan.call_count,3)
+        self.assertIsNone(h._drop_preview)
+        self.assertEqual(self.arc.summary(group)['seconds'],600)
+
+    def test_preview_recalculates_after_record_snapshot_or_drag_selection_change(self):
+        from history_ui import HistoryWindow
+        from unittest.mock import Mock
+        h=HistoryWindow.__new__(HistoryWindow)
+        h.records={};h.drag_ids=['a']
+        h.drop_action=Mock(return_value=None)
+        self.assertIsNone(h.preview_drop_action('row'))
+        self.assertIsNone(h.preview_drop_action('row'))
+        h.drop_action.assert_called_once_with('row')
+        h.drag_ids=['b']
+        h.preview_drop_action('row')
+        h.records={}
+        h.preview_drop_action('row')
+        self.assertEqual(h.drop_action.call_count,3)
