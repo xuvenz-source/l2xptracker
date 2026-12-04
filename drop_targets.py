@@ -67,8 +67,11 @@ def wait_for_probability(p,kph):
     if p is None or not p:return None
     try:
         rate=Decimal(str(kph))
-        if not rate.is_finite() or rate<=0 or not p.is_finite() or p<=0:return None
-        denominator=rate*p
+        probability=p if isinstance(p,Decimal) else Decimal(str(p))
+    except (DecimalException,ValueError,TypeError):return None
+    if not rate.is_finite() or rate<=0 or not probability.is_finite() or probability<=0:return None
+    try:
+        denominator=rate*probability
         if not denominator:return math.inf
         return float(Decimal(3600)/denominator)
     except (DecimalException,OverflowError):

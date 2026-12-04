@@ -4,13 +4,15 @@ from decimal import Decimal
 from collections import Counter
 from drop_targets import (any_selected_probability,wait_for_probability,kill_label,time_label,
                           clean,display,display_kills,combined_wait)
-from monster_library import empty,forecasts,OverviewForecastCache,hud_forecasts,HudForecastCache
+from monster_library import empty,forecasts,OverviewForecastCache,hud_forecasts
 
 class ForecastResilienceTests(unittest.TestCase):
     def test_ordinary_forecasts_preserve_existing_labels(self):
         self.assertEqual(kill_label(Decimal('0.1')),'~10 kills')
         self.assertEqual(kill_label(Decimal(1)),'~1 kill')
         self.assertEqual(time_label(wait_for_probability(Decimal('.1'),120)),'5m')
+        self.assertEqual(wait_for_probability(1,120),30.)
+        self.assertIsNone(wait_for_probability(Decimal('.1'),'invalid'))
         self.assertEqual(time_label(60),'1m')
         self.assertEqual(time_label(3660),'1h 01m')
         self.assertEqual(time_label(None),'Calc…')
@@ -37,7 +39,7 @@ class ForecastResilienceTests(unittest.TestCase):
     def test_cached_and_uncached_forecasts_agree_for_rare_drops(self):
         lib=empty()
         lib['active']=['rare']
-        lib['profiles']['rare']=dict(drop=clean(dict(monster='Rare',rate='120',selected=[0,1],rows=[
+        lib['profiles']['rare']=dict(name='Rare',drop=clean(dict(monster='Rare',rate='120',selected=[0,1],rows=[
             dict(name='A',group='100',chance='1e-400',group_id=1),
             dict(name='B',group='100',chance='2e-400',group_id=2)])))
         counts=Counter(rare=10)
