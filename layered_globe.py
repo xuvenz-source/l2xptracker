@@ -18,12 +18,14 @@ def setup(user,gdi):
     gdi.CreateDIBSection.restype=H
 
 class LayeredSurface:
-    """One owned DIB/DC per visible globe; never cache displayed pixels."""
+    """One owned DIB/DC per visible globe; only reuse its last successful upload."""
     def __init__(self,gdi):
         self.gdi=gdi
         self.buffer=None
+        self.ready=False
 
     def release(self):
+        self.ready=False
         buffer=self.buffer
         if buffer is None:return
         self.buffer=None
@@ -57,22 +59,44 @@ class LayeredSurface:
                 finally:
                     if bitmap:g.DeleteObject(bitmap)
 
-    def present(self,user,hwnd,image,opacity):
-        pixels=premultiplied_bgra(image)
+    def _show(self,user,hwnd,opacity):
+        size,dc,bitmap,_=self.buffer
+        old=self.gdi.SelectObject(dc,bitmap)
+        invalid=c.c_void_p(-1).value
+        if not old or old==invalid:raise RuntimeError('Could not select globe bitmap')
         try:
-            size,dc,bitmap,data=self.allocate(image.size)
+            dimensions=w.SIZE(*size);origin=w.POINT(0,0)
+            blend=Blend(0,0,round(255*opacity/100),1)
+            if not user.UpdateLayeredWindow(hwnd,None,None,c.byref(dimensions),dc,c.byref(origin),0,c.byref(blend),2):
+                raise RuntimeError('Could not present globe alpha surface')
+        finally:
+            restored=self.gdi.SelectObject(dc,old)
+            if not restored or restored==invalid:raise RuntimeError('Could not restore globe bitmap selection')
+
+    def present(self,user,hwnd,image,opacity):
+        self.ready=False
+        try:
+            pixels=premultiplied_bgra(image)
+            buffer=self.allocate(image.size)
+            _,_,_,data=buffer
             c.memmove(data,pixels,len(pixels))
-            old=self.gdi.SelectObject(dc,bitmap)
-            invalid=c.c_void_p(-1).value
-            if not old or old==invalid:raise RuntimeError('Could not select globe bitmap')
-            try:
-                dimensions=w.SIZE(*size);origin=w.POINT(0,0)
-                blend=Blend(0,0,round(255*opacity/100),1)
-                if not user.UpdateLayeredWindow(hwnd,None,None,c.byref(dimensions),dc,c.byref(origin),0,c.byref(blend),2):
-                    raise RuntimeError('Could not present globe alpha surface')
-            finally:
-                restored=self.gdi.SelectObject(dc,old)
-                if not restored or restored==invalid:raise RuntimeError('Could not restore globe bitmap selection')
+            self._show(user,hwnd,opacity)
+            self.ready=self.buffer is buffer
+        except Exception:
+            self.release()
+            raise
+
+    def present_existing(self,user,hwnd,opacity):
+        """Republish a successful DIB upload with a new global alpha only.
+
+        Callers must establish that every pixel is unchanged. A released,
+        newly allocated or failed surface requires a complete fresh upload.
+        """
+        if not self.ready or self.buffer is None:return False
+        buffer=self.buffer
+        try:
+            self._show(user,hwnd,opacity)
+            return self.ready and self.buffer is buffer
         except Exception:
             self.release()
             raise

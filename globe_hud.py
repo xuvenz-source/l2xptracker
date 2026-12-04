@@ -108,7 +108,20 @@ class GlobeHud(Hud):
         fraction=values.get(kind+'_fill')
         editing=getattr(self,'editing',False)
         key=(kind,d,fill_steps(fraction),value,self.opacity,editing)
-        if key==self.surface_key:return
+        previous=self.surface_key
+        if key==previous:return
+        # Invalidate before any native call: a failed update must not make
+        # a return to the old opacity look like an already presented frame.
+        self.surface_key=None
+        surface=getattr(self,'alpha_surface',None)
+        if previous is not None and previous[:4]==key[:4] and previous[5]==editing and surface is not None:
+            # Only global opacity changed; DIB pixels, labels, dimensions
+            # and edit toolbar are identical to the last successful upload.
+            with performance.timed('hud_globe_present'):
+                reused=surface.present_existing(self.u,self.hwnd,self.opacity)
+            if reused is True:
+                self.surface_key=key
+                return
         with performance.timed('hud_globe_render'):
             image=render_globe(kind,d,fraction,value)
             if editing:image=with_move_bar(image,kind)

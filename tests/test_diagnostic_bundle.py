@@ -85,6 +85,9 @@ class DiagnosticBundleTests(unittest.TestCase):
             poll()
             self.assertFalse(app.diagnostic_export_busy)
             info.assert_called_once()
+            message=info.call_args.args[1]
+            self.assertIn('Saved 1 OCR rows and 1 resource samples.\n\n',message)
+            self.assertNotIn('\\n',message)
         self.assertEqual(len(list(self.folder.glob('*.zip'))),1)
         with patch('diagnostic_ui.messagebox.askokcancel',return_value=False),patch('diagnostic_bundle.prepare_bundle') as prepare:
             app.export_diagnostic_bundle();prepare.assert_not_called()
@@ -115,3 +118,47 @@ class DiagnosticBundleTests(unittest.TestCase):
             app.start_diagnostic_export('Test','diagnostic_bundle',writer,self.folder,(), 'done')
             error.assert_called_once()
             self.assertFalse(app.diagnostic_export_busy)
+
+    def test_dialog_timings_are_distinct_from_preparation_and_writing(self):
+        app=DiagnosticActions();app.root=Mock();app.ocr_evidence=self.evidence;app.resource_monitor=self.monitor
+        app.ocr_evidence_metadata=Mock(return_value={})
+        app.build_tahoma_report=Mock(return_value={'performance':{}})
+        stats=PerformanceStats()
+        with patch('diagnostic_ui.performance',stats),patch('diagnostic_ui.messagebox.askokcancel',return_value=False):
+            app.export_diagnostic_bundle()
+        self.assertEqual(stats.operation('diagnostic_bundle_confirm')['calls'],1)
+        self.assertEqual(stats.operation('diagnostic_bundle_prepare')['calls'],0)
+        with patch('diagnostic_ui.performance',stats),patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_ui.messagebox.showinfo'),patch('diagnostic_ui.threading.Thread') as thread:
+            app.export_diagnostic_bundle()
+            self.assertEqual(stats.operation('diagnostic_bundle_confirm')['calls'],2)
+            self.assertEqual(stats.operation('diagnostic_bundle_prepare')['calls'],1)
+            self.assertEqual(stats.operation('diagnostic_bundle')['calls'],0)
+            thread.call_args.kwargs['target']()
+            self.assertEqual(stats.operation('diagnostic_bundle')['calls'],1)
+            self.assertEqual(stats.operation('diagnostic_export_complete_dialog')['calls'],0)
+            app.root.after.call_args.args[1]()
+            self.assertEqual(stats.operation('diagnostic_export_complete_dialog')['calls'],1)
+
+    def test_close_and_update_block_only_while_export_is_pending(self):
+        from tracker import App
+        from update_ui import UpdateUI
+        app=DiagnosticActions();app.root=Mock()
+        app.root.grab_current.return_value=None
+        app.root.winfo_children.return_value=[]
+        app.running=False;app.pending=0;app.selecting=False;app.closing=False;app.update_busy=False
+        app.save_session=Mock(return_value=True);app.hud=None
+        app.save_resource_diagnostics=Mock()
+        updater=UpdateUI.__new__(UpdateUI);updater.app=app
+        with patch('diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showinfo'):
+            app.start_diagnostic_export('Test','diagnostic_bundle',Mock(return_value=(self.folder/'test.zip',None)),self.folder,(), '')
+            self.assertFalse(updater.idle())
+            self.assertFalse(App.close(app))
+            app.save_session.assert_not_called()
+            app.root.destroy.assert_not_called()
+            thread.call_args.kwargs['target']()
+            self.assertFalse(updater.idle())
+            app.root.after.call_args.args[1]()
+            self.assertTrue(updater.idle())
+            self.assertTrue(App.close(app))
+            app.save_session.assert_called_once()
+            app.root.destroy.assert_called_once()

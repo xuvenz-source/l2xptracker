@@ -7,6 +7,7 @@ Generated candidates are provisional for vitals, comparison-only for rewards.
 import sys,threading
 from collections import Counter
 from functools import lru_cache
+from types import MappingProxyType
 import numpy as np
 from PIL import Image
 from version import BUILD_CHANNEL,VERSION
@@ -49,10 +50,14 @@ def report():
     return dict(shared_glyph_inventory=inventory_summary(),normalized_glyph_ambiguity=normalized_ambiguity_summary(),paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
 
 def count(label):
+    # Snapshot the milestone under the lock, but never make recognition
+    # workers wait for diagnostic disk I/O or log rotation.
+    snapshot=None
     with _lock:
         _counts[label]+=1
         total=sum(_counts.values())
-        if total%100==0:diagnostic('Experimental Tahoma aggregate counters: %s',dict(_counts))
+        if total%100==0:snapshot=dict(_counts)
+    if snapshot is not None:diagnostic('Experimental Tahoma aggregate counters: %s',snapshot)
 
 def counters():
     with _lock:return dict(_counts)
@@ -131,14 +136,23 @@ def _safe_candidates(profile,generated,reference_id,reference_signatures):
 def cached_reference_signatures(profile):
     return tuple((c,tuple(mask_string(v) for v in vs)) for c,vs in known_shapes(profile).items())
 
-def vital_candidate(bar,fraction):
+@lru_cache(maxsize=8)
+def _vital_tables(verified,generated):
+    """Cache immutable tables by their complete contents, not by object ID."""
+    return MappingProxyType({
+        threshold:MappingProxyType(extend_lookup(dict(lookup),dict(generated)))
+        for threshold,lookup in verified
+    })
+
+def vital_candidate(bar,fraction,*,gray=None):
     if not active():return None
     from vital_digits import recognise_vital_pair,LOOKUP
     try:
         generated=safe_candidates('Fixed status')
         # Empty or rejected candidate sets must not suppress existing native matches.
-        tables={t:extend_lookup(lookup,generated) for t,lookup in LOOKUP.items()}
-        result=recognise_vital_pair(bar,fraction,tables)
+        verified=tuple((t,tuple(sorted(lookup.items()))) for t,lookup in sorted(LOOKUP.items()))
+        tables=_vital_tables(verified,tuple(sorted(generated.items())))
+        result=recognise_vital_pair(bar,fraction,tables) if gray is None else recognise_vital_pair(bar,fraction,tables,gray=gray)
         count('vitals_candidate' if result is not None else 'vitals_abstain')
         return result
     except Exception:

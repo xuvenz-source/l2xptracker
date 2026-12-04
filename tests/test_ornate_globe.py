@@ -157,3 +157,94 @@ class OrnateGlobeTests(unittest.TestCase):
         self.assertEqual(cache_summary()['liquid']['entries'],2)
         self.assertNotEqual(render_globe('hp',120,.5,'50%').tobytes(),
                             render_globe('mp',120,.5,'50%').tobytes())
+
+
+    def test_opacity_only_republishes_native_bitmap_without_upload(self):
+        u,g=Mock(),Mock()
+        g.CreateCompatibleDC.return_value=10
+        g.SelectObject.return_value=30
+        memory=c.create_string_buffer(32)
+        def dib(dc,header,usage,data,section,offset):
+            c.cast(data,c.POINTER(c.c_void_p))[0]=c.addressof(memory);return 20
+        g.CreateDIBSection.side_effect=dib
+        u.UpdateLayeredWindow.return_value=True
+        surface=LayeredSurface(g)
+        self.addCleanup(surface.release)
+        im=Image.new('RGBA',(2,2),(200,100,50,128))
+        self.assertFalse(surface.present_existing(u,3,80))
+        surface.allocate(im.size)
+        self.assertFalse(surface.present_existing(u,3,80))
+        with patch('layered_globe.premultiplied_bgra',wraps=premultiplied_bgra) as convert:
+            surface.present(u,3,im,92)
+            first=memory.raw
+            self.assertTrue(surface.present_existing(u,3,80))
+            self.assertEqual(memory.raw,first)
+            convert.assert_called_once_with(im)
+            self.assertEqual(u.UpdateLayeredWindow.call_count,2)
+            args=u.UpdateLayeredWindow.call_args.args
+            self.assertEqual(c.cast(args[-2],c.POINTER(Blend)).contents.alpha,204)
+            # Normal presentation still uploads even if the same PIL object
+            # was edited in place; this optimization is not an identity cache.
+            im.putpixel((0,0),(255,100,20,255))
+            surface.present(u,3,im,80)
+            self.assertEqual(memory.raw[:4],bytes((20,100,255,255)))
+            self.assertEqual(convert.call_count,2)
+        surface.release()
+        self.assertFalse(surface.present_existing(u,3,80))
+
+    def test_opacity_reuse_failure_releases_surface_and_requires_fresh_upload(self):
+        u,g=Mock(),Mock()
+        g.CreateCompatibleDC.return_value=10
+        g.SelectObject.return_value=30
+        memory=c.create_string_buffer(16)
+        def dib(dc,header,usage,data,section,offset):
+            c.cast(data,c.POINTER(c.c_void_p))[0]=c.addressof(memory);return 20
+        g.CreateDIBSection.side_effect=dib
+        u.UpdateLayeredWindow.return_value=True
+        surface=LayeredSurface(g)
+        self.addCleanup(surface.release)
+        im=Image.new('RGBA',(2,2))
+        surface.present(u,3,im,92)
+        u.UpdateLayeredWindow.return_value=False
+        with self.assertRaises(RuntimeError):surface.present_existing(u,3,80)
+        self.assertIsNone(surface.buffer)
+        self.assertFalse(surface.present_existing(u,3,92))
+        u.UpdateLayeredWindow.return_value=True
+        surface.present(u,3,im,92)
+        self.assertTrue(surface.present_existing(u,3,80))
+        self.assertEqual(g.CreateDIBSection.call_count,2)
+
+    def test_globe_only_reuses_surface_for_opacity_and_retries_failed_update(self):
+        h=GlobeHud.__new__(GlobeHud);h.layout=geometry({},'HP GLOBE')
+        h.widget_values={'hp':('HP','89%'),'hp_fill':.89}
+        h.opacity=92;h.surface_key=None;h.editing=False
+        h.u=Mock();h.g=Mock();h.hwnd=3
+        h.alpha_surface=Mock()
+        h.alpha_surface.present_existing.return_value=True
+        with patch('globe_hud.render_globe',return_value=Image.new('RGBA',(80,80))) as render,patch('globe_hud.present') as show:
+            h.present_surface()
+            h.opacity=80;h.present_surface()
+            render.assert_called_once();show.assert_called_once()
+            h.alpha_surface.present_existing.assert_called_once_with(h.u,h.hwnd,80)
+            h.widget_values['hp']=('HP','88%')
+            h.present_surface()
+            self.assertEqual(show.call_count,2)
+            h.widget_values['hp_fill']=.88
+            h.present_surface()
+            self.assertEqual(show.call_count,3)
+            h.editing=True;h.present_surface()
+            self.assertEqual(show.call_count,4)
+            h.layout=geometry({'globe_sizes':{'hp':160}},'HP GLOBE')
+            self.assertEqual(h.layout['orb_diameter'],160)
+            h.present_surface()
+            self.assertEqual(show.call_count,5)
+            h.alpha_surface.present_existing.return_value=False
+            h.opacity=85;h.present_surface()
+            self.assertEqual(show.call_count,6)
+            h.alpha_surface.present_existing.side_effect=RuntimeError('native failure')
+            h.opacity=90
+            with self.assertRaises(RuntimeError):h.present_surface()
+            self.assertIsNone(h.surface_key)
+            # Return to the previously successful opacity: cannot be skipped.
+            h.opacity=85;h.present_surface()
+            self.assertEqual(show.call_count,7)

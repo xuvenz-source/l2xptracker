@@ -269,7 +269,7 @@ class VitalResponsivenessTests(unittest.TestCase):
         key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
         rgb=np.zeros((512,1024,3),np.uint8)
         rgb[40:50,100:223]=(180,20,20)
-        expected=rgb[39:51,100:346].copy()
+        expected=rgb[39:51,173:273].copy()
         original=weakref.ref(rgb)
         with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.recognise_vital_pair',return_value=None),patch('vital_monitor.tahoma_active',return_value=False):
             m.frames.put((key,10,rgb))
@@ -289,3 +289,37 @@ class VitalResponsivenessTests(unittest.TestCase):
             m.tick(a,config,1,10.2)
             self.assertFalse(m.latest)
             np.testing.assert_array_equal(read.__defaults__[3],expected)
+
+    def test_numeric_crop_matches_original_decoder_inputs_for_odd_and_even_widths(self):
+        from vital_monitor import numeric_crop
+        from vitals import vital_masks,bar_fraction
+        from vital_digits import recognise_vital_pair
+        from test_vital_digits import sample
+        rng=np.random.default_rng(6340)
+        for width in (65,99,100,101,245,246,247,2048):
+            for top in (0,1,15):
+                with self.subTest(width=width,top=top):
+                    frame=rng.integers(0,256,(26,width+7,3),dtype=np.uint8)
+                    r=dict(left=3,top=top,width=width,height=10)
+                    original=frame[max(0,top-1):top+11,3:3+width]
+                    crop=numeric_crop(frame,r)
+                    self.assertEqual(crop.shape,(original.shape[0],min(width,100),3))
+                    self.assertTrue(crop.flags.owndata)
+                    self.assertFalse(np.shares_memory(crop,frame))
+                    self.assertEqual(vital_signature(crop),vital_signature(original))
+                    for x,y in zip(vital_masks(crop),vital_masks(original)):
+                        np.testing.assert_array_equal(x,y)
+                    fraction=bar_fraction(frame[top:top+10,3:3+width],'hp')
+                    self.assertEqual(recognise_vital_pair(crop,fraction),recognise_vital_pair(original,fraction))
+        # Verified digits embedded in odd/even bars must remain readable.
+        expected,fraction,digits=sample(2)
+        for width in (100,101,245,246,247,2048):
+            frame=np.zeros((12,width,3),np.uint8)
+            frame[:,width//2-50:width//2+50]=digits
+            r=dict(left=0,top=1,width=width,height=10)
+            crop=numeric_crop(frame,r)
+            self.assertEqual(recognise_vital_pair(crop,fraction),expected)
+            self.assertEqual(vital_signature(crop),vital_signature(frame))
+            with patch('pytesseract.image_to_string',return_value='449/505') as ocr:
+                self.assertEqual(read_vital_pair(crop,fraction),expected)
+                self.assertEqual(ocr.call_count,3)

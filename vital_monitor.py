@@ -16,6 +16,16 @@ RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
 MAX_RETRY_SECONDS=6.
 
+def numeric_crop(rgb,region):
+    """Own only the exact centre pixels consumed by every numeric decoder."""
+    r=region
+    # Keep the original vertical padding and use the actual clipped width,
+    # not the requested region width, to preserve the original centre.
+    bar=rgb[max(0,r['top']-1):r['top']+r['height']+1,r['left']:r['left']+r['width']]
+    w=bar.shape[1]
+    return bar[:,max(0,w//2-50):min(w,w//2+50)].copy()
+
+
 class VitalMonitor:
     def __init__(self):
         self.frames=queue.Queue();self.numbers=queue.Queue()
@@ -42,13 +52,11 @@ class VitalMonitor:
             with performance.timed('vital_decode'):
                 bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
                 fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
-                # Keep the fill crop exact; the text reader needs one extra row
-                # on each side to preserve antialiased digit strokes.
-                # Own just the valid numeric crops. A NumPy view would
-                # retain the entire captured player frame in self.latest
-                # and in a potentially slow fallback worker's closure.
-                numeric_bars={k:rgb[max(0,r['top']-1):r['top']+r['height']+1,r['left']:r['left']+r['width']].copy()
-                              for k,r in layout['bars'].items() if fractions[k] is not None}
+                # Fill still uses the entire measured bar. Every numeric
+                # decoder and signature consumes only the centre 100 columns,
+                # including one extra row above/below the fill track.
+                # The worker must not retain the unused full bar or frame.
+                numeric_bars={k:numeric_crop(rgb,r) for k,r in layout['bars'].items() if fractions[k] is not None}
                 self.sample=(stamp,fractions)
                 self.latest={k:(stamp,bar,fractions[k],self.signature_for(k,bar)) for k,bar in numeric_bars.items()}
                 for k in tuple(self.signature_attempts):
@@ -66,8 +74,11 @@ class VitalMonitor:
                     if previous is not None and previous[0]==identity:
                         native,provisional=previous[1:]
                     else:
-                        native=recognise_vital_pair(bar,fraction)
-                        provisional=vital_candidate(bar,fraction) if tahoma_active() and native is None else None
+                        # Decode the same luminance bytes already used by the
+                        # exact cache identity. Both paths share a read-only view.
+                        gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
+                        native=recognise_vital_pair(bar,fraction,gray=gray)
+                        provisional=vital_candidate(bar,fraction,gray=gray) if tahoma_active() and native is None else None
                         self.native_attempts[k]=(identity,native,provisional)
                     self.native[k]=native
                     self.provisional[k]=provisional

@@ -92,6 +92,11 @@ class OcrEvidence:
     def count(self):
         with self.lock:return len(self.failures)+len(self.sweeper_reviews),len(self.successes)+len(self.accepted_items)+len(self.accepted_adena)+len(self.native_adena)+len(self.sweeper_items)
     def export(self,path,metadata):
+        # Preserve synchronous callers, including automatic session-end saves.
+        self._atomic_export(path,lambda temp:self._export(temp,metadata))
+
+    @staticmethod
+    def _atomic_export(path,write):
         # Manual and automatic exports share the same atomic publish path.
         # An interrupted export must not destroy a previously saved ZIP.
         with performance.timed('evidence_export'):
@@ -100,12 +105,29 @@ class OcrEvidence:
             os.close(fd)
             temp=Path(name)
             try:
-                self._export(temp,metadata)
+                write(temp)
                 with zipfile.ZipFile(temp) as archive:
                     if archive.testzip() is not None:raise OSError('OCR evidence ZIP failed integrity check.')
                 os.replace(temp,target)
             finally:
                 temp.unlink(missing_ok=True)
+
+    def prepare_export(self,metadata):
+        """Capture detached metadata and retained immutable evidence before writing."""
+        from copy import deepcopy
+        entries,context=self.retained_entries()
+        if not entries:raise ValueError('No OCR evidence yet. Enable collection, start a session and generate chat messages.')
+        return deepcopy(metadata),entries,context
+
+    @staticmethod
+    def write_prepared(path,prepared):
+        """Worker entry point; never accesses the live evidence collector."""
+        metadata,entries,context=prepared
+        def write(temp):
+            with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as archive:
+                OcrEvidence.write_entries(archive,metadata,entries,context)
+        OcrEvidence._atomic_export(path,write)
+        return Path(path),None
 
     def retained_entries(self):
         # Immutable PNG bytes and metadata published together under the lock.
