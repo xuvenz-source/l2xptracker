@@ -239,13 +239,18 @@ class DiagnosticActions:
                 messagebox.showinfo(title,f'No eligible diagnostic ZIPs older than {RETENTION_DAYS} days. The newest export of each type is kept.',parent=self.root)
                 return
             size=sum(e.size for e in candidates)/1048576
-            if not messagebox.askyesno(title,
-                f'Permanently delete {len(candidates)} generated diagnostic ZIPs older than {RETENTION_DAYS} days ({size:.2f} MiB)?\n\nFolder: {directory}\n\nThe newest recognised ZIP of each type, recent or modified files, unrecognised archives, manually named exports, session history and application logs are kept. Copy any evidence you still need before continuing.',parent=self.root):
-                if not getattr(self,'diagnostic_export_busy',False):
-                    self.diagnostic_export_state('Diagnostic cleanup cancelled.')
+            # Tk's modal dialog runs a nested event loop. Retain the same
+            # lifecycle guard while consent is pending, then release it on
+            # every exit before optionally launching the removal worker.
+            self.diagnostic_export_busy=True
+            try:
+                confirmed=messagebox.askyesno(title,
+                    f'Permanently delete {len(candidates)} generated diagnostic ZIPs older than {RETENTION_DAYS} days ({size:.2f} MiB)?\n\nFolder: {directory}\n\nThe newest recognised ZIP of each type, recent or modified files, unrecognised archives, manually named exports, session history and application logs are kept. Copy any evidence you still need before continuing.',parent=self.root)
+            finally:self.diagnostic_export_busy=False
+            if not confirmed:
+                self.diagnostic_export_state('Diagnostic cleanup cancelled.')
                 return
-            # A modal confirmation may process other UI events. The shared
-            # guard is rechecked before launching a fresh identity validation.
+            # Recheck lifecycle state before launching fresh identity validation.
             self.start_diagnostic_task(title,'diagnostic_cleanup_remove',
                 lambda:remove_confirmed(directory,candidates),finish,'Removing confirmed old diagnostics…')
 
