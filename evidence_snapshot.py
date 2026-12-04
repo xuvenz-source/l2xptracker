@@ -21,7 +21,7 @@ def in_window(value,start,end):
 
 def summarize_samples(samples):
     """Weighted CPU estimates from retained interval endpoints only."""
-    states={}
+    states={};interval_states={}
     total_wall=total_cpu=0.
     peak_cpu=peak_ram=None
     longest_ms=None;delayed=spikes=0
@@ -37,17 +37,25 @@ def summarize_samples(samples):
         if type(ram) is int and ram>=0:peak_ram=ram if peak_ram is None else max(peak_ram,ram)
         state=row.get('state','unknown')
         if state not in STATES:state='unknown'
-        group=states.setdefault(state,[0,0.,0.])
-        group[0]+=1;group[1]+=seconds;group[2]+=seconds*cpu/100
+        # Old rows without a captured interval classification are unknown,
+        # never reconstructed from adjacent retained endpoint samples.
+        interval_state=row.get('interval_state','unknown')
+        if interval_state not in STATES:interval_state='unknown'
+        for groups,key in ((states,state),(interval_states,interval_state)):
+            group=groups.setdefault(key,[0,0.,0.])
+            group[0]+=1;group[1]+=seconds;group[2]+=seconds*cpu/100
+    def state_summary(groups):
+        return {state:dict(samples=n,observed_interval_seconds=round(wall,3),
+                    average_cpu_core_pct=round(100*cpu/wall,2)) for state,(n,wall,cpu) in groups.items()}
     return dict(observed_interval_seconds=round(total_wall,3),
                 average_cpu_core_pct=round(100*total_cpu/total_wall,2) if total_wall else None,
                 peak_cpu_core_pct=peak_cpu,peak_ram_bytes=peak_ram,
                 longest_interval_ms=longest_ms,rounded_delayed_intervals=delayed,rounded_spike_intervals=spikes,
-                by_endpoint_state={state:dict(samples=n,observed_interval_seconds=round(wall,3),
-                    average_cpu_core_pct=round(100*cpu/wall,2)) for state,(n,wall,cpu) in states.items()},
+                by_endpoint_state=state_summary(states),by_interval_state=state_summary(interval_states),
+                interval_state_scope='Recorded start/end state classification; changed endpoints are mixed. Missing classifications are unknown. Intermediate changes may be missed.',
                 scope='Weighted estimates and threshold counts from rounded retained samples only; threshold-edge counts may differ from full recorder totals. State is the interval endpoint, not exact session duration. Intervals may start before the selected window; gaps and evicted samples are not reconstructed.')
 
-def recent_resources(monitor,start,end):
+def recent_resources(monitor,start,end,*,summarize=True):
     if monitor is None:return None
     # Resource polling and export both run on the UI thread. Copy only the
     # retained records in the selected window, never the lifetime summary.
@@ -56,12 +64,14 @@ def recent_resources(monitor,start,end):
     samples=rows(monitor.samples)
     spikes=rows(monitor.spikes);delays=rows(monitor.delays);jumps=rows(monitor.ram_jumps)
     if not (samples or spikes or delays or jumps):return None
-    return dict(schema=1,version=VERSION,scope='Retained resource records with interval endpoints inside the snapshot window; intervals may begin earlier. Tracker process only; OCR subprocesses excluded. Operation timings may overlap.',
+    report=dict(schema=1,version=VERSION,scope='Retained resource records with interval endpoints inside the snapshot window; intervals may begin earlier. Tracker process only; OCR subprocesses excluded. Operation timings may overlap.',
                 window_start=start.isoformat(),window_end=end.isoformat(),logical_cpus=monitor.logical_cpus,
                 recording_enabled=monitor.enabled,interval_target_ms=500,
                 samples=samples,recent_spikes=spikes,recent_delays=delays,recent_ram_jumps=jumps,
-                retained_samples=len(samples),window_summary=summarize_samples(samples),
+                retained_samples=len(samples),
                 retained_event_counts=dict(spikes=len(spikes),delays=len(delays),ram_jumps=len(jumps)))
+    if summarize:report['window_summary']=summarize_samples(samples)
+    return report
 
 def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None):
     """Capture the selected time window on the UI thread."""
@@ -74,7 +84,7 @@ def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None):
         retained,_=evidence.retained_entries()
         entries=[sample for sample in retained if in_window(sample[2].get('recorded_at'),start,end)]
         entries.sort(key=lambda sample:sample[2]['recorded_at'])
-    resources=recent_resources(monitor,start,end)
+    resources=recent_resources(monitor,start,end,summarize=False)
     if not entries and resources is None:
         raise NoRecentEvidence('No retained evidence in the selected window. Try a longer window or enable OCR collection before starting a session and resource recording before testing.')
     counts=dict(ocr_rows=len(entries),resource_samples=len(resources['samples']) if resources else 0)
@@ -93,7 +103,10 @@ def write_snapshot(directory,prepared):
         with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as archive:
             OcrEvidence.write_entries(archive,metadata,entries)
             if resources is not None:
-                write_zip_report(archive,'l2-resource-diagnostics.json',resources)
+                # Compute window statistics from the detached samples on
+                # the writer thread. Do not mutate the prepared payload.
+                report=dict(resources,window_summary=summarize_samples(resources['samples']))
+                write_zip_report(archive,'l2-resource-diagnostics.json',report)
         with zipfile.ZipFile(temp) as archive:
             if archive.testzip() is not None:raise OSError('Evidence snapshot ZIP failed integrity check.')
         os.replace(temp,target)
