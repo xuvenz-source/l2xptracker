@@ -88,6 +88,11 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup):
                 break
             if not strong[stop-1] or (stop<w and ink[stop]):
                 continue
+            # The same invalid gap rejects every label of this width.
+            # Check it before packing a glyph or consulting either index.
+            nxt=stop
+            while nxt<w and not ink[nxt]:nxt+=1
+            if stop<w and not 1<=nxt-stop<=max_gap:continue
             key=np.packbits(low[:,start:stop]).tobytes()
             one=a[width].get(key)
             if not one:continue
@@ -100,9 +105,6 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup):
             # A viable ambiguous alternative must invalidate a competing
             # clean segmentation too, not disappear from the search.
             ambiguous=len(one)!=1 or one!=two
-            nxt=stop
-            while nxt<w and not ink[nxt]:nxt+=1
-            if stop<w and not 1<=nxt-stop<=max_gap:continue
             label=min(common)
             for tail in recurse(recurse,nxt):
                 # Keep one entry per segmentation, not per spelling.
