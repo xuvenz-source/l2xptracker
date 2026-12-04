@@ -56,11 +56,33 @@ def suffix_details(low,high,profile,*,alternate=False):
     if re.search(r'\bAdena\b',name,re.I):return None,amount,'currency',tuple(tokens)
     return (amount,name),amount,'candidate',tuple(tokens)
 
+def suffix_controls(cohort):
+    """Preserve observed glyphs where possible; all controls are invalid layouts.
+
+    No random digit alteration is assumed to have a known numeric label.
+    """
+    for n,p,_,lo,hi in cohort:
+        # Leading blank column violates the exact crop boundary.
+        yield n,p,'blank_boundary',np.pad(lo,((0,0),(1,0))),np.pad(hi,((0,0),(1,0)))
+        # A high-only pixel cannot belong to a genuine threshold pair.
+        y,x=np.argwhere(~lo)[0]
+        broken=hi.copy();broken[y,x]=True
+        yield n,p,'non_nested',lo,broken
+        spans=parts(lo,4)
+        a,b=spans[0]
+        yield n,p,'quantity_only',lo[:,a:b],hi[:,a:b]
+        # Insert an excessive inter-word gap; retain both complete masks.
+        a,_=spans[1]
+        def insert(mask):return np.concatenate((mask[:,:a],np.zeros((mask.shape[0],10),bool),mask[:,a:]),axis=1)
+        yield n,p,'excess_word_gap',insert(lo),insert(hi)
+
+
 def run_snapshot_loot(cohort=None):
     cohort=list(cases() if cohort is None else cohort)
     entries=tuple(observations())+tuple((s,'xp',l,h,w,lo,hi) for s,l,h,w,lo,hi in EARLIER_XP)+tuple(context_observations())+OBSERVATIONS+FOLLOWUP
     indexes,_=build_indexes(entries)
     original=paired.profile_index
+    controls=list(suffix_controls(cohort))
     def lookup(p,t,h):
         key=(p,t,h)
         return indexes[key] if key in indexes else original(*key)
@@ -79,8 +101,16 @@ def run_snapshot_loot(cohort=None):
             rows.append(dict(row=n,profile=p,expected=label,candidate=candidate,amount_token=amount,
                 outcome=classify(candidate,label),amount_outcome=classify(amount,label[0]),
                 reason=reason,diagnostics=diagnostic))
+        negative_results={}
+        false_accepts=[]
+        for n,p,variant,lo,hi in controls:
+            candidate,_,reason,_=suffix_details(lo,hi,p,alternate=alternate)
+            outcome='correct_reject' if candidate is None else 'false_accept'
+            negative_results.setdefault(variant,Counter())[outcome]+=1
+            if candidate is not None:false_accepts.append(dict(row=n,profile=p,variant=variant,candidate=candidate,reason=reason))
         return dict(cases=len(rows),outcomes=dict(Counter(r['outcome'] for r in rows)),
-                    amount_outcomes=dict(Counter(r['amount_outcome'] for r in rows)),details=rows)
+                    amount_outcomes=dict(Counter(r['amount_outcome'] for r in rows)),details=rows,
+                    synthetic_controls=dict(cases=len(controls),by_variant={k:dict(v) for k,v in negative_results.items()},false_accepts=false_accepts))
     paired._paired_packed.cache_clear()
     try:
         baseline=evaluate(False)
