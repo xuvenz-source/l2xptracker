@@ -59,17 +59,25 @@ def load(path=None):
         result['full_solo']=raw.get('full_solo') is True
         result['learned']=[x for x in _saved_list(raw,'learned') if isinstance(x,dict) and isinstance(x.get('id'),str) and x['id'] in result['profiles'] and type(x.get('level')) is int and type(x.get('xp')) is int and type(x.get('sp')) is int]
         result['party_matching']=raw.get('party_matching') is True
+        seen_party=set()
         for x in _saved_list(raw,'party_learned'):
             if not isinstance(x,dict) or not isinstance(x.get('id'),str) or x['id'] not in result['profiles']:continue
             level,xp,sp=x.get('level'),x.get('xp'),x.get('sp')
             roster=party_key(x.get('party'))
             if roster and type(level) is int and 1<=level<=75 and type(xp) is int and xp>0 and type(sp) is int and sp>=0:
-                item=dict(id=x['id'],level=level,xp=xp,sp=sp,party=list(roster))
-                if item not in result['party_learned']:result['party_learned'].append(item)
+                key=(x['id'],level,xp,sp,roster)
+                if key not in seen_party:
+                    seen_party.add(key)
+                    result['party_learned'].append(dict(id=x['id'],level=level,xp=xp,sp=sp,party=list(roster)))
         return result
     result=empty();old=clean_drop(prefs.get('drop_targets'))
     if old['monster']:
-        p=profile(old,'','','',True);result['profiles'][p['id']]=p;result['active']=[p['id']];result['default']=p['id']
+        # A legacy name can survive the drop-table parser but fail profile
+        # validation (e.g. whitespace or a title with no monster name).
+        # Leave the original preferences untouched for manual recovery.
+        try:p=profile(old,'','','',True)
+        except (ValueError,TypeError,KeyError):return result
+        result['profiles'][p['id']]=p;result['active']=[p['id']];result['default']=p['id']
     return result
 
 def save(lib,path=None):write_preference('monster_library',lib,path)
