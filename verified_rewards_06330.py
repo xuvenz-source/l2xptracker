@@ -80,6 +80,12 @@ PAIRS={
 ("item",9,157,"9cbbe89ffca40ef8b759ae5c731d608c47d6825560103be4d29fef2cb801a3f1","d663dd63e7378e1163c82d47dfa6208c47f6933b9c9fa6efec6da1245c57cdfe"):"You have obtained Iron Ore.",
 ("item",9,157,"48995512df3da7573dc461f1a32c552cab6b4576bbf4e81d9311305bf61834b7","d663dd63e7378e1163c82d47dfa6208c47f6933b9c9fa6efec6da1245c57cdfe"):"You have obtained Iron Ore.",
 ("shot",12,139,"2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814","5b214d0be6403504acdabbf821d49f8cce940e3b13cf7ef03482e9b54d29a85e"):"Use Spiritshot: No Grade.",
+# 0.63.44 11:09 UTC bundle rows 01–05: visually verified, complete foreground.
+("item",9,260,"fc466ce71bfaf3e60a11ef4b8b149c0b3af7d4a0e6ef27d2dc5ee6f0c9e1f0a9","caf79f5ba32a8afa43ff34862abbe5186a01b360989aa96fab3f77252c648105"):"You have obtained Necklace of Wisdom Chain.",
+("adena",9,171,"d61257e706a7d23b2d166e1c4630d90e18da2c0242e58833d028d9c0bdf1eff5","fdfd7315946338b5cb1ed171699cab029e82e5970fb1e180cc63c2dbc68aa6ef"):"You have obtained 147 Adena.",
+("shot",9,129,"98b574426b36c828f57f07733e44fee3cfef1f5a782d71bd5088a624ee3383d7","089758d58eb985662a45c11a23a7f7f93d799a8dab958a4eb3c03e6bf103800d"):"Use Soulshot: D Grade.",
+("item",9,273,"1bd11da6acd78972935aee6979470a47c3aed7af602f01cf908bf139452db420","0e3946c03e59898182c630ca75d789c774b52f68cde7147d8b5effc34abc0986"):"You have obtained Blue Diamond Necklace Gem.",
+("adena",9,169,"d04b053c0bd5372f4d309fa69b42f3384aec4d712ae1b1ff4dacfc60a55fc6fa","22aeb731e15cbf49fa7ce296de080ecce063c3cc5e5743673b39c2423cbfa66c"):"You have obtained 182 Adena.",
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 LOW_WITNESSES=frozenset(key[:4] for key in PAIRS)
