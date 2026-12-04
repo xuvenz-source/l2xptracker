@@ -2815,6 +2815,7 @@ class App(DiagnosticActions):
             if jobs is not None:
                 batches,rows=discard_unread_jobs(jobs)
                 if rows:
+                    performance.record_unread_capture(batches,rows)
                     self.gaps+=1
                     message=f'OCR worker exited with {rows} unread physical rows in {batches} capture batches; those rows were not counted.'
                     self.raw.append((now(),'gap',message))
