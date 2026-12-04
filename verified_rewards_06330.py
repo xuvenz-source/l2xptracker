@@ -51,6 +51,9 @@ PAIRS={
 ('xp',12,200,'7bcc45bd3c06c9ce02a58cd2e03cf508eb7ebe3a4c0e21a369f0bbe49938a39d','3c885fbee8de5cbc1b508445e898c92bf01a5ccfa2debdf98200a11df4a3d278'):'You have acquired 290 XP and 9 SP.',
 ('adena',9,154,'9379757f2d84d95c013bff798a2e2020c3a2bdcb03ebc7e61751242dbdd1169f','86874b50f17be529b0c6aea51b6ad481669ee6df84861fbcd79cce8245dfd884'):'You have earned 96 Adena.',
 ('xp',12,200,'f2b3adea461b852180db942ff9ff2d7c4fd2c2f068c2f4088689786ec85c807c','5c71a4f8183a9e1ab12521247bbd60f9cf8b2675eea757f53297712e5af0f5fa'):'You have acquired 290 XP and 9 SP.',
+('item',9,148,'73d019d222725c1864fa9accab8507fae9825491d8e436281ae25be7e5e25f22','aed29f2e07e34095f3b5eca488ecc7308225ab432a7dfc33b0cdd98e17a1ee5f'):'You have obtained Gloves.',
+('item',9,151,'7fbbf18f53f2a728b6ad50306dbc78a3b6d4a55ed8570127cdf7832de0025e81','133cb8ca04b8f9dd3eda235bf68fb91e316a50d22a49ebff85a8c00fa8a62d87'):'You have obtained Varnish.',
+('item',9,151,'11a412f28a119b1106050c56f4e40a689c693ef28fc838e34eb672ad38a154db','3d9f1d1bc516125c00f9e91e15f4bbcb6a12dfc3125dede1042529e6257dcdaa'):'You have obtained Varnish.',
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
