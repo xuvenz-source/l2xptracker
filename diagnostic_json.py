@@ -43,3 +43,8 @@ def save_report(report,path):
         os.replace(name,path)
     finally:
         Path(name).unlink(missing_ok=True)
+
+def write_prepared_report(path,report):
+    """Worker-compatible atomic write of an already captured report."""
+    save_report(report,path)
+    return Path(path),None
