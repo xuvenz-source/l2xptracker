@@ -36,3 +36,20 @@ class CacheDiagnosticsTests(unittest.TestCase):
             fresh=app.build_tahoma_report(include_resources=False)['application_resources']
             self.assertEqual(fresh['globe_move_toolbar_cache']['entries'],1)
             self.assertEqual([cache.cache_info() for cache in caches],before)
+
+    def test_native_digit_index_report_does_not_create_indexes(self):
+        from chat_native import _digit_index,digit_choices
+        _digit_index.cache_clear()
+        self.addCleanup(_digit_index.cache_clear)
+        app=DiagnosticActions()
+        with patch('diagnostic_ui.tahoma_report',return_value={}),patch('status_telemetry.working_set',return_value=None):
+            empty=app.build_tahoma_report(include_resources=False)['native_reward_digit_index_cache']
+            self.assertEqual(empty['entries'],0)
+            sig=('8x5',123)
+            digit_choices({'d:1':(sig,)})
+            first=app.build_tahoma_report(include_resources=False)['native_reward_digit_index_cache']
+            self.assertEqual(first['entries'],1)
+            self.assertEqual(first['misses'],1)
+            self.assertEqual(first,app.build_tahoma_report(include_resources=False)['native_reward_digit_index_cache'])
+            first['entries']=999
+            self.assertEqual(app.build_tahoma_report(include_resources=False)['native_reward_digit_index_cache']['entries'],1)
