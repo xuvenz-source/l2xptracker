@@ -57,3 +57,30 @@ class FillColourEvidenceTests(unittest.TestCase):
         self.assertEqual(history[1]['fill_colour_comparison']['profiles'][0]['candidate_fraction'],8/153)
         self.assertEqual(history[1]['fill_colour_comparison']['profiles'][2]['candidate_fraction'],17/153)
         self.assertEqual(history[1]['pair_outcome'],'fill_mismatch')
+
+    def test_refactored_fill_matches_pre_refactor_geometry(self):
+        # Independent copy of the original production policy, not an
+        # assertion comparing two callers of the same implementation.
+        def original(bar,kind):
+            r,g,b=bar.astype(np.int16).transpose(2,0,1)
+            mask=(r>95)&(r-g>45)&(r-b>50) if kind=='hp' else (b>100)&(b-r>85)&(b-g>45)
+            xs=np.flatnonzero(mask.sum(0)>=max(2,round(bar.shape[0]*.3)))
+            if not len(xs) or xs[0]>max(5,round(bar.shape[0]*.5)):return None
+            end=int(xs[-1])+1
+            if len(xs)/end<.5:return None
+            if len(xs)>1 and np.max(np.diff(xs))>75:return None
+            return min(1.,end/bar.shape[1])
+        rng=np.random.default_rng(6346)
+        for kind,colour in (('hp',(180,20,20)),('mp',(10,20,180))):
+            for h in (5,10,17,26):
+                for w in (65,153,246,512):
+                    samples=[rng.integers(0,256,(h,w,3),dtype=np.uint8)]
+                    for start,stop in ((0,0),(0,1),(0,w//2),(0,w),(6,w),(w//2,w)):
+                        bar=np.zeros((h,w,3),np.uint8);bar[:,start:stop]=colour
+                        samples.append(bar)
+                        broken=bar.copy();broken[:,w//4:3*w//4]=0
+                        samples.append(broken)
+                    for bar in samples:
+                        expected=original(bar,kind)
+                        self.assertEqual(bar_fraction(bar,kind),expected)
+                        self.assertEqual(fill_colour_evidence(bar,kind)['profiles'][0]['candidate_fraction'],expected)

@@ -43,7 +43,7 @@ def bar_fraction(bar,kind):
 def _fill_from_mask(mask):
     """Same production geometry checks, also usable for comparison masks."""
     xs=np.flatnonzero(mask.sum(0)>=max(2,round(mask.shape[0]*.3)))
-    if not len(xs) or xs[0]>max(5,round(bar.shape[0]*.5)):return None
+    if not len(xs) or xs[0]>max(5,round(mask.shape[0]*.5)):return None
     end=int(xs[-1])+1
     # Text overlays can obscure sections of the fill. A disconnected tail
     # or mostly empty region is not reliable evidence of a filled bar.
