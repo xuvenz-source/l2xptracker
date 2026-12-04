@@ -85,6 +85,36 @@ def capture_palette_benchmark(iterations):
     return results
 
 
+def column_span_benchmark(iterations):
+    """Original versus direct occupied-column segmentation, synthetic only."""
+    from chat_native import parts
+    rng=np.random.default_rng(6346)
+    masks=[]
+    for _ in range(64):
+        mask=np.zeros((12,345),bool);cursor=3
+        while cursor<330:
+            width=int(rng.integers(2,9))
+            mask[:,cursor:cursor+width]=rng.random((12,width))<.45
+            cursor+=width+int(rng.integers(1,8))
+        masks.append(mask)
+    def original(mask,gap):
+        xs=np.flatnonzero(mask.any(0))
+        return [(int(g[0]),int(g[-1])+1) for g in np.split(xs,np.where(np.diff(xs)>gap)[0]+1) if len(g)]
+    results=[]
+    for gap in (1,4,5):
+        def batch(fn):return [fn(mask,gap) for mask in masks]
+        if batch(original)!=batch(parts):raise AssertionError('Column span decision parity')
+        times=[[],[]]
+        for i in range(5):
+            for j in ((0,1) if i%2==0 else (1,0)):
+                _,elapsed=measure(batch,((original,parts)[j],),iterations)
+                times[j].append(elapsed/len(masks))
+        results.append(dict(gap=gap,masks=len(masks),identical=True,
+                            original_ms=round(float(np.median(times[0])),5),
+                            direct_ms=round(float(np.median(times[1])),5)))
+    return dict(scope='Synthetic clustered foreground masks; isolated segmentation wall time, not whole-app CPU.',results=results)
+
+
 def packed_recognition_benchmark():
     """Same-run cold digit scoring and glyph-index construction parity."""
     from numeric_templates import classify_array,classify_digit,digit_index,library
@@ -382,7 +412,7 @@ def run(iterations=10):
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 shared_glyph_inventory=inventory_summary(),paired_glyph_geometry=geometry_coverage_summary(),
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),column_spans=column_span_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()
