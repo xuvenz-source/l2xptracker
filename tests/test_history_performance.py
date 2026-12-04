@@ -167,3 +167,17 @@ class HistoryPerformanceTests(unittest.TestCase):
             window.selected_records.return_value=[]
             window.detail()
             self.assertIsNone(window.detail_cache)
+
+    def test_archive_memory_benchmark_reports_parity_and_allocation_metrics(self):
+        from benchmark_history import run_archive
+        result=run_archive(4,30,2)
+        self.assertTrue(result['overview']['equal_table_values'])
+        self.assertTrue(result['selected_detail']['equal_report_values'])
+        for section,variants in (('overview',('previous_full','streamed')),
+                                 ('selected_detail',('full_payload','aggregate_only'))):
+            for variant in variants:
+                metrics=result[section][variant]
+                self.assertGreater(metrics['traced_retained_bytes'],0)
+                self.assertGreaterEqual(metrics['traced_peak_bytes'],metrics['traced_retained_bytes'])
+                self.assertGreaterEqual(metrics['elapsed_with_tracing_ms'],0)
+        self.assertIn('not process working set',result['scope'])
