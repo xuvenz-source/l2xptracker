@@ -21,6 +21,8 @@ FAILURE_HISTORY_LIMIT=16  # per bar, exact OCR signature and fill
 FAILURE_HISTORY_TTL=30.  # forget inactive failures after their retry window
 SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
                   'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale')
+CAPTURE_COUNTS=('started','start_failed','accepted','unavailable','stale')
+DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','ocr_cache','provisional','fill_only')
 
 
 def numeric_crop(rgb,region):
@@ -39,6 +41,7 @@ class VitalMonitor:
         self.capture_busy=False;self.ocr_busy=set();self.key=None
         self.next_capture=0;self.sample=None;self.readings={};self.invalid_since=0
         self.scheduler_counts={k:dict.fromkeys(SCHEDULER_COUNTS,0) for k in ('hp','mp')}
+        self.capture_counts=dict.fromkeys(CAPTURE_COUNTS,0)
         self.clear_native_misses()
         self.clear_evidence()
     def tick(self,a,config,generation,now):
@@ -58,9 +61,12 @@ class VitalMonitor:
             try:token,stamp,rgb=self.frames.get_nowait()
             except queue.Empty:break
             self.capture_busy=False
-            if token!=key or key is None or stamp<self.invalid_since:continue
+            if token!=key or key is None or stamp<self.invalid_since:
+                self.capture_counts['stale']+=1;continue
             if rgb is None:
+                self.capture_counts['unavailable']+=1
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
+            self.capture_counts['accepted']+=1
             with performance.timed('vital_decode'):
                 bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
                 fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
@@ -198,15 +204,19 @@ class VitalMonitor:
                             if not gate.accepts_vital(revision):rgb=None
                 except Exception:rgb=None
                 finally:self.frames.put((token,stamp,rgb))
-            try:threading.Thread(target=capture,daemon=True).start()
+            try:
+                threading.Thread(target=capture,daemon=True).start()
+                self.capture_counts['started']+=1
             except Exception:
                 self.capture_busy=False
+                self.capture_counts['start_failed']+=1
                 diagnostic('Vital capture worker startup failed',exc_info=True)
         values={};self.readings={}
         for k in ('hp','mp'):
             fraction=self.sample[1].get(k) if active and self.sample and now-self.sample[0]<=1.5 else None
             latest=self.latest.get(k)
-            pair=(self.native.get(k) or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
+            native=self.native.get(k) if latest is not None and fraction is not None else None
+            pair=(native or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
             candidate=self.provisional.get(k) if fraction is not None and tahoma_active() and latest is not None and not self.conflicted(k,latest[3]) else None
             if pair is not None and candidate is not None:
                 # OCR/native result always wins; candidate is never cached.
@@ -214,8 +224,13 @@ class VitalMonitor:
                     count('vitals_agree' if pair==candidate else 'vitals_disagree');self.compared[k]=latest[3]
             self.readings[k]=(fraction,pair)
             text=display_value(fraction,pair)
+            source=('inactive' if not active else 'no_capture' if self.sample is None else
+                    'stale_capture' if now-self.sample[0]>1.5 else 'missing_fill' if fraction is None else
+                    'native' if native is not None else 'ocr_cache' if pair is not None else 'fill_only')
             if pair is None and candidate is not None and compatible_pair(candidate,fraction):
                 text=f'~{candidate[0]}/{candidate[1]} - ~{round(fraction*100)}%'
+                source='provisional'
+            self.display_sources[k]=source
             values[k]=(k.upper(),text)
         return values
 
@@ -337,13 +352,16 @@ class VitalMonitor:
         return dict(scope='Lifetime per-monitor capture and fallback lifecycle counts. '
                           'Each accepted frame contributes one native/unresolved/missing-fill count per configured bar. '
                           'OCR results count at queue drain; verified means compatible with the job fill, not necessarily displayed. '
-                          'Latest gates describe scheduling order, not the displayed value. Stale results are discarded.',
+                          'Latest gates describe scheduling order; display sources describe the actual last tick. '
+                          'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded.',
                     bars={k:dict(v) for k,v in self.scheduler_counts.items()},
                     latest_gates=dict(self.scheduler_gates),
+                    latest_display_sources=dict(self.display_sources),
+                    capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
                     workers_in_flight=sorted(self.ocr_busy))
 
     def clear_evidence(self):
-        self.scheduler_gates={}
+        self.scheduler_gates={};self.display_sources={}
         self.cache={k:OrderedDict() for k in ('hp','mp')}
         self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={};self.fill_attempts={}
 
