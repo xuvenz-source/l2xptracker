@@ -234,18 +234,36 @@ class Archive:
             for i,data in plan.items():
                 db.execute("UPDATE sessions SET data=? WHERE id=? AND kind='merged'",(json.dumps(data),i))
         return bool(plan)
+    @staticmethod
+    def _original_table(p):
+        totals=Counter();kills=0
+        for _,typ,who,item,q,sp,_ in p['events']:
+            if who=='You' and typ!='consumable' and item in ('XP / SP','Adena') and q is not None:
+                totals[who,item]+=q
+            if typ=='xp' and who.casefold()=='you' and (q is not None or sp is not None):kills+=1
+        return dict(seconds=p['seconds'],start=p['start'],totals=totals,kills=kills,pending=len(p['reviews']),complete=p['complete'])
+
+    def overview(self):
+        """Read structure and lightweight totals in one transaction.
+
+        Decode one original at a time; keep no raw chat or event lists in
+        the returned model. Selected detail reports use targeted reads.
+        """
+        with self.db() as db:
+            db.execute('BEGIN')
+            records=self._organised(db,structure_only=True)
+            originals={}
+            for i,raw in db.execute("SELECT id,data FROM sessions WHERE kind='original'"):
+                originals[i]=self._original_table(json.loads(raw))
+            return records,self._table_from_originals(records,originals)
+
     def table_summaries(self,records=None):
         """Compute each original's table totals once, without detail reports."""
-        if records is None:records=self.records()
-        originals={}
-        for i,r in records.items():
-            if r['kind']!='original':continue
-            p=r['data'];events=p['events'];totals=Counter();kills=0
-            for _,typ,who,item,q,sp,_ in events:
-                if who=='You' and typ!='consumable' and item in ('XP / SP','Adena') and q is not None:
-                    totals[who,item]+=q
-                if typ=='xp' and who.casefold()=='you' and (q is not None or sp is not None):kills+=1
-            originals[i]=dict(seconds=p['seconds'],start=p['start'],totals=totals,kills=kills,pending=len(p['reviews']),complete=p['complete'])
+        if records is None:return self.overview()[1]
+        originals={i:self._original_table(r['data']) for i,r in records.items() if r['kind']=='original'}
+        return self._table_from_originals(records,originals)
+
+    def _table_from_originals(self,records,originals):
         result={}
         for i,r in records.items():
             if r['kind']=='folder':continue

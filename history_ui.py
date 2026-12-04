@@ -121,7 +121,7 @@ class HistoryWindow:
         self.cancel_drag()
         try:
             with performance.timed('history_table'):
-                records=self.archive.organised_records();summaries=self.archive.table_summaries(records)
+                records,summaries=self.archive.overview()
             self.records=records;self.summaries=summaries;self.detail_cache=None;self._detail_view=None
             self.archive_count.set(f'{sum(r["kind"]=="original" for r in records.values()):,} sessions')
             self.destination.set('New sessions: '+dict(folder_options(self.records)).get(self.archive.default_folder(),'History root'))
@@ -258,7 +258,7 @@ class HistoryWindow:
         try:
             if getattr(self,'detail_cache',None) is None or self.detail_cache[0]!=ids[0]:
                 with performance.timed('history_detail'):
-                    self.detail_cache=(ids[0],self.archive.summary(ids[0],self.records))
+                    self.detail_cache=(ids[0],self.archive.summary(ids[0]))
             s=self.detail_cache[1];t=s['totals']
         except Exception as e:
             self.details.set('Could not load session details: '+str(e));return

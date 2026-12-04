@@ -107,7 +107,7 @@ class HistoryPerformanceTests(unittest.TestCase):
             arc=Archive(Path(d)/'archive.sqlite3')
             arc.save('a','Morning',data(100,20,30))
             window=HistoryWindow.__new__(HistoryWindow)
-            window.archive=arc;window.records=arc.organised_records()
+            window.archive=arc;window.records,window.summaries=arc.overview()
             window.selected_records=Mock(return_value=['a'])
             window.loot=Mock();window.details=Mock()
             window.loot.get_children.return_value=()
@@ -124,3 +124,27 @@ class HistoryPerformanceTests(unittest.TestCase):
             window._detail_view=None;window.detail_cache=None
             window.detail()
             self.assertEqual(window.details.set.call_count,2)
+
+    def test_history_window_refresh_uses_overview_and_targeted_details(self):
+        from history_ui import HistoryWindow
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as d:
+            arc=Archive(Path(d)/'archive.sqlite3')
+            arc.save('a','Morning',data(100,20,30))
+            arc.save('b','Evening',data(200,40,60))
+            window=HistoryWindow.__new__(HistoryWindow)
+            window.archive=arc;window.cancel_drag=Mock();window.archive_count=Mock()
+            window.destination=Mock();window.render_tree=Mock()
+            with patch.object(arc,'organised_records',side_effect=AssertionError('full history load')):
+                window.refresh(['a'])
+                window.render_tree.assert_called_once_with(['a'])
+                self.assertEqual(window.records['a']['data'],{})
+                self.assertEqual(window.records['b']['data'],{})
+                window.selected_records=Mock(return_value=['a'])
+                window.loot=Mock();window.details=Mock()
+                window.loot.get_children.return_value=()
+                window.row_records={'row':'a'}
+                with patch.object(arc,'summary',wraps=arc.summary) as detail:
+                    window.detail();window.detail()
+                    detail.assert_called_once_with('a')
+                self.assertIn('Morning',window.details.set.call_args.args[0])

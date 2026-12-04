@@ -118,3 +118,35 @@ class HistoryQueryEfficiencyTests(unittest.TestCase):
         self.assertFalse(archive.inspect()['ok'])
         with self.assertRaises(ValueError):archive.records()
         with self.assertRaises(ValueError):archive.summary('session-4')
+
+    def test_streamed_overview_matches_full_structure_and_summaries(self):
+        archive=self.archive
+        group=archive.merge(['session-0','session-1'],'Group')
+        parent=archive.merge([group,'session-1','session-2'],'Parent')
+        folder=archive.create_folder('Farm')
+        archive.move_entries([parent,'session-4'],folder)
+        full=archive.organised_records()
+        expected=archive.table_summaries(full)
+        with patch.object(archive,'records',side_effect=AssertionError('all payloads')),patch.object(archive,'organised_records',side_effect=AssertionError('all organised payloads')),patch('history.cost_report',side_effect=AssertionError('eager details')):
+            records,summaries=archive.overview()
+            self.assertEqual(summaries,expected)
+            self.assertEqual(archive.table_summaries(),expected)
+        for key,record in full.items():
+            self.assertEqual(records[key],dict(record,data={} if record['kind']=='original' else record['data']))
+        self.assertEqual(summaries[parent]['kills'],300)
+        self.assertEqual(records[parent]['folder'],folder)
+
+    def test_overview_structure_and_original_reads_share_one_transaction(self):
+        archive=self.archive
+        original=archive._organised
+        seen=[]
+        def checked(db,*,structure_only=False):
+            self.assertTrue(db.in_transaction)
+            self.assertTrue(structure_only)
+            db.set_trace_callback(seen.append)
+            return original(db,structure_only=structure_only)
+        with patch.object(archive,'_organised',side_effect=checked):
+            records,summaries=archive.overview()
+        self.assertTrue(any("SELECT id,data FROM sessions WHERE kind='original'" in sql for sql in seen))
+        self.assertEqual(set(records),set(summaries))
+        self.assertTrue(all(r['data']=={} for r in records.values()))
