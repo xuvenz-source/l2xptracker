@@ -57,3 +57,26 @@ class TableUpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sync_rows(self.tree,[(key,('a','1')),(key,('b','2'))])
         self.assertEqual(self.tree.get_children(),(a,b))
+
+    def test_large_reorder_uses_one_tcl_call_and_retains_selected_items(self):
+        rows=[(('reward',str(i)),(str(i),'1')) for i in range(200)]
+        ids=sync_rows(self.tree,rows)
+        self.tree.selection_set(ids[20],ids[100])
+        self.tree.focus(ids[100])
+        with patch.object(self.tree,'set_children',wraps=self.tree.set_children) as order,patch.object(self.tree,'move',wraps=self.tree.move) as move,patch.object(self.tree,'insert',wraps=self.tree.insert) as insert,patch.object(self.tree,'delete',wraps=self.tree.delete) as delete:
+            sync_rows(self.tree,rows[::-1])
+            order.assert_called_once_with('',*ids[::-1])
+            move.assert_not_called();insert.assert_not_called();delete.assert_not_called()
+            sync_rows(self.tree,rows[::-1])
+            order.assert_called_once()
+        self.assertEqual(self.tree.get_children(),tuple(ids[::-1]))
+        self.assertEqual(set(self.tree.selection()),{ids[20],ids[100]})
+        self.assertEqual(self.tree.focus(),ids[100])
+
+    def test_duplicate_keys_leave_existing_tree_unchanged(self):
+        ids=sync_rows(self.tree,[('first',('A','1')),('second',('B','2'))])
+        self.tree.selection_set(ids[1])
+        with self.assertRaises(ValueError):
+            sync_rows(self.tree,[('new',('C','3')),('new',('D','4'))])
+        self.assertEqual(self.tree.get_children(),tuple(ids))
+        self.assertEqual(self.tree.selection(),(ids[1],))

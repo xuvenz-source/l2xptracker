@@ -27,9 +27,8 @@ def sync_rows(tree,rows):
         elif tuple(map(str,tree.item(iid,'values')))!=tuple(map(str,values)):
             tree.item(iid,values=values)
     if existing!=ids:
-        for index,iid in enumerate(ids):
-            if existing[index]!=iid:
-                tree.move(iid,'',index)
-                existing.remove(iid)
-                existing.insert(index,iid)
+        # All surviving and inserted items are already attached to the root.
+        # Set their complete order in one Tcl call instead of one move and
+        # linear Python list search per displaced item.
+        tree.set_children('',*ids)
     return ids
