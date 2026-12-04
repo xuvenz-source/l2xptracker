@@ -18,6 +18,9 @@ CHANGE_INTERVAL=.35
 MAX_RETRY_SECONDS=6.
 FAILURE_HISTORY_LIMIT=16  # per bar, exact OCR signature and fill
 FAILURE_HISTORY_TTL=30.  # forget inactive failures after their retry window
+SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
+                  'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale')
+
 
 def numeric_crop(rgb,region):
     """Own only the exact centre pixels consumed by every numeric decoder."""
@@ -34,6 +37,7 @@ class VitalMonitor:
         self.frames=queue.Queue();self.numbers=queue.Queue()
         self.capture_busy=False;self.ocr_busy=set();self.key=None
         self.next_capture=0;self.sample=None;self.readings={};self.invalid_since=0
+        self.scheduler_counts={k:dict.fromkeys(SCHEDULER_COUNTS,0) for k in ('hp','mp')}
         self.clear_native_misses()
         self.clear_evidence()
     def tick(self,a,config,generation,now):
@@ -59,6 +63,8 @@ class VitalMonitor:
             with performance.timed('vital_decode'):
                 bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
                 fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
+                for k,fraction in fractions.items():
+                    if fraction is None:self.scheduler_counts[k]['missing_fill_frames']+=1
                 if collect:
                     for k,b in bars.items():
                         if fractions[k] is None:
@@ -115,32 +121,46 @@ class VitalMonitor:
                                 pass # diagnostics never interrupt vitals
                     self.native[k]=native
                     self.provisional[k]=provisional
+                    self.scheduler_counts[k]['native_frames' if native is not None else 'unresolved_frames']+=1
         while True:
             try:token,stamp,k,signature,seen_fraction,result=self.numbers.get_nowait()
             except queue.Empty:break
             self.ocr_busy.discard(k)
             if token==key and key is not None and stamp>=self.invalid_since:
                 if compatible_pair(result,seen_fraction):
+                    self.scheduler_counts[k]['ocr_verified']+=1
                     self.remember(k,signature,result)
                     self.clear_failure(k,(signature,seen_fraction))
                 else:
                     # A completed older failure may delay that exact input
                     # if it returns, but cannot delay different current pixels.
+                    self.scheduler_counts[k]['ocr_failed']+=1
                     self.record_failure(k,(signature,seen_fraction),now)
+            else:self.scheduler_counts[k]['ocr_stale']+=1
         # Only the newest capture is scheduled. Old results may populate
         # the cache, but cannot overwrite different current pixels.
+        self.scheduler_gates={}
         for k,(stamp,bar,fraction,signature) in self.latest.items():
-            if key is None or now-stamp>1.5 or k in self.ocr_busy:continue
+            if key is None or now-stamp>1.5:
+                self.scheduler_gates[k]='stale_capture';continue
+            if k in self.ocr_busy:
+                self.scheduler_gates[k]='worker_busy';continue
             identity=(signature,fraction)
-            if self.native.get(k) is not None or self.cached(k,signature,fraction) is not None:continue
+            if self.native.get(k) is not None:
+                self.scheduler_gates[k]='native_verified';continue
+            if self.cached(k,signature,fraction) is not None:
+                self.scheduler_gates[k]='cached_verified';continue
             failed=self.retry_state(k,identity,now)
             # A conflicting OCR signature stays quarantined until normal
             # cache eviction or capture/session invalidation. Retrying that
             # exact input cannot improve a permanently rejected cache entry.
-            if self.conflicted(k,signature):continue
-            if failed is not None and now<failed[1]:continue
+            if self.conflicted(k,signature):
+                self.scheduler_gates[k]='signature_conflict';continue
+            if failed is not None and now<failed[1]:
+                self.scheduler_gates[k]='failure_backoff';continue
             previous,last=self.attempts.get(k,(None,-1e9))
-            if now-last<(RETRY_SECONDS if identity==previous else CHANGE_INTERVAL):continue
+            if now-last<(RETRY_SECONDS if identity==previous else CHANGE_INTERVAL):
+                self.scheduler_gates[k]='rate_limit';continue
             self.ocr_busy.add(k);self.attempts[k]=(identity,now)
             def read(token=key,stamp=stamp,k=k,bar=bar,fraction=fraction,signature=signature):
                 result=None
@@ -148,9 +168,14 @@ class VitalMonitor:
                     with performance.timed('vital_ocr'):result=read_vital_pair(bar,fraction)
                 except Exception:pass
                 finally:self.numbers.put((token,stamp,k,signature,fraction,result))
-            try:threading.Thread(target=read,daemon=True).start()
+            try:
+                threading.Thread(target=read,daemon=True).start()
+                self.scheduler_counts[k]['ocr_started']+=1
+                self.scheduler_gates[k]='submitted'
             except Exception:
                 self.ocr_busy.discard(k)
+                self.scheduler_counts[k]['ocr_start_failed']+=1
+                self.scheduler_gates[k]='start_failed'
                 diagnostic('Vital OCR worker startup failed',exc_info=True)
         if active and not self.capture_busy and now>=self.next_capture:
             self.capture_busy=True;self.next_capture=now+.25
@@ -283,7 +308,18 @@ class VitalMonitor:
             self.signature_attempts[k]=(identity,signature,gray)
         return gray
 
+    def scheduler_report(self):
+        """UI-thread snapshot of fixed-size lifetime counters, no pixels."""
+        return dict(scope='Lifetime per-monitor capture and fallback lifecycle counts. '
+                          'Each accepted frame contributes one native/unresolved/missing-fill count per configured bar. '
+                          'OCR results count at queue drain; verified means compatible with the job fill, not necessarily displayed. '
+                          'Latest gates describe scheduling order, not the displayed value. Stale results are discarded.',
+                    bars={k:dict(v) for k,v in self.scheduler_counts.items()},
+                    latest_gates=dict(self.scheduler_gates),
+                    workers_in_flight=sorted(self.ocr_busy))
+
     def clear_evidence(self):
+        self.scheduler_gates={}
         self.cache={k:OrderedDict() for k in ('hp','mp')}
         self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={};self.fill_attempts={}
 
