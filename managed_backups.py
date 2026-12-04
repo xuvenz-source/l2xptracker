@@ -8,7 +8,7 @@ import stat
 import tempfile
 from uuid import uuid4
 
-from archive_health import backup_archive, inspect_archive, sqlite_sidecars
+from archive_health import _snapshot_into_empty_file, inspect_archive, sqlite_sidecars
 from instance_lock import InstanceLease
 
 KEEP=7
@@ -62,12 +62,20 @@ def daily_backup(source,directory,keep=KEEP):
         # Publish only after the complete snapshot passes semantic inspection.
         # Keep the staging directory on the same volume for atomic replacement.
         with tempfile.TemporaryDirectory(prefix='.stage-',dir=directory) as stage:
-            staged=backup_archive(source,Path(stage)/'snapshot.sqlite3')
+            # This directory is private and on the destination volume.
+            # Build directly into its empty file instead of making a
+            # second full-size copy through the manual export path.
+            fd,name=tempfile.mkstemp(prefix='snapshot-',suffix='.sqlite3',dir=stage)
+            os.close(fd);staged=Path(name)
+            _snapshot_into_empty_file(source,staged)
             report=inspect_archive(staged)
             if not report['ok']:
                 raise ValueError('Archive snapshot failed validation: '+', '.join(sorted(report['issues'])))
             stamp=now.strftime('%Y%m%dT%H%M%S%fZ')
             target=directory/f'sessions-{stamp}-{uuid4().hex}.sqlite3'
+            if sqlite_sidecars(staged) or sqlite_sidecars(target) or target.exists() or target.is_symlink():
+                raise ValueError('Managed backup staging or destination is no longer safe.')
+            with staged.open('r+b') as stream:os.fsync(stream.fileno())
             os.replace(staged,target)
         # Always protect the newly published snapshot, even after clock changes.
         remaining=keep-1

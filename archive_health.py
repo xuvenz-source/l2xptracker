@@ -205,6 +205,14 @@ def sqlite_sidecars(path):
     return found
 
 
+def _snapshot_into_empty_file(source,path):
+    """Write a checked SQLite snapshot into a caller-owned empty staging file."""
+    with closing(read_only(source)) as src,closing(sqlite3.connect(path)) as dst:
+        src.backup(dst,pages=128,sleep=.02)
+        if list(dst.execute('PRAGMA quick_check'))!=[('ok',)]:
+            raise ValueError('Backup failed SQLite integrity check.')
+
+
 def backup_archive(source,destination):
     """Export a checked snapshot without overwriting any existing file."""
     source=Path(source).resolve()
@@ -220,10 +228,7 @@ def backup_archive(source,destination):
     fd,tmp=tempfile.mkstemp(prefix='.l2-history-',suffix='.sqlite3',dir=destination.parent)
     os.close(fd);temp=Path(tmp);created=False
     try:
-        with closing(read_only(source)) as src,closing(sqlite3.connect(temp)) as dst:
-            src.backup(dst,pages=128,sleep=.02)
-            if list(dst.execute('PRAGMA quick_check'))!=[('ok',)]:
-                raise ValueError('Backup failed SQLite integrity check.')
+        _snapshot_into_empty_file(source,temp)
         if sqlite_sidecars(destination):raise ValueError('Backup destination now has SQLite sidecars.')
         with temp.open('rb') as src,destination.open('xb') as dst:
             created=True;shutil.copyfileobj(src,dst,1024*1024);dst.flush();os.fsync(dst.fileno())

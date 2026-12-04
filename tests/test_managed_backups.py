@@ -118,6 +118,44 @@ class ManagedBackupTests(unittest.TestCase):
         self.assertTrue(old.exists());self.assertTrue(latest.exists())
         self.assertEqual(sidecar.read_bytes(),b'external')
 
+    def test_managed_snapshot_avoids_second_copy_and_includes_committed_wal(self):
+        import sqlite3
+        db=sqlite3.connect(self.archive.path)
+        try:
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute("UPDATE sessions SET name='Committed WAL' WHERE id='a'");db.commit()
+            with patch('archive_health.shutil.copyfileobj',side_effect=AssertionError('redundant file copy')):
+                snapshot=daily_backup(self.archive.path,self.directory)
+            self.assertTrue(snapshot.exists())
+            self.assertEqual(Archive(snapshot).records()['a']['name'],'Committed WAL')
+            self.assertFalse(list(self.directory.glob('.stage-*')))
+        finally:db.close()
+
+    def test_managed_snapshot_sync_failure_preserves_previous_backup(self):
+        good=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        before=good.read_bytes()
+        with patch('managed_backups.os.fsync',side_effect=OSError('sync failure')):
+            with self.assertRaisesRegex(OSError,'sync failure'):
+                daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertEqual(managed_files(self.directory),[good])
+        self.assertEqual(good.read_bytes(),before)
+        self.assertFalse(list(self.directory.glob('.stage-*')))
+
+    def test_managed_snapshot_rejects_destination_collision_without_overwriting(self):
+        from datetime import datetime,timezone
+        good=self.rename_day(daily_backup(self.archive.path,self.directory),'20000101')
+        now=datetime(2026,12,4,12,tzinfo=timezone.utc)
+        ident='c'*32
+        target=self.directory/f'sessions-{now.strftime("%Y%m%dT%H%M%S%fZ")}-{ident}.sqlite3'
+        target.write_bytes(b'external file')
+        with patch('managed_backups.datetime') as clock,patch('managed_backups.uuid4',return_value=SimpleNamespace(hex=ident)):
+            clock.now.return_value=now
+            with self.assertRaisesRegex(ValueError,'no longer safe'):
+                daily_backup(self.archive.path,self.directory,keep=1)
+        self.assertEqual(target.read_bytes(),b'external file')
+        self.assertTrue(good.exists())
+        self.assertFalse(list(self.directory.glob('.stage-*')))
+
 
 class BackupLifecycleTests(unittest.TestCase):
     def test_updater_blocks_while_backup_active(self):
