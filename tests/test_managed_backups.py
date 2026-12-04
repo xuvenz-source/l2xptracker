@@ -209,3 +209,24 @@ class BackupLifecycleTests(unittest.TestCase):
         thread.assert_not_called()
         self.assertFalse(app.archive_backup_lock.locked())
         app.root.after.assert_called_once_with(300000,app.schedule_archive_backup)
+
+    def test_automatic_backup_timer_records_success_noop_and_failure(self):
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        for value in (Path('backup.sqlite3'),None,OSError('disk unavailable')):
+            with self.subTest(value=value):
+                app=DiagnosticActions();app.archive=SimpleNamespace(path=Path('sessions.sqlite3'))
+                app.updates=Mock();app.updates.idle.return_value=True
+                app.archive_backup_lock=threading.Lock();app.root=Mock()
+                with patch.object(app,'managed_backup_directory',return_value=Path('backups')),patch('diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.performance',stats),patch('diagnostic_ui.daily_backup',return_value=value,side_effect=value if isinstance(value,Exception) else None) as backup:
+                    app.schedule_archive_backup()
+                    self.assertTrue(app.archive_backup_lock.locked())
+                    thread.call_args.kwargs['target']()
+                    backup.assert_called_once_with(app.archive.path,Path('backups'))
+                    self.assertFalse(app.archive_backup_lock.locked())
+                app.root.after.assert_called_once_with(3600000,app.schedule_archive_backup)
+        report=stats.operation('archive_automatic_backup')
+        self.assertEqual(report['calls'],3)
+        self.assertEqual(report['errors'],1)
+        self.assertEqual(report['thread_cpu_samples'],3)
+        self.assertIn('archive_automatic_backup',stats.cpu_snapshot(sparse=True))

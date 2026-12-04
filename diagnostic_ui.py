@@ -393,7 +393,8 @@ class DiagnosticActions:
                 directory=self.managed_backup_directory()
                 def work():
                     try:
-                        saved=daily_backup(source,directory)
+                        with performance.timed('archive_automatic_backup'):
+                            saved=daily_backup(source,directory)
                         if saved:diagnostic('Automatic session archive backup completed')
                     except Exception:
                         diagnostic('Automatic session archive backup failed',exc_info=True)
