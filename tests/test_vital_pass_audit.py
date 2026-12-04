@@ -43,3 +43,19 @@ class VitalPassAuditTests(unittest.TestCase):
         report['passes'][VITAL_PASSES[0]]['compatible']=999
         self.assertEqual(stats.report()['vital_fallback']['pass_audit']['passes'][VITAL_PASSES[0]]['compatible'],1)
         self.assertEqual(set(report['passes'][VITAL_PASSES[0]]),set(VITAL_PASS_OUTCOMES))
+
+    def test_each_successful_ocr_read_is_parsed_only_once(self):
+        from vitals import parse_pair
+        for values,expected,invocations,parses in (
+            (['58/187']*3,(58,187),3,3),
+            (['58/187','bad',RuntimeError('timeout'),'58/187','bad'],(58,187),5,4),
+            (['58/187','59/187','bad'],None,3,3),
+            (['100/187']*5,None,5,5),
+        ):
+            with self.subTest(values=values):
+                stats=PerformanceStats()
+                with patch('vitals.performance',stats),patch('vitals.parse_pair',wraps=parse_pair) as parse,patch('pytesseract.image_to_string',side_effect=values) as read:
+                    self.assertEqual(read_vital_pair(digits(),.31),expected)
+                    self.assertEqual(read.call_count,invocations)
+                    self.assertEqual(parse.call_count,parses)
+                self.assertEqual(stats.report()['vital_fallback']['input_audit']['ocr_calls'],invocations)
