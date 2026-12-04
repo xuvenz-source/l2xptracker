@@ -76,6 +76,10 @@ PAIRS={
 ("item",9,151,"041af0dbecf549287bfc6829fdb8d6163e7d02f06d397580f4d3f57caa2d1a32","f64dad2a447cc7e9a4934efebba52230abc51f36cbaaf40031a060560ae5573e"):"You have obtained Varnish.",
 # Final 0.63.42 snapshot 08:55 UTC row 09: verified alternate Necklace foreground, no clipped descender.
 ("item",12,259,"86852d111209a574e5bd0726b634499dcfaee02d8f7b9e16955463fcc6baecb5","7f7036c34798cd7445169668358306c115db21fa90a67077474d4b2a2922e492"):"You have obtained Necklace of Anguish Chain.",
+# 0.63.43 09:28 UTC bundle rows 01–03; visually verified foreground.
+("item",9,157,"9cbbe89ffca40ef8b759ae5c731d608c47d6825560103be4d29fef2cb801a3f1","d663dd63e7378e1163c82d47dfa6208c47f6933b9c9fa6efec6da1245c57cdfe"):"You have obtained Iron Ore.",
+("item",9,157,"48995512df3da7573dc461f1a32c552cab6b4576bbf4e81d9311305bf61834b7","d663dd63e7378e1163c82d47dfa6208c47f6933b9c9fa6efec6da1245c57cdfe"):"You have obtained Iron Ore.",
+("shot",12,139,"2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814","5b214d0be6403504acdabbf821d49f8cce940e3b13cf7ef03482e9b54d29a85e"):"Use Spiritshot: No Grade.",
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
@@ -90,7 +94,7 @@ def recognise(row,kind):
     if kind not in ('xp','adena','shot','item') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
     if not 14<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:return None
-    bounds=None;pair=[]
+    bounds=None;pair=[];shot_boundary=False
     for t in ((235,245) if kind=='xp' else (180,195) if kind=='adena' else (230,250)):
         if kind=='item':
             r,g,b=row.transpose(2,0,1)
@@ -111,6 +115,9 @@ def recognise(row,kind):
             arrow_edge=(kind,h,w)==('adena',12,215) and row.shape[0]==17 and edge==[left+200,left+209]
             fang_edge=(kind,h,w)==('adena',12,193) and row.shape[0]==16 and edge==[left+186,left+187,left+188]
             necklace_edge=(kind,h,w)==('item',12,259) and row.shape[0]==16 and edge==[left+193,left+194]
-            if not (xp_edge or arrow_edge or fang_edge or necklace_edge):return None
+            shot_edge=(kind,h,w)==('shot',12,139) and row.shape[0]==16 and edge==[left+32]
+            if not (xp_edge or arrow_edge or fang_edge or necklace_edge or shot_edge):return None
+            if shot_edge:shot_boundary=True
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
+    if shot_boundary and tuple(pair)!=("2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814","5b214d0be6403504acdabbf821d49f8cce940e3b13cf7ef03482e9b54d29a85e"):return None
     return PAIRS.get((kind,h,w,*pair))
