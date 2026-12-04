@@ -72,3 +72,55 @@ class GlobeRenderEfficiencyTests(unittest.TestCase):
                 self.assertEqual(before.tobytes(),after.tobytes())
                 self.assertLessEqual(b.textbbox.call_count,a.textbbox.call_count)
                 if text=='89%':self.assertEqual(b.textbbox.call_count,a.textbbox.call_count-1)
+
+
+    def test_exact_text_metrics_reused_across_images_positions_and_fill(self):
+        from ornate_globe import _text_bounds
+        _text_bounds.clear();self.addCleanup(_text_bounds.clear)
+        for text,size,maximum,stroke in (('89%',30,200,1),('449 / 505',40,90,2),('—',8,50,1),('1234567 / 1234567',18,20,1)):
+            for y in (70,120,155):
+                before=Image.new('RGBA',(240,240),(16,24,31,255))
+                after=before.copy()
+                reference=ImageDraw.Draw(before)
+                draw=ImageDraw.Draw(after)
+                previous_centered(reference,text,240,y,size,maximum,stroke)
+                original=draw.textbbox
+                draw.textbbox=Mock(wraps=original)
+                centered(draw,text,240,y,size,maximum,stroke)
+                self.assertEqual(before.tobytes(),after.tobytes())
+                if y!=70:draw.textbbox.assert_not_called()
+                else:self.assertGreater(draw.textbbox.call_count,0)
+
+    def test_text_metric_keys_distinguish_font_mode_stroke_and_text(self):
+        from ornate_globe import _text_bounds,text_bounds
+        _text_bounds.clear();self.addCleanup(_text_bounds.clear)
+        draw=ImageDraw.Draw(Image.new('RGBA',(240,240)))
+        draw.textbbox=Mock(wraps=draw.textbbox)
+        for font,text,stroke,mode in ((font_at(18),'89%',1,'L'),(font_at(19),'89%',1,'L'),
+                                     (font_at(18),'88%',1,'L'),(font_at(18),'89%',2,'L'),
+                                     (font_at(18),'89%',1,'1')):
+            draw.fontmode=mode
+            actual=text_bounds(draw,text,font,stroke)
+            self.assertEqual(actual,font.getbbox(text,mode=mode,stroke_width=stroke))
+        self.assertEqual(draw.textbbox.call_count,5)
+        draw.fontmode='L'
+        text_bounds(draw,'89%',font_at(18),1)
+        self.assertEqual(draw.textbbox.call_count,5)
+
+    def test_metric_cache_bounded_does_not_own_fonts_or_long_labels(self):
+        import gc,weakref
+        from ornate_globe import _text_bounds,text_bounds,TEXT_BOUNDS_LIMIT
+        _text_bounds.clear();self.addCleanup(_text_bounds.clear)
+        draw=ImageDraw.Draw(Image.new('RGBA',(240,240)))
+        # An uncached font is collectable even while its metric key exists.
+        font=font_at.__wrapped__(18);witness=weakref.ref(font)
+        text_bounds(draw,'89%',font,1)
+        del font;gc.collect()
+        self.assertIsNone(witness())
+        font=font_at(18)
+        for i in range(TEXT_BOUNDS_LIMIT+10):
+            text_bounds(draw,str(i),font,1)
+        self.assertEqual(len(_text_bounds),TEXT_BOUNDS_LIMIT)
+        before=tuple(_text_bounds)
+        text_bounds(draw,'1'*65,font,1)
+        self.assertEqual(tuple(_text_bounds),before)
