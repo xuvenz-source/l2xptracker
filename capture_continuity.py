@@ -48,6 +48,12 @@ class SweepCaptureBuffer:
         """
         out=[]
         n=len(rows);original_shift=shift
+        overlap_verified=None
+        def unique_overlap():
+            nonlocal overlap_verified
+            if overlap_verified is None:
+                overlap_verified=exact_unique_overlap(old,new,original_shift)
+            return overlap_verified
         if self.pending is not None:
             when,prefix,deadline=self.pending
             valid=continuous and now<=deadline and 0<=shift<n and prefix.shape==rows.shape[1:]
@@ -55,8 +61,8 @@ class SweepCaptureBuffer:
                 valid=(np.array_equal(prefix,rows[-1]) and old is not None
                        and np.array_equal(old,new))
                 if valid:return out
-            elif (valid and exact_unique_overlap(old,new,shift)
-                  and np.array_equal(prefix,rows[-shift-1])
+            elif (valid and np.array_equal(prefix,rows[-shift-1])
+                  and unique_overlap()
                   and self.tail(rows[-shift],colours)=='continuation'):
                 self.pending=None
                 out.append((when,np.stack((prefix,rows[-shift]))))
@@ -66,7 +72,7 @@ class SweepCaptureBuffer:
             if self.pending is not None:out.extend(self.flush())
         if shift<=0:return out
         incoming=rows[-shift:]
-        if continuous and self.tail(incoming[-1],colours)=='by using' and exact_unique_overlap(old,new,original_shift):
+        if continuous and self.tail(incoming[-1],colours)=='by using' and unique_overlap():
             self.pending=(stamp,incoming[-1].copy(),now+MAX_WAIT)
             incoming=incoming[:-1]
         if len(incoming):out.append((stamp,incoming.copy()))
