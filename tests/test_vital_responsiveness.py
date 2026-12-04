@@ -359,3 +359,17 @@ class VitalResponsivenessTests(unittest.TestCase):
                     im=call.args[0]
                     self.assertEqual((im.mode,im.size,im.tobytes()),(mode,size,pixels))
                     self.assertEqual(call.kwargs,dict(config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2))
+
+
+    def test_fallback_stage_diagnostics_distinguish_reuse_and_failed_reads(self):
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        with patch('vitals.performance',stats),patch('pytesseract.image_to_string',side_effect=['58/187',RuntimeError('timeout'),'58/187']):
+            self.assertEqual(read_vital_pair(digits(),.31),(58,187))
+        prep=stats.operation('vital_ocr_prepare')
+        calls=stats.operation('vital_ocr_call')
+        self.assertEqual(prep['calls'],1)
+        self.assertEqual(prep['errors'],0)
+        self.assertEqual(calls['calls'],3)
+        self.assertEqual(calls['errors'],1)
+        self.assertEqual(calls['thread_cpu_samples'],3)
