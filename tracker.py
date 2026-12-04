@@ -30,7 +30,7 @@ from diagnostics import setup_diagnostics, diagnostic
 from performance_stats import performance
 from inbox_processing import drain_inbox
 from presentation_guard import PresentationGuard
-from worker_lifecycle import signal_end
+from worker_lifecycle import signal_end,discard_unread_jobs
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
 from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,DashboardLootSnapshot,set_text
@@ -2605,10 +2605,18 @@ class App(DiagnosticActions):
             diagnostic('capture exception',exc_info=True)
             self.inbox.put(('gap',f'Capture stopped: {e}')); halt.set()
         finally:
-            enqueue_captured(sweep_buffer.flush())
-            diagnostic('capture ended: frames=%d queued_batches=%d active_seconds=%.1f',frames,batches,self.active_seconds)
-            signal_end(jobs,getattr(self,'ocr_exited',None))
-            self.inbox.put(('done','capture'))
+            try:
+                enqueue_captured(sweep_buffer.flush())
+            except Exception:
+                diagnostic('Capture final pending-row flush failed',exc_info=True)
+                self.inbox.put(('gap','Could not flush the final pending chat row.'))
+            finally:
+                # A final flush error cannot strand the OCR reader.
+                try:
+                    diagnostic('capture ended: frames=%d queued_batches=%d active_seconds=%.1f',frames,batches,self.active_seconds)
+                finally:
+                    try:signal_end(jobs,getattr(self,'ocr_exited',None))
+                    finally:self.inbox.put(('done','capture'))
     def worker(self,jobs):
         try:self._worker_loop(jobs)
         except Exception:
@@ -2799,7 +2807,25 @@ class App(DiagnosticActions):
         if reviews_changed:self._inbox_reviews_dirty=True
         if getattr(self,'_inbox_reviews_dirty',False):
             if self.present('Review list',self.refresh_reviews):self._inbox_reviews_dirty=False
-        if changed: self.refresh_totals()
+        if finished:
+            # Both completion markers are FIFO after their last events.
+            # Any unread capture jobs left by a failed worker must not
+            # retain pixels indefinitely or be replayed into a new session.
+            jobs=getattr(self,'jobs',None)
+            if jobs is not None:
+                batches,rows=discard_unread_jobs(jobs)
+                if rows:
+                    self.gaps+=1
+                    message=f'OCR worker exited with {rows} unread physical rows in {batches} capture batches; those rows were not counted.'
+                    self.raw.append((now(),'gap',message))
+                    diagnostic('%s',message)
+                    self.present('Activity log',self.append,'WARNING: '+message)
+                    changed=True
+        if changed:self._inbox_totals_dirty=True
+        if getattr(self,'_inbox_totals_dirty',False):
+            # Derived tables can fail independently of the authoritative
+            # event list. A retry must never prevent final persistence.
+            if self.present('Session totals',self.refresh_totals):self._inbox_totals_dirty=False
         elif getattr(self,'_reward_table_dirty',False):self.present('Reward tables',self.render_reward_tables)
         if finished and hasattr(self,'player'):self.lifecycle_ui(self.player.tick,finished=True)
         evidence_ok=True
