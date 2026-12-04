@@ -117,7 +117,7 @@ class DiagnosticCleanupTests(unittest.TestCase):
         self.assertTrue(corrupt.exists())
         self.assertTrue(wrong.exists())
 
-    def test_manifest_bounds_duplicate_members_and_timestamp_mismatch(self):
+    def test_manifest_bounds_unexpected_members_and_timestamp_mismatch(self):
         from diagnostic_cleanup import inspect_entry,verified_manifest,MANIFEST_LIMIT
         path=self.make('l2-evidence-snapshot',90)
         entry=inspect_entry(path)
@@ -134,3 +134,34 @@ class DiagnosticCleanupTests(unittest.TestCase):
         self.assertNotEqual(path,renamed)
         path.rename(renamed)
         self.assertFalse(verified_manifest(renamed,inspect_entry(renamed)))
+
+    def test_manual_export_can_use_other_directory_when_default_is_unavailable(self):
+        from diagnostic_json import write_prepared_report
+        app=DiagnosticActions();app.root=Mock()
+        chosen=self.folder/'manual.json'
+        with patch('diagnostic_ui.evidence_directory',side_effect=OSError('read only')),patch('diagnostic_ui.evidence_directory_path',return_value=self.folder/'unavailable'),patch('diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showinfo'):
+            app.start_manual_diagnostic_export('Test','resource_export',write_prepared_report,chosen,{'samples':[]})
+            self.assertTrue(app.diagnostic_export_busy)
+            thread.call_args.kwargs['target']()
+            app.root.after.call_args.args[1]()
+            self.assertFalse(app.diagnostic_export_busy)
+        self.assertEqual(json.loads(chosen.read_text()),{'samples':[]})
+
+    def test_actual_export_writers_match_cleanup_manifest_rules(self):
+        from diagnostic_bundle import export_bundle
+        from evidence_snapshot import export_snapshot
+        from diagnostic_cleanup import inspect_entry,verified_manifest
+        from ocr_evidence import OcrEvidence
+        import numpy as np
+        evidence=OcrEvidence()
+        with patch('ocr_evidence.datetime') as clock:
+            clock.now.return_value=NOW
+            evidence.record(np.zeros((12,100,3),np.uint8),('item',),[],'uncertain:item','fixture')
+            auto=evidence.export_automatic(self.folder,{})
+        bundle,_=export_bundle(self.folder,evidence,None,{},dict(performance={}),now=NOW)
+        snapshot,_=export_snapshot(self.folder,5,evidence,None,{},now=NOW)
+        for path in (auto,bundle,snapshot):
+            with self.subTest(path=path.name):
+                entry=inspect_entry(path)
+                self.assertIsNotNone(entry)
+                self.assertTrue(verified_manifest(path,entry))
