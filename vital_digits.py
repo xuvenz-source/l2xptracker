@@ -8,6 +8,7 @@ import re
 from functools import lru_cache
 import numpy as np
 from PIL import Image
+from glyph_core import column_spans
 from font_library import EXTRA,mask_string as signature,vital_lookup
 
 LOOKUP={threshold:vital_lookup(threshold) for threshold in (140,175)}
@@ -16,12 +17,11 @@ def decode(mask,threshold,lookup=None):
     if mask.ndim!=2 or min(mask.shape)<3 or mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     xs=np.flatnonzero(mask.any(0))
     if not len(xs):return None
-    groups=np.split(xs,np.where(np.diff(xs)>1)[0]+1)
+    groups=column_spans(xs,1)
     if not 3<=len(groups)<=15:return None
     if abs((int(xs[0])+int(xs[-1]))/2-(mask.shape[1]-1)/2)>12:return None
     glyphs=[]
-    for group in groups:
-        left,right=int(group[0]),int(group[-1])+1
+    for left,right in groups:
         part=mask[:,left:right];ys=np.flatnonzero(part.any(1))
         if not len(ys):return None
         top,bottom=int(ys[0]),int(ys[-1])+1
@@ -107,8 +107,7 @@ def native_miss_evidence(gray,fraction):
         unknown=[];count=0
         if mask.any():
             xs=np.flatnonzero(mask.any(0))
-            for group in np.split(xs,np.where(np.diff(xs)>1)[0]+1):
-                left,right=int(group[0]),int(group[-1])+1
+            for left,right in column_spans(xs,1):
                 part=mask[:,left:right]
                 ys=np.flatnonzero(part.any(1))
                 top,bottom=int(ys[0]),int(ys[-1])+1
