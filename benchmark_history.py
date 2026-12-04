@@ -78,9 +78,47 @@ def run_archive(sessions=60,events=1000,groups=12):
                     selected_detail=dict(full_payload=detail_old,aggregate_only=detail_new,equal_report_values=True))
 
 
+def run_group_validation(originals=500,parents=40):
+    """Compare group membership validation using the 0.63.42 algorithm."""
+    from collections import Counter
+    from archive_health import group_issues,group_cycles
+    if originals<1 or parents<1:raise ValueError('Use positive source and parent counts.')
+    ids=[str(i) for i in range(originals)]
+    groups={'shared':dict(sources=list(ids),children=list(ids))}
+    for i in range(parents):
+        groups['parent-'+str(i)]=dict(sources=list(ids),children=['shared',*ids])
+    sessions=dict.fromkeys(ids,'original');sessions.update(dict.fromkeys(groups,'merged'))
+    def previous():
+        issues=Counter();edges={}
+        for key,data in groups.items():
+            sources=data.get('sources')
+            if not isinstance(sources,list) or not sources or any(not isinstance(s,str) for s in sources):
+                issues['invalid_group_sources']+=1;continue
+            if len(sources)!=len(set(sources)):issues['duplicate_group_sources']+=1
+            if any(sessions.get(s)!='original' for s in sources):issues['missing_or_invalid_source']+=1
+            children=data.get('children',sources)
+            if not isinstance(children,list) or any(not isinstance(c,str) for c in children):
+                issues['invalid_group_children']+=1;continue
+            if len(children)!=len(set(children)):issues['duplicate_group_children']+=1
+            edges[key]=[c for c in children if c in groups]
+            for child in children:
+                child_sources=groups.get(child,{}).get('sources') if child in groups else [child] if sessions.get(child)=='original' else None
+                if not isinstance(child_sources,list) or any(not isinstance(c,str) for c in child_sources) or not set(child_sources)<=set(sources):
+                    issues['invalid_group_child_reference']+=1
+        issues['group_cycle_back_targets']=len(group_cycles(edges))
+        return issues
+    expected,old=measured(previous)
+    actual,new=measured(lambda:group_issues(sessions,groups))
+    if expected!=actual or any(actual.values()):raise AssertionError('Group validation parity failed')
+    return dict(scope='Synthetic in-memory group validation only; traced Python allocations and tracing-inclusive timings, not process working set.',
+                originals=originals,parents=parents,child_links=sum(len(g['children']) for g in groups.values()),
+                previous=old,reused_source_sets=new,equal_issue_counts=True)
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()
     result=run()
     result['archive_memory']=run_archive()
+    result['group_validation']=run_group_validation()
     s=json.dumps(result,indent=2);print(s)
     if a.output:a.output.write_text(s+'\n',encoding='utf-8')
