@@ -37,3 +37,16 @@ class HudSetupFailureTests(unittest.TestCase):
             app.retry_failed_hud_setup_cleanup()
         self.assertEqual(hud.close.call_count,3)
         self.assertEqual(log.call_count,2)
+
+    def test_runtime_retirement_retains_failed_owner_for_shutdown_retry(self):
+        app=self.make_app();hud=app.hud
+        hud.close.side_effect=[RuntimeError('native cleanup'),None]
+        with patch('tracker.diagnostic'):
+            app.retire_failed_hud()
+            self.assertIsNone(app.hud)
+            self.assertIs(app._failed_hud_setup,hud)
+            app.retire_failed_hud()
+            self.assertIs(app._failed_hud_setup,hud)
+            app.retry_failed_hud_setup_cleanup()
+        self.assertIsNone(app._failed_hud_setup)
+        self.assertEqual(hud.close.call_count,2)
