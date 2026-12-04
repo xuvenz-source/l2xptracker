@@ -41,15 +41,19 @@ def bar_fraction(bar,kind):
     return _fill_from_mask(mask)
 
 def _fill_from_mask(mask):
-    """Same production geometry checks, also usable for comparison masks."""
-    xs=np.flatnonzero(mask.sum(0)>=max(2,round(mask.shape[0]*.3)))
-    if not len(xs) or xs[0]>max(5,round(mask.shape[0]*.5)):return None
+    """Production geometry policy; diagnostic reasons do not affect it."""
+    return _fill_geometry(mask.sum(0),mask.shape[0])[0]
+
+def _fill_geometry(columns,height):
+    xs=np.flatnonzero(columns>=max(2,round(height*.3)))
+    if not len(xs):return None,'no_qualified_columns'
+    if xs[0]>max(5,round(height*.5)):return None,'left_anchor_missing'
     end=int(xs[-1])+1
     # Text overlays can obscure sections of the fill. A disconnected tail
     # or mostly empty region is not reliable evidence of a filled bar.
-    if len(xs)/end<.5:return None
-    if len(xs)>1 and np.max(np.diff(xs))>75:return None
-    return min(1.,end/mask.shape[1])
+    if len(xs)/end<.5:return None,'sparse_coverage'
+    if len(xs)>1 and np.max(np.diff(xs))>75:return None,'disconnected_coverage'
+    return min(1.,end/len(columns)),'geometry_accepted'
 
 def fill_colour_evidence(bar,kind):
     """Opt-in comparison of full-track colour coverage, never a fill vote.
@@ -72,10 +76,12 @@ def fill_colour_evidence(bar,kind):
     results=[]
     for label,(minimum,a,c) in zip(('production','moderate','relaxed'),profiles):
         mask=(channel>minimum)&(first>a)&(second>c)
+        columns=mask.sum(0)
+        fraction,reason=_fill_geometry(columns,mask.shape[0])
         results.append(dict(profile=label,channel_min_exclusive=minimum,
                             contrast_min_exclusive=[a,c],
-                            column_counts=mask.sum(0).tolist(),row_counts=mask.sum(1).tolist(),
-                            candidate_fraction=_fill_from_mask(mask)))
+                            column_counts=columns.tolist(),row_counts=mask.sum(1).tolist(),
+                            candidate_fraction=fraction,geometry_reason=reason))
     return dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
                 scope='Comparison-only full-bar colour occupancy. Relaxed profiles never authorize a value.')
 

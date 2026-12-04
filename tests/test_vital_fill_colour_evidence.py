@@ -84,3 +84,54 @@ class FillColourEvidenceTests(unittest.TestCase):
                         expected=original(bar,kind)
                         self.assertEqual(bar_fraction(bar,kind),expected)
                         self.assertEqual(fill_colour_evidence(bar,kind)['profiles'][0]['candidate_fraction'],expected)
+
+    def test_geometry_reasons_preserve_existing_abstentions(self):
+        from vitals import _fill_geometry
+        for ranges,reason in (((), 'no_qualified_columns'),
+                              (((20,30),),'left_anchor_missing'),
+                              (((0,5),(90,95)),'sparse_coverage'),
+                              (((0,120),(200,246)),'disconnected_coverage'),
+                              (((0,10),),'geometry_accepted')):
+            columns=np.zeros(246,dtype=int)
+            for a,b in ranges:columns[a:b]=10
+            fraction,why=_fill_geometry(columns,10)
+            self.assertEqual(why,reason)
+            self.assertEqual(fraction,10/246 if reason=='geometry_accepted' else None)
+
+    def test_missing_fill_diagnostics_do_not_schedule_numeric_ocr(self):
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate();a.ocr_evidence=Mock()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'mp':dict(left=0,top=1,width=153,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.next_capture=100
+        frame=np.zeros((12,153,3),np.uint8)
+        with patch('vital_monitor.fill_colour_evidence',wraps=fill_colour_evidence) as evidence,patch('vital_monitor.threading.Thread') as worker:
+            for stamp in (10.,10.25):
+                m.frames.put((key,stamp,frame.copy()))
+                self.assertEqual(m.tick(a,config,1,stamp)['mp'][1],'— - —')
+            evidence.assert_called_once()
+            worker.assert_not_called()
+            report=m.native_miss_report()
+            self.assertEqual(report['bars'],{})
+            self.assertEqual(report['missing_fill']['mp']['profiles'][0]['geometry_reason'],'no_qualified_columns')
+            self.assertIsNone(report['missing_fill']['mp']['profiles'][0]['candidate_fraction'])
+            report['missing_fill'].clear()
+            self.assertIn('mp',m.native_miss_report()['missing_fill'])
+            changed=frame.copy();changed[1:11,20:30]=(10,20,180)
+            m.frames.put((key,10.5,changed));m.tick(a,config,1,10.5)
+            self.assertEqual(evidence.call_count,2)
+            self.assertEqual(m.native_miss_report()['missing_fill']['mp']['profiles'][0]['geometry_reason'],'left_anchor_missing')
+            a.ocr_evidence=None
+            m.tick(a,config,1,10.75)
+            self.assertEqual(m.native_miss_report()['missing_fill'],{})
+            worker.assert_not_called()
+
+    def test_export_keeps_fill_only_evidence(self):
+        from diagnostic_ui import DiagnosticActions
+        app=DiagnosticActions();app.player=Mock()
+        m=VitalMonitor();app.player.vital_monitor=m
+        bar=np.zeros((10,153,3),np.uint8)
+        self.assertIsNone(m.fraction_for('mp',bar))
+        m.record_missing_fill('mp',bar)
+        with patch('diagnostic_ui.tahoma_report',return_value={}),patch('status_telemetry.working_set',return_value=None):
+            report=app.build_tahoma_report(include_resources=False)
+        self.assertEqual(report['vital_native_misses'],m.native_miss_report())

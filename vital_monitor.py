@@ -42,7 +42,7 @@ class VitalMonitor:
         active=bool(layout and target and config['binding']==binding_for(target) and a.running and not a.selecting)
         key=(generation,revision,a.run_id,target.hwnd,target.pid) if active else None
         collect=getattr(a,'ocr_evidence',None) is not None
-        if not collect and (self.native_misses or self.miss_attempts):self.clear_native_misses()
+        if not collect and (self.native_misses or self.miss_attempts or self.missing_fill):self.clear_native_misses()
         if key!=self.key:
             if key is not None:self.clear_native_misses()
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
@@ -57,6 +57,11 @@ class VitalMonitor:
             with performance.timed('vital_decode'):
                 bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
                 fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
+                if collect:
+                    for k,b in bars.items():
+                        if fractions[k] is None:
+                            try:self.record_missing_fill(k,b)
+                            except Exception:pass # diagnostics cannot interrupt the HUD
                 # Fill still uses the entire measured bar. Every numeric
                 # decoder and signature consumes only the centre 100 columns,
                 # including one extra row above/below the fill track.
@@ -197,6 +202,19 @@ class VitalMonitor:
         self.native_misses={}
         self.miss_history={k:OrderedDict() for k in ('hp','mp')}
         self.miss_attempts={}
+        self.missing_fill={}
+        self.missing_fill_attempts={}
+
+    def record_missing_fill(self,k,bar):
+        """Latest bounded colour summary when the production fill gate abstains."""
+        entry=self.fill_attempts.get(k)
+        if entry is None:return # unbounded crops are not retained
+        identity,fraction=entry
+        if fraction is not None or self.missing_fill_attempts.get(k)==identity:return
+        report=fill_colour_evidence(bar,k)
+        if report is not None:
+            self.missing_fill[k]=report
+            self.missing_fill_attempts[k]=identity
 
     def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None):
         """Retain a small set of distinct masks, never raw RGB in the report."""
@@ -219,8 +237,9 @@ class VitalMonitor:
     def native_miss_report(self):
         """Detached, bounded native-mask evidence from current/last collection."""
         from copy import deepcopy
-        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks only; not screenshots. Most recent sample also available in bars.',
+        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks and aggregate colour occupancy only; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar.',
                     capacity_per_bar=MISS_HISTORY_LIMIT,bars=deepcopy(self.native_misses),
+                    missing_fill=deepcopy(self.missing_fill),
                     history={k:deepcopy(list(v.values())) for k,v in self.miss_history.items() if v})
 
     def fraction_for(self,k,bar):
