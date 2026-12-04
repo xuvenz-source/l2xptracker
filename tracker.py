@@ -849,6 +849,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         m=re.fullmatch(pattern,text.strip(),re.I)
                         if m:expected=tuple(map(int,m.groups()))
                     compare_chat(row,native_kind,expected)
+                    if use_templates and evidence is not None and (expected is not None or kind=='uncertain:'+native_kind or native_kind=='xp' and kind in ('xp_partial','sp_partial')):
+                        from experimental_tahoma import compare_paired_reward
+                        compare_paired_reward(row,native_kind,expected)
             if evidence is not None:
                 if kind=='line' and engine=='ocr' and event and event[0]=='item':
                     evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]),**({'sweeper':True} if sweep_claim(text)==event else {}))

@@ -193,3 +193,28 @@ def compare_chat(row,kind,expected):
         except Exception:baseline=None
         prefix='chat_existing_' if baseline is not None else 'chat_new_'
         count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
+
+
+# Fixed diagnostic labels only; candidate data and game text never become
+# counter names. This comparison is called only during evidence collection.
+_PAIRED_REWARD_REASONS=frozenset(('unsupported_profile','geometry','edge_pixels','glyph_height',
+    'threshold_geometry','word_layout','ambiguous_word_layout','word_bounds','grammar')+
+    tuple(role+'_'+reason for role in ('context','number') for reason in
+          ('unsupported_profile','geometry','non_nested','boundary','no_common_segmentation','ambiguous_segmentation')))
+
+def compare_paired_reward(row,kind,expected):
+    """Observe a strict candidate without changing recognition or rewards."""
+    if not active() or kind not in ('xp','adena'):return
+    prefix='paired_reward_'+kind+'_'
+    try:
+        from paired_reward_glyphs import candidate_details
+        from performance_stats import performance
+        with performance.timed('recognition_paired_reward_shadow'):
+            value,reason=candidate_details(row,kind)
+        if value is None:
+            count(prefix+'abstain')
+            count(prefix+'reason_'+(reason if reason in _PAIRED_REWARD_REASONS else 'unknown'))
+        else:
+            count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
+    except Exception:
+        count(prefix+'error')
