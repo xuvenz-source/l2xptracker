@@ -112,14 +112,33 @@ def parse(line):
     return None
 
 
+LEGACY_COLOUR_KINDS=('xp','adena','item','consumable')
+
+
+def _colour_mask_channels(r,g,b,category,threshold,contrast):
+    """Existing legacy hue policy, evaluated only for the requested category."""
+    if category=='xp':
+        strength=np.minimum(r,b)
+        return (strength>threshold)&(strength-g>contrast)
+    if category=='adena':
+        strength=np.minimum(r,g)
+        return (strength>threshold)&(strength-b>contrast)
+    if category=='item':
+        return (g>threshold)&(g-np.maximum(r,b)>contrast)
+    if category=='consumable':
+        return (b>threshold)&(g>threshold-50)&(np.minimum(g,b)-r>contrast)&(b-g>15)
+    raise KeyError(category)
+
+
+def colour_mask_for(rgb,category,threshold=140,contrast=75):
+    r,g,b=np.moveaxis(rgb.astype(np.int16),-1,0)
+    return _colour_mask_channels(r,g,b,category,threshold,contrast)
+
+
 def colour_masks(rgb, threshold=140, contrast=75):
     r,g,b=np.moveaxis(rgb.astype(np.int16),-1,0)
-    return {
-        'xp': (np.minimum(r,b)>threshold)&(np.minimum(r,b)-g>contrast),
-        'adena': (np.minimum(r,g)>threshold)&(np.minimum(r,g)-b>contrast),
-        'item': (g>threshold)&(g-np.maximum(r,b)>contrast),
-        'consumable': (b>threshold)&(g>threshold-50)&(np.minimum(g,b)-r>contrast)&(b-g>15),
-    }
+    return {category:_colour_mask_channels(r,g,b,category,threshold,contrast)
+            for category in LEGACY_COLOUR_KINDS}
 
 
 def colour_category(rgb):
@@ -129,14 +148,21 @@ def colour_category(rgb):
     return counts[0][1]
 
 
-def mask(rgb):
-    r,g,b = np.moveaxis(rgb.astype(np.int16),-1,0)
+def _yellow_mask_channels(r,g,b):
     return (r>145)&(g>125)&(r-b>15)&(g-b>10)
 
 
+def mask(rgb):
+    return _yellow_mask_channels(*np.moveaxis(rgb.astype(np.int16),-1,0))
+
+
 def rows_of(rgb,pitch):
-    m = mask(rgb)
-    for coloured in colour_masks(rgb).values():m |= coloured
+    # The legacy union only needs one signed conversion and one temporary
+    # colour mask at a time; preserve the original pixel union exactly.
+    r,g,b=np.moveaxis(rgb.astype(np.int16),-1,0)
+    m=_yellow_mask_channels(r,g,b)
+    for category in LEGACY_COLOUR_KINDS:
+        m |= _colour_mask_channels(r,g,b,category,140,75)
     n = len(m)//pitch
     return m[:n*pitch].reshape(n,pitch,m.shape[1])
 
@@ -418,7 +444,7 @@ def colour_ocr_row(row,category):
     # Each read is isolated from the background and other message colours.
     reads=[]
     for threshold,contrast,nearest in ((140,75,False),(115,60,True),(165,95,False)):
-        m=colour_masks(row,threshold,contrast)[category]
+        m=colour_mask_for(row,category,threshold,contrast)
         reads.append(single_ocr(np.where(m,0,255).astype(np.uint8),nearest=nearest))
     votes=[parse(s) for s in reads]
     # Yellow was the old loot colour. Preserve verified legacy yellow item drops.
@@ -473,7 +499,7 @@ def configured_xp_resolution(row,reads,read= None):
     if agreed(x) is None or agreed(sp) is None:
         if colour_category(row)=='xp':
             for threshold,contrast in ((110,72),(170,110)):
-                m=colour_masks(row,threshold=threshold,contrast=contrast)['xp']
+                m=colour_mask_for(row,'xp',threshold,contrast)
                 reads.append(read(np.where(m,0,255).astype(np.uint8)))
             x,sp=fields()
     xv,sv=agreed(x),agreed(sp)
