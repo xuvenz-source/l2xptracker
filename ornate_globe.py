@@ -31,14 +31,16 @@ def art_layers(d):
     light=np.clip(.52-.32*x-.38*y,0,1)
     def shade(a,b,t):
         return np.asarray(a,dtype=np.float32)+t[...,None]*(np.asarray(b,dtype=np.float32)-a)
-    metal=shade((72,61,42),(185,161,109),light)
-    rgb=metal.copy()
+    # The metal array has no other consumers; shade directly into the
+    # working RGB image instead of retaining an identical full-size copy.
+    rgb=shade((72,61,42),(185,161,109),light)
     for radius,col in ((.884,(18,18,22)),(.849,(118,99,69)),(.836,(10,11,14)),(.797,(69,57,48))):
         rgb[r<radius]=col
     cavity=r<.784
-    vignette=np.clip(1-r/.82,0,1)
-    dark=shade((12,13,16),(38,42,50),vignette)
-    rgb[cavity]=dark[cavity]
+    # Shade only glass pixels that will be used. Preserve the float32
+    # arithmetic and final byte conversion for every selected pixel.
+    vignette=np.clip(1-r[cavity]/.82,0,1)
+    rgb[cavity]=shade((12,13,16),(38,42,50),vignette)
     alpha=np.where(r<=.925,255,0).astype(np.uint8)
     # Top and bottom diamond-shaped bronze finials, like the reference.
     diamond=(np.abs(x)/.151+np.abs(np.abs(y)-.885)/.105<=1)
@@ -65,9 +67,10 @@ def font_at(size):
 
 def centered(draw,text,n,y,size,maximum,stroke):
     font=font_at(max(8,size))
-    while size>8 and draw.textbbox((0,0),text,font=font,stroke_width=stroke)[2]>maximum:
-        size-=1;font=font_at(size)
     box=draw.textbbox((0,0),text,font=font,stroke_width=stroke)
+    while size>8 and box[2]>maximum:
+        size-=1;font=font_at(size)
+        box=draw.textbbox((0,0),text,font=font,stroke_width=stroke)
     draw.text(((n-(box[2]-box[0]))/2-box[0],y-(box[3]-box[1])/2-box[1]),text,font=font,fill=(250,247,242,255),stroke_width=stroke,stroke_fill=(11,10,14,255))
 
 @lru_cache(maxsize=8)
