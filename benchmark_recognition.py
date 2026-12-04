@@ -291,6 +291,7 @@ def glyph_composition_replay(iterations):
     from historical_glyph_replay import run_historical_overlay
     from historical_glyph_batch2 import run_batch2
     from contextual_glyph_replay import run_context_replay
+    from glyph_gap_audit import run_gap_audit
     from paired_glyphs import paired_word_details,_paired_packed
     from chat_glyphs import decode_word_pair,reward_candidate
     from paired_reward_glyphs import candidate_details
@@ -346,7 +347,7 @@ def glyph_composition_replay(iterations):
             reasons[reason]+=1
         groups[name]=dict(cases=len(cases),outcomes={k:dict(v) for k,v in counts.items()},paired_reasons=dict(reasons))
     _paired_packed.cache_clear()
-    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',token_audit=captured_reward_token_replay(),historical_overlay=run_historical_overlay(),historical_batch2=run_batch2(),contextual_replay=run_context_replay(),expanded_shadow_benchmark=expanded_shadow_benchmark(iterations),**groups)
+    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',token_audit=captured_reward_token_replay(),historical_overlay=run_historical_overlay(),historical_batch2=run_batch2(),contextual_replay=run_context_replay(),expanded_shadow_benchmark=expanded_shadow_benchmark(iterations),glyph_gap_audit=run_gap_audit(),**groups)
 
 
 def run(iterations=10):
