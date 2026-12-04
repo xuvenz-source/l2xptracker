@@ -59,10 +59,15 @@ class SharedGlyphIntegrationTests(unittest.TestCase):
         with patch('experimental_tahoma.active',return_value=True),patch('experimental_tahoma.count') as count,patch('performance_stats.performance',stats),patch('paired_reward_glyphs.candidate_details',side_effect=[((97,),'candidate'),((999,),'candidate'),((97,),'candidate'),(None,'word_layout'),(None,'unexpected private text'),RuntimeError('failed')]):
             for expected in ((97,),(97,),None,(97,),(97,),(97,)):
                 self.assertIsNone(compare_paired_reward(row,'adena',expected))
-            self.assertEqual([call.args[0] for call in count.call_args_list],[
+            self.assertEqual([call.args[0] for call in count.call_args_list
+                              if call.args[0].startswith('paired_reward_')],[
                 'paired_reward_adena_agree','paired_reward_adena_disagree','paired_reward_adena_unconfirmed',
                 'paired_reward_adena_abstain','paired_reward_adena_reason_word_layout',
                 'paired_reward_adena_abstain','paired_reward_adena_reason_unknown','paired_reward_adena_error'])
+            self.assertEqual([call.args[0] for call in count.call_args_list
+                              if call.args[0].startswith('expanded_reward_')],
+                             ['expanded_reward_adena_abstain','expanded_reward_adena_reason_glyph_height']*6)
+        self.assertEqual(stats.operation('recognition_expanded_reward_shadow')['calls'],6)
         report=stats.operation('recognition_paired_reward_shadow')
         self.assertEqual(report['calls'],6)
         self.assertEqual(report['errors'],1)
