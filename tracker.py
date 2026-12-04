@@ -3233,7 +3233,7 @@ class App(DiagnosticActions):
             messagebox.showinfo('History','Stop tracking and wait for buffered OCR before opening a previous session.');return False
         if not self.save_session():return False
         try:
-            r=self.archive.records()[id]
+            r=self.archive.record(id)
             if r['kind']!='original':raise ValueError('Only original sessions can be opened for review.')
             d=r['data'];events=[tuple(e) for e in d['events']];raw=[tuple(e) for e in d['raw']];reviews=review_queue(d);totals=totals_for(events)
         except Exception as e:messagebox.showerror('History',str(e));return False
