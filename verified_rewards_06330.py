@@ -82,6 +82,7 @@ PAIRS={
 ("shot",12,139,"2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814","5b214d0be6403504acdabbf821d49f8cce940e3b13cf7ef03482e9b54d29a85e"):"Use Spiritshot: No Grade.",
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
+LOW_WITNESSES=frozenset(key[:4] for key in PAIRS)
 
 def ink_bounds(mask):
     """Find the exact extent without allocating coordinates for every pixel."""
@@ -119,5 +120,8 @@ def recognise(row,kind):
             if not (xp_edge or arrow_edge or fang_edge or necklace_edge or shot_edge):return None
             if shot_edge:shot_boundary=True
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
+        # A paired witness cannot match if its first exact digest is absent.
+        # On a possible match, preserve every high-mask and edge guard.
+        if len(pair)==1 and (kind,h,w,pair[0]) not in LOW_WITNESSES:return None
     if shot_boundary and tuple(pair)!=("2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814","5b214d0be6403504acdabbf821d49f8cce940e3b13cf7ef03482e9b54d29a85e"):return None
     return PAIRS.get((kind,h,w,*pair))
