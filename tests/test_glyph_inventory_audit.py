@@ -67,7 +67,7 @@ class GlyphInventoryAuditTests(unittest.TestCase):
                packed(['11','11']):{'D','E'},packed(['11','00']):{'ot'}},
             1:{packed(['1']):{'C'}}}
         hi={2:{packed(['11']):{'A'},packed(['01','11']):{'B'},
-               packed(['10','01']):{'D'},packed(['00','11']):{'ot'},packed(['10','10']):{'C'}}}
+               packed(['10','01']):{'D'},packed(['00','11']):{'ot'},packed(['11','10']):{'C'}}}
         # Use a separately nested joined group with a unique pair.
         hi[2][packed(['11','01'])]={'ot'}
         lo[2][packed(['11','11','11'])]={'ot'}
