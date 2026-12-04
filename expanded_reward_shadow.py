@@ -6,7 +6,7 @@ No test modules, global index patching, generated shapes, or fuzzy matching.
 from functools import lru_cache
 import numpy as np
 from glyph_core import add_variants,distinct_spellings
-from paired_glyphs import THRESHOLDS,profile_index,_decode_with_index
+from paired_glyphs import THRESHOLDS,profile_index,unpack_word_pair,decode_masks_with_index
 from paired_reward_glyphs import _reward_geometry,_numeric_position,PATTERNS
 from historical_glyph_training import EARLIER_XP,observations
 from historical_context_data import observations as context_observations
@@ -35,11 +35,11 @@ def expanded_index(profile,threshold,height):
 
 @lru_cache(maxsize=512)
 def _shadow_word(profile,h,w,low_bits,high_bits,numeric):
-    value,reason=_decode_with_index(profile,h,w,low_bits,high_bits,4 if numeric else 3,expanded_index)
+    low,high=unpack_word_pair(h,w,low_bits,high_bits)
+    value,reason=decode_masks_with_index(low,high,profile,4 if numeric else 3,expanded_index)
     if numeric or value is not None or reason not in ('no_common_segmentation','ambiguous_segmentation'):
         return value,reason
-    low,high=(np.unpackbits(np.frombuffer(bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-              for bits in (low_bits,high_bits))
+    # Reuse the very same arrays for contextual comparison; no second unpack.
     # Both masks have intact edges and nested geometry from the strict gate.
     t1,t2=THRESHOLDS[profile]
     one=distinct_spellings(low,expanded_index(profile,t1,h),ordered_widths=True)
