@@ -74,6 +74,8 @@ PAIRS={
 ("adena",9,169,"66a422e6d2f0754467a4d7fd9fde820591a78abf957123b013483586b3e68313","ffcbc68ac553a0191f63021eb0a392dfe5be512b67667a4eadb92514f1bfff9e"):"You have obtained 182 Adena.",
 ("item",12,259,"1126e1a5cab5bc90bc98588535378c4ab0affb12d5eac5af3a240b8c351b9f15","0b2722bad8add632252f54b79ef104421211f49d66ac7938a7d3de9ccbf609e8"):"You have obtained Necklace of Anguish Chain.",
 ("item",9,151,"041af0dbecf549287bfc6829fdb8d6163e7d02f06d397580f4d3f57caa2d1a32","f64dad2a447cc7e9a4934efebba52230abc51f36cbaaf40031a060560ae5573e"):"You have obtained Varnish.",
+# Final 0.63.42 snapshot 08:55 UTC row 09: verified alternate Necklace foreground, no clipped descender.
+("item",12,259,"86852d111209a574e5bd0726b634499dcfaee02d8f7b9e16955463fcc6baecb5","7f7036c34798cd7445169668358306c115db21fa90a67077474d4b2a2922e492"):"You have obtained Necklace of Anguish Chain.",
 }
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 
