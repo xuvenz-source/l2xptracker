@@ -29,8 +29,8 @@ def word_layouts(mask,kind):
     return layouts
 
 
-def candidate_details(row,kind):
-    """Return (numeric tuple or None, fixed reason), never a game event."""
+def _reward_geometry(row,kind):
+    """Return shared masks and one common layout, or a fixed rejection reason."""
     if kind not in PATTERNS:return None,'unsupported_profile'
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None,'geometry'
@@ -51,9 +51,21 @@ def candidate_details(row,kind):
     if any(len(v)!=1 for v in layouts):return None,'ambiguous_word_layout'
     spans=layouts[0][0]
     if spans!=layouts[1][0]:return None,'word_bounds'
+    return (low,high,spans),'layout_verified'
+
+
+def _numeric_position(kind,i):
+    return i in ((3,6) if kind=='xp' else (3,))
+
+
+def candidate_details(row,kind):
+    """Return (numeric tuple or None, fixed reason), never a game event."""
+    geometry,reason=_reward_geometry(row,kind)
+    if geometry is None:return None,reason
+    low,high,spans=geometry
     words=[]
     for i,(a,b) in enumerate(spans):
-        numeric=i in ((3,6) if kind=='xp' else (3,))
+        numeric=_numeric_position(kind,i)
         word,reason=paired_word_details(low[:,a:b],high[:,a:b],kind,max_gap=4 if numeric else 3)
         if word is None:
             return None,('number' if numeric else 'context')+'_'+reason
@@ -64,3 +76,17 @@ def candidate_details(row,kind):
 
 def candidate(row,kind):
     return candidate_details(row,kind)[0]
+
+def audit_reward_tokens(row,kind):
+    """Offline-only: inspect every token after the exact common layout gate.
+
+    Unlike candidate_details, do not stop at the first unreadable token.
+    A failed row geometry yields no token results. Tokens are untrusted
+    comparisons; never join them to authorize rewards or learn glyphs.
+    """
+    geometry,reason=_reward_geometry(row,kind)
+    if geometry is None:return None,reason
+    low,high,spans=geometry
+    return tuple(paired_word_details(low[:,a:b],high[:,a:b],kind,
+                 max_gap=4 if _numeric_position(kind,i) else 3)
+                 for i,(a,b) in enumerate(spans)),reason

@@ -172,6 +172,66 @@ def exact_witness_gate_benchmark(iterations):
     return results
 
 
+def reward_token_replay(cases):
+    """Position-specific gaps; a rejected geometry is not a token failure."""
+    from paired_reward_glyphs import audit_reward_tokens
+    profiles={}
+    for row,kind,expected in cases:
+        group=profiles.setdefault(kind,dict(rows=0,layout_eligible=0,
+                                            geometry_reasons=Counter(),positions={}))
+        group['rows']+=1
+        tokens,reason=audit_reward_tokens(row,kind)
+        group['geometry_reasons'][reason]+=1
+        if tokens is None:continue
+        if len(tokens)!=len(expected):raise AssertionError('Reference token count mismatch')
+        group['layout_eligible']+=1
+        for i,((actual,reason),reference) in enumerate(zip(tokens,expected)):
+            stats=group['positions'].setdefault(str(i),dict(outcomes=Counter(),reasons=Counter()))
+            if actual is None:outcome='abstain'
+            elif isinstance(reference,tuple):outcome='correct' if actual in reference else 'wrong'
+            else:outcome='correct' if actual==reference else 'wrong'
+            stats['outcomes'][outcome]+=1
+            stats['reasons'][reason]+=1
+    return profiles
+
+
+def captured_reward_token_replay():
+    """Keep historical and newest reconstructed foreground cohorts separate."""
+    import base64,zlib
+    from test_small_xp_spacing import rows as xp_rows
+    from test_small_reward_reliability import rows as reward_rows
+    from test_verified_rewards_06330 import rows as verified_rows
+    from test_bundle_06344 import SAMPLES
+    def xp_reference(xp,sp):
+        return ('You','have','acquired',str(xp),'XP','and',str(sp),'SP.')
+    def adena_reference(value):
+        # Older fixtures label the amount, not the exact verb.
+        return ('You','have',('earned','obtained'),str(value),'Adena.')
+    historical=[(row,'xp',xp_reference(292,11)) for _,row in xp_rows()]
+    historical.extend((row,'adena',adena_reference(value))
+                      for _,value,row in reward_rows() if value!='shot')
+    verified=[]
+    for kind,event,row in verified_rows():
+        if event[0]=='xp':verified.append((row,kind,xp_reference(event[3],event[4])))
+        elif event[0]=='adena':verified.append((row,kind,adena_reference(event[3])))
+    latest=[]
+    for kind,h,w,top,left,line,pair in SAMPLES:
+        if kind!='adena':continue
+        row=np.zeros((17,345,3),np.uint8)
+        for packed,t in zip(pair,(180,255)):
+            bits=np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(packed)),np.uint8),
+                               count=h*w).reshape(h,w).astype(bool)
+            row[top:top+h,left:left+w][bits]=(t,t,0)
+        latest.append((row,kind,tuple(line.split())))
+    return dict(scope='Offline token comparisons after exact shared row geometry; positions are zero-based. '
+                      'All eligible tokens are evaluated even after an earlier abstention. '
+                      'Historical amount-only labels allow either Adena verb. '
+                      'Reconstructed fixtures overlap training evidence and are not held-out accuracy.',
+                small_06311=reward_token_replay(historical),
+                witnesses_06330=reward_token_replay(verified),
+                witnesses_06344=reward_token_replay(latest))
+
+
 def glyph_composition_replay(iterations):
     """Separate captured words, known character observations and synthetic amounts."""
     from paired_glyphs import paired_word_details,_paired_packed
@@ -229,7 +289,7 @@ def glyph_composition_replay(iterations):
             reasons[reason]+=1
         groups[name]=dict(cases=len(cases),outcomes={k:dict(v) for k,v in counts.items()},paired_reasons=dict(reasons))
     _paired_packed.cache_clear()
-    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',**groups)
+    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',token_audit=captured_reward_token_replay(),**groups)
 
 
 def run(iterations=10):

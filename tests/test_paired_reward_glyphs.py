@@ -104,3 +104,42 @@ class PairedRewardGlyphTests(unittest.TestCase):
             result,reason=candidate_details(row,'xp')
             self.assertIn(result,(None,(292,11)))
             self.assertNotIn(reason,('word_layout','ambiguous_word_layout','word_bounds'))
+
+    def test_token_audit_continues_after_unreadable_context_without_authority(self):
+        from paired_reward_glyphs import audit_reward_tokens
+        from benchmark_recognition import reward_token_replay
+        row=synthetic_adena('123')
+        expected=('You','have','earned','123','Adena.')
+        results=[(None,'no_common_segmentation'),('have','verified'),
+                 ('earned','verified'),('128','verified'),('Adena.','verified')]
+        with patch('paired_reward_glyphs.paired_word_details',side_effect=results) as decode:
+            self.assertEqual(candidate_details(row,'adena'),(None,'context_no_common_segmentation'))
+            self.assertEqual(decode.call_count,1)
+        with patch('paired_reward_glyphs.paired_word_details',side_effect=results) as decode:
+            self.assertEqual(audit_reward_tokens(row,'adena'),(tuple(results),'layout_verified'))
+            self.assertEqual(decode.call_count,5)
+            self.assertEqual([c.kwargs['max_gap'] for c in decode.call_args_list],[3,3,3,4,3])
+        clipped=row.copy();clipped[0,4]=(255,255,0)
+        with patch('paired_reward_glyphs.paired_word_details',side_effect=results) as decode:
+            report=reward_token_replay([(row,'adena',expected),(clipped,'adena',expected)])['adena']
+            self.assertEqual(decode.call_count,5)
+        self.assertEqual(report['rows'],2)
+        self.assertEqual(report['layout_eligible'],1)
+        self.assertEqual(report['geometry_reasons'],{'layout_verified':1,'edge_pixels':1})
+        self.assertEqual(report['positions']['0']['outcomes'],{'abstain':1})
+        self.assertEqual(report['positions']['3']['outcomes'],{'wrong':1})
+        self.assertEqual(report['positions']['4']['outcomes'],{'correct':1})
+
+    def test_token_audit_retains_source_cohorts_and_denominators(self):
+        from benchmark_recognition import captured_reward_token_replay
+        report=captured_reward_token_replay()
+        self.assertEqual(report['small_06311']['xp']['rows'],5)
+        self.assertEqual(report['witnesses_06330']['xp']['rows'],3)
+        self.assertEqual(report['witnesses_06330']['adena']['rows'],3)
+        self.assertEqual(report['witnesses_06344']['adena']['rows'],2)
+        for cohort in ('small_06311','witnesses_06330','witnesses_06344'):
+            for stats in report[cohort].values():
+                self.assertEqual(sum(stats['geometry_reasons'].values()),stats['rows'])
+                for position in stats['positions'].values():
+                    self.assertEqual(sum(position['outcomes'].values()),stats['layout_eligible'])
+                    self.assertEqual(sum(position['reasons'].values()),stats['layout_eligible'])
