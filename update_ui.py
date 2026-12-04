@@ -39,7 +39,8 @@ class UpdateUI:
         def work():
             try:self.queue.put(('checked',(requested_channel,check_release(requested_channel)),manual))
             except Exception as e:self.queue.put(('error',(requested_channel,str(e)),manual))
-        threading.Thread(target=work,daemon=True).start()
+        try:threading.Thread(target=work,daemon=True,name='UpdateCheck').start()
+        except Exception as e:self.queue.put(('error',(requested_channel,'Could not start update check: '+str(e)),manual))
 
     def idle(self):
         a=self.app
@@ -74,6 +75,12 @@ class UpdateUI:
         if messagebox.askyesno('Tracker update',
             f"Version {info['version']} ({info.get('channel',BUILD_CHANNEL).title()}) is available.\n\n{info['notes']}\n\n{download_offer(info)}\n\nDownload, verify and install? The tracker will restart and retain a backup.",
             parent=self.app.root):
+            # A nested Tk dialog can process a newer offer or a channel
+            # change before the user confirms. Do not install the old offer.
+            if self.checking or self.available is not info or (
+                    info.get('channel') is not None and info['channel']!=load_update_channel()):
+                self.app.status.set('Update offer changed — review the current offer before installing.')
+                return
             self.begin_install(info)
 
     def maybe_auto_install(self):
@@ -102,7 +109,8 @@ class UpdateUI:
         def work():
             try:self.queue.put(('staged',(root,stage_update(info,root,lambda msg:self.queue.put(('progress',msg,False)),lambda n,total:self.queue.put(('bytes',(n,total),False))),version,info.get('channel',BUILD_CHANNEL)),True))
             except Exception as e:self.queue.put(('install_error',str(e),True))
-        threading.Thread(target=work,daemon=True).start()
+        try:threading.Thread(target=work,daemon=True,name='UpdateInstall').start()
+        except Exception as e:self.queue.put(('install_error','Could not start update download: '+str(e),True))
 
     def reset(self):
         if getattr(self,'progress_window',None):self.progress_window.destroy();self.progress_window=None;self.progress_view=None

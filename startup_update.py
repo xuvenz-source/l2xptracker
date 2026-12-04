@@ -18,7 +18,8 @@ class StartupUpdater:
         self.view.stage('Checking for updates…')
         self.view.actions([('Continue without checking',self.continue_tracker)])
         root.protocol('WM_DELETE_WINDOW',self.close)
-        threading.Thread(target=self.check,daemon=True).start()
+        try:threading.Thread(target=self.check,daemon=True,name='StartupUpdateCheck').start()
+        except Exception as e:self.q.put(('error','Could not start update check: '+str(e)))
         self.poll_job=root.after(75,self.poll)
     def check(self):
         # Also clean accumulated backups on an ordinary launch, including
@@ -54,7 +55,8 @@ class StartupUpdater:
                 staging=stage_update(info,root,lambda msg:self.q.put(('stage',msg)),lambda n,total:self.q.put(('bytes',(n,total))))
                 self.q.put(('staged',(root,staging,info['version'],info.get('channel',BUILD_CHANNEL))))
             except Exception as e:self.q.put(('error',str(e)))
-        threading.Thread(target=work,daemon=True).start()
+        try:threading.Thread(target=work,daemon=True,name='StartupUpdateInstall').start()
+        except Exception as e:self.q.put(('error','Could not start update download: '+str(e)))
     def offer(self,info):
         self.info=info;self.state='offer'
         self.view.complete(f"Version {info['version']} ({info.get('channel',BUILD_CHANNEL).title()}) available." )
