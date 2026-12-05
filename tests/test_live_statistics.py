@@ -218,3 +218,53 @@ class LiveStatisticsTests(unittest.TestCase):
             ctx.prec=16
             self.compare()
             self.assertEqual(self.stats.loot['value'],Decimal('15185.58'))
+
+    def test_incremental_batches_reuse_price_resolution_and_reset_on_change(self):
+        from consumable_costs import key
+        self.events=[event('consumable','You','Shot',2),event('item','You','Ore',3)]
+        self.compare()
+        cost_lookup=self.stats.cost_lookup;loot_lookup=self.stats.loot_lookup
+        with patch('consumable_costs.key',wraps=key) as normalize:
+            for _ in range(40):
+                self.events.extend((event('consumable','You','Shot',1),event('item','You','Ore',1)))
+                self.stats.update(self.events,self.costs,self.prices,self.periods)
+            normalize.assert_not_called()
+        self.assertIs(self.stats.cost_lookup,cost_lookup)
+        self.assertIs(self.stats.loot_lookup,loot_lookup)
+        self.compare()
+        self.costs['shot']='2'
+        self.compare()
+        self.assertIsNot(self.stats.cost_lookup,cost_lookup)
+        self.assertIs(self.stats.loot_lookup,loot_lookup)
+        self.stats.invalidate()
+        self.compare()
+        self.assertIsNot(self.stats.loot_lookup,loot_lookup)
+
+    def test_live_lookup_bounds_and_decimal_context_rebuild(self):
+        from decimal import localcontext
+        from consumable_costs import BatchPrices
+        self.events=[event('item','You','Item '+str(i),1) for i in range(300)]
+        with localcontext() as ctx:
+            ctx.prec=16
+            self.compare()
+            lookup=self.stats.loot_lookup
+            self.assertEqual(len(lookup.cache),BatchPrices.LIMIT)
+            self.events.extend(event('item','You','New '+str(i),1) for i in range(300))
+            self.compare()
+            self.assertIs(self.stats.loot_lookup,lookup)
+            self.assertEqual(len(lookup.cache),BatchPrices.LIMIT)
+            ctx.prec=12
+            self.compare()
+            self.assertIsNot(self.stats.loot_lookup,lookup)
+
+    def test_mismatched_lookup_cannot_supply_stale_archive_price(self):
+        from consumable_costs import BatchPrices,accumulate_cost,summarize_cost
+        from loot_values import accumulate_loot,summarize_loot
+        old=BatchPrices({'shot':'1','ore':'1'})
+        old.get('Shot');old.get('Ore')
+        rows={}
+        accumulate_cost(rows,{'shot':'5'},[event('consumable','You','Shot',2)],lookup=old)
+        self.assertEqual(summarize_cost(rows)['cost'],Decimal(10))
+        rows={}
+        accumulate_loot(rows,{'ore':'7'},[event('item','You','Ore',3)],lookup=old)
+        self.assertEqual(summarize_loot(rows)['value'],Decimal(21))
