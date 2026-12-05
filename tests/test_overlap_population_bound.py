@@ -63,3 +63,18 @@ class PopulationBoundTests(unittest.TestCase):
             new=np.concatenate((old[shift:],old[:shift]))
             self.assertEqual(overlap(old,new),original(old,new))
             self.assertEqual(overlap(old[:,:,::2],new[:,:,::2]),original(old[:,:,::2],new[:,:,::2]))
+
+    def test_stationary_fast_path_requires_two_active_rows_and_exact_pixels(self):
+        from unittest.mock import patch
+        old=np.zeros((6,4,40),bool)
+        old[1,:,5:9]=True;old[3,:,8:12]=True
+        with patch('tracker.np.array_equal',wraps=np.array_equal) as equal:
+            self.assertEqual(overlap(old,old.copy()),0)
+            equal.assert_called_once()
+        old[3]=False
+        with patch('tracker.np.array_equal',wraps=np.array_equal) as equal:
+            self.assertEqual(overlap(old,old),original(old,old))
+            equal.assert_not_called()
+        old[3,:,8:12]=True
+        new=old.copy();new[3,:,8:12]=False;new[3,:,18:22]=True
+        self.assertEqual(overlap(old,new),original(old,new))
