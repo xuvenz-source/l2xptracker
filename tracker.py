@@ -3332,20 +3332,31 @@ class App(DiagnosticActions):
         try:
             r=self.archive.record(id)
             if r['kind']!='original':raise ValueError('Only original sessions can be opened for review.')
-            d=r['data'];events=[tuple(e) for e in d['events']];raw=[tuple(e) for e in d['raw']];reviews=review_queue(d);totals=totals_for(events)
+            d=r['data'];events=[tuple(e) for e in d['events']];raw=[(ts,status,line) for ts,status,line in d['raw']]
+            # Stage every required field and conversion before replacing
+            # the active session. A damaged saved record must not leave a
+            # hybrid of the previous and selected sessions in memory.
+            staged=dict(session_id=id,session_date=d['start'],session_end=d['end'],
+                session_complete=d['complete'],active_seconds=d['seconds'],events=events,raw=raw,
+                reviews=review_queue(d),totals=totals_for(events),gaps=d['gaps'],
+                session_prices=clean_prices(d.get('consumable_prices',{})),
+                session_loot_prices=clean_prices(d.get('loot_prices',{})),
+                party_members=list(d.get('party_members',[])),party_periods=list(d.get('party_periods',[])),
+                sp_anchor=clean_anchor(d.get('sp_anchor')),monster_kills=dict(d.get('monster_kills',{})),
+                monster_contexts=list(d.get('monster_contexts',[])),monster_tracking=bool(d.get('monster_tracking',False)))
+            label=f"Opened saved session: {r['name']}. Reviews will update the archive and merged reports."
         except Exception as e:messagebox.showerror('History',str(e));return False
-        self.session_prices=clean_prices(d.get('consumable_prices',{}))
-        self.session_loot_prices=clean_prices(d.get('loot_prices',{}))
-        self.party_members=list(d.get('party_members',[]));self.party_periods=list(d.get('party_periods',[]));self.party_cache=None
-        self.party_status.set(self.party_label('Saved session party',self.party_members))
-        self.sp_anchor=clean_anchor(d.get('sp_anchor'));self.sp_live=False
-        self.monster_kills=dict(d.get('monster_kills',{}));self.monster_contexts=list(d.get('monster_contexts',[]));self.monster_tracking=bool(d.get('monster_tracking',False));self.monster_counts_cache=None
-        self.session_id=id;self.session_date=d['start'];self.session_end=d['end'];self.session_complete=d['complete'];self.active_seconds=d['seconds'];self.events=events;self.raw=raw;self.reviews=reviews;self.totals=totals;self.gaps=d['gaps'];self.started=time.monotonic();self.ended=self.started
+        self.__dict__.update(staged)
+        self.party_cache=None;self.sp_live=False;self.monster_counts_cache=None
+        self.started=time.monotonic();self.ended=self.started
+        self.lifecycle_ui(lambda:self.party_status.set(self.party_label('Saved session party',self.party_members)))
         self.lifecycle_ui(self.clear_activity_log)
         for ts,status,line in self.raw[-100:]:self.present('Activity log',self.append,f'{status}: {line}')
         self.review_selected=None
         self.lifecycle_ui(self.clear_session_review_rows)
-        self.refresh_totals();self.refresh_reviews();self.status.set(f"Opened saved session: {r['name']}. Reviews will update the archive and merged reports.")
+        self._inbox_totals_dirty=not self.present('Session totals',self.refresh_totals)
+        self._inbox_reviews_dirty=not self.present('Review list',self.refresh_reviews)
+        self.lifecycle_ui(self.status.set,label)
         return True
     def close(self):
         if getattr(self,'diagnostic_export_busy',False) is True:
