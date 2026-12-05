@@ -113,7 +113,16 @@ class DiagnosticActions:
 
     def diagnostic_export_state(self,text):
         variable=getattr(self,'diagnostic_export_status',None)
-        if variable is not None:variable.set(text)
+        if variable is not None:
+            try:variable.set(text)
+            except Exception:diagnostic('Diagnostic status display failed',exc_info=True)
+
+    def recover_diagnostic_poll(self):
+        """Main UI heartbeat fallback if a completion poll cannot reschedule."""
+        poll=getattr(self,'_diagnostic_poll_recovery',None)
+        if poll is not None:
+            self._diagnostic_poll_recovery=None
+            poll()
 
     def start_manual_diagnostic_export(self,title,operation,writer,path,prepared):
         # The fixed automatic resource report can also be chosen manually.
@@ -143,23 +152,43 @@ class DiagnosticActions:
                 diagnostic('%s failed',title,exc_info=True)
                 result.put((False,str(exc)))
         def poll():
+            if getattr(self,'_diagnostic_poll',None) is not poll:return
             try:ok,value=result.get_nowait()
             except queue.Empty:
-                self.root.after(100,poll);return
+                try:self.root.after(100,poll)
+                except Exception:
+                    diagnostic('Diagnostic completion poll scheduling failed',exc_info=True)
+                    # Keep the writer busy and let the main heartbeat retry.
+                    self._diagnostic_poll_recovery=poll
+                return
+            self._diagnostic_poll=None
+            self._diagnostic_poll_recovery=None
             self.diagnostic_export_busy=False
-            if ok:complete(value)
-            else:
-                self.diagnostic_export_state('Diagnostic operation failed — retry.')
-                with diagnostic_memory('diagnostic_export_complete_dialog'):
-                    messagebox.showerror(title,value,parent=self.root)
+            try:
+                if ok:complete(value)
+                else:
+                    self.diagnostic_export_state('Diagnostic operation failed — retry.')
+                    with diagnostic_memory('diagnostic_export_complete_dialog'):
+                        messagebox.showerror(title,value,parent=self.root)
+            except Exception:
+                # The operation already completed. Never strand the busy
+                # flag or re-run a successful writer for a dialog failure.
+                diagnostic('Diagnostic completion display failed',exc_info=True)
+        self._diagnostic_poll=poll
+        self._diagnostic_poll_recovery=None
         try:
+            # Establish a UI completion route before launching disk work.
+            self.root.after(100,poll)
             threading.Thread(target=work,daemon=True,name='DiagnosticExport').start()
         except Exception as exc:
+            self._diagnostic_poll=None
+            self._diagnostic_poll_recovery=None
             self.diagnostic_export_busy=False
             self.diagnostic_export_state('Diagnostic operation failed — retry.')
-            diagnostic('Could not start diagnostic worker',exc_info=True)
-            messagebox.showerror(title,str(exc),parent=self.root);return False
-        self.root.after(100,poll)
+            diagnostic('Could not start diagnostic worker or completion poll',exc_info=True)
+            try:messagebox.showerror(title,str(exc),parent=self.root)
+            except Exception:diagnostic('Diagnostic startup error display failed',exc_info=True)
+            return False
         return True
 
     def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
