@@ -2438,6 +2438,7 @@ class App(DiagnosticActions):
         # cannot export another session's evidence under its own metadata.
         self.ocr_evidence=None;self.ocr_evidence_saved=None;self.ocr_evidence_note=None
         self.ocr_exited=threading.Event()
+        self._completed_chat_workers=set()
         try:
             self.record_monster_context(initial=True)
             self.session_pitch=pitch;self.capture_state='WAITING FOR CHAT'
@@ -2780,17 +2781,23 @@ class App(DiagnosticActions):
             elif kind=='hud_move':self.save_hud_position(data)
             elif kind in ('loot_hud_move','main_hud_move','vitals_hud_move','hp_globe_move','mp_globe_move'):
                 try:write_preference({'loot_hud_move':'loot_hud_position','main_hud_move':'main_hud_position','vitals_hud_move':'vitals_hud_position','hp_globe_move':'hp_globe_position','mp_globe_move':'mp_globe_position'}[kind],list(data))
-                except OSError as e:self.status.set('HUD position not saved: '+str(e))
+                except OSError as e:self.lifecycle_ui(self.status.set,'HUD position not saved: '+str(e))
             elif kind=='done':
+                completed=getattr(self,'_completed_chat_workers',None)
+                if completed is None:completed=self._completed_chat_workers=set()
+                if data not in ('capture','ocr') or data in completed or self.pending<=0:
+                    diagnostic('Ignored unexpected or repeated chat worker completion')
+                    continue
+                completed.add(data)
                 self.pending-=1
-                if data in ('capture','ocr') and self.running:self.stop()
+                if self.running:self.stop()
                 if not self.pending:
                     finished=True
                     self.lifecycle_ui(self.start_btn.config,state='normal')
                     self.lifecycle_ui(self.status.set,'Session complete. Review OCR lines and warnings before relying on totals.')
             elif kind=='capture_state':self.capture_state=data
             elif kind=='status':
-                if self.running and not self.pause_gate.snapshot()[0] and not data.startswith('Manually paused'): self.status.set(data)
+                if self.running and not self.pause_gate.snapshot()[0] and not data.startswith('Manually paused'):self.lifecycle_ui(self.status.set,data)
             elif kind=='gap':
                 self.gaps+=1; self.raw.append((datetime.now().isoformat(timespec='seconds'),'gap',data)); changed=True
                 self.present('Activity log',self.append,'WARNING: '+data)
