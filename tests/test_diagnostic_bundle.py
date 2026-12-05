@@ -238,3 +238,36 @@ class DiagnosticBundleTests(unittest.TestCase):
             thread.call_args.kwargs['target']();poll()
         complete.assert_called_once_with('new')
         self.assertFalse(app.diagnostic_export_busy)
+
+    def test_retained_evidence_metadata_is_detached_without_copying_pixels(self):
+        row=np.zeros((12,100,3),np.uint8)
+        self.evidence.record(row,('item',),[(b'fixture','read',True)],'uncertain:item','wrapped',
+                             pass_locations=[(1,2)],failed_attempts=[(2,3,'timeout')])
+        self.evidence.frame(row,(12,0,True),12)
+        first,context=self.evidence.retained_entries()
+        other,other_context=self.evidence.retained_entries()
+        self.assertIs(first[-1][0],other[-1][0])
+        self.assertIs(first[-1][1][0][0],other[-1][1][0][0])
+        self.assertIs(context[0],other_context[0])
+        first[-1][2]['failed_attempts'][0]['reason']='changed'
+        first[-1][2]['group'].clear()
+        context[2]['alignment'][0]=999
+        latest,latest_context=self.evidence.retained_entries()
+        self.assertEqual(latest[-1][2]['failed_attempts'][0]['reason'],'timeout')
+        self.assertEqual(latest[-1][2]['group'],['item'])
+        self.assertEqual(latest_context[2]['alignment'],[12,0,True])
+
+    def test_prepared_bundle_freezes_nested_recognition_metadata(self):
+        report={'performance':{'operations':{'calls':[1,2]}},
+                'resource_monitor':{'duplicate':True}}
+        metadata={'colours':{'item':'#00FF00'}}
+        prepared=prepare_bundle(self.evidence,self.monitor,metadata,report)
+        report['performance']['operations']['calls'].append(3)
+        metadata['colours']['item']='#FFFFFF'
+        path,_=write_bundle(self.folder,prepared)
+        with zipfile.ZipFile(path) as z:
+            observed=json.loads(z.read('l2-tahoma-diagnostics.json'))
+            self.assertEqual(observed['performance']['operations']['calls'],[1,2])
+            self.assertNotIn('resource_monitor',observed)
+            manifest=json.loads(z.read('manifest.json'))
+            self.assertEqual(manifest['colours']['item'],'#00FF00')
