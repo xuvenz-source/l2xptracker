@@ -2858,7 +2858,7 @@ class App(DiagnosticActions):
             except Exception:
                 diagnostic('OCR evidence finalization failed',exc_info=True)
                 evidence_ok=False
-        if finished:self.save_resource_diagnostics()
+        if finished:self.lifecycle_ui(self.save_resource_diagnostics)
         if self.session_id and (finished or (self.running and time.monotonic()-self.last_archive_save>=15)):
             saved=self.save_session(quiet=not finished)
             if saved and finished:
@@ -3376,13 +3376,13 @@ class App(DiagnosticActions):
             self.lifecycle_ui(self.status.set,'Saving session — finishing buffered OCR before closing…');return
         if not self.save_session():
             if not messagebox.askyesno('Quit without saving','Session could not be saved. Close anyway? Unsaved changes will be lost.'):return False
-        if getattr(self,'hud_opacity_save_job',None) is not None:self.flush_hud_opacity()
+        if getattr(self,'hud_opacity_save_job',None) is not None:self.lifecycle_ui(self.flush_hud_opacity)
         if self.hud:
             try:self.hud.close()
             except Exception:diagnostic('HUD close failed during application shutdown',exc_info=True)
         if getattr(self,'_failed_hud_setup',None) is not None:
             self.retry_failed_hud_setup_cleanup()
-        self.save_resource_diagnostics()
+        App.lifecycle_ui(self,self.save_resource_diagnostics)
         self.root.destroy();return True
 
 def portable_self_test(report):
