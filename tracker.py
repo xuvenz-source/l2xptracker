@@ -30,7 +30,7 @@ from diagnostics import setup_diagnostics, diagnostic
 from performance_stats import performance
 from inbox_processing import drain_inbox
 from presentation_guard import PresentationGuard
-from worker_lifecycle import signal_end
+from worker_lifecycle import signal_end,discard_unread_jobs
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
 from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,DashboardLootSnapshot,set_text
@@ -112,14 +112,33 @@ def parse(line):
     return None
 
 
+LEGACY_COLOUR_KINDS=('xp','adena','item','consumable')
+
+
+def _colour_mask_channels(r,g,b,category,threshold,contrast):
+    """Existing legacy hue policy, evaluated only for the requested category."""
+    if category=='xp':
+        strength=np.minimum(r,b)
+        return (strength>threshold)&(strength-g>contrast)
+    if category=='adena':
+        strength=np.minimum(r,g)
+        return (strength>threshold)&(strength-b>contrast)
+    if category=='item':
+        return (g>threshold)&(g-np.maximum(r,b)>contrast)
+    if category=='consumable':
+        return (b>threshold)&(g>threshold-50)&(np.minimum(g,b)-r>contrast)&(b-g>15)
+    raise KeyError(category)
+
+
+def colour_mask_for(rgb,category,threshold=140,contrast=75):
+    r,g,b=np.moveaxis(rgb.astype(np.int16),-1,0)
+    return _colour_mask_channels(r,g,b,category,threshold,contrast)
+
+
 def colour_masks(rgb, threshold=140, contrast=75):
     r,g,b=np.moveaxis(rgb.astype(np.int16),-1,0)
-    return {
-        'xp': (np.minimum(r,b)>threshold)&(np.minimum(r,b)-g>contrast),
-        'adena': (np.minimum(r,g)>threshold)&(np.minimum(r,g)-b>contrast),
-        'item': (g>threshold)&(g-np.maximum(r,b)>contrast),
-        'consumable': (b>threshold)&(g>threshold-50)&(np.minimum(g,b)-r>contrast)&(b-g>15),
-    }
+    return {category:_colour_mask_channels(r,g,b,category,threshold,contrast)
+            for category in LEGACY_COLOUR_KINDS}
 
 
 def colour_category(rgb):
@@ -129,14 +148,21 @@ def colour_category(rgb):
     return counts[0][1]
 
 
-def mask(rgb):
-    r,g,b = np.moveaxis(rgb.astype(np.int16),-1,0)
+def _yellow_mask_channels(r,g,b):
     return (r>145)&(g>125)&(r-b>15)&(g-b>10)
 
 
+def mask(rgb):
+    return _yellow_mask_channels(*np.moveaxis(rgb.astype(np.int16),-1,0))
+
+
 def rows_of(rgb,pitch):
-    m = mask(rgb)
-    for coloured in colour_masks(rgb).values():m |= coloured
+    # The legacy union only needs one signed conversion and one temporary
+    # colour mask at a time; preserve the original pixel union exactly.
+    r,g,b=np.moveaxis(rgb.astype(np.int16),-1,0)
+    m=_yellow_mask_channels(r,g,b)
+    for category in LEGACY_COLOUR_KINDS:
+        m |= _colour_mask_channels(r,g,b,category,140,75)
     n = len(m)//pitch
     return m[:n*pitch].reshape(n,pitch,m.shape[1])
 
@@ -147,13 +173,26 @@ def overlap(old,new):
     n=len(old); scores=[]
     if n != len(new) or n<3: return None
     # Row populations do not depend on the candidate displacement.
-    old_counts=old.sum(axis=(1,2));new_counts=new.sum(axis=(1,2))
+    binary=old.dtype==np.bool_ and new.dtype==np.bool_
+    old_counts=old.sum(axis=(1,2))
+    # Exact stationary frames with at least two active rows already meet
+    # the original zero-shift Dice and tie rules with score 1. Sparse
+    # stationary frames must still go through the full overlap search.
+    if binary and (old_counts>12).sum()>=2 and np.array_equal(old,new):return 0
+    new_counts=new.sum(axis=(1,2))
     for shift in range(n-1):
-        a,b=old[shift:],new[:n-shift]
-        ca=old_counts[shift:]; cb=new_counts[:n-shift]; shared=(a&b).sum(axis=(1,2))
-        active=(ca+cb)>24
-        if active.sum()<2: continue
-        dice=2*shared[active]/(ca[active]+cb[active])
+        ca=old_counts[shift:];cb=new_counts[:n-shift]
+        total=ca+cb;active=total>24
+        if active.sum()<2:continue
+        denominator=total[active]
+        if binary:
+            # Even perfect spatial alignment cannot share more pixels
+            # than the smaller row population. Reject impossible shifts
+            # before allocating/intersecting any full row masks.
+            upper=2*np.minimum(ca[active],cb[active])/denominator
+            if upper.mean()<.68 or (upper>=.55).mean()<.75:continue
+        shared=(old[shift:]&new[:n-shift]).sum(axis=(1,2))
+        dice=2*shared[active]/denominator
         score=float(np.mean(dice))
         if score>=.68 and (dice>=.55).mean()>=.75:
             # A valid zero shift within .07 of the theoretical maximum
@@ -418,7 +457,7 @@ def colour_ocr_row(row,category):
     # Each read is isolated from the background and other message colours.
     reads=[]
     for threshold,contrast,nearest in ((140,75,False),(115,60,True),(165,95,False)):
-        m=colour_masks(row,threshold,contrast)[category]
+        m=colour_mask_for(row,category,threshold,contrast)
         reads.append(single_ocr(np.where(m,0,255).astype(np.uint8),nearest=nearest))
     votes=[parse(s) for s in reads]
     # Yellow was the old loot colour. Preserve verified legacy yellow item drops.
@@ -473,7 +512,7 @@ def configured_xp_resolution(row,reads,read= None):
     if agreed(x) is None or agreed(sp) is None:
         if colour_category(row)=='xp':
             for threshold,contrast in ((110,72),(170,110)):
-                m=colour_masks(row,threshold=threshold,contrast=contrast)['xp']
+                m=colour_mask_for(row,'xp',threshold,contrast)
                 reads.append(read(np.where(m,0,255).astype(np.uint8)))
             x,sp=fields()
     xv,sv=agreed(x),agreed(sp)
@@ -1267,7 +1306,7 @@ class App(DiagnosticActions):
                     self.hud.globes[kind]=GlobeHud(preferred=load_position(kind+'_globe_position',snapshot=prefs),on_move=lambda pos,k=kind:self.inbox.put((k+'_globe_move',pos)),opacity=self.hud_opacity,name_suffix='_'+kind+'_globe')
                 self.hud.configure_layout(self.hud_config)
             except Exception as e:
-                self.hud.close();self.hud=None;self.hud_enabled.set(False);self.status.set('HUD layout unavailable: '+str(e))
+                self.disable_failed_hud_setup(e)
         self.player=PlayerStatus(self)
         self.archive_backup_lock=threading.Lock()
         try: self.archive=Archive()
@@ -2225,6 +2264,29 @@ class App(DiagnosticActions):
             rates=' • '.join(f"{monster_names[k]}: {v:,} killed ({v*3600/max(1,self.active_seconds):,.0f}/h)" for k,v in counts_by_monster.items())
             summary=f'Monster kills: {rates or "none identified"} | Unidentified: {unknown:,}' + ('\nDesired drops (average waits): '+' • '.join(name+': '+value for name,value in rows) if rows else '')+('\nHUD shows first 12 targets; all listed here.' if len(rows)>12 else '')
             if self.drop_summary.get()!=summary:self.drop_summary.set(summary)
+    def retire_failed_hud(self):
+        """Detach a broken overlay, but keep failed native ownership alive."""
+        failed,self.hud=self.hud,None
+        if failed is not None:
+            try:failed.close()
+            except Exception:
+                diagnostic('HUD retirement cleanup failed',exc_info=True)
+                # One HUD owner per launch; retry at final application close.
+                self._failed_hud_setup=failed
+
+    def disable_failed_hud_setup(self,error):
+        """A failed optional overlay must not abort the main application."""
+        self.retire_failed_hud()
+        self.hud_enabled.set(False)
+        self.status.set('HUD layout unavailable: '+str(error))
+
+    def retry_failed_hud_setup_cleanup(self):
+        failed=getattr(self,'_failed_hud_setup',None)
+        if failed is None:return
+        try:failed.close()
+        except Exception:diagnostic('HUD setup cleanup retry failed',exc_info=True)
+        else:self._failed_hud_setup=None
+
     def queue_hud_move(self,position):
         self.inbox.put(('hud_move',position))
     def save_hud_position(self,position):
@@ -2560,10 +2622,18 @@ class App(DiagnosticActions):
             diagnostic('capture exception',exc_info=True)
             self.inbox.put(('gap',f'Capture stopped: {e}')); halt.set()
         finally:
-            enqueue_captured(sweep_buffer.flush())
-            diagnostic('capture ended: frames=%d queued_batches=%d active_seconds=%.1f',frames,batches,self.active_seconds)
-            signal_end(jobs,getattr(self,'ocr_exited',None))
-            self.inbox.put(('done','capture'))
+            try:
+                enqueue_captured(sweep_buffer.flush())
+            except Exception:
+                diagnostic('Capture final pending-row flush failed',exc_info=True)
+                self.inbox.put(('gap','Could not flush the final pending chat row.'))
+            finally:
+                # A final flush error cannot strand the OCR reader.
+                try:
+                    diagnostic('capture ended: frames=%d queued_batches=%d active_seconds=%.1f',frames,batches,self.active_seconds)
+                finally:
+                    try:signal_end(jobs,getattr(self,'ocr_exited',None))
+                    finally:self.inbox.put(('done','capture'))
     def worker(self,jobs):
         try:self._worker_loop(jobs)
         except Exception:
@@ -2646,9 +2716,7 @@ class App(DiagnosticActions):
             try:self.hud.cancel_placement();self.hud.hide()
             except Exception:
                 diagnostic('HUD shutdown failed',exc_info=True)
-                hud,self.hud=self.hud,None
-                try:hud.close()
-                except Exception:diagnostic('HUD cleanup failed',exc_info=True)
+                self.retire_failed_hud()
         if hasattr(self,'reset_btn'):self.lifecycle_ui(self.reset_btn.config,state='disabled')
     @staticmethod
     def clear_table_rows(tree):
@@ -2678,6 +2746,7 @@ class App(DiagnosticActions):
         finally:self.log.config(state='disabled')
     def tick(self):
         try:
+            if getattr(self,'_diagnostic_poll_recovery',None) is not None:self.recover_diagnostic_poll()
             with performance.timed('ui_tick'):self.process_inbox()
             if hasattr(self,'telemetry'):
                 self.present('Telemetry',self.telemetry.refresh)
@@ -2754,7 +2823,26 @@ class App(DiagnosticActions):
         if reviews_changed:self._inbox_reviews_dirty=True
         if getattr(self,'_inbox_reviews_dirty',False):
             if self.present('Review list',self.refresh_reviews):self._inbox_reviews_dirty=False
-        if changed: self.refresh_totals()
+        if finished:
+            # Both completion markers are FIFO after their last events.
+            # Any unread capture jobs left by a failed worker must not
+            # retain pixels indefinitely or be replayed into a new session.
+            jobs=getattr(self,'jobs',None)
+            if jobs is not None:
+                batches,rows=discard_unread_jobs(jobs)
+                if rows:
+                    performance.record_unread_capture(batches,rows)
+                    self.gaps+=1
+                    message=f'OCR worker exited with {rows} unread physical rows in {batches} capture batches; those rows were not counted.'
+                    self.raw.append((now(),'gap',message))
+                    diagnostic('%s',message)
+                    self.present('Activity log',self.append,'WARNING: '+message)
+                    changed=True
+        if changed:self._inbox_totals_dirty=True
+        if getattr(self,'_inbox_totals_dirty',False):
+            # Derived tables can fail independently of the authoritative
+            # event list. A retry must never prevent final persistence.
+            if self.present('Session totals',self.refresh_totals):self._inbox_totals_dirty=False
         elif getattr(self,'_reward_table_dirty',False):self.present('Reward tables',self.render_reward_tables)
         if finished and hasattr(self,'player'):self.lifecycle_ui(self.player.tick,finished=True)
         evidence_ok=True
@@ -3177,10 +3265,9 @@ class App(DiagnosticActions):
                     self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,vital_widgets=getattr(player,'widgets',{}),protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
             except Exception as e:
                 diagnostic('HUD update exception',exc_info=True)
-                hud,self.hud=self.hud,None
-                self.hud_enabled.set(False);self.append(f'HUD disabled: {e}')
-                try:hud.close()
-                except Exception:diagnostic('HUD close exception',exc_info=True)
+                self.retire_failed_hud()
+                self.lifecycle_ui(self.hud_enabled.set,False)
+                self.lifecycle_ui(self.append,f'HUD disabled: {e}')
         label='Cancel HUD move' if self.hud and self.hud.placement is not None else 'Move HUD in game'
         if self.move_btn.cget('text')!=label:self.move_btn.config(text=label)
         # Full-rate input/position polling matters only for enabled overlays.
@@ -3275,6 +3362,8 @@ class App(DiagnosticActions):
         if self.hud:
             try:self.hud.close()
             except Exception:diagnostic('HUD close failed during application shutdown',exc_info=True)
+        if getattr(self,'_failed_hud_setup',None) is not None:
+            self.retry_failed_hud_setup_cleanup()
         self.save_resource_diagnostics()
         self.root.destroy();return True
 

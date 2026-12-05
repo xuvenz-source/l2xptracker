@@ -56,20 +56,30 @@ def _paired_packed(profile,h,w,low_bits,high_bits,max_gap=3):
     return _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,profile_index)
 
 
+def unpack_word_pair(h,w,low_bits,high_bits):
+    """Decode packed word masks once, reusing the array for identical input."""
+    low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    high=low if low_bits==high_bits else np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    return low,high
+
+
 def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     """Same strict segmentation, with an explicit immutable index provider."""
-    # Cache exact bounded word masks, not RGB screenshots or item events.
-    # Both thresholds, dimensions and colour profile are part of the key.
-    low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-    identical=low_bits==high_bits
-    high=low if identical else np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    low,high=unpack_word_pair(h,w,low_bits,high_bits)
+    return decode_masks_with_index(low,high,profile,max_gap,lookup)
+
+
+def decode_masks_with_index(low,high,profile,max_gap,lookup):
+    """Strict search on already unpacked, validated exact word masks."""
+    h,w=low.shape
+    identical=low is high
     ink=low.any(0);strong=ink if identical else high.any(0)
     if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
     t1,t2=THRESHOLDS[profile]
     a=lookup(profile,t1,h);b=lookup(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
     def paths(recurse,start):
-        if start==w:return ((),)
+        if start==w:return ('',)
         if not strong[start]:return ()
         found=[]
         for width in widths:
@@ -78,6 +88,11 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
                 break
             if not strong[stop-1] or (stop<w and ink[stop]):
                 continue
+            # The same invalid gap rejects every label of this width.
+            # Check it before packing a glyph or consulting either index.
+            nxt=stop
+            while nxt<w and not ink[nxt]:nxt+=1
+            if stop<w and not 1<=nxt-stop<=max_gap:continue
             key=np.packbits(low[:,start:stop]).tobytes()
             one=a[width].get(key)
             if not one:continue
@@ -90,12 +105,12 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
             # A viable ambiguous alternative must invalidate a competing
             # clean segmentation too, not disappear from the search.
             ambiguous=len(one)!=1 or one!=two
-            nxt=stop
-            while nxt<w and not ink[nxt]:nxt+=1
-            if stop<w and not 1<=nxt-stop<=max_gap:continue
             label=min(common)
             for tail in recurse(recurse,nxt):
-                path=((start,stop,label),)+tail
+                # Keep one entry per segmentation, not per spelling.
+                # Boundary tuples are unnecessary once the valid tail is
+                # found; duplicate spellings still represent ambiguity.
+                path=label+tail
                 if ambiguous:return (path,path)
                 found.append(path)
                 if len(found)>1:return tuple(found)
@@ -103,7 +118,7 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     result=memoized_paths(paths,0)
     if not result:return None,'no_common_segmentation'
     if len(result)!=1:return None,'ambiguous_segmentation'
-    return ''.join(label for _,_,label in result[0]),'verified'
+    return result[0],'verified'
 
 
 def _anchor_context(low,high,profile):

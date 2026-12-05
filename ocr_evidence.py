@@ -134,10 +134,14 @@ class OcrEvidence:
         return Path(path),None
 
     def retained_entries(self):
-        # Immutable PNG bytes and metadata published together under the lock.
+        # Capture the bounded published entries under the lock, then
+        # detach mutable metadata outside it. Immutable PNG and frame
+        # bytes are shared by deepcopy, not re-encoded or duplicated.
+        from copy import deepcopy
         with self.lock:
             entries=list(self.failures)+list(self.sweeper_reviews)+list(self.successes)+list(self.accepted_items.values())+list(self.sweeper_items.values())+list(self.accepted_adena.values())+list(self.native_adena.values())
-            return entries,self.context
+            context=self.context
+        return deepcopy(entries),deepcopy(context)
 
     def _export(self,path,metadata):
         entries,context=self.retained_entries()

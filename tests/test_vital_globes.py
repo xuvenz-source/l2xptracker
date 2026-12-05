@@ -49,3 +49,35 @@ class GlobeTests(unittest.TestCase):
         self.assertEqual(a.hud_preview.create_image.call_count,2)
         self.assertEqual([c.args[3] for c in render.call_args_list],['449/505 - 89%','31%'])
         self.assertEqual(len(a.hud_preview_images),2)
+
+    def test_coalesced_native_rectangles_are_pixel_identical_at_every_fill_step(self):
+        import numpy as np
+        from vital_globes import globe_paint_rectangles
+        def raster(rects,d):
+            pixels=np.zeros((d,d,3),np.uint8)
+            for l,t,r,b,colour in rects:pixels[t:b,l:r]=colour
+            return pixels
+        reduced=0
+        for kind in ('hp','mp'):
+            for d in (12,63,84,120,240):
+                for fraction in (None,*(i/100 for i in range(101))):
+                    old=globe_rectangles(kind,d,fraction)
+                    new=globe_paint_rectangles(kind,d,fraction)
+                    np.testing.assert_array_equal(raster(old,d),raster(new,d))
+                    self.assertLessEqual(len(new),len(old))
+                    reduced+=len(old)-len(new)
+        self.assertGreater(reduced,0)
+
+    def test_live_globe_paint_cache_is_independent_and_bounded(self):
+        from vital_globes import _rectangles,_paint_rectangles,globe_paint_rectangles
+        _rectangles.cache_clear();_paint_rectangles.cache_clear()
+        self.addCleanup(_rectangles.cache_clear)
+        self.addCleanup(_paint_rectangles.cache_clear)
+        a=globe_paint_rectangles('hp',84,.31)
+        self.assertIs(a,globe_paint_rectangles('hp',84,.31))
+        self.assertEqual(_paint_rectangles.cache_info().hits,1)
+        self.assertEqual(_rectangles.cache_info().currsize,0)
+        for d in (84,120):
+            for i in range(101):globe_paint_rectangles('hp',d,i/100)
+        self.assertEqual(_paint_rectangles.cache_info().currsize,128)
+        self.assertEqual(_rectangles.cache_info().currsize,0)

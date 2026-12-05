@@ -81,8 +81,8 @@ class VitalResponsivenessTests(unittest.TestCase):
                 m.numbers.put((key,now-1,'hp',sig,.31,None))
                 tick(now)
                 count=worker.call_count
-                self.assertEqual(m.failed_reads['hp'][1],min(failure,4))
-                self.assertAlmostEqual(m.failed_reads['hp'][2],now+delay)
+                self.assertEqual(m.failed_reads['hp'][(sig,.31)][0],min(failure,4))
+                self.assertAlmostEqual(m.failed_reads['hp'][(sig,.31)][1],now+delay)
                 self.assertEqual(tick(now+delay-.01),'— - ~31%')
                 self.assertEqual(worker.call_count,count)
                 now+=delay
@@ -91,7 +91,8 @@ class VitalResponsivenessTests(unittest.TestCase):
             # A new fill and/or signature bypasses the old failure delay.
             m.numbers.put((key,now,'hp',sig,.31,None))
             tick(now+.4,fraction=.32)
-            self.assertNotIn('hp',m.failed_reads)
+            self.assertIsNone(m.retry_state('hp',(sig,.32),now+.4))
+            self.assertIn((sig,.31),m.failed_reads['hp'])
             self.assertIn('hp',m.ocr_busy)
 
     def test_old_failure_cannot_delay_new_digits_or_survive_invalidation(self):
@@ -100,13 +101,14 @@ class VitalResponsivenessTests(unittest.TestCase):
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
         key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
         bar=digits();old=vital_signature(bar);new=('new',)
-        m.attempts['hp']=((old,.31),10);m.failed_reads['hp']=((old,.31),4,20)
+        m.attempts['hp']=((old,.31),10);m.record_failure('hp',(old,.31),10)
         m.latest={'hp':(10.5,bar,.31,new)};m.sample=(10.5,{'hp':.31})
         m.numbers.put((key,10,'hp',old,.31,None))
         with patch('vital_monitor.threading.Thread') as worker:
             m.tick(a,config,1,10.5)
             worker.assert_called_once()
-            self.assertNotIn('hp',m.failed_reads)
+            self.assertIsNone(m.retry_state('hp',(new,.31),10.5))
+            self.assertIn((old,.31),m.failed_reads['hp'])
             a.pause_gate.set_focus_policy(True)
             m.tick(a,config,1,10.6)
             self.assertFalse(m.failed_reads)
@@ -117,7 +119,7 @@ class VitalResponsivenessTests(unittest.TestCase):
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
         key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True
         bar=digits();sig=vital_signature(bar)
-        m.failed_reads['hp']=((sig,.31),3,15)
+        m.record_failure('hp',(sig,.31),9.)
         m.latest={'hp':(10,bar,.31,sig)};m.sample=(10,{'hp':.31})
         m.numbers.put((key,10,'hp',sig,.31,(58,187)))
         with patch('vital_monitor.threading.Thread') as worker:
@@ -447,3 +449,135 @@ class VitalResponsivenessTests(unittest.TestCase):
         self.assertEqual(stats.report()['vital_fallback'],report)
         report['outcomes']['conflict']=99
         self.assertEqual(stats.report()['vital_fallback']['outcomes']['conflict'],1)
+
+    def test_nonadjacent_identical_masks_reuse_exact_preparation_not_votes(self):
+        from PIL import ImageOps
+        from performance_stats import PerformanceStats
+        a=np.ones((12,100),bool);b=a.copy();b[4,4]=False
+        stats=PerformanceStats()
+        # A B A then B A, with a different scale for alternate reads.
+        # The last standard vote must still run, and a final conflicting
+        # alternate vote must still invalidate otherwise matching votes.
+        with patch('vitals.performance',stats),patch('vitals.vital_masks',return_value=(a,b,a,b,a)),patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',side_effect=['58/187','','','58/187','59/187']) as ocr:
+            self.assertIsNone(read_vital_pair(digits(),.31))
+            self.assertEqual(ocr.call_count,5)
+            self.assertEqual(expand.call_count,4)
+            images=[call.args[0] for call in ocr.call_args_list]
+            self.assertIs(images[0],images[2])
+            self.assertIsNot(images[0],images[1])
+            self.assertIsNot(images[0],images[4])
+            self.assertIsNot(images[1],images[3])
+        self.assertEqual(stats.operation('vital_ocr_prepare')['calls'],4)
+        self.assertEqual(stats.operation('vital_ocr_call')['calls'],5)
+        audit=stats.report()['vital_fallback']['input_audit']
+        self.assertEqual((audit['distinct_inputs'],audit['repeated_inputs']),(4,1))
+
+    def test_nonadjacent_preparation_cache_does_not_persist_between_attempts(self):
+        from PIL import ImageOps
+        a=np.ones((12,100),bool);b=a.copy();b[4,4]=False
+        with patch('vitals.vital_masks',return_value=(a,b,a,a,b)),patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',return_value='58/187') as ocr:
+            for _ in range(2):self.assertEqual(read_vital_pair(digits(),.31),(58,187))
+            self.assertEqual(expand.call_count,4)
+            self.assertEqual(ocr.call_count,6)
+            self.assertIs(ocr.call_args_list[0].args[0],ocr.call_args_list[2].args[0])
+            self.assertIsNot(ocr.call_args_list[0].args[0],ocr.call_args_list[3].args[0])
+
+    def test_native_success_never_builds_ocr_signature_even_when_pixels_change(self):
+        from test_vital_digits import sample
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate();a.ocr_evidence=None
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.next_capture=100
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.vital_signature',wraps=vital_signature) as signature:
+            for i in (0,1,2,3):
+                expected,fraction,bar=sample(i)
+                rgb=np.zeros((12,246,3),np.uint8);rgb[:,73:173]=bar
+                now=10+i*.25
+                m.frames.put((key,now,rgb))
+                with patch('vital_monitor.bar_fraction',return_value=fraction):
+                    self.assertEqual(m.tick(a,config,1,now)['hp'][1],
+                        f'{expected[0]}/{expected[1]} - {round(100*expected[0]/expected[1])}%')
+                self.assertIsNone(m.latest['hp'][3])
+            signature.assert_not_called()
+            worker.assert_not_called()
+            self.assertFalse(m.cache['hp'])
+
+    def test_native_to_fallback_transition_builds_current_signature_and_reuses_gray(self):
+        from test_vital_digits import sample
+        from PIL import Image
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate();a.ocr_evidence=None
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=246,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.next_capture=100
+        rgb=np.zeros((12,246,3),np.uint8);rgb[:,73:173]=sample(0)[2]
+        with patch('vital_monitor.threading.Thread') as worker,patch('vital_monitor.vital_signature',wraps=vital_signature) as signature,patch('vital_monitor.Image.fromarray',wraps=Image.fromarray) as convert,patch('vital_monitor.tahoma_active',return_value=False):
+            with patch('vital_monitor.bar_fraction',return_value=1.):
+                m.frames.put((key,10.,rgb));self.assertEqual(m.tick(a,config,1,10.)['hp'][1],'505/505 - 100%')
+            # Same visible digits with incompatible fill: native must
+            # abstain and fallback must receive the exact current pixels.
+            with patch('vital_monitor.bar_fraction',return_value=.5):
+                m.fill_attempts.clear()
+                m.frames.put((key,10.5,rgb.copy()));self.assertEqual(m.tick(a,config,1,10.5)['hp'][1],'— - ~50%')
+            signature.assert_called_once()
+            convert.assert_called_once()
+            worker.assert_called_once()
+            self.assertEqual(m.latest['hp'][3],vital_signature(rgb))
+            self.assertIsNotNone(m.signature_attempts['hp'][2])
+            # An older fallback cannot override a newly verified native pair.
+            m.numbers.put((key,10.5,'hp',m.latest['hp'][3],.5,(50,100)))
+            with patch('vital_monitor.bar_fraction',return_value=1.):
+                m.fill_attempts.clear()
+                m.frames.put((key,11.,rgb.copy()));self.assertEqual(m.tick(a,config,1,11.)['hp'][1],'505/505 - 100%')
+            signature.assert_called_once()
+            self.assertIsNone(m.latest['hp'][3])
+
+    def test_alternating_failed_inputs_keep_independent_retry_windows(self):
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate=PauseGate();a.ocr_evidence=None
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.next_capture=100
+        bar=digits();first=vital_signature(bar)
+        changed=bar.copy();changed[3,101]=0
+        second=vital_signature(changed)
+        self.assertNotEqual(first,second)
+        def tick(now,signature):
+            m.latest={'hp':(now,bar,.31,signature)};m.sample=(now,{'hp':.31})
+            return m.tick(a,config,1,now)['hp'][1]
+        with patch('vital_monitor.threading.Thread') as worker:
+            tick(10.,first);worker.assert_called_once()
+            m.numbers.put((key,10.,'hp',first,.31,None))
+            tick(11.,second);self.assertEqual(worker.call_count,2)
+            m.numbers.put((key,11.,'hp',second,.31,None))
+            self.assertEqual(tick(11.4,first),'— - ~31%')
+            self.assertEqual(worker.call_count,2)
+            self.assertEqual(m.retry_state('hp',(first,.31),11.4),(1,11.75))
+            self.assertEqual(m.retry_state('hp',(second,.31),11.4),(1,12.15))
+            tick(11.75,first);self.assertEqual(worker.call_count,3)
+            m.numbers.put((key,11.75,'hp',first,.31,None))
+            tick(12.0,second);self.assertEqual(worker.call_count,3)
+            self.assertEqual(m.retry_state('hp',(first,.31),12.),(2,13.5))
+            tick(12.16,second);self.assertEqual(worker.call_count,4)
+            m.numbers.put((key,12.16,'hp',second,.31,(58,187)))
+            self.assertEqual(tick(12.3,second),'58/187 - 31%')
+            self.assertIsNone(m.retry_state('hp',(second,.31),12.3))
+            self.assertEqual(m.retry_state('hp',(first,.31),12.3),(2,13.5))
+            self.assertEqual(worker.call_count,4)
+
+    def test_failure_history_capacity_expiration_and_bar_isolation(self):
+        from vital_monitor import FAILURE_HISTORY_LIMIT,FAILURE_HISTORY_TTL
+        m=VitalMonitor()
+        for i in range(FAILURE_HISTORY_LIMIT+2):
+            m.record_failure('hp',(('synthetic',i),.31),10.)
+        self.assertEqual(len(m.failed_reads['hp']),FAILURE_HISTORY_LIMIT)
+        self.assertIsNone(m.retry_state('hp',(('synthetic',0),.31),10.))
+        identity=(('synthetic',FAILURE_HISTORY_LIMIT+1),.31)
+        self.assertIsNone(m.retry_state('mp',identity,10.))
+        self.assertIsNone(m.retry_state('hp',(identity[0],.32),10.))
+        self.assertEqual(m.retry_state('hp',identity,10.),(1,10.75))
+        expired=10.75+FAILURE_HISTORY_TTL
+        self.assertIsNone(m.retry_state('hp',identity,expired))
+        self.assertFalse(m.failed_reads)
+        m.record_failure('hp',identity,expired)
+        self.assertEqual(m.retry_state('hp',identity,expired),(1,expired+.75))
+        m.clear_evidence()
+        self.assertFalse(m.failed_reads)

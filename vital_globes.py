@@ -18,8 +18,36 @@ def fill_steps(fraction):
 def globe_rectangles(kind,diameter,fraction):
     return _rectangles(kind,diameter,fill_steps(fraction))
 
+def globe_paint_rectangles(kind,diameter,fraction):
+    """Same pixels as scanlines, with vertically adjacent equal spans merged."""
+    return _paint_rectangles(kind,diameter,fill_steps(fraction))
+
+
+@lru_cache(maxsize=128)
+def _paint_rectangles(kind,d,steps):
+    # Rim and interior are independent layers. Each occupies disjoint
+    # scanlines within its layer; always paint the entire rim first.
+    # Coalescing can never put rim paint over the inner liquid.
+    # Avoid filling both LRUs for the live paint path.
+    source=_scanlines(kind,d,steps)
+    layers=([],[])
+    for l,t,r,b,colour in source:
+        layer=layers[0 if colour==RIM else 1]
+        if layer:
+            pl,pt,pr,pb,pc=layer[-1]
+            if (pl,pr,pb,pc)==(l,r,t,colour):
+                layer[-1]=(l,pt,r,b,colour)
+                continue
+        layer.append((l,t,r,b,colour))
+    return tuple(layers[0]+layers[1])
+
+
 @lru_cache(maxsize=128)
 def _rectangles(kind,d,steps):
+    return _scanlines(kind,d,steps)
+
+
+def _scanlines(kind,d,steps):
     """Circle scanlines with a fixed metal rim, liquid surface and tonal bands.
 
     Coordinates are half-open and relative to the globe's top-left.
@@ -43,3 +71,9 @@ def _rectangles(kind,d,steps):
         else:colour=PALETTE[kind][max(0,min(3,3-int(4*y/d)))]
         if r>l:out.append((l,y,r,y+1,colour))
     return tuple(out)
+
+
+def paint_cache_summary():
+    """Counts of coalesced native paint geometry, not a memory estimate."""
+    info=_paint_rectangles.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)

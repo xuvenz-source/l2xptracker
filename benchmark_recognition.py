@@ -85,6 +85,101 @@ def capture_palette_benchmark(iterations):
     return results
 
 
+def capture_overlap_benchmark(iterations):
+    """Synthetic exact overlap parity and isolated timing, not game accuracy."""
+    from tracker import overlap
+    from test_overlap_population_bound import original
+    rng=np.random.default_rng(6346)
+    results={}
+    for name in ('stationary','scroll1','scroll4','unrelated','blank','dense'):
+        pairs=[]
+        for _ in range(16):
+            old=rng.random((16,17,345))<rng.uniform(.001,.3,(16,1,1))
+            old[::4]=False
+            if name=='stationary':new=old.copy()
+            elif name.startswith('scroll'):
+                shift=int(name[-1]);new=np.concatenate((old[shift:],old[:shift]))
+            elif name=='blank':new=np.zeros_like(old)
+            elif name=='dense':new=rng.random(old.shape)<.12
+            else:new=rng.random(old.shape)<rng.uniform(.001,.3,(16,1,1))
+            if overlap(old,new)!=original(old,new):raise AssertionError('Overlap parity: '+name)
+            pairs.append((old,new))
+        def batch(fn):
+            for old,new in pairs:fn(old,new)
+        times=[[],[]]
+        for repeat in range(3):
+            for mode in ((0,1) if repeat%2==0 else (1,0)):
+                _,ms=measure(batch,((original,overlap)[mode],),iterations)
+                times[mode].append(ms/len(pairs))
+        results[name]=dict(cases=len(pairs),identical=True,
+                           original_ms_per_frame=round(float(np.median(times[0])),5),
+                           optimized_ms_per_frame=round(float(np.median(times[1])),5))
+    return dict(scope='Synthetic 16-row 17x345 binary masks; isolated overlap wall time, excludes capture, OCR and tracker UI.',scenarios=results)
+
+
+def legacy_colour_benchmark(iterations):
+    """Isolated one-colour OCR preparation, synthetic data, pixel parity."""
+    from tracker import colour_mask_for,LEGACY_COLOUR_KINDS
+    rng=np.random.default_rng(6346)
+    rows=[rng.integers(0,256,(17,345,3),dtype=np.uint8) for _ in range(32)]
+    thresholds=((140,75),(115,60),(165,95),(110,72),(170,110))
+    cases=[(row,t,c) for row in rows for t,c in thresholds]
+    def original(rgb,t,c):
+        r,g,b=np.moveaxis(rgb.astype(np.int16),-1,0)
+        return {'xp':(np.minimum(r,b)>t)&(np.minimum(r,b)-g>c),
+                'adena':(np.minimum(r,g)>t)&(np.minimum(r,g)-b>c),
+                'item':(g>t)&(g-np.maximum(r,b)>c),
+                'consumable':(b>t)&(g>t-50)&(np.minimum(g,b)-r>c)&(b-g>15)}
+    results={}
+    for kind in LEGACY_COLOUR_KINDS:
+        for row,t,c in cases:
+            if not np.array_equal(original(row,t,c)[kind],colour_mask_for(row,kind,t,c)):
+                raise AssertionError('Legacy mask parity')
+        def batch(old):
+            for row,t,c in cases:
+                if old:original(row,t,c)[kind]
+                else:colour_mask_for(row,kind,t,c)
+        times=[[],[]]
+        for repeat in range(3):
+            for mode in ((0,1) if repeat%2==0 else (1,0)):
+                _,ms=measure(batch,(mode==0,),iterations)
+                times[mode].append(ms/len(cases))
+        results[kind]=dict(cases=len(cases),identical=True,
+                           original_ms_per_mask=round(float(np.median(times[0])),5),
+                           isolated_ms_per_mask=round(float(np.median(times[1])),5))
+    return dict(scope='Synthetic 17x345 RGB masks; isolated wall time, excludes capture, Tesseract and tracker processing.',profiles=results)
+
+
+def column_span_benchmark(iterations):
+    """Original versus direct occupied-column segmentation, synthetic only."""
+    from chat_native import parts
+    rng=np.random.default_rng(6346)
+    masks=[]
+    for _ in range(64):
+        mask=np.zeros((12,345),bool);cursor=3
+        while cursor<330:
+            width=int(rng.integers(2,9))
+            mask[:,cursor:cursor+width]=rng.random((12,width))<.45
+            cursor+=width+int(rng.integers(1,8))
+        masks.append(mask)
+    def original(mask,gap):
+        xs=np.flatnonzero(mask.any(0))
+        return [(int(g[0]),int(g[-1])+1) for g in np.split(xs,np.where(np.diff(xs)>gap)[0]+1) if len(g)]
+    results=[]
+    for gap in (1,4,5):
+        def batch(fn):return [fn(mask,gap) for mask in masks]
+        if batch(original)!=batch(parts):raise AssertionError('Column span decision parity')
+        times=[[],[]]
+        for i in range(5):
+            for j in ((0,1) if i%2==0 else (1,0)):
+                _,elapsed=measure(batch,((original,parts)[j],),iterations)
+                times[j].append(elapsed/len(masks))
+        results.append(dict(gap=gap,masks=len(masks),identical=True,
+                            original_ms=round(float(np.median(times[0])),5),
+                            direct_ms=round(float(np.median(times[1])),5)))
+    return dict(scope='Synthetic clustered foreground masks; isolated segmentation wall time, not whole-app CPU.',results=results)
+
+
 def packed_recognition_benchmark():
     """Same-run cold digit scoring and glyph-index construction parity."""
     from numeric_templates import classify_array,classify_digit,digit_index,library
@@ -296,6 +391,9 @@ def glyph_composition_replay(iterations):
     from independent_stack_replay import run_stack_replay
     from bundle_06344_1339_replay import run_bundle_replay
     from bundle_gap_audit import run_fresh_gap_audit
+    from bundle_06345_1536_replay import run_bundle_1536
+    from snapshot_06345_1621_loot_replay import run_snapshot_loot
+    from bundle_06345_1633_replay import run_final_bundle
     from paired_glyphs import paired_word_details,_paired_packed
     from chat_glyphs import decode_word_pair,reward_candidate
     from paired_reward_glyphs import candidate_details
@@ -351,7 +449,7 @@ def glyph_composition_replay(iterations):
             reasons[reason]+=1
         groups[name]=dict(cases=len(cases),outcomes={k:dict(v) for k,v in counts.items()},paired_reasons=dict(reasons))
     _paired_packed.cache_clear()
-    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',token_audit=captured_reward_token_replay(),historical_overlay=run_historical_overlay(),historical_batch2=run_batch2(),contextual_replay=run_context_replay(),expanded_shadow_benchmark=expanded_shadow_benchmark(iterations),glyph_gap_audit=run_gap_audit(),targeted_glyph_replay=run_targeted_replay(),independent_stack_replay=run_stack_replay(),bundle_06344_1339=run_bundle_replay(),bundle_gap_audit=run_fresh_gap_audit(),bundle_gap_followup=run_fresh_gap_audit(followup=True),**groups)
+    return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',token_audit=captured_reward_token_replay(),historical_overlay=run_historical_overlay(),historical_batch2=run_batch2(),contextual_replay=run_context_replay(),expanded_shadow_benchmark=expanded_shadow_benchmark(iterations),glyph_gap_audit=run_gap_audit(),targeted_glyph_replay=run_targeted_replay(),independent_stack_replay=run_stack_replay(),bundle_06344_1339=run_bundle_replay(),bundle_gap_audit=run_fresh_gap_audit(),bundle_gap_followup=run_fresh_gap_audit(followup=True),bundle_06345_1536=run_bundle_1536(),snapshot_06345_1621_loot=run_snapshot_loot(),bundle_06345_1633=run_final_bundle(),**groups)
 
 
 def run(iterations=10):
@@ -379,7 +477,7 @@ def run(iterations=10):
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 shared_glyph_inventory=inventory_summary(),paired_glyph_geometry=geometry_coverage_summary(),
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),column_spans=column_span_benchmark(iterations),legacy_colour_masks=legacy_colour_benchmark(iterations),capture_overlap=capture_overlap_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()

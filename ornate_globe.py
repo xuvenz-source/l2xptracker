@@ -217,11 +217,10 @@ def premultiplied_bgra(image):
 
 MOVE_BAR_HEIGHT=26
 
-def with_move_bar(image,kind):
-    """Temporary opaque handle above the globe; lock occupies right 26 px."""
-    w,h=image.size
-    canvas=Image.new('RGBA',(w,h+MOVE_BAR_HEIGHT))
-    canvas.paste(image,(0,MOVE_BAR_HEIGHT))
+@lru_cache(maxsize=4)
+def _move_bar_layer(w,kind):
+    """Only the static toolbar; never retain the live value or globe."""
+    canvas=Image.new('RGBA',(w,MOVE_BAR_HEIGHT))
     draw=ImageDraw.Draw(canvas)
     draw.rounded_rectangle((0,0,w-1,MOVE_BAR_HEIGHT-3),radius=4,fill=(25,24,28,255),outline=(154,132,89,255))
     draw.line((w-26,3,w-26,MOVE_BAR_HEIGHT-6),fill=(105,88,59,255))
@@ -234,3 +233,18 @@ def with_move_bar(image,kind):
     draw.rounded_rectangle((x-6,11,x+6,19),radius=2,fill=(228,197,139,255))
     draw.line((x,14,x,17),fill=(39,32,23,255),width=2)
     return canvas
+
+def with_move_bar(image,kind):
+    """Temporary opaque handle above the globe; lock occupies right 26 px."""
+    w,h=image.size
+    canvas=Image.new('RGBA',(w,h+MOVE_BAR_HEIGHT))
+    canvas.paste(image,(0,MOVE_BAR_HEIGHT))
+    # Paste copies pixels: the cached toolbar is never exposed or modified.
+    canvas.paste(_move_bar_layer(w,kind),(0,0))
+    return canvas
+
+
+def move_bar_cache_summary():
+    """Counters for static move handles; never materialize an image."""
+    info=_move_bar_layer.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)

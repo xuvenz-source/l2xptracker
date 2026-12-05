@@ -29,22 +29,24 @@ class HudPair:
     def dimensions(self):return self.primary.dimensions()
     def arm_placement(self):self.primary.arm_placement()
     def panels(self):return tuple(h for h in (self.main,self.primary,self.loot,self.vitals,*self.globes.values()) if h is not None)
+    def _all_panels(self,operation,panels):
+        # Always try every peer even if a native operation fails. Retain
+        # the first error so the caller can still fail closed.
+        first_error=None
+        for h in panels:
+            if h is None:continue
+            try:getattr(h,operation)()
+            except Exception as exc:
+                diagnostic('HUD panel %s failed: %s',operation,self.panel_name(h),exc_info=True)
+                if first_error is None:first_error=exc
+        if first_error is not None:raise first_error
+
     def cancel_placement(self):
-        for h in self.panels():h.cancel_placement()
+        self._all_panels('cancel_placement',self.panels())
     def hide(self):
-        for h in self.panels():h.hide()
+        self._all_panels('hide',self.panels())
     def close(self):
-        try:self.primary.close()
-        finally:
-            try:self.loot.close()
-            finally:
-                try:
-                    if self.main:self.main.close()
-                finally:
-                    try:
-                        if self.vitals:self.vitals.close()
-                    finally:
-                        for globe in self.globes.values():globe.close()
+        self._all_panels('close',(self.primary,self.loot,self.main,self.vitals,*self.globes.values()))
     def set_opacity(self,value):
         for h in self.panels():h.set_opacity(value)
     def configure_layout(self,config):

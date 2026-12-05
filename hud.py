@@ -9,7 +9,7 @@ from diagnostics import diagnostic
 from performance_stats import performance
 from preferences import HUD_OPACITY_DEFAULT, validate_hud_opacity
 from hud_layout import geometry as layout_geometry, WIDGETS, overlaps
-from vital_globes import globe_rectangles
+from vital_globes import globe_paint_rectangles as globe_rectangles
 
 WIDTH, HEIGHT = 310, 86
 PAUSE_RECT = (174, 60, 244, 82)
@@ -168,18 +168,33 @@ class Hud:
         self.name=f'L2LegacyTrackerHud_{os.getpid()}{name_suffix}'
         self.callback=self.proc_type(self.safe_wndproc)
         wc=WNDCLASS(0,self.callback,0,0,self.instance,None,None,None,None,self.name)
+        self._class_registered=False;self._closing=False
+        for name in self.OWNED_OBJECTS:setattr(self,name,None)
         if not self.u.RegisterClassW(c.byref(wc)): raise c.WinError(c.get_last_error())
-        self.brush=self.g.CreateSolidBrush(self.rgb(17,20,25))
-        self.divider=self.g.CreateSolidBrush(self.rgb(66,59,49))
-        self.small=self.font(14,400); self.large=self.font(19,600)
-        self.control=self.g.CreateSolidBrush(self.rgb(48,41,31))
-        self.lock_brush=self.g.CreateSolidBrush(self.rgb(217,182,122))
-        # layered + transparent + noactivate + toolwindow + topmost
-        ex=0x80000|0x20|0x08000000|0x80|8
-        self.hwnd=self.u.CreateWindowExW(ex,self.name,'L2 Farming HUD',0x80000000,0,0,WIDTH,HEIGHT,None,None,self.instance,None)
-        if not self.hwnd: self.close(); raise c.WinError(c.get_last_error())
-        try:self.set_opacity(self.opacity)
-        except Exception:self.close();raise
+        self._class_registered=True
+        try:
+            self.create_base_objects()
+            # layered + transparent + noactivate + toolwindow + topmost
+            ex=0x80000|0x20|0x08000000|0x80|8
+            self.hwnd=self.u.CreateWindowExW(ex,self.name,'L2 Farming HUD',0x80000000,0,0,WIDTH,HEIGHT,None,None,self.instance,None)
+            if not self.hwnd:raise c.WinError(c.get_last_error())
+            self.set_opacity(self.opacity)
+        except Exception:
+            # Capture the original failure before cleanup touches last error.
+            try:self.close()
+            except Exception:diagnostic('HUD initialization cleanup failed',exc_info=True)
+            raise
+
+    OWNED_OBJECTS=('brush','divider','small','large','control','lock_brush')
+
+    def create_base_objects(self):
+        """Allocate in ownership order so partial creation can be unwound."""
+        for name,args in (('brush',(17,20,25)),('divider',(66,59,49)),
+                          ('small',(14,400)),('large',(19,600)),
+                          ('control',(48,41,31)),('lock_brush',(217,182,122))):
+            handle=self.font(*args) if name in ('small','large') else self.g.CreateSolidBrush(self.rgb(*args))
+            if not handle:raise RuntimeError('Could not create HUD '+name)
+            setattr(self,name,handle)
     def dimensions(self):
         g=getattr(self,'layout',None)
         return (g['width'],g['height']) if g else (WIDTH,HEIGHT)
@@ -762,10 +777,38 @@ class Hud:
             self.clear_text_fit()
             self.u.ShowWindow(self.hwnd,0);self.shown=False;self.position=None
     def close(self):
-        self.release_paint_buffer()
-        self.clear_text_fit()
-        self.cancel_placement(); self.finish_drag()
-        if self.hwnd:self.u.DestroyWindow(self.hwnd);self.hwnd=None
-        for obj in (self.brush,self.divider,self.small,self.large,self.control,self.lock_brush):
-            if obj:self.g.DeleteObject(obj)
-        self.u.UnregisterClassW(self.name,self.instance)
+        """Release owned handles once, retaining any failed release for retry."""
+        if getattr(self,'_closing',False):return
+        self._closing=True
+        try:
+            self.release_paint_buffer()
+            self.clear_text_fit()
+            try:self.cancel_placement();self.finish_drag()
+            finally:
+                if self.hwnd:
+                    if not self.u.DestroyWindow(self.hwnd):
+                        raise RuntimeError('Could not destroy HUD window')
+                    self.hwnd=None
+                self.shown=False;self.position=None
+                failures=[]
+                for name in self.OWNED_OBJECTS:
+                    handle=getattr(self,name,None)
+                    if not handle:continue
+                    try:
+                        if self.g.DeleteObject(handle):setattr(self,name,None)
+                        else:failures.append(name)
+                    except Exception:
+                        failures.append(name)
+                        diagnostic('HUD object release raised: %s',name,exc_info=True)
+                if getattr(self,'_class_registered',True):
+                    try:
+                        if self.u.UnregisterClassW(self.name,self.instance):self._class_registered=False
+                        else:failures.append('window class')
+                    except Exception:
+                        failures.append('window class')
+                        diagnostic('HUD class release raised',exc_info=True)
+                if failures:
+                    # A caller may otherwise assume cleanup succeeded and
+                    # discard the only owner of the remaining native handles.
+                    raise RuntimeError('Could not release HUD resources: '+', '.join(failures))
+        finally:self._closing=False

@@ -140,3 +140,41 @@ class ExpandedRewardShadowTests(unittest.TestCase):
             self.assertIsNone(shadow.candidate_details(row,p)[0])
             break
         else:self.fail('Missing SP regression fixture')
+
+    def test_contextual_fallback_reuses_unpacked_masks_without_sharing_index_authority(self):
+        from glyph_core import distinct_spellings
+        from paired_glyphs import decode_masks_with_index
+        # Synthetic one-column glyph. Joined alternatives give the same
+        # spelling but distinct strict segmentation paths.
+        one=np.ones((9,1),bool)
+        word=np.concatenate((one,np.zeros((9,1),bool),one),axis=1)
+        bits=np.packbits(one).tobytes()
+        whole=np.packbits(word).tobytes()
+        index={1:{bits:{'l'}},3:{whole:{'ll'}}}
+        shadow._shadow_word.cache_clear()
+        self.addCleanup(shadow._shadow_word.cache_clear)
+        with patch('expanded_reward_shadow.expanded_index',return_value=index),patch('paired_glyphs.np.unpackbits',wraps=np.unpackbits) as unpack,patch('expanded_reward_shadow.distinct_spellings',wraps=distinct_spellings) as read:
+            self.assertEqual(shadow.word_details(word,word,'adena'),('ll','independent_agreement'))
+            self.assertEqual(unpack.call_count,1)
+            self.assertEqual(read.call_count,2)
+            self.assertIs(read.call_args_list[0].args[0],read.call_args_list[1].args[0])
+            self.assertEqual(shadow.word_details(word,word,'adena',numeric=True),(None,'ambiguous_segmentation'))
+            self.assertEqual(unpack.call_count,2)
+            self.assertEqual(read.call_count,2)
+        shadow._shadow_word.cache_clear()
+        other={1:{bits:{'I'}},3:{whole:{'II'}}}
+        with patch('expanded_reward_shadow.expanded_index',side_effect=lambda p,t,h:index if t==180 else other):
+            self.assertEqual(shadow.word_details(word,word,'adena'),(None,'independent_conflict'))
+
+    def test_contextual_fallback_different_masks_unpacked_only_once_each(self):
+        from glyph_core import distinct_spellings
+        low=np.ones((9,1),bool);high=low.copy();high[4,0]=False
+        shadow._shadow_word.cache_clear()
+        self.addCleanup(shadow._shadow_word.cache_clear)
+        # Force a strict abstention to isolate the fallback work.
+        with patch('expanded_reward_shadow.decode_masks_with_index',return_value=(None,'no_common_segmentation')) as strict,patch('expanded_reward_shadow.expanded_index',return_value={}),patch('expanded_reward_shadow.distinct_spellings',side_effect=[('You',),('You',)]) as contextual,patch('paired_glyphs.np.unpackbits',wraps=np.unpackbits) as unpack:
+            self.assertEqual(shadow.word_details(low,high,'adena'),('You','independent_agreement'))
+            self.assertEqual(unpack.call_count,2)
+            self.assertIs(strict.call_args.args[0],contextual.call_args_list[0].args[0])
+            self.assertIs(strict.call_args.args[1],contextual.call_args_list[1].args[0])
+            self.assertIsNot(strict.call_args.args[0],strict.call_args.args[1])

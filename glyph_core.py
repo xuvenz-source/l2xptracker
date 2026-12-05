@@ -6,6 +6,16 @@ grammar, colour thresholds, or authority to emit a tracked reward.
 import numpy as np
 
 
+def column_spans(xs,gap,*,differences=None):
+    """Exact occupied-column spans without allocating an array per group."""
+    if not len(xs):return []
+    differences=np.diff(xs) if differences is None else differences
+    breaks=np.flatnonzero(differences>gap)
+    starts=[int(xs[0]),*(int(xs[i+1]) for i in breaks)]
+    stops=[*(int(xs[i])+1 for i in breaks),int(xs[-1])+1]
+    return list(zip(starts,stops))
+
+
 def add_variants(index,labels,height):
     """Merge height/width/hex records without replacing competing labels."""
     for label,variants in labels.items():

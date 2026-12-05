@@ -105,3 +105,28 @@ class CaptureContinuityTests(unittest.TestCase):
         self.assertEqual(len(jobs),1)
         np.testing.assert_array_equal(jobs[0][1],[self.a])
         self.assertIsNone(self.buffer.pending)
+
+    def test_join_and_next_prefix_share_one_exact_overlap_check(self):
+        from unittest.mock import patch
+        self.hold()
+        # Two new rows: finish the old wrapped reward and hold the next prefix.
+        new=np.array([*self.prefix[2:],self.b,self.a])
+        with patch('capture_continuity.exact_unique_overlap',wraps=exact_unique_overlap) as verify:
+            jobs=self.feed('second',.1,self.prefix,new,2)
+            self.assertEqual(len(jobs),1)
+            np.testing.assert_array_equal(jobs[0][1],[self.a,self.b])
+            self.assertEqual(jobs[0][0],'first')
+            self.assertEqual(verify.call_count,1)
+        self.assertIsNotNone(self.buffer.pending)
+        self.assertEqual(self.buffer.pending[0],'second')
+        np.testing.assert_array_equal(self.buffer.flush()[0][1],[self.a])
+
+    def test_changed_raw_predecessor_avoids_unnecessary_exact_search(self):
+        from unittest.mock import patch
+        self.hold()
+        changed=self.complete.copy();changed[-2,0,0]=(1,1,1)
+        with patch('capture_continuity.exact_unique_overlap',wraps=exact_unique_overlap) as verify:
+            jobs=self.feed('second',.1,self.prefix,changed)
+            self.assertEqual(len(jobs),2)
+            verify.assert_not_called()
+        self.assertIsNone(self.buffer.pending)
