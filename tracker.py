@@ -174,12 +174,20 @@ def overlap(old,new):
     if n != len(new) or n<3: return None
     # Row populations do not depend on the candidate displacement.
     old_counts=old.sum(axis=(1,2));new_counts=new.sum(axis=(1,2))
+    binary=old.dtype==np.bool_ and new.dtype==np.bool_
     for shift in range(n-1):
-        a,b=old[shift:],new[:n-shift]
-        ca=old_counts[shift:]; cb=new_counts[:n-shift]; shared=(a&b).sum(axis=(1,2))
-        active=(ca+cb)>24
-        if active.sum()<2: continue
-        dice=2*shared[active]/(ca[active]+cb[active])
+        ca=old_counts[shift:];cb=new_counts[:n-shift]
+        total=ca+cb;active=total>24
+        if active.sum()<2:continue
+        denominator=total[active]
+        if binary:
+            # Even perfect spatial alignment cannot share more pixels
+            # than the smaller row population. Reject impossible shifts
+            # before allocating/intersecting any full row masks.
+            upper=2*np.minimum(ca[active],cb[active])/denominator
+            if upper.mean()<.68 or (upper>=.55).mean()<.75:continue
+        shared=(old[shift:]&new[:n-shift]).sum(axis=(1,2))
+        dice=2*shared[active]/denominator
         score=float(np.mean(dice))
         if score>=.68 and (dice>=.55).mean()>=.75:
             # A valid zero shift within .07 of the theoretical maximum
