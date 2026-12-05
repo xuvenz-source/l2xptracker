@@ -291,3 +291,25 @@ class WorkerLifecycleTests(unittest.TestCase):
         self.assertEqual(app.pending,0)
         self.assertEqual(app.totals['You','Adena'],111)
         app.save_session.assert_called_once_with(quiet=False)
+
+    def test_resource_export_exception_does_not_skip_final_checkpoint(self):
+        app=self.make_finishing_app()
+        app.save_resource_diagnostics=Mock(side_effect=RuntimeError('optional export fault'))
+        app.process_inbox()
+        self.assertEqual(app.pending,0)
+        app.save_resource_diagnostics.assert_called_once()
+        app.save_session.assert_called_once_with(quiet=False)
+
+    def test_shutdown_survives_optional_preferences_and_resource_export_faults(self):
+        app=App.__new__(App)
+        app.running=False;app.pending=0;app.hud=Mock();app.root=Mock()
+        app.save_session=Mock(return_value=True)
+        app.hud_opacity_save_job='after-id'
+        app.flush_hud_opacity=Mock(side_effect=RuntimeError('opacity fault'))
+        app.save_resource_diagnostics=Mock(side_effect=RuntimeError('resource fault'))
+        self.assertTrue(app.close())
+        app.save_session.assert_called_once()
+        app.flush_hud_opacity.assert_called_once()
+        app.hud.close.assert_called_once()
+        app.save_resource_diagnostics.assert_called_once()
+        app.root.destroy.assert_called_once()
