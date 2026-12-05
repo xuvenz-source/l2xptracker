@@ -7,7 +7,7 @@ Prices and party boundaries independently invalidate the affected accumulator.
 from decimal import getcontext
 from history import count_kills
 from party import PartyRewards, periods_for, summarize_rewards
-from consumable_costs import clean_prices, accumulate_cost, summarize_cost
+from consumable_costs import BatchPrices,clean_prices, accumulate_cost, summarize_cost
 from loot_values import accumulate_loot, summarize_loot
 
 
@@ -50,6 +50,7 @@ class LiveStatistics:
         self.loot_rows={}
         self.cost_prices=None
         self.loot_prices=None
+        self.cost_lookup=None;self.loot_lookup=None
         self.money_policy=None
         self.cost_snapshot=PriceSnapshot()
         self.loot_snapshot=PriceSnapshot()
@@ -79,18 +80,20 @@ class LiveStatistics:
         if monetary_context_changed or self.cost_prices!=cost_prices:
             self.cost_rows={}
             self.cost_prices=cost_prices
-            accumulate_cost(self.cost_rows,cost_prices,events)
+            self.cost_lookup=BatchPrices(cost_prices)
+            accumulate_cost(self.cost_rows,cost_prices,events,lookup=self.cost_lookup)
             self.cost=summarize_cost(self.cost_rows)
         elif any(e[1]=='consumable' for e in delta):
-            accumulate_cost(self.cost_rows,cost_prices,delta)
+            accumulate_cost(self.cost_rows,self.cost_prices,delta,lookup=self.cost_lookup)
             self.cost=summarize_cost(self.cost_rows)
         if monetary_context_changed or self.loot_prices!=loot_prices:
             self.loot_rows={}
             self.loot_prices=loot_prices
-            accumulate_loot(self.loot_rows,loot_prices,events)
+            self.loot_lookup=BatchPrices(loot_prices)
+            accumulate_loot(self.loot_rows,loot_prices,events,lookup=self.loot_lookup)
             self.loot=summarize_loot(self.loot_rows)
         elif any(e[1]=='item' for e in delta):
-            accumulate_loot(self.loot_rows,loot_prices,delta)
+            accumulate_loot(self.loot_rows,self.loot_prices,delta,lookup=self.loot_lookup)
             self.loot=summarize_loot(self.loot_rows)
         if self.party is None or self.party.boundaries!=boundaries:
             self.party=PartyRewards(periods)
