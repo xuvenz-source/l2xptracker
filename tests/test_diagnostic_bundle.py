@@ -177,3 +177,64 @@ class DiagnosticBundleTests(unittest.TestCase):
                         getattr(app,method)()
                     prepare.assert_not_called();worker.assert_not_called()
                     app.build_tahoma_report.assert_not_called()
+
+    def test_status_and_completion_display_failures_do_not_strand_worker(self):
+        app=DiagnosticActions();app.root=Mock()
+        app.diagnostic_export_status=Mock()
+        app.diagnostic_export_status.set.side_effect=RuntimeError('status failed')
+        task=Mock(return_value='saved')
+        complete=Mock(side_effect=RuntimeError('dialog failed'))
+        with patch('diagnostic_ui.threading.Thread') as thread:
+            self.assertTrue(app.start_diagnostic_task('Test','diagnostic_bundle',task,complete,'Saving'))
+            poll=app.root.after.call_args.args[1]
+            thread.call_args.kwargs['target']()
+            poll();poll()
+        self.assertFalse(app.diagnostic_export_busy)
+        self.assertIsNone(app._diagnostic_poll)
+        task.assert_called_once();complete.assert_called_once_with('saved')
+
+    def test_initial_poll_failure_prevents_writer_launch(self):
+        app=DiagnosticActions();app.root=Mock()
+        app.root.after.side_effect=RuntimeError('schedule unavailable')
+        with patch('diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showerror') as error:
+            self.assertFalse(app.start_diagnostic_task('Test','diagnostic_bundle',Mock(),Mock(),'Saving'))
+        thread.assert_not_called()
+        error.assert_called_once()
+        self.assertFalse(app.diagnostic_export_busy)
+        self.assertIsNone(app._diagnostic_poll)
+
+    def test_reschedule_failure_recovers_on_heartbeat_without_duplicate_completion(self):
+        app=DiagnosticActions();app.root=Mock()
+        task=Mock(return_value='saved');complete=Mock()
+        with patch('diagnostic_ui.threading.Thread') as thread:
+            self.assertTrue(app.start_diagnostic_task('Test','diagnostic_bundle',task,complete,'Saving'))
+            poll=app.root.after.call_args.args[1]
+            app.root.after.side_effect=RuntimeError('temporary schedule failure')
+            poll()
+            self.assertTrue(app.diagnostic_export_busy)
+            self.assertIs(app._diagnostic_poll_recovery,poll)
+            app.recover_diagnostic_poll() # writer still pending
+            self.assertTrue(app.diagnostic_export_busy)
+            thread.call_args.kwargs['target']()
+            app.recover_diagnostic_poll()
+            app.recover_diagnostic_poll();poll()
+        self.assertFalse(app.diagnostic_export_busy)
+        self.assertIsNone(app._diagnostic_poll_recovery)
+        task.assert_called_once();complete.assert_called_once_with('saved')
+
+    def test_stale_poll_after_worker_start_failure_cannot_finish_next_operation(self):
+        app=DiagnosticActions();app.root=Mock()
+        with patch('diagnostic_ui.threading.Thread',side_effect=RuntimeError('thread failed')),patch('diagnostic_ui.messagebox.showerror'):
+            self.assertFalse(app.start_diagnostic_task('Old','diagnostic_bundle',Mock(),Mock(),'Saving'))
+            stale=app.root.after.call_args.args[1]
+        complete=Mock()
+        with patch('diagnostic_ui.threading.Thread') as thread:
+            self.assertTrue(app.start_diagnostic_task('New','diagnostic_bundle',lambda:'new',complete,'Saving'))
+            poll=app.root.after.call_args.args[1]
+            before=app.root.after.call_count
+            stale()
+            self.assertEqual(app.root.after.call_count,before)
+            self.assertTrue(app.diagnostic_export_busy)
+            thread.call_args.kwargs['target']();poll()
+        complete.assert_called_once_with('new')
+        self.assertFalse(app.diagnostic_export_busy)
