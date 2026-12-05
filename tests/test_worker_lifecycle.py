@@ -313,3 +313,21 @@ class WorkerLifecycleTests(unittest.TestCase):
         app.hud.close.assert_called_once()
         app.save_resource_diagnostics.assert_called_once()
         app.root.destroy.assert_called_once()
+
+    def test_tick_still_stops_capture_when_error_status_widget_fails(self):
+        app=App.__new__(App)
+        app.running=True;app.root=Mock();app.status=Mock()
+        app.status.set.side_effect=RuntimeError('display fault')
+        app.process_inbox=Mock(side_effect=RuntimeError('accounting fault'))
+        app.stop=Mock()
+        app.tick()
+        app.stop.assert_called_once()
+        app.root.after.assert_called_once_with(100,app.tick)
+
+    def test_hud_position_save_and_warning_failure_preserve_previous_preferences(self):
+        from unittest.mock import patch
+        app=App.__new__(App);app.saved={'hud_position':[1,2]};app.append=Mock(side_effect=RuntimeError('log fault'))
+        with patch('tracker.settings.save',side_effect=OSError('disk fault')):
+            app.save_hud_position((10,20))
+        self.assertEqual(app.saved,{'hud_position':[1,2]})
+        app.append.assert_called_once()
