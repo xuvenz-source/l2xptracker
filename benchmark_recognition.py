@@ -85,6 +85,38 @@ def capture_palette_benchmark(iterations):
     return results
 
 
+def capture_overlap_benchmark(iterations):
+    """Synthetic exact overlap parity and isolated timing, not game accuracy."""
+    from tracker import overlap
+    from test_overlap_population_bound import original
+    rng=np.random.default_rng(6346)
+    results={}
+    for name in ('stationary','scroll1','scroll4','unrelated','blank','dense'):
+        pairs=[]
+        for _ in range(16):
+            old=rng.random((16,17,345))<rng.uniform(.001,.3,(16,1,1))
+            old[::4]=False
+            if name=='stationary':new=old.copy()
+            elif name.startswith('scroll'):
+                shift=int(name[-1]);new=np.concatenate((old[shift:],old[:shift]))
+            elif name=='blank':new=np.zeros_like(old)
+            elif name=='dense':new=rng.random(old.shape)<.12
+            else:new=rng.random(old.shape)<rng.uniform(.001,.3,(16,1,1))
+            if overlap(old,new)!=original(old,new):raise AssertionError('Overlap parity: '+name)
+            pairs.append((old,new))
+        def batch(fn):
+            for old,new in pairs:fn(old,new)
+        times=[[],[]]
+        for repeat in range(3):
+            for mode in ((0,1) if repeat%2==0 else (1,0)):
+                _,ms=measure(batch,((original,overlap)[mode],),iterations)
+                times[mode].append(ms/len(pairs))
+        results[name]=dict(cases=len(pairs),identical=True,
+                           original_ms_per_frame=round(float(np.median(times[0])),5),
+                           optimized_ms_per_frame=round(float(np.median(times[1])),5))
+    return dict(scope='Synthetic 16-row 17x345 binary masks; isolated overlap wall time, excludes capture, OCR and tracker UI.',scenarios=results)
+
+
 def legacy_colour_benchmark(iterations):
     """Isolated one-colour OCR preparation, synthetic data, pixel parity."""
     from tracker import colour_mask_for,LEGACY_COLOUR_KINDS
@@ -445,7 +477,7 @@ def run(iterations=10):
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 shared_glyph_inventory=inventory_summary(),paired_glyph_geometry=geometry_coverage_summary(),
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),column_spans=column_span_benchmark(iterations),legacy_colour_masks=legacy_colour_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),column_spans=column_span_benchmark(iterations),legacy_colour_masks=legacy_colour_benchmark(iterations),capture_overlap=capture_overlap_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()
