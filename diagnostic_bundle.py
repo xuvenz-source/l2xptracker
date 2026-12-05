@@ -15,9 +15,9 @@ def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None):
     entries,context=evidence.retained_entries() if evidence is not None else ([],None)
     resources=monitor.report() if monitor is not None and monitor.count else None
     counts=dict(ocr_rows=len(entries),resource_samples=len(resources['samples']) if resources is not None else 0)
-    # Copy the top-level report to preserve caller state; resource timeline
-    # lives in its own member so the same samples are not encoded twice.
-    tahoma=dict(tahoma);tahoma.pop('resource_monitor',None)
+    # Freeze nested recognition metadata before handing it to a worker.
+    # Do not duplicate the resource timeline: it lives in its own member.
+    tahoma=deepcopy({key:value for key,value in tahoma.items() if key!='resource_monitor'})
     tahoma['resource_report_file']='l2-resource-diagnostics.json' if resources is not None else None
     scope=dict(kind='full_diagnostic_bundle',channel=BUILD_CHANNEL,created_at=end.isoformat(),counts=counts,
                components=dict(ocr_collection_available=evidence is not None,ocr_rows=bool(entries),latest_chat_crop=context is not None,
