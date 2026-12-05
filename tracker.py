@@ -2293,7 +2293,7 @@ class App(DiagnosticActions):
         if not self.saved:return
         try:
             data=dict(self.saved,hud_position=list(position)); settings.save(data); self.saved=data
-        except Exception as e:self.append(f'WARNING: HUD position could not be saved: {e}')
+        except Exception as e:self.lifecycle_ui(self.append,f'WARNING: HUD position could not be saved: {e}')
     def pitch_changed(self,*_):
         if self.running or self.pending or not self.saved: return
         try:
@@ -2753,7 +2753,9 @@ class App(DiagnosticActions):
                 self.present('Telemetry',self.telemetry.refresh)
         except Exception:
             diagnostic('UI processing exception',exc_info=True)
-            self.status.set('Tracker UI error — see tracker-diagnostics.log in LocalAppData. Stop and restart the session if needed.')
+            # Even a broken status widget must not prevent a mandatory
+            # capture stop after an unexpected accounting/UI exception.
+            self.lifecycle_ui(self.status.set,'Tracker UI error — see tracker-diagnostics.log in LocalAppData. Stop and restart the session if needed.')
             if self.running:self.stop()
         finally:
             try:
