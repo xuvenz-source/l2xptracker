@@ -268,3 +268,28 @@ class LiveStatisticsTests(unittest.TestCase):
         rows={}
         accumulate_loot(rows,{'ore':'7'},[event('item','You','Ore',3)],lookup=old)
         self.assertEqual(summarize_loot(rows)['value'],Decimal(21))
+
+    def test_party_report_normalizes_distinct_rosters_once_across_periods(self):
+        from party import roster,report
+        periods=[dict(at='',seconds=0,members=['Alice','alice','Bob']),
+                 dict(at='2026-01-01T00:02:00',seconds=120,members=['Carol']),
+                 dict(at='2026-01-01T00:04:00',seconds=240,members=['Alice','alice','Bob']),
+                 dict(at='2026-01-01T00:06:00',seconds=360,members=[])]
+        events=[event('adena','You','Adena',100),
+                event('adena','You','Adena',200,ts='2026-01-01T00:03:00'),
+                event('adena','You','Adena',300,ts='2026-01-01T00:05:00'),
+                event('adena','alice','Adena',9),
+                event('item','Other','Ore',2)]
+        part=dict(party_periods=periods,seconds=400,events=events)
+        with patch('party.roster',wraps=roster) as normalize:
+            result=report([part,part])
+        self.assertEqual([c.args[0] for c in normalize.call_args_list],['Alice,alice,Bob','Carol',''])
+        self.assertEqual(result['estimated_party'],3200)
+        self.assertEqual(result['seconds'],720)
+        self.assertEqual(result['configured_count'],2)
+        by_name={r['name']:r for r in result['rows']}
+        self.assertEqual(by_name['Alice']['observed'],18)
+        self.assertEqual(by_name['Alice']['estimate'],800)
+        self.assertEqual(by_name['Alice']['seconds'],480)
+        self.assertEqual(result['observed_recipients'][-1]['name'],'Other')
+        self.assertEqual(result['observed_recipients'][-1]['items'],4)
