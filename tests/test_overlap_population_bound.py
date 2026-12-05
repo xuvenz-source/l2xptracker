@@ -78,3 +78,13 @@ class PopulationBoundTests(unittest.TestCase):
         old[3,:,8:12]=True
         new=old.copy();new[3,:,8:12]=False;new[3,:,18:22]=True
         self.assertEqual(overlap(old,new),original(old,new))
+
+    def test_benchmark_reports_all_scenarios_with_exact_parity(self):
+        from benchmark_recognition import capture_overlap_benchmark
+        result=capture_overlap_benchmark(1)
+        self.assertEqual(set(result['scenarios']),{'stationary','scroll1','scroll4','unrelated','blank','dense'})
+        for scenario in result['scenarios'].values():
+            self.assertTrue(scenario['identical'])
+            self.assertEqual(scenario['cases'],16)
+            self.assertGreaterEqual(scenario['original_ms_per_frame'],0)
+            self.assertGreaterEqual(scenario['optimized_ms_per_frame'],0)
