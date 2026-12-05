@@ -173,8 +173,13 @@ def overlap(old,new):
     n=len(old); scores=[]
     if n != len(new) or n<3: return None
     # Row populations do not depend on the candidate displacement.
-    old_counts=old.sum(axis=(1,2));new_counts=new.sum(axis=(1,2))
     binary=old.dtype==np.bool_ and new.dtype==np.bool_
+    old_counts=old.sum(axis=(1,2))
+    # Exact stationary frames with at least two active rows already meet
+    # the original zero-shift Dice and tie rules with score 1. Sparse
+    # stationary frames must still go through the full overlap search.
+    if binary and (old_counts>12).sum()>=2 and np.array_equal(old,new):return 0
+    new_counts=new.sum(axis=(1,2))
     for shift in range(n-1):
         ca=old_counts[shift:];cb=new_counts[:n-shift]
         total=ca+cb;active=total>24
