@@ -61,7 +61,7 @@ class CharacterMonitor:
         region=config.get('name_region')
         frame=(config.get('vitals') or {}).get('frame')
         session=getattr(app,'session_id',None)
-        active=bool(session and app.running and name_region_inside(region,frame))
+        active=bool(key is not None and session and app.running and name_region_inside(region,frame))
         context=(key,session,tuple(region[k] for k in ('left','top','width','height')),
                  tuple(frame[k] for k in ('left','top','width','height'))) if active else None
         if context!=self.context:
@@ -72,9 +72,10 @@ class CharacterMonitor:
             self.busy=False
             if context is None or token!=context or not 0<=now-captured<=12:
                 continue
+            name=clean_character(name)
             if name is None:
-                self.pending=None;continue
-            if self.pending is None or self.pending[0]!=name:
+                self.pending=None;self.last_pixels=None;self.next_read=now+10;continue
+            if self.pending is None or self.pending[0]!=name or captured-self.pending[1]>12:
                 self.pending=(name,captured);self.next_read=min(self.next_read,now+1);continue
             if captured<=self.pending[1]:continue
             self.pending=None
@@ -84,7 +85,7 @@ class CharacterMonitor:
             elif current.casefold()!=name.casefold():
                 app.session_character_changed=True
             self.next_read=now+10
-        if context is None or self.busy or now<self.next_read:return
+        if context is None or self.busy or now<self.next_read or not 0<=now-stamp<=1.5:return
         x=region['left']-frame['left'];y=region['top']-frame['top']
         w=region['width'];h=region['height']
         crop=rgb[y:y+h,x:x+w]
