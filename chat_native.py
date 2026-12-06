@@ -18,6 +18,23 @@ def colour_mask(row,kind,threshold):
     if kind=='adena':return (r>=threshold)&(g>=threshold)&(b<100)
     return (r<90)&(g>=120)&(b>=threshold)&(b-r>=120)
 
+def shot_mask_reader(row):
+    """Lazy exact blue masks for one synchronous, immutable chat row.
+
+    Share only the five calibrated brightness thresholds between readers.
+    No geometry, match, or OCR result is cached, and no pixels survive
+    beyond the caller's row. Failed mask calculations are never cached.
+    """
+    cache={}
+    def read(threshold):
+        if threshold not in (230,235,245,250,255):
+            raise ValueError('Unsupported shot threshold')
+        if threshold not in cache:
+            cache[threshold]=colour_mask(row,'shot',threshold)
+        return cache[threshold]
+    return read
+
+
 def parts(mask,gap):
     return column_spans(np.flatnonzero(mask.any(0)),gap)
 
@@ -83,10 +100,11 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
     if values and values[0]<=0:return None
     return tuple(values)
 
-def recognise(row,kind,generated=None):
+def recognise(row,kind,generated=None,*,_mask_for=None):
     if kind not in THRESHOLDS or row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return None
     low_t,high_t=THRESHOLDS[kind]
-    low=colour_mask(row,kind,low_t);high=None
+    mask_for=(lambda t:colour_mask(row,kind,t)) if _mask_for is None else _mask_for
+    low=mask_for(low_t);high=None
     results=[]
     for size in HEIGHT:
         def read(mask,threshold):
@@ -95,7 +113,7 @@ def recognise(row,kind,generated=None):
         # A failed first threshold cannot produce a verified result for
         # this size. Build the second mask only when a size needs it.
         if first is None:continue
-        if high is None:high=colour_mask(row,kind,high_t)
+        if high is None:high=mask_for(high_t)
         if first==read(high,high_t):results.append(first)
         # A second verified size is already ambiguous, even if identical.
         if len(results)>1:return None
@@ -231,9 +249,10 @@ for _label,_pairs in json.loads(zlib.decompress(base64.b64decode(_SHOT_06315))).
     SHOT_WORD_PAIRS[_label].extend(_pairs)
 SHOT_WORD_LIBRARY={k:frozenset(tuple(shot_signature(v) for v in pair) for pair in pairs) for k,pairs in SHOT_WORD_PAIRS.items()}
 
-def recognise_shot_words(row):
+def recognise_shot_words(row,*,_mask_for=None):
     if row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return False
-    masks=[colour_mask(row,'shot',t) for t in (230,255)]
+    mask_for=shot_mask_reader(row) if _mask_for is None else _mask_for
+    masks=[mask_for(t) for t in (230,255)]
     groups=[parts(mask,5) for mask in masks]
     if groups[0]!=groups[1] or len(groups[0])!=4:return False
     words=groups[0]
@@ -245,12 +264,13 @@ def recognise_shot_words(row):
     return all(tuple(signature(m[:,a:b]) for m in masks) in SHOT_WORD_LIBRARY[label]
                for label,(a,b) in zip(PATTERNS['shot'],words))
 
-def recognise_small_shot(row):
+def recognise_small_shot(row,*,_mask_for=None):
     """Exact complete-line match; no fuzzy word or grade substitution."""
     if row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return False
+    mask_for=shot_mask_reader(row) if _mask_for is None else _mask_for
     packed=[];legacy=True
     for threshold,known in SMALL_SHOT_MASKS.items():
-        mask=colour_mask(row,'shot',threshold)
+        mask=mask_for(threshold)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return False
         ys,xs=np.where(mask)
         if not len(ys) or ys[-1]-ys[0]<0:return False
@@ -258,8 +278,8 @@ def recognise_small_shot(row):
         left,right=int(xs.min()),int(xs.max())+1
         # Full-line width belongs to the legacy mask verifier only.
         # The independent exact-word path validates its own spacing.
-        if (bottom-top,right-left)!=(9,135):return recognise_shot_words(row)
+        if (bottom-top,right-left)!=(9,135):return recognise_shot_words(row,_mask_for=mask_for)
         bits=np.packbits(mask[top:bottom,left:right]).tobytes()
         packed.append(bits)
         if bits not in known:legacy=False
-    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (11<=row.shape[0]<=40 and complete_mask_pair([colour_mask(row,'shot',t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS) or recognise_shot_words(row)
+    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (11<=row.shape[0]<=40 and complete_mask_pair([mask_for(t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS) or recognise_shot_words(row,_mask_for=mask_for)

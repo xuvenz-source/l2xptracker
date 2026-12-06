@@ -42,7 +42,7 @@ from party_setup_ui import PartySetup
 from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
-from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain, recognise_wisdom_necklace, recognise_blue_diamond_recipe
+from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain, recognise_wisdom_necklace, recognise_blue_diamond_recipe, shot_mask_reader
 from small_reward import recognise as recognise_small_reward
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png
@@ -776,6 +776,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         shared_kind=None
         shared_layout_for=None
         shot_shadow=None
+        shot_mask_for=(shot_mask_reader(row) if group==('consumable',) and colours['consumable'].upper()=='#00AAFF' else None)
         reads=[]
         # Exact text parsing is deterministic. Keep only a row-local
         # memo: duplicate OCR strings still count as separate votes.
@@ -984,7 +985,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 from shared_consumable import candidate_details
                 from experimental_tahoma import count
                 with performance.timed('recognition_shared_consumable'):
-                    shot_shadow=candidate_details(row)
+                    shot_shadow=candidate_details(row,_mask_for=shot_mask_for)
                 count('shared_shot_shadow_candidate' if shot_shadow is not None else 'shared_shot_shadow_abstain')
                 if shot_shadow is not None:
                     count('shared_shot_strict_'+('error' if shot_shadow[2] is None else 'candidate' if shot_shadow[2] else 'abstain'))
@@ -1003,7 +1004,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 from verified_rewards_06330 import recognise as verified_reward
                 from experimental_tahoma import count
                 with performance.timed('recognition_exact_consumable'):
-                    witnessed=verified_reward(row,'shot')
+                    witnessed=verified_reward(row,'shot',_mask_for=shot_mask_for)
                 if witnessed is not None:
                     event=parsed_text(witnessed)
                     if event and event[0]=='consumable' and event[1]=='You' and event[3]==1:
@@ -1019,7 +1020,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                          'shot' if group==('consumable',) and colours['consumable'].upper()=='#00AAFF' else None)
             if native_kind:
                 try:
-                    with performance.timed('recognition_native'):native=recognise_native_chat(row,native_kind)
+                    with performance.timed('recognition_native'):
+                        native=recognise_native_chat(row,native_kind,_mask_for=shot_mask_for) if native_kind=='shot' else recognise_native_chat(row,native_kind)
                 except Exception:
                     diagnostic('Native chat recognition failed; using OCR',exc_info=True);native=None
                 if native is not None:
@@ -1172,7 +1174,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                                 for text in reads if (e:=parsed_text(text)) is not None)
                 if not conflicting:
                     try:
-                        with performance.timed('recognition_fallback'):small_match=recognise_small_shot(row)
+                        with performance.timed('recognition_fallback'):small_match=recognise_small_shot(row,_mask_for=shot_mask_for)
                     except Exception:
                         diagnostic('Small Soulshot verification failed; using OCR',exc_info=True);small_match=False
                     if small_match:

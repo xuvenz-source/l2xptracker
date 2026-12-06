@@ -89,3 +89,24 @@ class CrossBundleGlyphReplayTests(unittest.TestCase):
         with patch('cross_bundle_glyph_replay.layout',side_effect=lambda row,profile:row):
             self.assertEqual([r[1] for r in held_out_training(records,withheld)],[3,5,6])
             self.assertEqual([r[1] for r in held_out_training(records,[])],list(range(7)))
+
+    def test_candidate_provenance_requires_independent_thresholds_and_all_conflicts_veto(self):
+        from unittest.mock import patch
+        from cross_bundle_glyph_replay import independent_sources
+        def source(bundle,digest,low,high):
+            return (bundle,1,'test',digest,frozenset((('item',230,low),('item',250,high))))
+        a=source('A','pair-a','lo-a','hi-a')
+        b=source('B','pair-b','lo-a','hi-b')
+        c=source('C','pair-c','lo-c','hi-c')
+        self.assertFalse(independent_sources([a,b]))
+        self.assertTrue(independent_sources([a,b,c]))
+        lo,hi=b'\x80\x00',b'\x80\x00'
+        good=('item',9,1,'A',lo,hi)
+        conflicting=('item',9,1,'B',lo,b'\x00\x00')
+        with patch('cross_bundle_glyph_replay.profile_index',return_value={}):
+            with patch('cross_bundle_glyph_replay.collect',return_value={good:[a,b]}):
+                self.assertEqual(overlay([])[1],[])
+            with patch('cross_bundle_glyph_replay.collect',return_value={good:[a,c]}):
+                self.assertEqual([x['label'] for x in overlay([])[1]],['A'])
+            with patch('cross_bundle_glyph_replay.collect',return_value={good:[a,c],conflicting:[b]}):
+                self.assertEqual(overlay([])[1],[])

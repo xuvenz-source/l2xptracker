@@ -94,6 +94,7 @@ def collect(records):
         lo,hi,spans=geometry;words=line.split()
         if len(words)!=len(spans):continue
         digest=row_fingerprint(geometry)
+        threshold_ids=threshold_fingerprints(geometry,profile)
         for word,(a,b) in zip(words,spans):
             low,high=lo[:,a:b],hi[:,a:b]
             report=audit_pair(low,high,profile,word,profile_index)
@@ -104,20 +105,27 @@ def collect(records):
             masks=(low[:,x:y],high[:,x:y])
             if not all(m[:,0].any() and m[:,-1].any() for m in masks):continue
             key=(profile,lo.shape[0],y-x,label,*(np.packbits(m).tobytes() for m in masks))
-            groups[key].append((bundle,source,word,digest))
+            groups[key].append((bundle,source,word,digest,threshold_ids))
     return groups
 
 
+def independent_sources(sources):
+    """Require a cross-bundle pair with neither corresponding mask shared."""
+    return any(a[0]!=b[0] and a[3]!=b[3] and a[4].isdisjoint(b[4])
+               for i,a in enumerate(sources) for b in sources[i+1:])
+
+
 def overlay(records):
-    """Only cross-bundle repeats; no ambiguous labels or shape repair."""
+    """Cross-bundle repeats distinct at both thresholds; every conflict vetoes."""
     groups=collect(records)
     candidates=[]
     proposed=defaultdict(set)
     for (profile,h,w,label,low,high),sources in groups.items():
-        if len({s[0] for s in sources})<2 or len({s[3] for s in sources})<2:continue
         keys=tuple((profile,t,h,w,bits) for t,bits in zip(THRESHOLDS[profile],(low,high)))
-        candidates.append((label,keys,sources))
+        # Even one audited conflicting label vetoes a candidate. Do not
+        # hide contradictions by dropping observations without repeats.
         for key in keys:proposed[key].add(label)
+        if independent_sources(sources):candidates.append((label,keys,sources))
     indexes={};accepted=[]
     for label,keys,sources in candidates:
         if any((profile_index(p,t,h).get(w,{}).get(bits,set())|proposed[key])!={label}
@@ -128,7 +136,7 @@ def overlay(records):
         p,t,h,w,bits=keys[0]
         accepted.append(dict(profile=p,height=h,width=w,label=label,
                              low=keys[0][-1].hex(),high=keys[1][-1].hex(),
-                             sources=[dict(bundle=b,row=s,word=word,digest=digest) for b,s,word,digest in sources]))
+                             sources=[dict(bundle=b,row=s,word=word,digest=digest) for b,s,word,digest,_ in sources]))
     def lookup(p,t,h):return indexes.get((p,t,h),profile_index(p,t,h))
     return lookup,accepted
 
@@ -169,7 +177,7 @@ def run():
         details.append(dict(bundle=bundle,source=source,profile=profile,expected=line,
                             baseline=baseline,expanded=expanded,held_out=held,controls=controls,
                             word_comparison=words))
-    return dict(scope='Offline exact full-line strict comparisons. Expanded mode reuses target evidence; held-out mode excludes target bundle and any matching corresponding tight threshold mask in other bundles. Rows differing at both thresholds may still share captures. No production glyph promotion.',
+    return dict(scope='Offline exact full-line strict comparisons. Expanded mode reuses target evidence; held-out mode excludes target bundle and any matching corresponding tight threshold mask in other bundles. Rows differing at both thresholds may still share captures. Candidate repeats must differ at both full-row thresholds; even single-source competing labels veto. No production glyph promotion.',
                 variants=variants,held_out_overlap_excluded=overlap_excluded,details=details)
 
 
