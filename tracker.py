@@ -1207,6 +1207,22 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         if spelling:count('shared_item_spelling_recovery')
                         if apostrophe:count('shared_item_apostrophe_recovery')
                         yield report('template_line',candidate,'recovery');continue
+            # Full yellow stack recovery is restricted to the experimental
+            # native colour and three unanimous complete OCR claims. It
+            # never repairs item names, quantities, verbs or recipients.
+            if use_templates and tahoma_active() and shared_kind=='adena' and not any(currency_message(x) for x in reads):
+                try:
+                    from shared_item import recover_strict_yellow_stack
+                    with performance.timed('recognition_shared_stack_recovery'):
+                        recovered_stack=recover_strict_yellow_stack(row,reads,shared_item,strict_stack)
+                    if recovered_stack is not None:
+                        event=parse(recovered_stack)
+                        if event and event[0]=='item' and event[1]=='You' and event[3]>=2 and not item_name_review_reason(event) and not item_fields_conflict(event):
+                            from experimental_tahoma import count
+                            count('shared_stack_strict_recovery')
+                            yield report('template_line',recovered_stack,'recovery');continue
+                except Exception:
+                    diagnostic('Strict yellow stack recovery failed; retaining established review',exc_info=True)
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
                 if group==('item',) and colours['item'].upper()=='#00FF00':
