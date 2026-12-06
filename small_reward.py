@@ -181,25 +181,24 @@ def merge_small_library(kind,threshold,verified):
 @lru_cache(maxsize=2)
 def small_xp_library(threshold):
     data=merge_small_library('xp',threshold,XP_SMALL_GLYPHS)
-    # 0.63.46 raw captures: row 02 at 08:29 UTC, rows 07/08 at
-    # 09:08 UTC, and rows 08/16 in the 10:05 snapshot. The same
-    # isolated 7 is visible at both native thresholds. The 9 shape
-    # in those SP fields was already in this library. Admit only
-    # this exact high-threshold 7, with no competing known label.
-    if threshold==245:
-        sig=('9x6',int('fc108210420040',16))
-        labels={label for label,variants in data.items() if sig in variants}
-        if labels<={'d:7'}:
-            data.setdefault('d:7',set()).add(sig)
-    # Four distinct 11:06 bundle partials (rows 01/06/07/09) contain
-    # this exact lower-threshold 6. The upper-threshold form is already
-    # verified by the padded native reader. No change to either threshold
-    # or numerical tolerance; the complete sentence must still agree.
-    if threshold==235:
-        sig=('9x6',int('19002c82185030',16))
-        labels={label for label,variants in data.items() if sig in variants}
-        if labels<={'d:6'}:
-            data.setdefault('d:6',set()).add(sig)
+    # Exact, threshold-scoped additions. A competing label in the
+    # merged index always vetoes the addition. The 7 was witnessed
+    # repeatedly in the 08:33/09:13/10:05 evidence.
+    # The 11:06 evidence contains a new lower-threshold 6 in four
+    # partials; the other 6 form already exists at both thresholds
+    # in the historical padded reader and is also present in the
+    # two native success controls. Consolidate that verified form
+    # here to avoid falling through to the padded reader.
+    variants={
+        235:(('6','19002c82185030'),('6','19002c82184030')),
+        245:(('7','fc108210420040'),('6','19002c82184030')),
+    }
+    for digit,bits in variants.get(threshold,()):
+        label='d:'+digit
+        sig=('9x6',int(bits,16))
+        labels={key for key,values in data.items() if sig in values}
+        if labels<={label}:
+            data.setdefault(label,set()).add(sig)
     return data
 
 def small_reject(kind,reason):
