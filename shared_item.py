@@ -484,6 +484,40 @@ def shadow_number_outcome(candidate,reads):
     return 'agree'
 
 
+def shadow_stack_corroboration(candidate,strict_line,reads):
+    """Bounded diagnostic of a possible full native/three-text stack gate.
+
+    Never returns a line or event. Only a fully verified personal leading
+    stack is eligible. Repair witnessed prefix variants for comparison,
+    never an amount, name or recipient. Require the same acquisition verb
+    and all three exact full claims; a majority is not sufficient.
+    """
+    line=_leading_stack('adena',candidate)
+    if line is None or strict_line!=line:return 'native_unverified'
+    if len(reads)!=3:return 'incomplete'
+    match=re.fullmatch(r'You have (earned|obtained) (.+)\\.',line)
+    if match is None:return 'native_unverified'
+    verb=match[1]
+    expected=candidate[1]
+    states=set()
+    for raw in reads:
+        text=re.sub(r'\\s+',' ',raw).strip(' .,;:|')
+        if re.search(r'\\bAdena\\b',text,re.I):states.add('currency');continue
+        text=re.sub(r'^You (?:haye|heave|hase) (?=(?:earned|obtained) )','You have ',text,flags=re.I)
+        status,value=claim(text)
+        if status=='invalid':states.add('malformed_quantity');continue
+        if value is None:states.add('incomplete');continue
+        if value[0]!=expected[1][0]:states.add('recipient');continue
+        if status!='explicit' or value[2]!=expected[1][2]:states.add('quantity');continue
+        if value[1]!=expected[1][1]:states.add('name');continue
+        if not re.fullmatch(r'You have '+verb+r' [1-9][0-9]{0,8} .+',text,re.I):
+            states.add('prefix');continue
+        states.add('agree')
+    for reason in ('currency','recipient','malformed_quantity','quantity','name','prefix','incomplete'):
+        if reason in states:return reason
+    return 'agree' if states=={'agree'} else 'incomplete'
+
+
 def shadow_prefix_number_outcome(candidate,reads):
     """Diagnostic-only quantity comparison through witnessed prefix typos.
 
