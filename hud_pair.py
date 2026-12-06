@@ -102,10 +102,18 @@ class HudPair:
         if self.vitals:active[self.vitals]=running and self.config['show_vitals'] and not detached
         for kind,globe in self.globes.items():
             active[globe]=running and self.config['show_vitals'] and detached and kind in self.config['enabled']
+        first_error=None
         for h in panels:
             if not active[h]:
-                if h in self.globes.values():h.cancel_placement()
-                h.hide()
+                # Even a failed placement cancellation must not skip hiding
+                # this panel or the remaining disabled peers.
+                operations=('cancel_placement','hide') if h in self.globes.values() else ('hide',)
+                for operation in operations:
+                    try:getattr(h,operation)()
+                    except Exception as exc:
+                        diagnostic('HUD inactive panel %s failed: %s',operation,self.panel_name(h),exc_info=True)
+                        if first_error is None:first_error=exc
+        if first_error is not None:raise first_error
         # Main controls get first placement priority. Each later panel protects
         # the rectangles already placed (and existing visible peer positions).
         for h in panels:
