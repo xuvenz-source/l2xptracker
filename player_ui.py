@@ -7,6 +7,7 @@ from datetime import datetime
 from sp_forecast import parse_balance,reward_stats,project,kills_label
 from PIL import Image,ImageTk
 from vital_monitor import VitalMonitor
+from character_identity import CharacterMonitor,clean_character
 from status_read_cache import read_status_pair,status_context,STATUS_CACHE_SECONDS
 from performance_stats import performance
 from vitals import display_value
@@ -23,6 +24,8 @@ def set_changed(variable,value):
 class PlayerStatus:
     def __init__(self,app):
         self.app=app;self.config=load_status();self.progress=Progress();self.vital_monitor=VitalMonitor()
+        self.character_monitor=CharacterMonitor();self.vital_monitor.character_observer=self.character_monitor.observe_frame
+        self.character_summary=tk.StringVar(value='Character: not yet identified')
         self.results=queue.Queue();self.busy=False;self.generation=0;self.next_read=0;self.status_witness=None
         self.source=tk.StringVar(value='Calibrate player status or enter manually.')
         self.summary=tk.StringVar(value='Player progress: not calibrated')
@@ -139,6 +142,9 @@ class PlayerStatus:
         ttk.Button(row,text='Select player frame…',command=lambda:self.calibrate('frame'),style='Primary.TButton').pack(side='left',padx=(0,6))
         ttk.Button(row,text='Select level digits…',command=lambda:self.calibrate('level')).pack(side='left')
         ttk.Button(row,text='Select XP %…',command=lambda:self.calibrate('percent')).pack(side='left',padx=6)
+        ttk.Button(parent,text='Select character name…',command=lambda:self.calibrate('name')).pack(anchor='w',pady=(5,0))
+        ttk.Label(parent,textvariable=self.character_summary,style='Section.TLabel').pack(anchor='w',pady=(5,0))
+        ttk.Label(parent,text='Select only the name in the bound player frame, including blank margins. Verified names organise new sessions; manual History destinations take precedence.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Label(parent,textvariable=self.regions,style='Muted.TLabel').pack(anchor='w',pady=6)
         ttk.Label(parent,textvariable=self.vital_summary,style='Section.TLabel').pack(anchor='w')
         ttk.Label(parent,text='HP/MP uses the saved whole frame during an active session. A ~ value is an estimated bar percentage. Enable the independent HP/MP HUD in the main HUD settings.',wraplength=650,style='Muted.TLabel').pack(anchor='w',pady=(2,6))
@@ -394,5 +400,11 @@ class PlayerStatus:
                 self.widgets[k+'_fill']=fraction
             summary='  •  '.join(label+' '+value for label,value in values.values())
             if self.vital_summary.get()!=summary:self.vital_summary.set(summary)
+        if hasattr(self,'character_summary'):
+            name=clean_character(getattr(a,'session_character',None))
+            changed=getattr(a,'session_character_changed',False) is True
+            text='Character: '+(name or ('waiting for verified reading' if self.config.get('name_region') else 'select character name area'))
+            if changed:text+=' — different character detected; stop and start a new session.'
+            set_changed(self.character_summary,text)
         set_changed(self.percent_var,float(p.percent) if p.percent is not None else 0)
         set_changed(self.details,f'XP in level: {round(XP[p.level-1]*p.percent/100):,} / {XP[p.level-1]:,}  |  XP/hr: {rate_text(a.totals["You","XP / SP"],a.active_seconds)}  |  {self.source.get()}' if p.level is not None else 'Configure level and XP regions in Settings → Player status.')
