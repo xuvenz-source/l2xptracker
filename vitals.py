@@ -58,7 +58,7 @@ def _fill_geometry(columns,height):
 def fill_colour_evidence(bar,kind):
     """Opt-in comparison of full-track colour coverage, never a fill vote.
 
-    Fixed bounded profiles, aggregate column/row occupancy only. No RGB,
+    Fixed bounded profiles, exact packed colour masks and column/row occupancy. No RGB,
     glyph pixels, character names or full player-frame images exported.
     The relaxed masks are hypotheses, not verified bar measurements.
     """
@@ -81,9 +81,10 @@ def fill_colour_evidence(bar,kind):
         results.append(dict(profile=label,channel_min_exclusive=minimum,
                             contrast_min_exclusive=[a,c],
                             column_counts=columns.tolist(),row_counts=mask.sum(1).tolist(),
+                            packed_hex=np.packbits(mask).tobytes().hex(),
                             candidate_fraction=fraction,geometry_reason=reason))
     return dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
-                scope='Comparison-only full-bar colour occupancy. Relaxed profiles never authorize a value.')
+                scope='Comparison-only full-bar colour masks and occupancy. Row-major packed bits, zero padding. Relaxed profiles never authorize a value.')
 
 
 def parse_pair(text):
