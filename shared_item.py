@@ -484,6 +484,22 @@ def shadow_number_outcome(candidate,reads):
     return 'agree'
 
 
+def shadow_prefix_number_outcome(candidate,reads):
+    """Diagnostic-only quantity comparison through witnessed prefix typos.
+
+    The 0.63.46 yellow stack samples contain haye/heave/hase even when
+    the number is visible. Treat those variants as personal context only
+    for this audit; do not supply corrected strings to live parsing.
+    Every name, amount, currency word and conflicting recipient remains
+    untouched. No candidate or OCR claim receives recognition authority.
+    """
+    if candidate is None or candidate[1][0]!='explicit' or candidate[1][1][0]!='You':
+        return 'unavailable'
+    normalized=[re.sub(r'^You (?:haye|heave|hase) (?=(?:obtained|earned) )',
+                       'You have ',text.strip(),flags=re.I) for text in reads]
+    return shadow_number_outcome(candidate,normalized)
+
+
 def corroborated_apostrophe(candidate,reads):
     """Recover one missing possessive apostrophe, never a different name.
 
