@@ -78,3 +78,25 @@ class Yellow1106Tests(unittest.TestCase):
             cash=('You have earned 111 Adena.',)*3
             self.assertIsNone(recover_strict_yellow_stack(row,cash))
             self.assertIsNone(strict_yellow_review_hint(row,cash))
+
+
+    def test_cash_word_and_digit_gap_audit(self):
+        from chat_native import colour_mask,parts,signature
+        source,expected,row,reads,_=next(case for case in cases() if case[0]==10)
+        for threshold in (180,195):
+            mask=colour_mask(row,'adena',threshold)
+            layouts=small.adena_word_layouts(mask)
+            gaps=[]
+            if len(layouts)==1:
+                data=small.small_adena_library(threshold)
+                for label,(a,b) in zip(('You','have','earned',None,'Adena.'),layouts[0]):
+                    body=mask[:,a:b]
+                    tokens=[('w:'+label,signature(body))] if label else [
+                        ('d:1',signature(body[:,l:r])) for l,r in parts(body,1)]
+                    for key,sig in tokens:
+                        labels=sorted(k for k,v in data.items() if sig in v)
+                        if labels!=[key]:gaps.append((key,sig,labels))
+            print('1106 ADENA AUDIT:',threshold,'layouts',len(layouts),gaps)
+        for _,expected,item,_,_ in cases():
+            if expected[1]!='Adena':
+                self.assertIsNone(small.recognise(item,'adena'))
