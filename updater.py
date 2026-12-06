@@ -95,10 +95,19 @@ def check_release(channel=None):
         if e.code==404:return None
         raise
 
+def read_smoke_report(path):
+    if not path.is_file() or not ordinary_tree(path) or path.stat().st_size>65536:
+        raise ValueError('Invalid update self-test report')
+    data=json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(data,dict) or data.get('ok') is not True:
+        raise ValueError('Update self-test did not succeed')
+    return data
+
+
 def validate_channel_target(root,version,channel):
     # New channel-aware builds record their identity in the frozen self-test.
-    data=json.loads((root/'Build self-test.json').read_text(encoding='utf-8'))
-    if not data.get('ok') or data.get('app_version')!=version or data.get('channel')!=channel:
+    data=read_smoke_report(root/'Build self-test.json')
+    if data.get('app_version')!=version or data.get('channel')!=channel:
         raise ValueError('Update package channel or version does not match')
 
 def validate_transition(version,channel):
@@ -244,10 +253,20 @@ def clean_env():
         env['PATH']=str(windows/'System32')+';'+str(windows)
     return env
 
-def smoke_test(root,report):
+def smoke_test(root,report,*,version=None,channel=None,require_identity=False):
+    # The report must originate from this invocation, not a stale file.
+    if report.exists() or report.is_symlink():raise ValueError('Update self-test report already exists')
     proc=subprocess.run([str(root/EXE_NAME),'--self-test',str(report)],cwd=root,env=clean_env(),timeout=100)
-    if proc.returncode or not report.is_file() or not json.loads(report.read_text(encoding='utf-8')).get('ok'):
-        raise RuntimeError('New application failed its self-test; current version unchanged')
+    try:
+        if proc.returncode:raise ValueError('Self-test process exited unsuccessfully')
+        data=read_smoke_report(report)
+        # Older stable builds may lack identity fields. Never ignore a
+        # declared mismatch, and require both for experimental/switching.
+        for key,expected in (('app_version',version),('channel',channel)):
+            if expected is not None and (require_identity or key in data) and data.get(key)!=expected:
+                raise ValueError('Running update self-test identity does not match')
+    except (OSError,ValueError,TypeError) as exc:
+        raise RuntimeError('New application failed its self-test; current version unchanged') from exc
 
 STAGE_OWNER='.l2tracker-stage-owner.json'
 
@@ -311,7 +330,7 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
                 new=reconstruct(archive,root,staging,VERSION,info['version'])
                 if channel=='experimental':validate_channel_target(new,info['version'],channel)
                 progress('Testing the updated application…')
-                smoke_test(new,staging/'smoke.json');archive.unlink();return staging
+                smoke_test(new,staging/'smoke.json',version=info['version'],channel=channel,require_identity=channel=='experimental');archive.unlink();return staging
             except Exception as exc:
                 progress(f'Incremental patch unavailable: {exc}. Using full package.')
                 shutil.rmtree(staging)
@@ -324,7 +343,7 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
         new=extract_portable(archive,staging)
         validate_install(new,info['version'])
         if channel!=BUILD_CHANNEL or channel=='experimental':validate_channel_target(new,info['version'],channel)
-        progress('Testing the updated application…');smoke_test(new,staging/'smoke.json')
+        progress('Testing the updated application…');smoke_test(new,staging/'smoke.json',version=info['version'],channel=channel,require_identity=channel!=BUILD_CHANNEL or channel=='experimental')
         archive.unlink();return staging
     except Exception:
         abandon_stage(root,staging)
