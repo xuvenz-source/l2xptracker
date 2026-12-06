@@ -45,6 +45,11 @@ class VitalMonitor:
         self.capture_counts=dict.fromkeys(CAPTURE_COUNTS,0)
         self.clear_native_misses()
         self.clear_evidence()
+    def invalidate_character_capture(self):
+        callback=getattr(self,'character_invalidator',None)
+        if callback is not None:
+            try:callback()
+            except Exception:pass
     def tick(self,a,config,generation,now):
         layout=config.get('vitals');target=a.target
         gate=a.pause_gate
@@ -55,6 +60,7 @@ class VitalMonitor:
         collect=getattr(a,'ocr_evidence',None) is not None
         if not collect and (self.native_misses or self.miss_attempts or self.missing_fill):self.clear_native_misses()
         if key!=self.key:
+            self.invalidate_character_capture()
             if key is not None:self.clear_native_misses()
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
             self.clear_evidence()
@@ -65,6 +71,7 @@ class VitalMonitor:
             if token!=key or key is None or stamp<self.invalid_since:
                 self.capture_counts['stale']+=1;continue
             if rgb is None:
+                self.invalidate_character_capture()
                 self.capture_counts['unavailable']+=1
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
             self.capture_counts['accepted']+=1
