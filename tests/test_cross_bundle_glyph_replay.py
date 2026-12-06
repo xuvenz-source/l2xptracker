@@ -23,6 +23,17 @@ class CrossBundleGlyphReplayTests(unittest.TestCase):
                 for row in rows:self.assertIn(row[mode],(None,row['expected']))
                 counts[profile][mode]=sum(r[mode]==r['expected'] for r in rows)
             for row in rows:self.assertEqual(row['controls'],[None]*4)
+            for mode in ('baseline','expanded','held_out'):
+                correct=total=0
+                for row in rows:
+                    words=row['word_comparison'][mode]
+                    if words is None:continue
+                    expected=row['expected'].split()
+                    self.assertEqual(len(words),len(expected))
+                    for actual,witness in zip(words,expected):
+                        self.assertIn(actual,(None,witness))
+                        correct+=actual==witness;total+=1
+                counts[profile][mode+'_words']=(correct,total)
         for key,index in before.items():self.assertEqual(profile_index(*key),index)
         print('CROSS BUNDLE GLYPH VARIANTS:',result['variants'])
         print('CROSS BUNDLE GLYPH REPLAY:',counts)
@@ -34,3 +45,17 @@ class CrossBundleGlyphReplayTests(unittest.TestCase):
         one=rows[0]
         alias=('duplicate',*one[1:])
         self.assertEqual(overlay([one,alias])[1],[])
+
+
+    def test_horizontal_translation_cannot_create_distinct_mask_provenance(self):
+        import numpy as np
+        from cross_bundle_glyph_replay import layout,row_fingerprint
+        for bundle,source,profile,line,row in cases():
+            geometry=layout(row,profile)
+            if geometry is None:continue
+            translated=np.pad(row,((0,0),(7,11),(0,0)))
+            shifted=layout(translated,profile)
+            self.assertIsNotNone(shifted)
+            self.assertEqual(row_fingerprint(geometry),row_fingerprint(shifted))
+            self.assertEqual(overlay([(bundle,source,profile,line,row),
+                                     ('alias',source,profile,line,translated)])[1],[])
