@@ -95,11 +95,20 @@ class Archive:
         with performance.timed('checkpoint_commit'):
             with self.db() as db:
                 db.execute('BEGIN IMMEDIATE')
-                existing=db.execute('SELECT kind,data FROM sessions WHERE id=?',(id,)).fetchone()
+                existing=db.execute('SELECT kind FROM sessions WHERE id=?',(id,)).fetchone()
                 if existing is not None and existing[0]!='original':
                     raise ValueError('Cannot checkpoint over a merged or non-original session.')
                 if existing is None and db.execute('SELECT 1 FROM folders WHERE id=?',(id,)).fetchone():
                     raise ValueError('Session ID conflicts with an archive folder.')
+                # Only inspect previous identity for an unplaced named
+                # session. Avoid fetching/decoding the full history at each
+                # ordinary checkpoint. JSON extraction remains inside SQLite.
+                character=clean_character(data.get('character'))
+                route=bool(character and not data.get('character_changed')
+                           and not db.execute('SELECT 1 FROM folder_placements WHERE id=?',(id,)).fetchone())
+                if route and existing is not None:
+                    previous=db.execute("SELECT json_extract(data,'$.character') FROM sessions WHERE id=?",(id,)).fetchone()
+                    route=not clean_character(previous[0])
                 # Keep the conflict-target UPSERT: SQLite also rejects a
                 # damaged schema without the required unique key. No-op
                 # writes preserve user-assigned names and avoid dirty pages.
@@ -110,13 +119,9 @@ class Archive:
                 # Initial checkpoints precede name OCR. Attach a newly
                 # confirmed name only once, never override an explicit
                 # placement (including a manual move to History root).
-                character=clean_character(data.get('character'))
-                previous=clean_character(json.loads(existing[1]).get('character')) if existing else None
-                if character and not previous and not data.get('character_changed'):
-                    placed=db.execute('SELECT 1 FROM folder_placements WHERE id=?',(id,)).fetchone()
-                    if not placed:
-                        folder=self._character_folder(db,character)
-                        if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
+                if route and not db.execute('SELECT 1 FROM folder_placements WHERE id=?',(id,)).fetchone():
+                    folder=self._character_folder(db,character)
+                    if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
     def inspect(self):
         from archive_health import inspect_archive
         return inspect_archive(self.path)
