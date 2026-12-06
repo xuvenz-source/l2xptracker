@@ -316,6 +316,42 @@ def _leading_stack(kind,candidate):
     return line
 
 
+def paired_personal_stack_details(row,kind,*,_name_reader=None):
+    """Comparison-only complete personal leading-stack recognition.
+
+    Unlike the pooled candidate reader this uses exact same-profile paired
+    segmentation throughout. It is intentionally restricted to yellow
+    personal acquisitions and cannot authorize an event. Require identical
+    intact layout, the full acquisition grammar and every word.
+    """
+    if kind!='adena':return None,'profile'
+    layout=_aligned_item_layout(row,kind)
+    if layout is None:return None,'layout'
+    low,high,spans=layout
+    if not 5<=len(spans)<=20:return None,'word_count'
+    from paired_glyphs import paired_word_details
+    # Context and quantity always retain the original strict decoder.
+    # An explicit research reader may compare item-name words only.
+    words=[]
+    for i,(a,b) in enumerate(spans):
+        reader=paired_word_details if i<4 or _name_reader is None else _name_reader
+        value,reason=reader(low[:,a:b],high[:,a:b],kind)
+        role='prefix' if i<3 else 'number' if i==3 else 'name'
+        if value is None:return None,role+'_'+reason
+        if i<3 and value not in (('You',),('have',),('earned','obtained'))[i]:
+            return None,'prefix_grammar'
+        if i==3 and not re.fullmatch(r'[1-9][0-9]{0,8}',value):
+            return None,'number_grammar'
+        if i>=4 and not re.fullmatch(r'[A-Za-z]+\.' if i==len(spans)-1 else r'[A-Za-z]+',value):
+            return None,'name_grammar'
+        words.append(value)
+    line=' '.join(words)
+    candidate=(line,claim(line))
+    if candidate[1][0]!='explicit' or candidate[1][1] is None:return None,'claim'
+    if _leading_stack(kind,candidate)!=line:return None,'claim'
+    return candidate,'candidate'
+
+
 def strict_stack_candidate(row,kind,candidate):
     """Comparison-only complete leading-quantity stack verification."""
     line=_leading_stack(kind,candidate)
@@ -350,12 +386,17 @@ def strict_stack_checks(row,kind,candidate):
     for (a,b),word in zip(spans,words):
         if decode_word(low[:,a:b])!=word or decode_word(high[:,a:b])!=word:
             return None,None
-    # Run the stricter per-profile verifier once for each word; reuse
-    # the numeric token's result rather than re-reading the row.
-    readings=[paired_word(low[:,a:b],high[:,a:b],kind) for a,b in spans]
-    full=line if readings==words else None
-    number=int(readings[3]) if readings[3]==words[3] else None
-    return full,number
+    # The number is independently reportable even when another word
+    # fails. Verify it first, then stop full-line work at the first
+    # failed word instead of segmenting every remaining token.
+    a,b=spans[3]
+    reading=paired_word(low[:,a:b],high[:,a:b],kind)
+    if reading!=words[3]:return None,None
+    number=int(reading)
+    for i,((a,b),word) in enumerate(zip(spans,words)):
+        if i!=3 and paired_word(low[:,a:b],high[:,a:b],kind)!=word:
+            return None,number
+    return line,number
 
 
 def _aligned_item_layout(row,kind):
@@ -482,6 +523,117 @@ def shadow_number_outcome(candidate,reads):
     if len(claims)!=3 or any(observed is None for _,observed in claims):
         return 'incomplete'
     return 'agree'
+
+
+def shadow_stack_corroboration(candidate,strict_line,reads):
+    """Bounded diagnostic of a possible full native/three-text stack gate.
+
+    Never returns a line or event. Only a fully verified personal leading
+    stack is eligible. Repair witnessed prefix variants for comparison,
+    never an amount, name or recipient. Require the same acquisition verb
+    and all three exact full claims; a majority is not sufficient.
+    """
+    line=_leading_stack('adena',candidate)
+    if line is None or strict_line!=line:return 'native_unverified'
+    if len(reads)!=3:return 'incomplete'
+    match=re.fullmatch(r'You have (earned|obtained) (.+)\.',line)
+    if match is None:return 'native_unverified'
+    verb=match[1]
+    expected=candidate[1]
+    states=set()
+    for raw in reads:
+        text=re.sub(r'\s+',' ',raw).strip(' .,;:|')
+        if re.search(r'\bAdena\b',text,re.I):states.add('currency');continue
+        text=re.sub(r'^You (?:haye|heave|hase) (?=(?:earned|obtained) )','You have ',text,flags=re.I)
+        status,value=claim(text)
+        if status=='invalid':states.add('malformed_quantity');continue
+        if value is None:states.add('incomplete');continue
+        if value[0]!=expected[1][0]:states.add('recipient');continue
+        if status!='explicit' or value[2]!=expected[1][2]:states.add('quantity');continue
+        if value[1]!=expected[1][1]:states.add('name');continue
+        if not re.fullmatch(r'You have '+verb+r' [1-9][0-9]{0,8} .+',text,re.I):
+            states.add('prefix');continue
+        states.add('agree')
+    for reason in ('currency','recipient','malformed_quantity','quantity','name','prefix','incomplete'):
+        if reason in states:return reason
+    return 'agree' if states=={'agree'} else 'incomplete'
+
+
+def yellow_stack_reader(row):
+    """One lazy paired decode per immutable row, including abstentions.
+
+    Shared only by recovery and manual review during this row's fallback.
+    Never cache exceptions or reuse results across different captures.
+    """
+    ready=False
+    candidate=None
+    def read():
+        nonlocal ready,candidate
+        if not ready:
+            candidate,_=paired_personal_stack_details(row,'adena')
+            ready=True
+        return candidate
+    return read
+
+
+def recover_strict_yellow_stack(row,reads,pooled=None,strict_line=None,*,_paired_for=None):
+    """Recover only a full strict personal yellow stack with three exact claims.
+
+    A known pooled conflict is a veto, even if the paired line is complete.
+    Attempt native decoding only when all three OCR claims agree on every
+    field after witnessed personal prefix normalization. This keeps the
+    added work off the common conflicting/unreadable review path.
+    """
+    if len(reads)!=3:return None
+    normalized=[re.sub(r'^You (?:haye|heave|hase) (?=(?:earned|obtained) )',
+                       'You have ',text.strip(),flags=re.I) for text in reads]
+    claims=[claim(text) for text in normalized]
+    if any(state!='explicit' or value is None for state,value in claims):return None
+    if not all(c==claims[0] for c in claims):return None
+    status,value=claims[0]
+    if value[0]!='You' or value[2]<2:return None
+    if pooled is not None and pooled[1]!=claims[0]:return None
+    if strict_line is not None:
+        candidate=pooled
+    else:
+        candidate=(yellow_stack_reader(row) if _paired_for is None else _paired_for)()
+        if candidate is None:return None
+        if pooled is not None and candidate!=pooled:return None
+        strict_line=candidate[0]
+    if shadow_stack_corroboration(candidate,strict_line,reads)!='agree':return None
+    return strict_line
+
+
+def strict_yellow_review_hint(row,reads,*,_paired_for=None):
+    """Complete native stack suggestion for manual review, never approval.
+
+    Avoid further pixel work on non-item, currency or entirely unreadable
+    rows. One actual leading personal stack claim is enough to justify
+    checking the image, not enough to accept its quantity or name.
+    """
+    if not reads:return None
+    claims=[claim(text) for text in reads]
+    if not any(state=='explicit' and value is not None and value[0]=='You'
+               for state,value in claims):return None
+    if any(re.search(r'\bAdena\b',text,re.I) for text in reads):return None
+    candidate=(yellow_stack_reader(row) if _paired_for is None else _paired_for)()
+    return None if candidate is None else candidate[0]
+
+
+def shadow_prefix_number_outcome(candidate,reads):
+    """Diagnostic-only quantity comparison through witnessed prefix typos.
+
+    The 0.63.46 yellow stack samples contain haye/heave/hase even when
+    the number is visible. Treat those variants as personal context only
+    for this audit; do not supply corrected strings to live parsing.
+    Every name, amount, currency word and conflicting recipient remains
+    untouched. No candidate or OCR claim receives recognition authority.
+    """
+    if candidate is None or candidate[1][0]!='explicit' or candidate[1][1][0]!='You':
+        return 'unavailable'
+    normalized=[re.sub(r'^You (?:haye|heave|hase) (?=(?:obtained|earned) )',
+                       'You have ',text.strip(),flags=re.I) for text in reads]
+    return shadow_number_outcome(candidate,normalized)
 
 
 def corroborated_apostrophe(candidate,reads):

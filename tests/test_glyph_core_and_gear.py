@@ -25,6 +25,17 @@ class GlyphCoreTests(unittest.TestCase):
                             key=np.packbits(np.pad(mask,((0,height-h),(0,0)))).tobytes()
                             specific.setdefault(width,{}).setdefault(key,set()).add(label)
                             expected.setdefault(width,{}).setdefault(key,set()).add(label)
+                    # Yellow-only additions are intentionally outside the
+                    # pooled corpus; independently reconstruct their keys.
+                    if profile=='adena' and int(threshold) in (180,195):
+                        records=[('V',7,'82851222450a0c10')]
+                        if int(threshold)==195:records.append(('O',8,'3c428181818180423c'))
+                        for label,width,bits in records:
+                            mask=np.unpackbits(np.frombuffer(bytes.fromhex(bits),np.uint8),count=9*width).reshape(9,width)
+                            key=np.packbits(np.pad(mask,((0,height-9),(0,0)))).tobytes()
+                            existing=specific.get(width,{}).get(key,set())
+                            self.assertTrue(not existing or existing=={label},(profile,threshold,label))
+                            specific.setdefault(width,{}).setdefault(key,set()).add(label)
                     self.assertEqual(profile_index(profile,int(threshold),height),specific)
             self.assertEqual(glyph_index(height),expected)
 
@@ -39,6 +50,90 @@ class GlyphCoreTests(unittest.TestCase):
         index={}
         add_variants(index,{'l':[[9,1,single.hex()]],'I':[[9,1,single.hex()]]},12)
         self.assertEqual(next(iter(index[1].values())),{'l','I'})
+
+    def test_next_ink_table_matches_original_blank_walk(self):
+        from glyph_core import next_ink_columns
+        from itertools import product
+        for n in range(9):
+            for columns in product((False,True),repeat=n):
+                expected=[]
+                for start in range(n+1):
+                    pos=start
+                    while pos<n and not columns[pos]:pos+=1
+                    expected.append(pos)
+                self.assertEqual(next_ink_columns(columns),expected)
+
+    def test_boundary_table_segmentation_parity_on_recorded_yellow_words(self):
+        from glyph_core import next_ink_columns
+        from paired_glyphs import paired_word_details,_paired_packed
+        from shared_item import _aligned_item_layout
+        from yellow_stack_06346_data import cases as old
+        from yellow_stack_06346_1106_data import cases as new
+        def original(ink):
+            result=[]
+            for start in range(len(ink)+1):
+                pos=start
+                while pos<len(ink) and not ink[pos]:pos+=1
+                result.append(pos)
+            return result
+        words=[]
+        for _,_,row,*_ in (*old(),*new()):
+            layout=_aligned_item_layout(row,'adena')
+            if layout is None:continue
+            lo,hi,spans=layout
+            for a,b in spans:
+                words.append((lo[:,a:b],hi[:,a:b]))
+        def evaluate():
+            return [(distinct_spellings(lo,glyph_index(lo.shape[0]),ordered_widths=True),
+                     paired_word_details(lo,hi,'adena'),
+                     paired_word_details(lo,hi,'adena',max_gap=4)) for lo,hi in words]
+        _paired_packed.cache_clear()
+        self.addCleanup(_paired_packed.cache_clear)
+        with patch('glyph_core.next_ink_columns',original),patch('paired_glyphs.next_ink_columns',original):
+            baseline=evaluate()
+        _paired_packed.cache_clear()
+        self.assertEqual(evaluate(),baseline)
+        self.assertGreater(len(words),100)
+
+    def test_reverse_boundary_lookup_matches_original_backward_walk(self):
+        from itertools import product
+        from glyph_core import next_ink_columns
+        for n in range(9):
+            for columns in product((False,True),repeat=n):
+                reverse=next_ink_columns(columns[::-1])
+                for start in range(n+1):
+                    expected=start
+                    while expected>0 and not columns[expected-1]:expected-=1
+                    self.assertEqual(n-reverse[n-start],expected)
+
+    def test_partial_anchor_boundary_parity_on_recorded_words(self):
+        from paired_glyphs import partial_word_prefix,partial_word_suffix,partial_word_pattern
+        from shared_item import _aligned_item_layout
+        from yellow_stack_06346_data import cases as old
+        from yellow_stack_06346_1106_data import cases as new
+        def original(ink):
+            result=[]
+            for start in range(len(ink)+1):
+                pos=start
+                while pos<len(ink) and not ink[pos]:pos+=1
+                result.append(pos)
+            return result
+        words=[]
+        for _,_,row,*_ in (*old(),*new()):
+            layout=_aligned_item_layout(row,'adena')
+            if layout is None:continue
+            lo,hi,spans=layout
+            for a,b in spans:words.append((lo[:,a:b],hi[:,a:b]))
+        def evaluate():
+            return [(partial_word_prefix(lo,hi,'adena'),
+                     partial_word_suffix(lo,hi,'adena',terminal=True),
+                     partial_word_pattern(lo,hi,'adena'),
+                     partial_word_pattern(lo,hi,'adena',terminal=True),
+                     partial_word_pattern(lo,hi,'adena',digits=True)) for lo,hi in words]
+        with patch('paired_glyphs.next_ink_columns',original):
+            baseline=evaluate()
+        self.assertEqual(evaluate(),baseline)
+        self.assertGreater(len(words),100)
 
     def test_segmentation_releases_word_mask_without_cyclic_gc(self):
         import gc,weakref

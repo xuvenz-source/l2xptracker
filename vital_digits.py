@@ -67,6 +67,17 @@ def _native_mask_pair(h,w,low_bits,high_bits):
     high=decode(low_mask if low_bits==high_bits else unpack(high_bits),175)
     return low if high==low else None
 
+def exact_native_pair(gray):
+    """Geometry-checked two-threshold agreement, without fill authority.
+
+    For diagnostics and retry scheduling only. Display decisions must still
+    pass recognise_vital_gray and its independent fill check.
+    """
+    if gray.ndim!=2 or gray.dtype!=np.uint8 or not 10<=gray.shape[0]<=16 or not 40<=gray.shape[1]<=100:return None
+    h,w=gray.shape
+    return _native_mask_pair(h,w,np.packbits(gray>=140).tobytes(),np.packbits(gray>=175).tobytes())
+
+
 def native_cache_summary():
     info=_native_mask_pair.cache_info()
     return dict(entries=info.currsize,capacity=info.maxsize,hits=info.hits,misses=info.misses)
@@ -80,8 +91,7 @@ def recognise_vital_gray(gray,fraction,tables=None):
     if fraction is None or not 0<=fraction<=1:return None
     if gray.ndim!=2 or gray.dtype!=np.uint8 or not 10<=gray.shape[0]<=16 or not 40<=gray.shape[1]<=100:return None
     if tables is None:
-        h,w=gray.shape
-        pair=_native_mask_pair(h,w,np.packbits(gray>=140).tobytes(),np.packbits(gray>=175).tobytes())
+        pair=exact_native_pair(gray)
     else:
         # Generated or explicitly supplied tables must not share the base cache.
         low=decode(gray>=140,140,tables[140])

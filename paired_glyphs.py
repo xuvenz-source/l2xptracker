@@ -10,7 +10,7 @@ from functools import lru_cache
 import numpy as np
 
 from chat_glyphs import inventory
-from glyph_core import add_variants,memoized_paths
+from glyph_core import add_variants,memoized_paths,next_ink_columns
 
 THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp': (235,245)}
 
@@ -19,7 +19,29 @@ THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp'
 def profile_index(profile,threshold,height):
     index={}
     add_variants(index,inventory().get(profile,{}).get(str(threshold),{}),height)
+    if profile=='adena' and threshold in THRESHOLDS['adena'] and height in (9,12):
+        # Exact V in Varnish: 0.63.46 09:13 row 02 and 10:05 row 04.
+        # Identical low/high shape, independently recorded in both exports.
+        # Keep this yellow-only; do not introduce it into the pooled index.
+        # Retain every existing competing label rather than overriding it.
+        add_yellow_variants(index,height,threshold)
     return index
+
+
+def add_yellow_variants(index,height,threshold):
+    additions={}
+    labels={'V':((9,7,'82851222450a0c10'),)}
+    # Two distinct full captures (10:05 rows 02/05) contain the
+    # same Ore suffix. Its low O already verifies; the new upper
+    # threshold shape differs from the earlier verified 4 Iron Ore.
+    # These are targeted observations, not independent held-out glyphs.
+    if threshold==195:labels['O']=((9,8,'3c428181818180423c'),)
+    add_variants(additions,labels,height)
+    for width,shapes in additions.items():
+        for bits,labels in shapes.items():
+            existing=index.get(width,{}).get(bits,set())
+            if not existing or existing==labels:
+                index.setdefault(width,{}).setdefault(bits,set()).update(labels)
 
 
 def nested_word_masks(low,high):
@@ -97,6 +119,7 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup):
     t1,t2=THRESHOLDS[profile]
     a=lookup(profile,t1,h);b=lookup(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
+    following=next_ink_columns(ink)
     def paths(recurse,start):
         if start==w:return ('',)
         if not strong[start]:return ()
@@ -109,8 +132,7 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup):
                 continue
             # The same invalid gap rejects every label of this width.
             # Check it before packing a glyph or consulting either index.
-            nxt=stop
-            while nxt<w and not ink[nxt]:nxt+=1
+            nxt=following[stop]
             if stop<w and not 1<=nxt-stop<=max_gap:continue
             labels=matching_labels(low,high,start,stop,a[width],b[width])
             if labels is None:continue
@@ -161,6 +183,7 @@ def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=
 def _search_anchor(context,*,reverse=False,terminal=False,digits=False):
     low,high,ink,strong,a,b,widths=context
     w=low.shape[1]
+    following=next_ink_columns(ink[::-1] if reverse else ink)
     cursor=w if reverse else 0
     letters='';first=True
     while (cursor>0 if reverse else cursor<w):
@@ -171,13 +194,11 @@ def _search_anchor(context,*,reverse=False,terminal=False,digits=False):
             if not strong[start] or not strong[stop-1]:continue
             if reverse:
                 if start and ink[start-1]:continue
-                nxt=start
-                while nxt>0 and not ink[nxt-1]:nxt-=1
+                nxt=w-following[w-start]
                 if start and not 1<=start-nxt<=3:continue
             else:
                 if stop<w and ink[stop]:continue
-                nxt=stop
-                while nxt<w and not ink[nxt]:nxt+=1
+                nxt=following[stop]
                 if stop<w and not 1<=nxt-stop<=3:continue
             labels=matching_labels(low,high,start,stop,a[width],b[width])
             if labels is None:continue

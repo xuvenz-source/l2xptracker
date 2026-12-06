@@ -49,6 +49,21 @@ def memoized_paths(search,start):
     return visit(visit,start)
 
 
+def next_ink_columns(ink):
+    """Map each column boundary to the next occupied column or end.
+
+    Used by exact segmentation paths to avoid repeatedly walking the
+    same blank run for different glyph widths or competing paths.
+    """
+    end=len(ink)
+    following=[end]*(end+1)
+    cursor=end
+    for pos in range(end-1,-1,-1):
+        if ink[pos]:cursor=pos
+        following[pos]=cursor
+    return following
+
+
 def distinct_spellings(mask,index,*,ordered_widths=False):
     """Return at most two distinct full-ink spellings.
 
@@ -63,6 +78,7 @@ def distinct_spellings(mask,index,*,ordered_widths=False):
     if not ink[0] or not ink[-1]:return ()
     widths=sorted(index) if ordered_widths else tuple(index)
     ends=ink & ~np.r_[ink[1:],False]
+    following=next_ink_columns(ink)
     def paths(recurse,start):
         if start==end:return ('',)
         found=[]
@@ -74,8 +90,7 @@ def distinct_spellings(mask,index,*,ordered_widths=False):
             if not ends[stop-1]:continue
             labels=index[width].get(np.packbits(mask[:,start:stop]).tobytes(),())
             if not labels:continue
-            nxt=stop
-            while nxt<end and not ink[nxt]:nxt+=1
+            nxt=following[stop]
             if stop<end and not 1<=nxt-stop<=3:continue
             for label in labels:
                 for tail in recurse(recurse,nxt):

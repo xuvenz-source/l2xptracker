@@ -877,8 +877,18 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     from experimental_tahoma import count
                     from shared_item import shadow_number_outcome
                     count('shared_stack_number_ocr_'+shadow_number_outcome(shared_item,reads))
+                    if evidence is not None:
+                        from shared_item import shadow_prefix_number_outcome
+                        count('shared_stack_number_prefix_audit_'+shadow_prefix_number_outcome(shared_item,reads))
                 except Exception:
                     diagnostic('Strict stack number comparison failed; recognition unchanged',exc_info=True)
+            if evidence is not None and shared_kind=='adena' and shared_item is not None and shared_item[1][0]=='explicit':
+                try:
+                    from shared_item import shadow_stack_corroboration
+                    from experimental_tahoma import count
+                    count('shared_stack_full_corroboration_'+shadow_stack_corroboration(shared_item,strict_stack,reads))
+                except Exception:
+                    diagnostic('Full stack corroboration audit failed; recognition unchanged',exc_info=True)
             if tahoma_active():
                 native_kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
                 if native_kind:
@@ -1197,6 +1207,24 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         if spelling:count('shared_item_spelling_recovery')
                         if apostrophe:count('shared_item_apostrophe_recovery')
                         yield report('template_line',candidate,'recovery');continue
+            paired_stack_for=None
+            # Full yellow stack recovery is restricted to the experimental
+            # native colour and three unanimous complete OCR claims. It
+            # never repairs item names, quantities, verbs or recipients.
+            if use_templates and tahoma_active() and shared_kind=='adena' and not any(currency_message(x) for x in reads):
+                try:
+                    from shared_item import recover_strict_yellow_stack,yellow_stack_reader
+                    paired_stack_for=yellow_stack_reader(row)
+                    with performance.timed('recognition_shared_stack_recovery'):
+                        recovered_stack=recover_strict_yellow_stack(row,reads,shared_item,strict_stack,_paired_for=paired_stack_for)
+                    if recovered_stack is not None:
+                        event=parse(recovered_stack)
+                        if event and event[0]=='item' and event[1]=='You' and event[3]>=2 and not item_name_review_reason(event) and not item_fields_conflict(event):
+                            from experimental_tahoma import count
+                            count('shared_stack_strict_recovery')
+                            yield report('template_line',recovered_stack,'recovery');continue
+                except Exception:
+                    diagnostic('Strict yellow stack recovery failed; retaining established review',exc_info=True)
             # Item/loot hues only; a cash or other-message row cannot vote.
             if 'item' in group and set(group)<={'item','adena'} and not any(currency_message(x) for x in reads):
                 if group==('item',) and colours['item'].upper()=='#00FF00':
@@ -1267,6 +1295,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # Conflicting quantities must remain uncounted until review.
                 review_text=review_text[:-1]+' | native pixel candidate: '+shared_item[0]+']'
                 if not cash and category in (None,'adena','item'):category='item'
+            elif use_templates and tahoma_active() and shared_kind=='adena' and not cash:
+                try:
+                    from shared_item import strict_yellow_review_hint
+                    with performance.timed('recognition_shared_stack_review'):
+                        hint=strict_yellow_review_hint(row,reads,_paired_for=paired_stack_for)
+                    if hint:
+                        review_text=review_text[:-1]+' | native pixel candidate: '+hint+']'
+                        if category in (None,'adena','item'):category='item'
+                except Exception:
+                    diagnostic('Strict stack review hint failed; retaining raw OCR',exc_info=True)
             yield report('uncertain:'+category if category else 'uncertain',review_text)
 
 
