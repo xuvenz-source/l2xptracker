@@ -93,8 +93,16 @@ class Snapshot1005Tests(unittest.TestCase):
             ('w:XP','9x12:81c89051171121271c5108900100'),
             ('w:and','9x19:0000200005c5878489109122922462448c48916911a0'),
         ):
-            shape,bits=encoded.split(':')
-            baseline.setdefault(label,set()).add((shape,int(bits,16)))
+            shape,bits=encoded.split(':');variant=(shape,int(bits,16))
+            historical={key for data in (exact.verified(235),exact.historical()[235])
+                        for key,values in data.items() if variant in values}
+            competing={key for key,values in baseline.items() if variant in values}|historical
+            # The new SP word is supported by separate cross-bundle evidence;
+            # other additions must already be uniquely verified historically.
+            if competing<={label} and (label=='w:SP.' or historical=={label}):
+                baseline.setdefault(label,set()).add(variant)
+            else:
+                self.assertNotIn(variant,small.small_xp_library(235).get(label,set())-baseline.get(label,set()))
         self.assertEqual(small.small_xp_library(235),baseline)
         self.assertEqual({label for label,values in small.small_xp_library(235).items() if sig in values},{'d:7'})
         self.assertEqual(exact.digits(245)[sig],{'7'})
