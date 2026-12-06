@@ -283,3 +283,54 @@ class OrnateGlobeTests(unittest.TestCase):
         self.assertEqual(info.misses,10)
         self.assertEqual(info.hits,30)
         self.assertEqual(info.currsize,4)
+
+    def test_retired_alpha_dc_blocks_new_allocations_until_released(self):
+        g=Mock();surface=LayeredSurface(g)
+        surface.buffer=((80,80),10,20,c.c_void_p(100));surface.ready=True
+        g.DeleteDC.return_value=False
+        self.assertFalse(surface.release())
+        self.assertEqual(surface.buffer,(None,10,20,None))
+        self.assertFalse(surface.ready)
+        self.assertFalse(surface.present_existing(Mock(),3,80))
+        with self.assertRaisesRegex(RuntimeError,'previous globe surface'):surface.allocate((80,80))
+        g.CreateCompatibleDC.assert_not_called()
+        g.DeleteObject.assert_not_called()
+        g.DeleteDC.return_value=True
+        self.assertTrue(surface.release())
+        g.DeleteObject.assert_called_once_with(20)
+        self.assertIsNone(surface.buffer)
+
+    def test_retired_alpha_bitmap_retries_without_deleting_dc_twice(self):
+        g=Mock();surface=LayeredSurface(g)
+        surface.buffer=((80,80),10,20,c.c_void_p(100))
+        g.DeleteObject.side_effect=[False,True]
+        self.assertFalse(surface.release())
+        self.assertEqual(surface.buffer,(None,None,20,None))
+        self.assertTrue(surface.release())
+        g.DeleteDC.assert_called_once_with(10)
+        self.assertEqual(g.DeleteObject.call_count,2)
+
+    def test_alpha_allocation_failure_preserves_unreleased_dc(self):
+        g=Mock();surface=LayeredSurface(g)
+        g.CreateCompatibleDC.return_value=10
+        g.CreateDIBSection.return_value=0
+        g.DeleteDC.return_value=False
+        with self.assertRaisesRegex(RuntimeError,'alpha bitmap'):surface.allocate((80,80))
+        self.assertEqual(surface.buffer,(None,10,0,None))
+        with self.assertRaisesRegex(RuntimeError,'previous globe surface'):surface.allocate((80,80))
+        g.CreateCompatibleDC.assert_called_once()
+        g.DeleteDC.return_value=True
+        self.assertTrue(surface.release())
+        g.DeleteObject.assert_not_called()
+
+    def test_globe_close_reports_failed_alpha_cleanup_after_base_close(self):
+        h=GlobeHud.__new__(GlobeHud);h.alpha_surface=LayeredSurface(Mock())
+        h.alpha_surface.buffer=((80,80),10,20,c.c_void_p(100))
+        h.alpha_surface.gdi.DeleteDC.side_effect=[False,True]
+        with patch('hud.Hud.close') as close:
+            with self.assertRaisesRegex(RuntimeError,'alpha surface'):h.close()
+            close.assert_called_once()
+            self.assertIsNotNone(h.alpha_surface.buffer)
+            h.close()
+            self.assertEqual(close.call_count,2)
+        self.assertIsNone(h.alpha_surface.buffer)
