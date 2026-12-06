@@ -137,31 +137,52 @@ def valid_part(p):
     return bool(p and p not in ('.','..') and not re.search(r'[<>:"\\|?*\x00-\x1f]',p)
                 and not p.endswith((' ','.')) and p.split('.')[0].upper() not in reserved)
 
+def portable_entries(entries):
+    """Validate the complete Windows path tree before writing any member."""
+    seen=set();nodes={};total=0;plan=[]
+    if len(entries)>20000:raise ValueError('Too many archive entries')
+    for e in entries:
+        raw=e.orig_filename
+        if raw!=e.filename:raise ValueError('Unsafe normalized archive path')
+        parts=raw.rstrip('/').split('/')
+        if parts[0]!=APP_NAME or not all(valid_part(p) for p in parts) or (len(parts)==1 and not e.is_dir()):
+            raise ValueError('Unsafe archive path')
+        mode=(e.external_attr>>16)&0xffff
+        if stat.S_IFMT(mode) not in (0,stat.S_IFREG,stat.S_IFDIR) or e.external_attr&0x400:
+            raise ValueError('Unsupported archive file type')
+        if (e.is_dir() and (e.file_size or stat.S_IFMT(mode)==stat.S_IFREG)) or (not e.is_dir() and stat.S_IFMT(mode)==stat.S_IFDIR):
+            raise ValueError('Archive entry type mismatch')
+        key='/'.join(parts).casefold()
+        if key in seen:raise ValueError('Duplicate archive path')
+        seen.add(key);total+=e.file_size
+        if total>MAX_UNPACKED:raise ValueError('Unpacked update too large')
+        # Implicit parent directories count too. Case aliases and file/
+        # directory collisions must be rejected on every host, not just NTFS.
+        for i in range(1,len(parts)+1):
+            name='/'.join(parts[:i]);node=name.casefold()
+            directory=i<len(parts) or e.is_dir()
+            previous=nodes.setdefault(node,(name,directory))
+            if previous!=(name,directory):raise ValueError('Conflicting archive path hierarchy')
+        plan.append((e,parts))
+    return plan
+
+
 def extract_portable(archive,directory):
-    seen=set();total=0
+    directory=Path(directory)
+    root=directory/APP_NAME
+    # All callers use a fresh payload tree. Never write into pre-existing
+    # children, including a directory junction or dangling symlink.
+    if root.exists() or root.is_symlink():raise ValueError('Update payload destination already exists')
+    if directory.exists() and (not directory.is_dir() or directory.resolve()!=directory.absolute()):
+        raise ValueError('Unsafe extraction destination')
     with zipfile.ZipFile(archive) as z:
-        entries=z.infolist()
-        if len(entries)>20000:raise ValueError('Too many archive entries')
-        for e in entries:
-            # ZipInfo normalizes native separators and truncates NUL on some
-            # platforms. Validate the original archive name, not the sanitized one.
-            raw=e.orig_filename
-            if raw!=e.filename:raise ValueError('Unsafe normalized archive path')
-            parts=raw.rstrip('/').split('/')
-            if parts[0]!=APP_NAME or not all(valid_part(p) for p in parts) or (len(parts)==1 and not e.is_dir()):
-                raise ValueError('Unsafe archive path')
-            mode=(e.external_attr>>16)&0xffff
-            if stat.S_IFMT(mode) not in (0,stat.S_IFREG,stat.S_IFDIR) or e.external_attr&0x400:
-                raise ValueError('Unsupported archive file type')
-            key='/'.join(parts).casefold()
-            if key in seen:raise ValueError('Duplicate archive path')
-            seen.add(key);total+=e.file_size
-            if total>MAX_UNPACKED:raise ValueError('Unpacked update too large')
+        plan=portable_entries(z.infolist())
+        for e,parts in plan:
             dest=directory.joinpath(*parts)
             if e.is_dir():dest.mkdir(parents=True,exist_ok=True);continue
             dest.parent.mkdir(parents=True,exist_ok=True)
             with z.open(e) as src,dest.open('xb') as out:shutil.copyfileobj(src,out,256*1024)
-    return directory/APP_NAME
+    return root
 
 def install_manifest(root,version):
     return dict(schema=1,version=version,entries=sorted(p.name for p in root.iterdir() if p.name!=MARKER))
