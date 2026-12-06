@@ -191,6 +191,15 @@ def small_xp_library(threshold):
         labels={label for label,variants in data.items() if sig in variants}
         if labels<={'d:7'}:
             data.setdefault('d:7',set()).add(sig)
+    # Four distinct 11:06 bundle partials (rows 01/06/07/09) contain
+    # this exact lower-threshold 6. The upper-threshold form is already
+    # verified by the padded native reader. No change to either threshold
+    # or numerical tolerance; the complete sentence must still agree.
+    if threshold==235:
+        sig=('9x6',int('19002c82185030',16))
+        labels={label for label,variants in data.items() if sig in variants}
+        if labels<={'d:6'}:
+            data.setdefault('d:6',set()).add(sig)
     return data
 
 def small_reject(kind,reason):
