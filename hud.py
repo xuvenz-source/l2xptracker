@@ -497,17 +497,27 @@ class Hud:
         cannot leave the bitmap selected in a live device context.
         """
         buffer=getattr(self,'_paint_buffer',None)
-        if buffer is None:return
-        self._paint_buffer=None
+        if buffer is None:return True
         _,mem,bitmap=buffer
-        try:self.g.DeleteDC(mem)
-        finally:self.g.DeleteObject(bitmap)
+        # Invalidate immediately, but retain ownership until native release
+        # succeeds. A bitmap may still be selected if DeleteDC fails.
+        self._paint_buffer=(None,mem,bitmap)
+        try:
+            if mem:
+                if not self.g.DeleteDC(mem):return False
+                self._paint_buffer=(None,None,bitmap)
+            if bitmap and not self.g.DeleteObject(bitmap):return False
+        except Exception:
+            diagnostic('HUD paint surface release failed',exc_info=True)
+            return False
+        self._paint_buffer=None
+        return True
 
     def paint_buffer(self,dc,size):
         """Allocate lazily, at most one memory DC and bitmap per visible HUD."""
         current=getattr(self,'_paint_buffer',None)
         if current is not None and current[0]==size:return current
-        self.release_paint_buffer()
+        if not self.release_paint_buffer():return None
         with performance.timed('hud_buffer_alloc'):
             return self.allocate_paint_buffer(dc,size)
 
@@ -521,7 +531,9 @@ class Hud:
             self._paint_buffer=(size,mem,bitmap)
             return self._paint_buffer
         finally:
-            if not bitmap:self.g.DeleteDC(mem)
+            if not bitmap:
+                self._paint_buffer=(None,mem,None)
+                self.release_paint_buffer()
 
     def paint_buffered(self,dc):
         with performance.timed('hud_paint'):
@@ -781,7 +793,7 @@ class Hud:
         if getattr(self,'_closing',False):return
         self._closing=True
         try:
-            self.release_paint_buffer()
+            surface_released=self.release_paint_buffer()
             self.clear_text_fit()
             try:self.cancel_placement();self.finish_drag()
             finally:
@@ -790,7 +802,7 @@ class Hud:
                         raise RuntimeError('Could not destroy HUD window')
                     self.hwnd=None
                 self.shown=False;self.position=None
-                failures=[]
+                failures=[] if surface_released else ['paint surface']
                 for name in self.OWNED_OBJECTS:
                     handle=getattr(self,name,None)
                     if not handle:continue
