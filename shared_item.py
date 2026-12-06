@@ -585,6 +585,22 @@ def recover_strict_yellow_stack(row,reads,pooled=None,strict_line=None):
     return strict_line
 
 
+def strict_yellow_review_hint(row,reads):
+    """Complete native stack suggestion for manual review, never approval.
+
+    Avoid further pixel work on non-item, currency or entirely unreadable
+    rows. One actual leading personal stack claim is enough to justify
+    checking the image, not enough to accept its quantity or name.
+    """
+    if not reads:return None
+    claims=[claim(text) for text in reads]
+    if not any(state=='explicit' and value is not None and value[0]=='You'
+               for state,value in claims):return None
+    if any(re.search(r'\bAdena\b',text,re.I) for text in reads):return None
+    candidate,_=paired_personal_stack_details(row,'adena')
+    return None if candidate is None else candidate[0]
+
+
 def shadow_prefix_number_outcome(candidate,reads):
     """Diagnostic-only quantity comparison through witnessed prefix typos.
 
