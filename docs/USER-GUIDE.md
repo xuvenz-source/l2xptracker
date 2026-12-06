@@ -95,3 +95,8 @@ Session History → New logs here… → Automatic character sections enables au
 ### If Windows blocks an update
 
 An open File Explorer window in the installation or diagnostics directory, a diagnostic file viewer, a terminal or another process may prevent Windows from renaming the installation. The updater retries temporary sharing errors automatically. If the first rename remains blocked, the update manager shows **Installation folder is in use**. Close the listed windows/files, leave the tracker closed, and choose **Retry installation** to reuse the verified download. Or cancel and reopen the previous tracker normally. No forced process termination or folder deletion is attempted. Other installation failures retain the existing rollback procedure. This recovery is available when updating from a build containing the new updater helper; an older installed helper cannot acquire it retroactively.
+
+
+### HP/MP fill comparison controls
+
+When OCR evidence collection is enabled, the vital diagnostics also retain a small sample of successful native readings. Each bar contributes at most six samples per capture context (one per 20% fill band, plus full), with at least five seconds between expensive capture attempts. The report includes exact numeric and colour threshold masks and their candidate fill measurements, but no full player-frame screenshot or character name. These are production-compatible comparison controls, not independently verified true HP/MP values. They help test alternative colour profiles against both successes and failures. Turning off evidence collection clears them. They never change the displayed HP/MP or authorize OCR fallback results.
