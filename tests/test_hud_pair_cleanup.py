@@ -57,3 +57,17 @@ class HudPairCleanupTests(unittest.TestCase):
                     with self.assertRaises(RuntimeError) as caught:getattr(pair,operation)()
                 self.assertIs(caught.exception,error)
                 for panel in panels:getattr(panel,operation).assert_called_once()
+
+    def test_inactive_panel_failure_still_hides_every_disabled_peer(self):
+        pair,panels=self.pair()
+        pair.config=dict(show_xp=False,show_loot=False,show_vitals=False,vital_style='Globes',enabled=[])
+        error=RuntimeError('cancel fault')
+        panels[4].cancel_placement.side_effect=error
+        panels[0].hide.side_effect=RuntimeError('hide fault')
+        with patch('hud_pair.diagnostic'):
+            with self.assertRaisesRegex(RuntimeError,'hide fault'):
+                pair.update(Mock(),None,None,False)
+        for panel in panels:
+            panel.hide.assert_called_once()
+            panel.update.assert_not_called()
+        for panel in panels[4:]:panel.cancel_placement.assert_called_once()
