@@ -25,6 +25,7 @@ class PlayerStatus:
     def __init__(self,app):
         self.app=app;self.config=load_status();self.progress=Progress();self.vital_monitor=VitalMonitor()
         self.character_monitor=CharacterMonitor();self.vital_monitor.character_observer=self.character_monitor.observe_frame
+        self.vital_monitor.character_invalidator=self.character_monitor.invalidate
         self.character_summary=tk.StringVar(value='Character: not yet identified')
         self.results=queue.Queue();self.busy=False;self.generation=0;self.next_read=0;self.status_witness=None
         self.source=tk.StringVar(value='Calibrate player status or enter manually.')
