@@ -56,13 +56,23 @@ class CharacterMonitor:
     def __init__(self,reader=read_character):
         self.reader=reader;self.results=queue.SimpleQueue();self.busy=False
         self.context=None;self.pending=None;self.next_read=0;self.last_pixels=None
+        self.epoch=0
+
+    def invalidate(self):
+        """An interrupted capture cannot provide continuity for a name vote.
+
+        Retain worker ownership until its queued result is drained, but
+        prevent an in-flight result from crossing the interruption.
+        """
+        self.epoch+=1
+        self.context=None;self.pending=None;self.next_read=0;self.last_pixels=None
 
     def observe_frame(self,app,config,key,stamp,rgb,now):
         region=config.get('name_region')
         frame=(config.get('vitals') or {}).get('frame')
         session=getattr(app,'session_id',None)
         active=bool(key is not None and session and app.running and name_region_inside(region,frame))
-        context=(key,session,tuple(region[k] for k in ('left','top','width','height')),
+        context=(self.epoch,key,session,tuple(region[k] for k in ('left','top','width','height')),
                  tuple(frame[k] for k in ('left','top','width','height'))) if active else None
         if context!=self.context:
             self.context=context;self.pending=None;self.next_read=0;self.last_pixels=None
