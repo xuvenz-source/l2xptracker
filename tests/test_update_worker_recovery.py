@@ -181,3 +181,17 @@ class UpdateWorkerRecoveryTests(unittest.TestCase):
         self.assertIn('sharing violation',message)
         self.assertFalse(u.app.update_busy)
         u.app.root.destroy.assert_not_called()
+
+
+    def test_startup_sharing_error_explains_close_diagnostics_and_allows_tracker(self):
+        root=Mock();opened=Mock()
+        with patch('startup_update.UpdateView'),patch('startup_update.threading.Thread'):
+            u=StartupUpdater(root,opened)
+        u.state='offer';u.info={'version':'0.99'}
+        error=PermissionError('sharing violation');error.winerror=32
+        with patch('startup_update.threading.Thread') as thread,patch('startup_update.stage_update',side_effect=error):
+            u.install();thread.call_args.kwargs['target']();u.poll()
+        self.assertEqual(u.state,'error')
+        self.assertIn('diagnostics',u.view.error.call_args.args[0])
+        self.assertIn('sharing violation',u.view.error.call_args.args[0])
+        u.continue_tracker();opened.assert_called_once()
