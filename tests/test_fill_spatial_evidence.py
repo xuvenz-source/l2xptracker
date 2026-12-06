@@ -92,3 +92,36 @@ class FillSpatialEvidenceTests(unittest.TestCase):
         blank=np.zeros_like(gray)
         m.record_fill_control('hp',bar,pair,136/153,blank.shape,blank.tobytes(),20)
         self.assertFalse(m.fill_controls['hp'])
+
+
+    def test_success_controls_refresh_only_after_interval_and_valid_replacement(self):
+        from test_vital_digits import sample
+        from unittest.mock import patch
+        from datetime import datetime,timezone,timedelta
+        from vital_monitor import FILL_CONTROL_REFRESH
+        m=VitalMonitor();pair,_,rgb=sample(0);gray=rgb[:,:,0].copy()
+        bar=np.zeros((10,153,3),np.uint8);bar[:]=(180,20,20)
+        start=datetime(2026,12,6,14,0,tzinfo=timezone.utc)
+        with patch('vital_monitor.datetime') as clock,patch('vital_monitor.fill_colour_evidence',wraps=fill_colour_evidence) as build:
+            clock.now.return_value=start
+            m.record_fill_control('hp',bar,pair,1.,gray.shape,gray.tobytes(),10.)
+            original=m.native_miss_report()['success_controls']['hp'][0]
+            clock.now.return_value=start+timedelta(seconds=FILL_CONTROL_REFRESH)
+            m.record_fill_control('hp',bar,pair,1.,gray.shape,gray.tobytes(),9.+FILL_CONTROL_REFRESH)
+            build.assert_called_once()
+            # An expired control is not discarded for a failed refresh.
+            blank=np.zeros_like(gray)
+            m.record_fill_control('hp',bar,pair,1.,blank.shape,blank.tobytes(),10.+FILL_CONTROL_REFRESH)
+            self.assertEqual(m.native_miss_report()['success_controls']['hp'][0],original)
+            m.record_fill_control('hp',bar,pair,1.,gray.shape,gray.tobytes(),11.+FILL_CONTROL_REFRESH)
+            self.assertEqual(build.call_count,2)
+            clock.now.return_value=start+timedelta(seconds=FILL_CONTROL_REFRESH+5)
+            m.record_fill_control('hp',bar,pair,1.,gray.shape,gray.tobytes(),15.+FILL_CONTROL_REFRESH)
+            self.assertEqual(build.call_count,3)
+        refreshed=m.native_miss_report()['success_controls']['hp']
+        self.assertEqual(len(refreshed),1)
+        self.assertEqual(refreshed[0]['recorded_at'],(start+timedelta(seconds=FILL_CONTROL_REFRESH+5)).isoformat())
+        self.assertEqual(refreshed[0]['numeric_comparison'],original['numeric_comparison'])
+        self.assertEqual(refreshed[0]['fill_colour_comparison'],original['fill_colour_comparison'])
+        m.clear_native_misses()
+        self.assertEqual(m.fill_control_recorded,{'hp':{},'mp':{}})
