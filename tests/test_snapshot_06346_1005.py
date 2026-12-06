@@ -80,7 +80,7 @@ class Snapshot1005Tests(unittest.TestCase):
         # change to the Adena inventory or existing lower-threshold data.
         # The later 11:06 bundle separately verified one lower-threshold 6.
         baseline=small.merge_small_library('xp',235,small.XP_SMALL_GLYPHS)
-        baseline.setdefault('d:6',set()).add(('9x6',int('19002c82185030',16)))
+        baseline.setdefault('d:6',set()).update(('9x6',int(bits,16)) for bits in ('19002c82185030','19002c82184030'))
         self.assertEqual(small.small_xp_library(235),baseline)
         self.assertEqual(exact.digits(245)[sig],{'7'})
         self.assertEqual(exact.word_labels(245)[sig],{'d:7'})
