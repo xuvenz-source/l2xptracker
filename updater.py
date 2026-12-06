@@ -180,8 +180,13 @@ def extract_portable(archive,directory):
     # All callers use a fresh payload tree. Never write into pre-existing
     # children, including a directory junction or dangling symlink.
     if root.exists() or root.is_symlink():raise ValueError('Update payload destination already exists')
-    if directory.is_symlink() or directory.resolve()!=directory.absolute() or (directory.exists() and not directory.is_dir()):
-        raise ValueError('Unsafe extraction destination')
+    # Windows may expand an ordinary 8.3 temporary path when resolving
+    # it. Inspect existing components rather than compare spellings.
+    for parent in (directory,*directory.absolute().parents):
+        try:st=parent.lstat()
+        except FileNotFoundError:continue
+        if not stat.S_ISDIR(st.st_mode) or getattr(st,'st_file_attributes',0)&0x400:
+            raise ValueError('Unsafe extraction destination')
     with zipfile.ZipFile(archive) as z:
         plan=portable_entries(z.infolist())
         for e,parts in plan:
