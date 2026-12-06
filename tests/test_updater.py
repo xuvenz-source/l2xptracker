@@ -219,3 +219,40 @@ class UpdateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'Unsafe extraction destination'):
                     extract_portable(archive,stage/'child')
             self.assertFalse((stage/'child').exists())
+
+    def test_experimental_full_staging_requires_runtime_identity_and_preserves_old_install(self):
+        from updater import stage_update,validate_channel_target
+        from unittest.mock import Mock
+        import shutil
+        for matching in (True,False):
+            with self.subTest(matching=matching),tempfile.TemporaryDirectory() as d:
+                p=Path(d).resolve();old=p/'old';new=p/'new';archive=p/'full.zip'
+                install(old,VERSION);install(new,NEXT_VERSION)
+                (new/'Build self-test.json').write_text(json.dumps(dict(ok=True,app_version=NEXT_VERSION,channel='experimental')),encoding='utf-8')
+                (new/'diagnostics').mkdir()
+                (new/MARKER).write_text(json.dumps(install_manifest(new,NEXT_VERSION)),encoding='utf-8')
+                with zipfile.ZipFile(archive,'w') as z:
+                    for path in new.rglob('*'):
+                        z.write(path,APP_NAME+'/'+path.relative_to(new).as_posix())
+                name=zip_name(NEXT_VERSION)
+                info=dict(version=NEXT_VERSION,channel='experimental',name=name,url='full',checksum='hash')
+                checksum=(hashlib.sha256(archive.read_bytes()).hexdigest()+'  '+name).encode()
+                def download(url,dest,digest):
+                    self.assertEqual(digest,hashlib.sha256(archive.read_bytes()).hexdigest())
+                    shutil.copyfile(archive,dest)
+                def run(args,**kwargs):
+                    Path(args[-1]).write_text(json.dumps(dict(ok=True,app_version=NEXT_VERSION if matching else VERSION,channel='experimental')),encoding='utf-8')
+                    return Mock(returncode=0)
+                with patch('updater.BUILD_CHANNEL','experimental'),patch('updater.load_update_channel',return_value='experimental'),patch('updater.small',return_value=checksum),patch('updater.download',side_effect=download),patch('updater.subprocess.run',side_effect=run):
+                    if matching:
+                        stage=stage_update(info,old)
+                        validate_install(stage/APP_NAME,NEXT_VERSION)
+                        validate_channel_target(stage/APP_NAME,NEXT_VERSION,'experimental')
+                        self.assertTrue((stage/'smoke.json').exists())
+                        self.assertFalse((stage/name).exists())
+                    else:
+                        with self.assertRaisesRegex(RuntimeError,'current version unchanged'):
+                            stage_update(info,old)
+                        self.assertEqual(list(p.glob('.l2tracker-update-*')),[])
+                validate_install(old,VERSION)
+                self.assertEqual((old/EXE_NAME).read_text(),VERSION)
