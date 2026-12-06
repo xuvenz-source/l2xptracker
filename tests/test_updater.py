@@ -121,3 +121,41 @@ class UpdateTests(unittest.TestCase):
                 with zipfile.ZipFile(archive,'w') as z:z.writestr(entry,data)
                 with self.assertRaisesRegex(ValueError,'type mismatch'):extract_portable(archive,p/'stage')
                 self.assertFalse((p/'stage').exists())
+
+    def test_download_rejects_excess_before_writing_extra_chunk(self):
+        from updater import download
+        from unittest.mock import MagicMock
+        with tempfile.TemporaryDirectory() as d:
+            target=Path(d)/'download.zip'
+            response=MagicMock();response.__enter__.return_value=response
+            response.headers={'Content-Length':'4'}
+            response.read.side_effect=[b'ab',b'cde',AssertionError('must not read further')]
+            progress=MagicMock()
+            with patch('updater.open_url',return_value=response):
+                with self.assertRaisesRegex(ValueError,'exceeds expected size'):
+                    download('test',target,'unused',progress=progress,expected_size=4)
+            self.assertEqual(target.read_bytes(),b'ab')
+            self.assertEqual(response.read.call_count,2)
+
+    def test_known_and_unknown_download_lengths_preserve_checksum_verification(self):
+        from updater import download
+        from unittest.mock import MagicMock
+        payload=b'correct payload'
+        digest=hashlib.sha256(payload).hexdigest()
+        for length in (str(len(payload)),None):
+            with self.subTest(length=length),tempfile.TemporaryDirectory() as d:
+                response=MagicMock();response.__enter__.return_value=response
+                response.headers={} if length is None else {'Content-Length':length}
+                response.read.side_effect=[payload,b'']
+                target=Path(d)/'update.zip'
+                with patch('updater.open_url',return_value=response):
+                    download('test',target,digest)
+                self.assertEqual(target.read_bytes(),payload)
+
+    def test_oversized_installation_marker_rejected_before_json_decode(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve()/'install';install(root,VERSION)
+            (root/MARKER).write_bytes(b' '*65537)
+            with patch('updater.json.loads') as decode:
+                with self.assertRaisesRegex(ValueError,'Invalid installation marker'):validate_install(root,VERSION)
+            decode.assert_not_called()
