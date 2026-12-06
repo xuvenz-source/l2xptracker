@@ -2,7 +2,7 @@
 import hashlib
 from functools import lru_cache
 import numpy as np
-from glyph_core import column_spans
+from glyph_core import column_spans,ink_bounds
 from font_library import CHAT_DATA as DATA,CHAT_HEIGHT as HEIGHT,chat_library as library
 THRESHOLDS={'xp':(235,245),'shot':(235,245),'adena':(180,195)}
 PATTERNS={'xp':('You','have','acquired',None,'XP','and',None,'SP.'),
@@ -10,8 +10,13 @@ PATTERNS={'xp':('You','have','acquired',None,'XP','and',None,'SP.'),
           'shot':('Use','Soulshot:','No','Grade.')}
 
 def colour_mask(row,kind,threshold):
-    # Red/yellow comparisons need no signed arithmetic on captured bytes.
-    # Retain signed conversion for other dtypes and blue subtraction.
+    # At calibrated blue thresholds, r<=89 and b>=209 already imply
+    # b-r>=120. Avoid a signed RGB copy and subtraction on uint8 rows.
+    # Other dtypes and lower thresholds retain the original arithmetic.
+    if row.dtype==np.uint8 and kind=='shot' and threshold>=209:
+        r,g,b=row.transpose(2,0,1)
+        return (r<90)&(g>=120)&(b>=threshold)
+    # Red/yellow comparisons also need no signed arithmetic on bytes.
     channels=row if row.dtype==np.uint8 and kind in ('xp','adena') else row.astype(np.int16)
     r,g,b=channels.transpose(2,0,1)
     if kind=='xp':return (r>=threshold)&(b>=threshold)&(g<100)
@@ -179,10 +184,9 @@ def complete_mask_pair(masks,shape):
     bounds=None
     for mask in masks:
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
-        ys,xs=np.where(mask)
-        if not len(ys):return None
-        top,bottom=int(ys.min()),int(ys.max())+1
-        left,right=int(xs.min()),int(xs.max())+1
+        current=ink_bounds(mask)
+        if current is None:return None
+        top,bottom,left,right=current
         if (bottom-top,right-left)!=shape:return None
         current=(top,bottom,left,right)
         if bounds is not None and current!=bounds:return None
@@ -272,10 +276,9 @@ def recognise_small_shot(row,*,_mask_for=None):
     for threshold,known in SMALL_SHOT_MASKS.items():
         mask=mask_for(threshold)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return False
-        ys,xs=np.where(mask)
-        if not len(ys) or ys[-1]-ys[0]<0:return False
-        top,bottom=int(ys.min()),int(ys.max())+1
-        left,right=int(xs.min()),int(xs.max())+1
+        bounds=ink_bounds(mask)
+        if bounds is None:return False
+        top,bottom,left,right=bounds
         # Full-line width belongs to the legacy mask verifier only.
         # The independent exact-word path validates its own spacing.
         if (bottom-top,right-left)!=(9,135):return recognise_shot_words(row,_mask_for=mask_for)

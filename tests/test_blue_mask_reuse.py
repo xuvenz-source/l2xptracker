@@ -58,3 +58,29 @@ class BlueMaskReuseTests(unittest.TestCase):
                 self.assertTrue(all(n==1 for n in calls.values()),calls)
                 checked+=1
         self.assertEqual(checked,10)
+
+    def test_blue_unsigned_fast_path_is_exhaustively_pixel_equivalent(self):
+        # All possible red/blue byte combinations, including the precise
+        # brightness/chroma boundaries and both sides of green's cutoff.
+        r,b=np.indices((256,256),dtype=np.uint8)
+        rgb=np.empty((256,256,3),np.uint8)
+        rgb[:,:,0]=r;rgb[:,:,2]=b
+        for green in (0,119,120,255):
+            rgb[:,:,1]=green
+            signed=rgb.astype(np.int16)
+            rr,gg,bb=signed.transpose(2,0,1)
+            for threshold in (0,180,208,209,230,235,245,250,255,256):
+                expected=(rr<90)&(gg>=120)&(bb>=threshold)&(bb-rr>=120)
+                np.testing.assert_array_equal(chat_native.colour_mask(rgb,'shot',threshold),expected)
+                np.testing.assert_array_equal(chat_native.colour_mask(signed,'shot',threshold),expected)
+
+    def test_shared_ink_bounds_matches_coordinate_reference(self):
+        from glyph_core import ink_bounds
+        from verified_rewards_06330 import ink_bounds as reward_bounds
+        self.assertIs(reward_bounds,ink_bounds)
+        rng=np.random.default_rng(6349)
+        for shape in ((9,135),(12,139),(19,345),(1,1),(0,15),(15,0)):
+            for mask in (np.zeros(shape,bool),np.ones(shape,bool),rng.random(shape)>.8):
+                y,x=np.where(mask)
+                expected=(int(y.min()),int(y.max())+1,int(x.min()),int(x.max())+1) if len(y) else None
+                self.assertEqual(ink_bounds(mask),expected)
