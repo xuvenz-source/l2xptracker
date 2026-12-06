@@ -125,3 +125,25 @@ class FillSpatialEvidenceTests(unittest.TestCase):
         self.assertEqual(refreshed[0]['fill_colour_comparison'],original['fill_colour_comparison'])
         m.clear_native_misses()
         self.assertEqual(m.fill_control_recorded,{'hp':{},'mp':{}})
+
+
+    def test_active_band_comparison_is_exported_without_changing_production_fraction(self):
+        from vitals import anchored_band_fraction
+        from unittest.mock import patch
+        for kind,rgb in (('hp',(180,20,20)),('mp',(20,20,180))):
+            bar=np.zeros((12,155,3),np.uint8)
+            bar[2:10,:30]=rgb
+            bar[2:5,30:37]=rgb
+            original=bar_fraction(bar,kind)
+            self.assertEqual(original,30/155)
+            with patch('vitals.anchored_band_fraction',wraps=anchored_band_fraction) as compare:
+                self.assertEqual(bar_fraction(bar,kind),original)
+                compare.assert_not_called()
+                report=fill_colour_evidence(bar,kind)
+                compare.assert_called_once()
+            expected=(bar[:,:,0]>95) if kind=='hp' else (bar[:,:,2]>100)
+            fraction,reason=anchored_band_fraction(expected)
+            self.assertEqual(fraction,37/155)
+            self.assertEqual(report['anchored_band_comparison'],dict(
+                candidate_fraction=fraction,geometry_reason=reason,profile='production'))
+            self.assertEqual(report['profiles'][0]['candidate_fraction'],original)
