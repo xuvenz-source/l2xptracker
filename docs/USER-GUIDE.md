@@ -83,3 +83,10 @@ Settings → Advanced → Open automatic history backups opens the dedicated loc
 
 
 The integration preview also acquires a single-instance lease before opening history or checking startup updates. Other current builds sharing that archive cannot run simultaneously. Older builds may not honour this lease, so close them before using the tracker. Offline restoration is being tested against disposable archives only; there is no restoration button or supported end-user restoration procedure yet.
+
+
+## Automatic character sections
+
+In Settings → Player status, auto-fit the complete compact player frame (including the character name). Select **Select character name…**, draw a tight rectangle around only the name with blank margins, and save the bound areas. This is a one-time calibration per compatible game layout; the tracker reads the selected field from its existing player-frame captures. It requires two agreeing OCR votes on each of two accepted captures. Unsupported, unreadable or ambiguous names remain unidentified.
+
+Session History → New logs here… → Automatic character sections enables automatic organisation. New sessions may begin as checkpoints at the root, then move into a uniquely named matching top-level section when their name is verified. A manually selected destination, explicit History root setting or manual move is respected. Older sessions are not guessed or automatically reclassified. Search and session details include the saved character name. The current implementation recognises conservative ASCII character names only. If a different character is confirmed during an existing session, stop and start a new session; the existing session keeps its original name and carries a character-change warning. Character names are saved locally with session history, not included in aggregate diagnostic telemetry.
