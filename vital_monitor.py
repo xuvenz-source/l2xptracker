@@ -260,11 +260,11 @@ class VitalMonitor:
                 gray=np.asarray(Image.fromarray(numeric_bar).convert('L'))
                 numeric=native_miss_evidence(gray,None)
                 if numeric is not None:report['numeric_comparison']=numeric
-            # Keep distinct occupancy profiles rather than raw RGB identities.
-            # Identical aggregate evidence is one entry even if unrelated
+            # Keep distinct spatial colour masks rather than raw RGB identities.
+            # Identical mask evidence is one entry even if unrelated
             # pixels changed. Preserve the latest-first replacement policy.
             fingerprint=(report['height'],report['width'],tuple(
-                (tuple(p['column_counts']),tuple(p['row_counts'])) for p in report['profiles']),
+                p['packed_hex'] for p in report['profiles']),
                 None if numeric is None else (numeric['height'],numeric['width'],
                     tuple(t['packed_hex'] for t in numeric['thresholds'])))
             history=self.missing_fill_history[k]
@@ -284,7 +284,7 @@ class VitalMonitor:
         identity=(evidence['height'],evidence['width'],evidence['fill_fraction'],
                   tuple(t['packed_hex'] for t in evidence['thresholds']),
                   tuple(t['packed_hex'] for t in neutral.get('thresholds',())),
-                  tuple(tuple(p['column_counts'])+tuple(p['row_counts']) for p in fill['profiles']) if fill is not None else None)
+                  tuple(p['packed_hex'] for p in fill['profiles']) if fill is not None else None)
         history=self.miss_history[k]
         history[identity]=evidence
         history.move_to_end(identity)
@@ -294,7 +294,7 @@ class VitalMonitor:
     def native_miss_report(self):
         """Detached, bounded native-mask evidence from current/last collection."""
         from copy import deepcopy
-        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks and aggregate colour occupancy only; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar and missing_fill_history retains distinct recent occupancy summaries with optional exact centre threshold comparisons, never verified without fill.',
+        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold and full-track colour masks, with aggregate occupancy; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar and missing_fill_history retains distinct recent occupancy summaries with optional exact centre threshold comparisons, never verified without fill.',
                     capacity_per_bar=MISS_HISTORY_LIMIT,bars=deepcopy(self.native_misses),
                     missing_fill=deepcopy(self.missing_fill),
                     missing_fill_capacity_per_bar=MISSING_FILL_HISTORY_LIMIT,
