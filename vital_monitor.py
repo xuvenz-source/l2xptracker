@@ -3,7 +3,7 @@ import queue,threading
 from collections import OrderedDict
 import numpy as np
 from leveling import binding_for
-from vital_digits import recognise_vital_pair,native_miss_evidence,neutral_vital_evidence
+from vital_digits import recognise_vital_pair,native_miss_evidence,neutral_vital_evidence,exact_native_pair
 from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
@@ -17,6 +17,7 @@ FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass cach
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
 MAX_RETRY_SECONDS=6.
+FILL_CONFLICT_RETRY_SECONDS=6.  # only after a failed OCR read for this exact input
 FAILURE_HISTORY_LIMIT=16  # per bar, exact OCR signature and fill
 FAILURE_HISTORY_TTL=30.  # forget inactive failures after their retry window
 SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
@@ -88,7 +89,7 @@ class VitalMonitor:
                     if k not in numeric_bars:self.signature_attempts.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
-                self.native={};self.provisional={}
+                self.native={};self.provisional={};self.native_fill_conflicts={}
                 for k,bar in numeric_bars.items():
                     fraction=fractions[k]
                     raw=self.crop_identity(bar)
@@ -99,14 +100,17 @@ class VitalMonitor:
                     identity=(bar.shape,gray_shape,gray_bytes,fraction,tahoma_active())
                     previous=self.native_attempts.get(k)
                     if previous is not None and previous[0]==identity:
-                        native,provisional=previous[1:]
+                        native,provisional,fill_conflict=previous[1:]
                     else:
                         # Decode the same luminance bytes already used by the
                         # exact cache identity. Both paths share a read-only view.
                         gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
                         native=recognise_vital_pair(bar,fraction,gray=gray)
                         provisional=vital_candidate(bar,fraction,gray=gray) if tahoma_active() and native is None else None
-                        self.native_attempts[k]=(identity,native,provisional)
+                        exact=exact_native_pair(gray) if native is None and provisional is None else None
+                        fill_conflict=exact is not None and not compatible_pair(exact,fraction)
+                        self.native_attempts[k]=(identity,native,provisional,fill_conflict)
+                    self.native_fill_conflicts[k]=fill_conflict
                     # Only unresolved native reads need the five-mask OCR
                     # signature. Native successes never consult OCR cache
                     # or schedule fallback work; None is not a cache key.
@@ -163,6 +167,13 @@ class VitalMonitor:
             # exact input cannot improve a permanently rejected cache entry.
             if self.conflicted(k,signature):
                 self.scheduler_gates[k]='signature_conflict';continue
+            if failed is not None and self.native_fill_conflicts.get(k,False):
+                # Keep the first independent OCR attempt and retry eventually.
+                # Only prolong backoff after an exact signature/fill failure;
+                # different current digits or fill retain ordinary scheduling.
+                ordinary_delay=min(MAX_RETRY_SECONDS,RETRY_SECONDS*2**(failed[0]-1))
+                if now<failed[1]-ordinary_delay+FILL_CONFLICT_RETRY_SECONDS:
+                    self.scheduler_gates[k]='native_fill_conflict_backoff';continue
             if failed is not None and now<failed[1]:
                 self.scheduler_gates[k]='failure_backoff';continue
             previous,last=self.attempts.get(k,(None,-1e9))
@@ -357,13 +368,14 @@ class VitalMonitor:
                     bars={k:dict(v) for k,v in self.scheduler_counts.items()},
                     latest_gates=dict(self.scheduler_gates),
                     latest_display_sources=dict(self.display_sources),
+                    latest_native_fill_conflicts=dict(self.native_fill_conflicts),
                     capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
                     workers_in_flight=sorted(self.ocr_busy))
 
     def clear_evidence(self):
         self.scheduler_gates={};self.display_sources={}
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={};self.fill_attempts={}
+        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={};self.fill_attempts={};self.native_fill_conflicts={}
 
     def retry_state(self,k,identity,now):
         history=self.failed_reads.get(k)
