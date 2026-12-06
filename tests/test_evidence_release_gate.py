@@ -40,6 +40,10 @@ class EvidenceReleaseGateTests(unittest.TestCase):
         self.assertEqual(latest['native_chat_controls'],10)
         self.assertEqual(latest['vital_successes'],8)
         self.assertEqual(latest['vital_misses'],11)
+        snapshot=result['snapshot_1538']
+        self.assertEqual(snapshot['rows'],11)
+        self.assertGreaterEqual(snapshot['outcomes']['shot_accepted'],5)
+        self.assertEqual(sum(snapshot['outcomes'].values()),11)
 
     def test_gate_fails_on_wrong_reward_even_if_report_counters_unchanged(self):
         report=run_bundle_1536()
