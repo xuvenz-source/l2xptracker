@@ -83,7 +83,7 @@ class DiagnosticActions:
             self.start_manual_diagnostic_export('Tahoma diagnostics','tahoma_export',write_prepared_report,path,prepared)
         except Exception as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
     def build_tahoma_report(self,include_resources=True):
-        from ornate_globe import cache_summary,move_bar_cache_summary
+        from ornate_globe import cache_summary,move_bar_cache_summary,glass_reflection_cache_summary
         from vital_globes import paint_cache_summary
         from chat_style import palette_cache_summary
         from status_telemetry import working_set
@@ -96,9 +96,11 @@ class DiagnosticActions:
         if vital is not None:
             misses=vital.native_miss_report()
             report['vital_scheduler']=vital.scheduler_report()
-            if misses['bars'] or misses.get('missing_fill'):report['vital_native_misses']=misses
+            if misses['bars'] or misses.get('missing_fill') or misses.get('success_controls'):
+                report['vital_native_misses']=misses
         report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary(),
-            globe_move_toolbar_cache=move_bar_cache_summary(),classic_globe_paint_cache=paint_cache_summary(),
+            globe_move_toolbar_cache=move_bar_cache_summary(),globe_glass_reflection_cache=glass_reflection_cache_summary(),
+            classic_globe_paint_cache=paint_cache_summary(),
             capture_palette_caches=palette_cache_summary())
         monitor=getattr(self,'resource_monitor',None)
         if include_resources and monitor is not None and monitor.count:report['resource_monitor']=monitor.report()

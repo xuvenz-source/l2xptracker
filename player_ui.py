@@ -7,6 +7,7 @@ from datetime import datetime
 from sp_forecast import parse_balance,reward_stats,project,kills_label
 from PIL import Image,ImageTk
 from vital_monitor import VitalMonitor
+from character_identity import CharacterMonitor,clean_character,read_character
 from status_read_cache import read_status_pair,status_context,STATUS_CACHE_SECONDS
 from performance_stats import performance
 from vitals import display_value
@@ -23,6 +24,9 @@ def set_changed(variable,value):
 class PlayerStatus:
     def __init__(self,app):
         self.app=app;self.config=load_status();self.progress=Progress();self.vital_monitor=VitalMonitor()
+        self.character_monitor=CharacterMonitor();self.vital_monitor.character_observer=self.character_monitor.observe_frame
+        self.vital_monitor.character_invalidator=self.character_monitor.invalidate
+        self.character_summary=tk.StringVar(value='Character: not yet identified')
         self.results=queue.Queue();self.busy=False;self.generation=0;self.next_read=0;self.status_witness=None
         self.source=tk.StringVar(value='Calibrate player status or enter manually.')
         self.summary=tk.StringVar(value='Player progress: not calibrated')
@@ -139,6 +143,9 @@ class PlayerStatus:
         ttk.Button(row,text='Select player frame…',command=lambda:self.calibrate('frame'),style='Primary.TButton').pack(side='left',padx=(0,6))
         ttk.Button(row,text='Select level digits…',command=lambda:self.calibrate('level')).pack(side='left')
         ttk.Button(row,text='Select XP %…',command=lambda:self.calibrate('percent')).pack(side='left',padx=6)
+        ttk.Button(parent,text='Select character name…',command=lambda:self.calibrate('name')).pack(anchor='w',pady=(5,0))
+        ttk.Label(parent,textvariable=self.character_summary,style='Section.TLabel').pack(anchor='w',pady=(5,0))
+        ttk.Label(parent,text='Select only the name in the bound player frame, including blank margins. Verified names organise new sessions; manual History destinations take precedence.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Label(parent,textvariable=self.regions,style='Muted.TLabel').pack(anchor='w',pady=6)
         ttk.Label(parent,textvariable=self.vital_summary,style='Section.TLabel').pack(anchor='w')
         ttk.Label(parent,text='HP/MP uses the saved whole frame during an active session. A ~ value is an estimated bar percentage. Enable the independent HP/MP HUD in the main HUD settings.',wraplength=650,style='Muted.TLabel').pack(anchor='w',pady=(2,6))
@@ -155,17 +162,25 @@ class PlayerStatus:
         # Read the exact saved crops from the already captured game image,
         # without taking another screenshot or blocking the GUI.
         binding=self.config['binding'];regions=dict(self.config['regions'])
+        if self.config.get('name_region'):regions['name']=dict(self.config['name_region'])
         self.calibration_preview={k:'checking…' for k in regions}
         if hasattr(self,'regions'):self.region_labels()
         def work():
             for kind,r in regions.items():
                 x,y,w,h=(r[k] for k in ('left','top','width','height'))
-                try:value=read_number(shot.crop((x,y,x+w,y+h)),kind)
+                try:
+                    crop=shot.crop((x,y,x+w,y+h))
+                    if kind=='name':
+                        import numpy as np
+                        value=read_character(np.asarray(crop.convert('RGB')))
+                    else:value=read_number(crop,kind)
                 except Exception:value=None
                 self.calibration_results.put((binding,kind,r,value))
         if regions:threading.Thread(target=work,daemon=True).start()
     def region_labels(self):
-        self.regions.set('  |  '.join(k+': '+(self.calibration_preview.get(k,'selected') if k in self.config['regions'] else 'not selected') for k in ('level','percent')))
+        fields=[k+': '+(self.calibration_preview.get(k,'selected') if k in self.config['regions'] else 'not selected') for k in ('level','percent')]
+        if self.config.get('name_region'):fields.append('name: '+self.calibration_preview.get('name','selected'))
+        self.regions.set('  |  '.join(fields))
     def change(self,*_):
         mode=self.mode.get()
         if mode!=self.config['mode']:
@@ -266,8 +281,9 @@ class PlayerStatus:
         try:
             while True:
                 binding,kind,region,value=self.calibration_results.get_nowait()
-                if binding==self.config['binding'] and self.config['regions'].get(kind)==region:
-                    self.calibration_preview[kind]=('unreadable — reselect' if value is None else str(value)+('%' if kind=='percent' else ''))
+                current=self.config.get('name_region') if kind=='name' else self.config['regions'].get(kind)
+                if binding==self.config['binding'] and current==region:
+                    self.calibration_preview[kind]=('unreadable — reselect' if value is None else str(value)+('%' if kind=='percent' else ' (preview only)' if kind=='name' else ''))
                     self.region_labels()
         except queue.Empty:pass
         if self.config['mode']=='manual':
@@ -394,5 +410,11 @@ class PlayerStatus:
                 self.widgets[k+'_fill']=fraction
             summary='  •  '.join(label+' '+value for label,value in values.values())
             if self.vital_summary.get()!=summary:self.vital_summary.set(summary)
+        if hasattr(self,'character_summary'):
+            name=clean_character(getattr(a,'session_character',None))
+            changed=getattr(a,'session_character_changed',False) is True
+            text='Character: '+(name or ('waiting for verified reading' if self.config.get('name_region') else 'select character name area'))
+            if changed:text+=' — different character detected; stop and start a new session.'
+            set_changed(self.character_summary,text)
         set_changed(self.percent_var,float(p.percent) if p.percent is not None else 0)
         set_changed(self.details,f'XP in level: {round(XP[p.level-1]*p.percent/100):,} / {XP[p.level-1]:,}  |  XP/hr: {rate_text(a.totals["You","XP / SP"],a.active_seconds)}  |  {self.source.get()}' if p.level is not None else 'Configure level and XP regions in Settings → Player status.')

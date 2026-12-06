@@ -50,3 +50,45 @@ class FillSpatialEvidenceTests(unittest.TestCase):
     def test_out_of_bounds_crops_never_export_masks(self):
         for h,w in ((4,153),(27,153),(10,64),(10,513)):
             self.assertIsNone(fill_colour_evidence(np.zeros((h,w,3),np.uint8),'mp'))
+
+
+    def test_success_controls_are_stratified_rate_limited_and_detached(self):
+        from test_vital_digits import sample
+        from unittest.mock import patch
+        m=VitalMonitor()
+        pair,_,rgb=sample(2);gray=rgb[:,:,0].copy()
+        partial=np.zeros((10,153,3),np.uint8);partial[:,:136]=(180,20,20)
+        full=np.zeros_like(partial);full[:]=(180,20,20)
+        full_pair,_,full_rgb=sample(0);full_gray=full_rgb[:,:,0].copy()
+        with patch('vital_monitor.fill_colour_evidence',wraps=fill_colour_evidence) as build:
+            m.record_fill_control('hp',partial,pair,136/153,gray.shape,gray.tobytes(),10)
+            for now in range(11,100):
+                m.record_fill_control('hp',partial,pair,136/153,gray.shape,gray.tobytes(),now)
+            m.record_fill_control('hp',full,full_pair,1.,full_gray.shape,full_gray.tobytes(),12)
+            build.assert_called_once()
+            m.record_fill_control('hp',full,full_pair,1.,full_gray.shape,full_gray.tobytes(),15)
+            self.assertEqual(build.call_count,2)
+            m.record_fill_control('hp',partial,pair,.2,gray.shape,gray.tobytes(),30)
+            self.assertEqual(build.call_count,2)
+        report=m.native_miss_report()
+        controls=report['success_controls']['hp']
+        self.assertEqual([r['band'] for r in controls],[4,5])
+        self.assertEqual(controls[0]['pair'],list(pair))
+        self.assertEqual(controls[0]['numeric_comparison']['pair_outcome'],'verified')
+        self.assertEqual(controls[0]['fill_colour_comparison']['profiles'][0]['candidate_fraction'],136/153)
+        controls[0]['pair'][0]=0
+        self.assertEqual(m.native_miss_report()['success_controls']['hp'][0]['pair'],list(pair))
+        m.clear_native_misses()
+        self.assertEqual(m.native_miss_report()['success_controls'],{})
+
+    def test_success_controls_require_actual_native_and_fill_compatibility(self):
+        from test_vital_digits import sample
+        m=VitalMonitor();pair,_,rgb=sample(2);gray=rgb[:,:,0].copy()
+        bar=np.zeros((10,153,3),np.uint8);bar[:,:136]=(180,20,20)
+        # Claimed fill is compatible, but does not match actual production mask.
+        m.record_fill_control('hp',bar,pair,.87,gray.shape,gray.tobytes(),10)
+        self.assertFalse(m.fill_controls['hp'])
+        # Actual fill matches, but exact digit masks are absent.
+        blank=np.zeros_like(gray)
+        m.record_fill_control('hp',bar,pair,136/153,blank.shape,blank.tobytes(),20)
+        self.assertFalse(m.fill_controls['hp'])

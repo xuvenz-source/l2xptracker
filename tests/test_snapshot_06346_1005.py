@@ -81,7 +81,10 @@ class Snapshot1005Tests(unittest.TestCase):
         # The later 11:06 bundle separately verified one lower-threshold 6.
         baseline=small.merge_small_library('xp',235,small.XP_SMALL_GLYPHS)
         baseline.setdefault('d:6',set()).update(('9x6',int(bits,16)) for bits in ('19002c82185030','19002c82184030'))
+        # The 13:28 bundle independently verifies this lower-threshold 9.
+        baseline.setdefault('d:9',set()).add(('9x6',int('32286185d00260',16)))
         self.assertEqual(small.small_xp_library(235),baseline)
+        self.assertEqual({label for label,values in small.small_xp_library(235).items() if sig in values},{'d:7'})
         self.assertEqual(exact.digits(245)[sig],{'7'})
         self.assertEqual(exact.word_labels(245)[sig],{'d:7'})
 

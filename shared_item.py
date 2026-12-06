@@ -39,19 +39,48 @@ def _item_masks(row,kind):
             yield hue & (strength>=t)
 
 
+def item_mask_reader(row,kind):
+    """Replay lazy threshold masks within one immutable captured row.
+
+    Low-mask abstentions still avoid high-mask construction. A later
+    strict/partial reader can finish the same iterator rather than repeat
+    the RGB conversion and masks. No result survives the row, and a failed
+    computation clears the iterator and cache before propagating.
+    """
+    cache=[]
+    source=None
+    def read():
+        nonlocal source
+        yield from cache
+        if len(cache)==2:return
+        if source is None:source=iter(_item_masks(row,kind))
+        while len(cache)<2:
+            try:mask=next(source)
+            except StopIteration:
+                source=None
+                return
+            except Exception:
+                cache.clear();source=None
+                raise
+            cache.append(mask)
+            if len(cache)==2:source=None
+            yield mask
+    return read
+
+
 def item_candidate(row, kind='item'):
     """Return (canonical line, strict claim) only for complete two-mask loot."""
     return item_candidate_details(row,kind)[0]
 
 
-def item_candidate_details(row,kind='item'):
+def item_candidate_details(row,kind='item',*,_masks_for=None):
     """Candidate and fixed rejection stage; no raw names or masks in reason."""
     if kind not in ('item','adena') or getattr(row, 'ndim', None) != 3 or row.shape[2] != 3:
         return None,'geometry'
     if not 11 <= row.shape[0] <= 40 or not 30 <= row.shape[1] <= 2048:
         return None,'geometry'
     readings = []
-    for mask in _item_masks(row,kind):
+    for mask in (_item_masks(row,kind) if _masks_for is None else _masks_for()):
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
             return None,'edge_pixels'
         ys = np.flatnonzero(mask.any(1))
@@ -87,7 +116,7 @@ def item_candidate_details(row,kind='item'):
     return (low,(status,value)),'candidate'
 
 
-def partial_item_fields(row,kind):
+def partial_item_fields(row,kind,*,_layout_for=None):
     """Review-only recipient, optional leading amount and aligned name words.
 
     Both masks must have the same intact layout and acquisition prefix.
@@ -95,7 +124,7 @@ def partial_item_fields(row,kind):
     No partial evidence authorizes an event. A leading number additionally
     needs same-profile paired verification.
     """
-    layout=_aligned_item_layout(row,kind)
+    layout=_aligned_item_layout(row,kind) if _layout_for is None else _layout_for()
     if layout is None:return None
     low,high,spans=layout
     if not 4<=len(spans)<=20:return None
@@ -276,7 +305,7 @@ def corroborated_spelling(candidate,reads):
     return line
 
 
-def strict_item_candidate(row,kind,candidate):
+def strict_item_candidate(row,kind,candidate,*,_layout_for=None):
     """Shadow-only verification of an existing complete native candidate.
 
     Restrict the pilot to alphabetic/possessive personal singular acquisitions.
@@ -286,7 +315,7 @@ def strict_item_candidate(row,kind,candidate):
     thresholds, not merely matching spellings.
     """
     line=_singular_line(kind,candidate)
-    return _strict_line(row,kind,line) if line is not None else None
+    return _strict_line(row,kind,line,_layout_for=_layout_for) if line is not None else None
 
 
 def _singular_line(kind,candidate):
@@ -316,7 +345,7 @@ def _leading_stack(kind,candidate):
     return line
 
 
-def paired_personal_stack_details(row,kind,*,_name_reader=None):
+def paired_personal_stack_details(row,kind,*,_name_reader=None,_layout_for=None):
     """Comparison-only complete personal leading-stack recognition.
 
     Unlike the pooled candidate reader this uses exact same-profile paired
@@ -325,7 +354,7 @@ def paired_personal_stack_details(row,kind,*,_name_reader=None):
     intact layout, the full acquisition grammar and every word.
     """
     if kind!='adena':return None,'profile'
-    layout=_aligned_item_layout(row,kind)
+    layout=_aligned_item_layout(row,kind) if _layout_for is None else _layout_for()
     if layout is None:return None,'layout'
     low,high,spans=layout
     if not 5<=len(spans)<=20:return None,'word_count'
@@ -368,7 +397,7 @@ def strict_stack_number(row,kind,candidate):
     return strict_stack_checks(row,kind,candidate)[1]
 
 
-def strict_stack_checks(row,kind,candidate):
+def strict_stack_checks(row,kind,candidate,*,_layout_for=None):
     """Return (full line, quantity) in one comparison-only pass.
 
     A caller's candidate is not proof of the identity of this image.
@@ -379,7 +408,7 @@ def strict_stack_checks(row,kind,candidate):
     """
     line=_leading_stack(kind,candidate)
     if line is None:return None,None
-    layout=_strict_layout(row,kind,line)
+    layout=_strict_layout(row,kind,line,_layout_for=_layout_for)
     if layout is None:return None,None
     low,high,spans,words=layout
     from paired_glyphs import paired_word
@@ -399,12 +428,12 @@ def strict_stack_checks(row,kind,candidate):
     return line,number
 
 
-def _aligned_item_layout(row,kind):
+def _aligned_item_layout(row,kind,*,_masks_for=None):
     """Shared strict geometry only, never a grammar or quantity vote."""
     if kind not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None
     masks=[]
-    for mask in _item_masks(row,kind):
+    for mask in (_item_masks(row,kind) if _masks_for is None else _masks_for()):
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
         ys=np.flatnonzero(mask.any(1))
         if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):return None
@@ -417,8 +446,26 @@ def _aligned_item_layout(row,kind):
     return low,high,spans
 
 
-def _strict_layout(row,kind,line):
-    layout=_aligned_item_layout(row,kind)
+def item_layout_reader(row,kind,*,_masks_for=None):
+    """Lazy strict geometry, scoped to one synchronous immutable row.
+
+    Cache a successful calculation or an ordinary geometry abstention,
+    never an exception. No pooled candidate, grammar or quantity is cached.
+    """
+    ready=False
+    layout=None
+    def read():
+        nonlocal ready,layout
+        if not ready:
+            layout=(_aligned_item_layout(row,kind) if _masks_for is None else
+                    _aligned_item_layout(row,kind,_masks_for=_masks_for))
+            ready=True
+        return layout
+    return read
+
+
+def _strict_layout(row,kind,line,*,_layout_for=None):
+    layout=_aligned_item_layout(row,kind) if _layout_for is None else _layout_for()
     if layout is None:return None
     low,high,spans=layout
     words=line.split()
@@ -457,8 +504,8 @@ def partial_amount_conflict(pattern,value):
     return len(text)>=len(left)+len(right) and (not text.startswith(left) or not text.endswith(right))
 
 
-def _strict_line(row,kind,line):
-    layout=_strict_layout(row,kind,line)
+def _strict_line(row,kind,line,*,_layout_for=None):
+    layout=_strict_layout(row,kind,line,_layout_for=_layout_for)
     if layout is None:return None
     low,high,spans,words=layout
     from paired_glyphs import paired_word
@@ -559,7 +606,7 @@ def shadow_stack_corroboration(candidate,strict_line,reads):
     return 'agree' if states=={'agree'} else 'incomplete'
 
 
-def yellow_stack_reader(row):
+def yellow_stack_reader(row,*,_layout_for=None):
     """One lazy paired decode per immutable row, including abstentions.
 
     Shared only by recovery and manual review during this row's fallback.
@@ -570,7 +617,8 @@ def yellow_stack_reader(row):
     def read():
         nonlocal ready,candidate
         if not ready:
-            candidate,_=paired_personal_stack_details(row,'adena')
+            candidate,_=(paired_personal_stack_details(row,'adena') if _layout_for is None else
+                         paired_personal_stack_details(row,'adena',_layout_for=_layout_for))
             ready=True
         return candidate
     return read
@@ -661,7 +709,7 @@ def corroborated_apostrophe(candidate,reads):
     return line if seen=={name,missing} else None
 
 
-def strict_failure_reason(row,kind,candidate):
+def strict_failure_reason(row,kind,candidate,*,_layout_for=None):
     """Explain a full strict-shadow abstention using bounded categories.
 
     Called only for an existing pooled candidate that failed strict
@@ -673,7 +721,7 @@ def strict_failure_reason(row,kind,candidate):
     explicit=candidate[1][0]=='explicit'
     line=_leading_stack(kind,candidate) if explicit else _singular_line(kind,candidate)
     if line is None:return 'grammar'
-    layout=_strict_layout(row,kind,line)
+    layout=_strict_layout(row,kind,line,_layout_for=_layout_for)
     if layout is None:return 'layout'
     low,high,spans,words=layout
     from paired_glyphs import paired_word_details

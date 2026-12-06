@@ -381,6 +381,24 @@ def launch_app(root):
     except subprocess.TimeoutExpired:return
     raise RuntimeError(f'Updated application exited during startup ({code})')
 
+def update_failure_detail(exc):
+    """Distinguish possible Windows file locks from unrelated failures."""
+    if isinstance(exc,OSError) and getattr(exc,'winerror',None) in (5,32,33):
+        return ('Windows denied access to an update file or folder. Close File Explorer '
+                'windows showing the tracker or diagnostics folder, close open diagnostic '
+                'files and terminals, and check that the installation folder is writable. '
+                'Then retry the update.\nDetails: '+str(exc))
+    return str(exc)
+
+
+class FolderRenameLocked(RuntimeError):
+    """A directory rename exhausted bounded Windows sharing retries."""
+
+
+class InstallationFolderLocked(FolderRenameLocked):
+    """The first installation rename failed; the previous install is intact."""
+
+
 def rename_install(source,destination,timeout=15):
     """Retry transient Windows sharing/access errors, never force a rename.
 
@@ -397,7 +415,7 @@ def rename_install(source,destination,timeout=15):
             if not source.is_dir() or destination.exists() or destination.is_symlink():raise
             remaining=deadline-time.monotonic()
             if remaining<=0:
-                raise RuntimeError(
+                raise FolderRenameLocked(
                     'Windows could not rename the installation folder. Close other tracker instances, '
                     'File Explorer windows or terminals open in the tracker or diagnostics folder, '
                     'and any program using its files. Retry the update. '
@@ -412,21 +430,31 @@ def switch_install(root,staging,new_version,launch=launch_app,channel=BUILD_CHAN
     validate_install(root,VERSION);validate_install(new,new_version)
     validate_transition(new_version,channel)
     if channel!=BUILD_CHANNEL or channel=='experimental':validate_channel_target(new,new_version,channel)
-    # Carry local evidence forward only after the staged package is verified.
-    # Older packages have no reserved diagnostics directory: keep a separate
-    # sibling copy rather than modify their installation manifest.
-    diagnostics=root/'diagnostics'
-    if diagnostics.is_dir() and any(diagnostics.iterdir()):
-        target=new/'diagnostics'
-        if target.is_dir():
-            if any(target.iterdir()):raise ValueError('Staged diagnostics directory must be empty')
-            shutil.copytree(diagnostics,target,dirs_exist_ok=True)
-        else:
-            target=root.with_name(root.name+'.diagnostics-'+uuid.uuid4().hex[:12])
-            shutil.copytree(diagnostics,target)
+    # Rename first. If Windows blocks this step, neither installation nor
+    # staged diagnostics has been modified; the verified package is retryable.
     backup=root.with_name(root.name+'.backup-'+VERSION+'-'+uuid.uuid4().hex[:8])
-    rename_install(root,backup);moved=False
+    try:rename_install(root,backup)
+    except FolderRenameLocked as exc:
+        raise InstallationFolderLocked(
+            'Windows is preventing the tracker folder from being renamed. '
+            'Close File Explorer windows showing the tracker or its diagnostics folder, '
+            'close files opened from diagnostics, and close terminals in that folder. '
+            'Do not reopen the tracker while retrying. Your previous installation is unchanged. '
+            'Choose Retry installation to use the verified download again.\n'
+            f'Installation: {root}\nDetails: {exc}') from exc
+    moved=False
     try:
+        # Copy from the renamed original inside the rollback transaction.
+        # This preserves any evidence written while the user resolved a lock.
+        diagnostics=backup/'diagnostics'
+        if diagnostics.is_dir() and any(diagnostics.iterdir()):
+            target=new/'diagnostics'
+            if target.is_dir():
+                if any(target.iterdir()):raise ValueError('Staged diagnostics directory must be empty')
+                shutil.copytree(diagnostics,target,dirs_exist_ok=True)
+            else:
+                target=root.with_name(root.name+'.diagnostics-'+uuid.uuid4().hex[:12])
+                shutil.copytree(diagnostics,target)
         rename_install(new,root);moved=True;launch(root)
     except Exception as exc:
         try:
@@ -434,7 +462,7 @@ def switch_install(root,staging,new_version,launch=launch_app,channel=BUILD_CHAN
             rename_install(backup,root)
         except Exception as rollback:
             raise RuntimeError(f'Update failed. Restore backup manually: {backup}. Rollback error: {rollback}') from rollback
-        raise RuntimeError(f'Update failed; previous installation restored: {exc}') from exc
+        raise RuntimeError(f'Update failed; previous installation restored: {update_failure_detail(exc)}') from exc
     return backup
 
 def ordinary_tree(path):
@@ -513,7 +541,16 @@ def helper_main():
         try:
             wait_for_exit(int(pid))
             q.put(('stage','Installing verified files and retaining a backup…'))
-            backup=switch_install(Path(old),Path(staged),version,channel=channel)
+            while True:
+                try:
+                    backup=switch_install(Path(old),Path(staged),version,channel=channel)
+                    break
+                except InstallationFolderLocked as exc:
+                    decision=queue.Queue(maxsize=1)
+                    q.put(('locked',(str(exc),decision)))
+                    if decision.get()!='retry':
+                        raise RuntimeError('Update cancelled. The previous installation is unchanged. Reopen the tracker normally to try again.') from exc
+                    q.put(('stage','Retrying installation using the verified download…'))
             shutil.rmtree(staged,ignore_errors=True)
             q.put(('stage','Removing older installation backups and abandoned update files…'))
             # Never enter the rollback/error branch because of optional cleanup.
@@ -530,18 +567,28 @@ def helper_main():
             except (OSError,ValueError,TypeError):pass
             try:mark_failed_update(version)
             except OSError:pass
-            q.put(('error',str(exc)))
+            q.put(('error',update_failure_detail(exc)))
     def poll():
         try:
             while True:
                 kind,value=q.get_nowait()
                 if kind=='stage':view.stage(value)
+                elif kind=='locked':
+                    message,decision=value
+                    view.error(message,title='Installation folder is in use')
+                    def choose(action,decision=decision):
+                        view.actions([])
+                        root.protocol('WM_DELETE_WINDOW',lambda:None)
+                        view.stage('Retrying installation…' if action=='retry' else 'Cancelling update…')
+                        decision.put_nowait(action)
+                    view.actions([('Retry installation',lambda:choose('retry')),('Cancel update',lambda:choose('cancel'))])
+                    root.protocol('WM_DELETE_WINDOW',lambda:choose('cancel'))
                 elif kind=='done':
                     count,stale,warnings=value;result[0]=0
                     view.complete('Update installed. Tracker launched.'+(f' Removed {count} old backup(s).' if count else '')+(f' Removed {stale} abandoned update folder(s).' if stale else '')+(' Some update files could not be cleaned.' if warnings else ''))
                     root.after(450,root.destroy);return
                 else:
-                    view.error(value+'\nSettings and session history were not modified.')
+                    view.error(value+'\nSettings and session history were not modified.',title='Update not installed')
                     view.actions([('Close',root.destroy)])
                     root.protocol('WM_DELETE_WINDOW',root.destroy);return
         except queue.Empty:root.after(75,poll)

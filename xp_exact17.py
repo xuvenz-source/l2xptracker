@@ -11,6 +11,7 @@ from functools import lru_cache
 import numpy as np
 from chat_native import colour_mask, parts, signature
 from small_reward import small_xp_library
+from glyph_core import memoized_paths,next_ink_columns
 
 VERIFIED = {
   "235": {
@@ -257,8 +258,8 @@ def number(body,table):
         return None
     ends=np.flatnonzero(ink & ~np.r_[ink[1:],False])+1
     widths={int(shape.split('x')[1]) for shape,_ in table}
-    @lru_cache(maxsize=None)
-    def paths(start):
+    following=next_ink_columns(ink)
+    def paths(recurse,start):
         if start==end:return ('',)
         found=set()
         for stop in ends:
@@ -266,15 +267,14 @@ def number(body,table):
             if stop<=start or stop-start not in widths:continue
             labels=table.get(signature(body[:,start:stop]),())
             if not labels:continue
-            nxt=stop
-            while nxt<end and not ink[nxt]:nxt+=1
+            nxt=following[stop]
             if stop<end and not 1<=nxt-stop<=4:continue
             for label in labels:
-                for tail in paths(nxt):
+                for tail in recurse(recurse,nxt):
                     found.add(label+tail)
                     if len(found)>1:return tuple(sorted(found))
         return tuple(sorted(found))
-    out=paths(0)
+    out=memoized_paths(paths,0)
     if len(out)!=1 or not 1<=len(out[0])<=7 or (len(out[0])>1 and out[0][0]=='0'):
         return None
     return int(out[0])
@@ -328,13 +328,13 @@ def read_mask(mask,threshold,*,padded=False,descender_edge=False):
     return tuple(values),int(ys[0]),spans
 
 
-def recognise(row):
+def recognise(row,*,_mask_for=None):
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or row.shape[0]!=17:return None
-    reads=[read_mask(colour_mask(row,'xp',t),t) for t in (235,245)]
+    reads=[read_mask(colour_mask(row,'xp',t) if _mask_for is None else _mask_for(t),t) for t in (235,245)]
     return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
 
 
-def recognise_padded(row):
+def recognise_padded(row,*,_mask_for=None):
     """Fully padded Small-font XP line, independent of alignment pitch.
 
     Unlike the narrow 17px exception, every edge must be blank. Only
@@ -342,7 +342,7 @@ def recognise_padded(row):
     authorize a candidate. Never reuse the exception for a cropped row.
     """
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
-    masks=[colour_mask(row,'xp',t) for t in (235,245)]
+    masks=[colour_mask(row,'xp',t) if _mask_for is None else _mask_for(t) for t in (235,245)]
     reads=[read_mask(mask,t,padded=True) for mask,t in zip(masks,(235,245))]
     if reads[0] is None or reads[1] is None:return None
     if reads[0]==reads[1]:return reads[0][0]
@@ -359,7 +359,7 @@ def recognise_padded(row):
     return v1
 
 
-def recognise_descender_edge(row):
+def recognise_descender_edge(row,*,_mask_for=None):
     """Recognise a complete historical XP line touching the lower edge.
 
     Both masks must contain the same full exact sentence and identical
@@ -368,5 +368,23 @@ def recognise_descender_edge(row):
     competing labels abstain. This is not a general clipping repair.
     """
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or row.shape[0] not in (16,17):return None
-    reads=[read_mask(colour_mask(row,'xp',t),t,padded=True,descender_edge=True) for t in (235,245)]
+    reads=[read_mask(colour_mask(row,'xp',t) if _mask_for is None else _mask_for(t),t,padded=True,descender_edge=True) for t in (235,245)]
     return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
+
+
+def recognise_fallback(row):
+    """Original exact XP fallback order, with one threshold mask per capture.
+
+    Cache lifetime is one synchronous invocation. No frame identity, global
+    mask cache, new geometry exception, or recognition policy is introduced.
+    Return the existing successful reader's diagnostic suffix separately.
+    """
+    masks={}
+    def mask_for(t):
+        if t not in masks:masks[t]=colour_mask(row,'xp',t)
+        return masks[t]
+    for suffix,reader in (('exact17',recognise),('exact_padded',recognise_padded),
+                          ('exact_descender_edge',recognise_descender_edge)):
+        result=reader(row,_mask_for=mask_for)
+        if result is not None:return result,suffix
+    return None,None

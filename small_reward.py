@@ -199,6 +199,25 @@ def small_xp_library(threshold):
         labels={key for key,values in data.items() if sig in values}
         if labels<={label}:
             data.setdefault(label,set()).add(sig)
+    # 13:28 evidence: the lower-threshold 9 appeared in all six
+    # partial rows (10 digit occurrences). Two upper-threshold context
+    # words were already exact in the historical padded reader.
+    # Check every existing label in BOTH libraries before consolidation.
+    from xp_exact17 import verified,historical
+    historical_sources=(verified(threshold),historical()[threshold])
+    additions={
+        235:(('d:9','9x6:32286185d00260',False),),
+        245:(
+            ('w:have','9x25:8000004000002c3908d102001881248444807e24402112230088d00380',True),
+            ('w:acquired','12x46:000000100004000000000017063c8928c3c2001224808109044892204524112248f9189044892204620112248011686346920e340001000000000004000000000010000000',True),
+        ),
+    }
+    for label,encoded,known in additions.get(threshold,()):
+        shape,bits=encoded.split(':');sig=(shape,int(bits,16))
+        old={key for source in historical_sources for key,values in source.items() if sig in values}
+        labels={key for key,values in data.items() if sig in values}|old
+        if labels<={label} and (not known or old=={label}):
+            data.setdefault(label,set()).add(sig)
     return data
 
 def small_reject(kind,reason):

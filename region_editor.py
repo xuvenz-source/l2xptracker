@@ -5,14 +5,15 @@ from PIL import Image,ImageTk
 from leveling import binding_for,read_number
 from player_frame import verified_player_frame,fit_player_geometry
 from vitals import clean_vitals
+from character_identity import name_region_inside
 import threading,queue,time
 from settings import validate
 from copy import deepcopy
 import numpy as np
 from chat_style import fit_chat_panel
 
-LABELS={'chat':'Chat','level':'Level','percent':'Experience %','frame':'Player frame'}
-COLOURS={'chat':'#42e8ed','level':'#ffd35b','percent':'#b9a0ff','frame':'#83dcb0'}
+LABELS={'chat':'Chat','level':'Level','percent':'Experience %','frame':'Player frame','name':'Character name'}
+COLOURS={'chat':'#42e8ed','level':'#ffd35b','percent':'#b9a0ff','frame':'#83dcb0','name':'#ffad92'}
 
 def inside(r,w,h):
     return isinstance(r,dict) and all(type(r.get(k)) is int for k in ('left','top','width','height')) and min(r['left'],r['top'])>=0 and min(r['width'],r['height'])>=3 and r['left']+r['width']<=w and r['top']+r['height']<=h
@@ -27,7 +28,9 @@ def draft_regions(target,previous,chat,status):
             if k in ('level','percent') and inside(r,target.width,target.height):result[k]=dict(r)
     if binding==binding_for(target):
         vitals=clean_vitals(status.get('vitals'),target.width,target.height)
-        if vitals is not None:result['vitals']=vitals
+        if vitals is not None:
+            result['vitals']=vitals
+            if name_region_inside(status.get('name_region'),vitals['frame']):result['name']=dict(status['name_region'])
     return result
 
 def rect_from_points(a,b,w,h):
@@ -54,8 +57,13 @@ def calibration_data(target,regions,pitch,old_status,hud_position=None):
     status=dict(old_status,binding=binding_for(target),regions={k:dict(regions[k]) for k in ('level','percent') if k in regions})
     if verified_auto_reading(regions) is not None:status['mode']='auto'
     status.pop('vitals',None)
+    status.pop('name_region',None)
     vitals=clean_vitals(regions.get('vitals'),target.width,target.height)
     if vitals is not None:status['vitals']=vitals
+    if 'name' in regions:
+        if vitals is None or not name_region_inside(regions['name'],vitals['frame']):
+            raise ValueError('Character name must be a tight crop inside the auto-fitted player frame. Select the name only, with blank margins, or clear the name area.')
+        status['name_region']=dict(regions['name'])
     return data,status
 
 class RegionEditor:
@@ -67,7 +75,7 @@ class RegionEditor:
         self.info=tk.StringVar(master=win)
         header=ttk.Frame(win,padding=(10,6));header.pack(fill='x')
         ttk.Label(header,text='Edit bound areas',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(header,text='For chat, draw around the whole system-message panel (including its border), then click Auto-fit chat. Verify the fitted outline before saving. For player status, select Player frame, draw around the compact frame and click Auto-fit player; or select individual digits. Arrow keys nudge.',wraplength=760).pack(anchor='w',pady=(3,5))
+        ttk.Label(header,text='For chat, draw around the whole system-message panel (including its border), then click Auto-fit chat. Verify the fitted outline before saving. For player status, select Player frame, draw around the compact frame and click Auto-fit player; or select individual digits. Select Character name and draw around only the name within the fitted frame. Arrow keys nudge.',wraplength=760).pack(anchor='w',pady=(3,5))
         bar=ttk.Frame(header);bar.pack(fill='x')
         for k,label in LABELS.items():
             ttk.Radiobutton(bar,text=label,value=k,variable=self.selected,command=self.draw).pack(side='left',padx=(0,8))
@@ -223,7 +231,8 @@ class RegionEditor:
         threading.Thread(target=work,daemon=True).start();self.win.after(75,poll)
     def clear(self):
         key=self.selected.get();self.regions.pop(key,None)
-        if key=='frame':self.regions.pop('vitals',None)
+        if key=='frame':
+            self.regions.pop('vitals',None);self.regions.pop('name',None)
         self.draw()
     def cancel(self):
         self.win.destroy();self.on_close(False)
@@ -268,7 +277,7 @@ class OverlayRegionEditor(RegionEditor):
                 win.bind('<'+key+'>',lambda e,x=dx,y=dy:self.nudge(x,y))
             def choose(k):self.selected.set(k);self.draw()
             def mode(k):self.mode.set(k);self.draw()
-            for key,k in zip('1234',LABELS):win.bind(key,lambda e,k=k:choose(k))
+            for key,k in zip('12345',LABELS):win.bind(key,lambda e,k=k:choose(k))
             win.bind('m',lambda e:mode('move'));win.bind('r',lambda e:mode('draw'))
             win.bind('<Escape>',lambda e:self.cancel());win.bind('<Return>',lambda e:self.save(bool(app.running)))
             win.protocol('WM_DELETE_WINDOW',self.cancel)

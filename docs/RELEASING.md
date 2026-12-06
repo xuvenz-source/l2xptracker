@@ -58,3 +58,19 @@ For live verification:
 - Confirm pause/resume, focus loss, HUD movement, reset and save/reopen; back up shared history and settings before testing an update.
 
 Do not treat offline fixture recovery, fewer mask builds or research-only candidate counts as measured live accuracy or CPU savings. The latest candidate must pass Windows tests and the separate frozen executable/package verification before distribution. Publication is separate from this preparation step.
+
+
+## 0.63.48 experimental verification
+
+This candidate introduces character-organised History sections (one-time name crop calibration, preview only until two accepted live captures agree), explicit automatic/manual destinations, and a recoverable updater folder-lock dialog. The updater retains a verified stage for safe first-rename retry; updates from an older installed helper still use that helper's behaviour.
+
+Recognition changes include the repeated exact lower-threshold XP 9 and historical context glyph consolidation, per-row reward/item mask and strict geometry reuse, shared exact numeric path search, exact vital pair reuse, and a sparse static globe reflection cache. The 13:28 replay gate requires at least nine correct native 299 XP/13 SP observations out of ten (five recovered partials), forty invalid reward controls rejected, and fifteen exact native HP/MP pairs with incompatible production fill still withheld. Green loot audits are research-only, not automatic spelling or quantity correction.
+
+For first live verification:
+- Calibrate the name area and check the preview; start a session, wait for live confirmation, save/reopen, test a second character and manual History root/custom folder placement.
+- Confirm 299 XP/13 SP and reviewed Varnish/Iron Ore against the original messages; verify partial rewards and manual review do not double count.
+- Enable evidence collection and capture a representative range of successful and failed HP/MP values. Successful native control samples are now included even when no misses occur. Moderate/relaxed colour profiles remain diagnostic only.
+- Compare globe appearance, native fallback counts, reflection-cache utilisation and resource measurements over similar sessions.
+- Preserve diagnostics and shared history during updates; exercise the new retry flow when updating FROM a build containing the new helper. A persistent Windows lock may still require closing Explorer or a diagnostic viewer.
+
+Require the Windows regression suite, evidence gate, frozen executable and updater validation, portable package checksum, and publication workflow before calling this release available. Replay counts are not independent gameplay accuracy or CPU measurements.

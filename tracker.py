@@ -16,6 +16,7 @@ from globe_hud import GlobeHud
 from session_pause import PauseGate
 from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message,native_suggestion
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
+from character_identity import clean_character
 from live_statistics import LiveStatistics, live_periods
 from item_quantity import item_name_review_reason
 from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
@@ -773,6 +774,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         partial_conflict=None
         shared_item=None
         shared_kind=None
+        shared_layout_for=None
         shot_shadow=None
         reads=[]
         suffix_name=None
@@ -805,7 +807,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 try:
                     from shared_item import partial_item_fields
                     with performance.timed('recognition_shared_stack_partial'):
-                        partial_claim=partial_item_fields(row,shared_kind)
+                        partial_claim=partial_item_fields(row,shared_kind,_layout_for=shared_layout_for)
                 except Exception:
                     diagnostic('Partial stack verification failed; existing OCR unchanged',exc_info=True)
                 if partial_claim is not None:
@@ -933,21 +935,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     with performance.timed('recognition_small'):
                         small=recognise_small_reward(row,small_kind)
                         if small is None and small_kind=='xp' and tahoma_active():
-                            from xp_exact17 import recognise as exact17, recognise_padded, recognise_descender_edge
-                            small=exact17(row)
+                            from xp_exact17 import recognise_fallback
+                            small,suffix=recognise_fallback(row)
                             if small is not None:
                                 from experimental_tahoma import count
-                                count('small_xp_exact17')
-                            else:
-                                small=recognise_padded(row)
-                                if small is not None:
-                                    from experimental_tahoma import count
-                                    count('small_xp_exact_padded')
-                                else:
-                                    small=recognise_descender_edge(row)
-                                    if small is not None:
-                                        from experimental_tahoma import count
-                                        count('small_xp_exact_descender_edge')
+                                count('small_xp_'+suffix)
                 except Exception:
                     diagnostic('Small reward verification failed; using established OCR path',exc_info=True);small=None
                 if small is not None:
@@ -1038,10 +1030,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                      'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
         if use_templates and tahoma_active() and shared_kind:
             try:
-                from shared_item import item_candidate_details
+                from shared_item import item_candidate_details,item_layout_reader,item_mask_reader
                 from experimental_tahoma import count
+                masks_for=item_mask_reader(row,shared_kind)
+                shared_layout_for=item_layout_reader(row,shared_kind,_masks_for=masks_for)
                 with performance.timed('recognition_shared_item'):
-                    shared_item,item_reason=item_candidate_details(row,shared_kind)
+                    shared_item,item_reason=item_candidate_details(row,shared_kind,_masks_for=masks_for)
                 count('shared_item_'+shared_kind+('_candidate' if shared_item else '_abstain'))
                 if shared_item is None:
                     count('shared_item_'+shared_kind+'_reason_'+item_reason)
@@ -1050,10 +1044,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         from shared_item import strict_item_candidate,strict_stack_checks
                         with performance.timed('recognition_shared_item_strict'):
                             if shared_item[1][0]=='explicit':
-                                strict_stack,strict_number=strict_stack_checks(row,shared_kind,shared_item)
+                                strict_stack,strict_number=strict_stack_checks(row,shared_kind,shared_item,_layout_for=shared_layout_for)
                                 count('shared_stack_number_candidate' if strict_number is not None else 'shared_stack_number_abstain')
                             else:
-                                strict_item=strict_item_candidate(row,shared_kind,shared_item)
+                                strict_item=strict_item_candidate(row,shared_kind,shared_item,_layout_for=shared_layout_for)
                         if shared_item[1][0]=='explicit':
                             count('shared_stack_strict_candidate' if strict_stack else 'shared_stack_strict_abstain')
                         else:
@@ -1066,7 +1060,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                                 from shared_item import strict_failure_reason
                                 prefix='shared_stack_strict_reason_' if shared_item[1][0]=='explicit' else 'shared_item_strict_reason_'
                                 with performance.timed('recognition_shared_item_diagnosis'):
-                                    reason=strict_failure_reason(row,shared_kind,shared_item)
+                                    reason=strict_failure_reason(row,shared_kind,shared_item,_layout_for=shared_layout_for)
                                 count(prefix+reason)
                             except Exception:
                                 diagnostic('Strict abstention diagnosis failed; recognition unchanged',exc_info=True)
@@ -1214,7 +1208,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if use_templates and tahoma_active() and shared_kind=='adena' and not any(currency_message(x) for x in reads):
                 try:
                     from shared_item import recover_strict_yellow_stack,yellow_stack_reader
-                    paired_stack_for=yellow_stack_reader(row)
+                    paired_stack_for=yellow_stack_reader(row,_layout_for=shared_layout_for)
                     with performance.timed('recognition_shared_stack_recovery'):
                         recovered_stack=recover_strict_yellow_stack(row,reads,shared_item,strict_stack,_paired_for=paired_stack_for)
                     if recovered_stack is not None:
@@ -1321,6 +1315,7 @@ class App(DiagnosticActions):
         self.region=None; self.target=None; self.active_seconds=0.0; self.selecting=False; self.pitch=tk.StringVar(value='18'); self.status=tk.StringVar(value='Select the system-message panel and use Auto-fit chat.'); self.stats=tk.StringVar(value='No session'); self.events=[]; self.totals=Counter(); self.inbox=queue.Queue(); self.running=False; self.started=None; self.ended=None; self.gaps=0; self.pending=0; self.raw=[]; self.run_id=0
         self.party_members=[]; self.next_party_members=load_current_party(); self.party_periods=[];self.party_cache=None; self.kills=0; self.update_busy=False
         self.sp_anchor=None;self.sp_live=False
+        self.session_character=None; self.session_character_changed=False
         self.archive=None; self.session_id=None; self.session_date=None; self.session_end=None; self.session_complete=None; self.history_window=None; self.last_archive_save=0; self.closing=False;self.reset_request=None
         self.pause_gate=PauseGate(self.pause_on_blur); self.position_win=None; self.reviews=ReviewQueue(); self.review_win=None; self.review_count=tk.StringVar(value="Review (0)"); self.saved=None; self.hud=None; self.api=None; self.hud_enabled=tk.BooleanVar(value=self.hud_config['visible'])
         try:
@@ -2439,6 +2434,7 @@ class App(DiagnosticActions):
         self.party_members=list(rollover['party'] if rollover is not None else self.next_party_members)
         self.party_periods=[dict(at='',seconds=0,members=list(self.party_members))];self.party_cache=None
         self.lifecycle_ui(self.party_status.set,self.party_label('Session party',self.party_members))
+        self.session_character=None; self.session_character_changed=False
         self.session_id=new_id(); self.session_date=now(); self.session_end=None; self.session_complete=None; self.last_archive_save=0
         self.reviews=ReviewQueue(); self.review_selected=None
         self.lifecycle_ui(self.clear_session_review_rows)
@@ -3351,6 +3347,7 @@ class App(DiagnosticActions):
             return False
     def clear_deleted_session(self):
         # The stopped session can no longer be checkpointed or resurrected.
+        self.session_character=None;self.session_character_changed=False
         self.session_id=None;self.session_date=None;self.session_end=None;self.session_complete=None
         self.started=None;self.ended=None;self.active_seconds=0;self.events=[];self.raw=[];self.totals.clear()
         self.sp_anchor=None;self.sp_live=False
@@ -3378,6 +3375,7 @@ class App(DiagnosticActions):
             # hybrid of the previous and selected sessions in memory.
             staged=dict(session_id=id,session_date=d['start'],session_end=d['end'],
                 session_complete=d['complete'],active_seconds=d['seconds'],events=events,raw=raw,
+                session_character=clean_character(d.get('character')),session_character_changed=d.get('character_changed') is True,
                 reviews=review_queue(d),totals=totals_for(events),gaps=d['gaps'],
                 session_prices=clean_prices(d.get('consumable_prices',{})),
                 session_loot_prices=clean_prices(d.get('loot_prices',{})),

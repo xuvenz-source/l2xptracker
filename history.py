@@ -14,6 +14,9 @@ from consumable_costs import cost_report, clean_prices
 from loot_values import loot_report
 from monster_library import history_counts
 from performance_stats import performance
+from character_identity import clean_character
+
+AUTO_CHARACTER_DESTINATION='@character'
 
 
 def now(): return datetime.now().isoformat(timespec='seconds')
@@ -48,6 +51,8 @@ def count_kills(events):
 
 def snapshot(app):
     return dict(start=app.session_date, end=app.session_end or now(), seconds=app.active_seconds,
+                character=clean_character(getattr(app,'session_character',None)),
+                character_changed=getattr(app,'session_character_changed',False) is True,
                 events=app.events, raw=app.raw, gaps=app.gaps, party_members=list(getattr(app,'party_members',[])),
                 party_periods=[dict(at=p['at'],seconds=p['seconds'],members=list(p['members'])) for p in getattr(app,'party_periods',[])],
                 sp_anchor=getattr(app,'sp_anchor',None),
@@ -97,12 +102,28 @@ class Archive:
                     raise ValueError('Cannot checkpoint over a merged or non-original session.')
                 if existing is None and db.execute('SELECT 1 FROM folders WHERE id=?',(id,)).fetchone():
                     raise ValueError('Session ID conflicts with an archive folder.')
+                # Only inspect previous identity for an unplaced named
+                # session. Avoid fetching/decoding the full history at each
+                # ordinary checkpoint. JSON extraction remains inside SQLite.
+                character=clean_character(data.get('character'))
+                automatic=self._automatic_character_folders(db) if character or existing is None else False
+                route=bool(automatic and character and not data.get('character_changed')
+                           and not db.execute('SELECT 1 FROM folder_placements WHERE id=?',(id,)).fetchone())
+                if route and existing is not None:
+                    previous=db.execute("SELECT json_extract(data,'$.character') FROM sessions WHERE id=?",(id,)).fetchone()
+                    route=not clean_character(previous[0])
                 # Keep the conflict-target UPSERT: SQLite also rejects a
                 # damaged schema without the required unique key. No-op
                 # writes preserve user-assigned names and avoid dirty pages.
                 db.execute("INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE sessions.kind='original' AND sessions.data<>excluded.data",(id,name,'original',payload))
                 if existing is None:
                     folder=self._default_folder(db)
+                    if folder or not automatic:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
+                # Initial checkpoints precede name OCR. Attach a newly
+                # confirmed name only once, never override an explicit
+                # placement (including a manual move to History root).
+                if route and not db.execute('SELECT 1 FROM folder_placements WHERE id=?',(id,)).fetchone():
+                    folder=self._character_folder(db,character)
                     if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
     def inspect(self):
         from archive_health import inspect_archive
@@ -163,10 +184,30 @@ class Archive:
     def _default_folder(db):
         row=db.execute("SELECT value FROM history_preferences WHERE key='destination'").fetchone()
         return row[0] if row and db.execute('SELECT 1 FROM folders WHERE id=?',(row[0],)).fetchone() else ''
+    @staticmethod
+    def _character_folder(db,character):
+        # Reuse a uniquely named top-level section, case-insensitively.
+        # An ambiguous existing name is safer left at root.
+        matches=[i for i,n in db.execute("SELECT id,name FROM folders WHERE parent=''")
+                 if n.casefold()==character.casefold()]
+        if len(matches)>1:return ''
+        if matches:return matches[0]
+        i=new_id()
+        db.execute("INSERT INTO folders VALUES (?,?,?)",(i,character,''))
+        return i
+    @staticmethod
+    def _automatic_character_folders(db):
+        row=db.execute("SELECT value FROM history_preferences WHERE key='destination'").fetchone()
+        return row is None
+    def automatic_character_folders(self):
+        with self.db() as db:return self._automatic_character_folders(db)
     def default_folder(self):
         with self.db() as db:return self._default_folder(db)
     def set_default_folder(self,folder):
         with self.db() as db:
+            if folder==AUTO_CHARACTER_DESTINATION:
+                db.execute("DELETE FROM history_preferences WHERE key='destination'")
+                return
             if folder and not db.execute('SELECT 1 FROM folders WHERE id=?',(folder,)).fetchone():raise ValueError('Folder no longer exists.')
             db.execute("INSERT INTO history_preferences VALUES ('destination',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(folder,))
     def create_folder(self,name,parent=''):
@@ -252,7 +293,7 @@ class Archive:
             if who=='You' and typ!='consumable' and item in ('XP / SP','Adena') and q is not None:
                 totals[who,item]+=q
             if typ=='xp' and who.casefold()=='you' and (q is not None or sp is not None):kills+=1
-        return dict(seconds=p['seconds'],start=p['start'],totals=totals,kills=kills,pending=len(p['reviews']),complete=p['complete'])
+        return dict(seconds=p['seconds'],start=p['start'],totals=totals,kills=kills,pending=len(p['reviews']),complete=p['complete'],character=clean_character(p.get('character')),character_changed=p.get('character_changed') is True)
 
     def overview(self):
         """Read structure and lightweight totals in one transaction.
@@ -287,7 +328,9 @@ class Archive:
             result[i]=dict(id=i,name=r['name'],kind=r['kind'],sources=sources,
                 seconds=sum(p['seconds'] for p in parts),start=min(p['start'] for p in parts),
                 totals=totals,kills=sum(p['kills'] for p in parts),pending=sum(p['pending'] for p in parts),
-                complete=all(p['complete'] for p in parts))
+                complete=all(p['complete'] for p in parts),
+                characters=sorted({p['character'] for p in parts if p['character']},key=str.casefold),
+                character_changed=any(p['character_changed'] for p in parts))
         return result
     def summary(self,id,records=None,*,include_payload=True):
         """Complete report by default; presentation may omit raw event payloads."""
@@ -304,6 +347,8 @@ class Archive:
             result={k:v for k,v in r.items() if k!='data'}
             totals=totals_for(chain.from_iterable(p['events'] for p in parts))
             kills=sum(count_kills(p['events']) for p in parts)
+        result['characters']=sorted({name for p in parts if (name:=clean_character(p.get('character')))},key=str.casefold)
+        result['character_changed']=any(p.get('character_changed') is True for p in parts)
         result.update(sources=sources,seconds=sum(p['seconds'] for p in parts),start=min(p['start'] for p in parts),end=max(p['end'] for p in parts),totals=totals,kills=kills,monsters=history_counts(parts),consumable_report=cost_report(parts),loot_report=loot_report(parts),party=party_report(parts),pending=sum(len(p['reviews']) for p in parts),gaps=sum(p['gaps'] for p in parts),complete=all(p['complete'] for p in parts))
         return result
 

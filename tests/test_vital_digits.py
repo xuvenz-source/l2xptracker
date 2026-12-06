@@ -89,7 +89,7 @@ class NativeVitalTests(unittest.TestCase):
         frame[:,73:173]=sample(2)[2]
         m.next_capture=100
         observed=[]
-        def native(bar,fraction,*,gray):
+        def native(bar,fraction,*,gray,_exact_for=None):
             observed.append(gray)
             return None
         def provisional(bar,fraction,*,gray):
@@ -106,3 +106,40 @@ class NativeVitalTests(unittest.TestCase):
             self.assertEqual(convert.call_count,2)
             self.assertEqual(len(observed),2)
             self.assertFalse(np.array_equal(observed[0],observed[1]))
+
+
+    def test_exact_reader_preserves_fill_authority_and_avoids_duplicate_mask_keys(self):
+        from vital_digits import exact_pair_reader,exact_native_pair,recognise_vital_gray
+        from bundle_06346_0833_replay import mana_cases
+        rows=[(expected,gray) for expected,_,_,gray in mana_cases()]
+        rows.append((None,np.zeros((12,100),np.uint8)))
+        for expected,gray in rows:
+            for fraction in (None,0.,.052,1.,expected[0]/expected[1] if expected else .5):
+                baseline=recognise_vital_gray(gray,fraction)
+                with patch('vital_digits.exact_native_pair',wraps=exact_native_pair) as decode:
+                    reader=exact_pair_reader(gray)
+                    self.assertEqual(recognise_vital_gray(gray,fraction,_exact_for=reader),baseline)
+                    self.assertEqual(reader(),expected)
+                    self.assertEqual(reader(),expected)
+                    decode.assert_called_once_with(gray)
+
+    def test_monitor_conflict_path_packs_thresholds_once(self):
+        from bundle_06346_0833_replay import mana_cases
+        from vital_digits import exact_native_pair
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate.vital_policy.return_value=(0,False)
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'mp':dict(left=0,top=1,width=100,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.ocr_busy={'mp'}
+        m.next_capture=100
+        expected,fraction,_,gray=next(mana_cases())
+        rgb=np.repeat(gray[:,:,None],3,axis=2)
+        with patch('vital_monitor.bar_fraction',return_value=fraction),patch('vital_monitor.tahoma_active',return_value=False),patch('vital_digits.exact_native_pair',wraps=exact_native_pair) as decode:
+            m.frames.put((key,10,rgb))
+            m.tick(a,config,1,10)
+            self.assertTrue(m.native_fill_conflicts['mp'])
+            self.assertIsNone(m.native['mp'])
+            self.assertIsNone(m.provisional['mp'])
+            self.assertEqual(decode.call_count,1)
+            m.frames.put((key,10.25,rgb.copy()))
+            m.tick(a,config,1,10.25)
+            self.assertEqual(decode.call_count,1)

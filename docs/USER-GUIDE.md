@@ -83,3 +83,20 @@ Settings → Advanced → Open automatic history backups opens the dedicated loc
 
 
 The integration preview also acquires a single-instance lease before opening history or checking startup updates. Other current builds sharing that archive cannot run simultaneously. Older builds may not honour this lease, so close them before using the tracker. Offline restoration is being tested against disposable archives only; there is no restoration button or supported end-user restoration procedure yet.
+
+
+## Automatic character sections
+
+In Settings → Player status, auto-fit the complete compact player frame (including the character name). Select **Select character name…**, draw a tight rectangle around only the name with blank margins, and save the bound areas. This is a one-time calibration per compatible game layout; the tracker reads the selected field from its existing player-frame captures. After saving, Player status shows a preview of the name from the calibration screenshot, or an unreadable/reselect message. A preview is not session attribution; live confirmation is still required. It requires two agreeing OCR votes on each of two accepted captures. Unsupported, unreadable or ambiguous names remain unidentified.
+
+Session History → New logs here… → Automatic character sections enables automatic organisation. New sessions may begin as checkpoints at the root, then move into a uniquely named matching top-level section when their name is verified. A manually selected destination, explicit History root setting or manual move is respected. Older sessions are not guessed or automatically reclassified. Search and session details include the saved character name. The current implementation recognises conservative ASCII character names only. If a different character is confirmed during an existing session, stop and start a new session; the existing session keeps its original name and carries a character-change warning. Character names are saved locally with session history, not included in aggregate diagnostic telemetry.
+
+
+### If Windows blocks an update
+
+An open File Explorer window in the installation or diagnostics directory, a diagnostic file viewer, a terminal or another process may prevent Windows from renaming the installation. The updater retries temporary sharing errors automatically. If the first rename remains blocked, the update manager shows **Installation folder is in use**. Close the listed windows/files, leave the tracker closed, and choose **Retry installation** to reuse the verified download. Or cancel and reopen the previous tracker normally. No forced process termination or folder deletion is attempted. Other installation failures retain the existing rollback procedure. This recovery is available when updating from a build containing the new updater helper; an older installed helper cannot acquire it retroactively.
+
+
+### HP/MP fill comparison controls
+
+When OCR evidence collection is enabled, the vital diagnostics also retain a small sample of successful native readings. Each bar contributes at most six samples per capture context (one per 20% fill band, plus full), with at least five seconds between expensive capture attempts. The report includes exact numeric and colour threshold masks and their candidate fill measurements, but no full player-frame screenshot or character name. These are production-compatible comparison controls, not independently verified true HP/MP values. They help test alternative colour profiles against both successes and failures. Turning off evidence collection clears them. They never change the displayed HP/MP or authorize OCR fallback results.

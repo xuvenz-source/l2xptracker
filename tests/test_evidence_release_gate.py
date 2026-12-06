@@ -23,6 +23,14 @@ class EvidenceReleaseGateTests(unittest.TestCase):
         self.assertEqual(release['new_yellow_recoveries'],0)
         self.assertEqual(release['vital_pairs'],3)
         self.assertEqual(release['vital_observations'],12)
+        current=result['release_06348']
+        self.assertEqual(current['xp_rows'],10)
+        self.assertEqual(current['xp_distinct'],9)
+        self.assertGreaterEqual(current['xp_direct'],9)
+        self.assertGreaterEqual(current['xp_recovered_partials'],5)
+        self.assertEqual(current['xp_controls'],40)
+        self.assertEqual(current['vital_cases'],15)
+        self.assertEqual(current['vital_profile_agreement'],[0,9,9])
 
     def test_gate_fails_on_wrong_reward_even_if_report_counters_unchanged(self):
         report=run_bundle_1536()

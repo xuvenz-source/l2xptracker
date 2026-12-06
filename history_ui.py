@@ -3,7 +3,7 @@ import csv, json
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog, filedialog
 from pathlib import Path
-from history import duration,rate,history_forest,group_drop_plan,Archive,folder_move_plan,folder_options,deletion_plan
+from history import duration,rate,history_forest,group_drop_plan,Archive,folder_move_plan,folder_options,deletion_plan,AUTO_CHARACTER_DESTINATION
 from party import display_rows as party_rows, summary_text as party_summary
 from history import consumables_for
 from consumable_costs import cost_summary, money, write_cost_csv
@@ -28,7 +28,7 @@ def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
                       kind=='Merged reports' and typ=='merged' or
                       kind=='Needs review' and summary.get('pending',0)>0 or
                       kind=='Checkpoints' and typ=='original' and not summary.get('complete',True))
-        haystack=(record['name']+' '+str(summary.get('start',''))).casefold()
+        haystack=(record['name']+' '+str(summary.get('start',''))+' '+' '.join(summary.get('characters',[]))).casefold()
         matches[key]=matches_kind and all(word in haystack for word in words)
         if matches[key]:
             visible.update(tuple(path[:n]) for n in range(1,len(path)+1))
@@ -36,8 +36,9 @@ def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
 
 
 class FolderPicker(simpledialog.Dialog):
-    def __init__(self,parent,records,title,current=''):
+    def __init__(self,parent,records,title,current='',*,automatic=False):
         self.options=folder_options(records);self.current=current
+        if automatic:self.options=[(AUTO_CHARACTER_DESTINATION,'Automatic character sections'),*self.options]
         super().__init__(parent,title)
     def body(self,master):
         ttk.Label(master,text='Choose a destination:').pack(anchor='w')
@@ -130,7 +131,8 @@ class HistoryWindow:
             self.records=records;self.summaries=summaries;self.detail_cache=None;self._detail_view=None
             self._history_paths=None
             self.archive_count.set(f'{sum(r["kind"]=="original" for r in records.values()):,} sessions')
-            self.destination.set('New sessions: '+dict(folder_options(self.records)).get(self.archive.default_folder(),'History root'))
+            destination=self.archive.default_folder()
+            self.destination.set('New sessions: '+('Character section when identified; otherwise History root' if self.archive.automatic_character_folders() else dict(folder_options(self.records)).get(destination,'History root')))
         except Exception as e:messagebox.showerror('History',str(e),parent=self.win);return
         self.render_tree(select)
     def clear_filters(self):
@@ -303,6 +305,9 @@ class HistoryWindow:
         except Exception as e:
             self.details.set('Could not load session details: '+str(e));return
         summary=f"{s['name']}  |  {len(s['sources'])} original session(s)  |  Active {duration(s['seconds'])}  |  EXP {t['You','XP / SP']:,}  |  SP {t['You','SP']:,}  |  Adena {t['You','Adena']:,}\nPending reviews: {s['pending']}  |  Capture/OCR warnings: {s['gaps']}"+('\nExpand the group above to inspect individual sessions.' if s['kind']=='merged' else '')
+        names=s.get('characters',[])
+        summary+='\nCharacter: '+(', '.join(names) if names else 'Not identified')
+        if s.get('character_changed'):summary+=' — character change detected during a source session'
         summary+=f"\nKills: {s['kills']:,} ({rate(s['kills'],s['seconds'])}/h; XP events)"
         valued={(r['who'],r['item']):r for r in s['loot_report']['rows']}
         for (who,item),q in sorted(t.items()):
@@ -348,7 +353,8 @@ class HistoryWindow:
         try:self.archive.move_entries(ids,picker.result);self.refresh(ids)
         except Exception as e:messagebox.showerror('Move',str(e),parent=self.win)
     def choose_destination(self):
-        picker=FolderPicker(self.win,self.records,'Save new sessions in',self.selected_folder() or self.archive.default_folder())
+        current=AUTO_CHARACTER_DESTINATION if self.archive.automatic_character_folders() else self.archive.default_folder()
+        picker=FolderPicker(self.win,self.records,'Save new sessions in',current,automatic=True)
         if picker.result is None:return
         try:self.archive.set_default_folder(picker.result);self.refresh()
         except Exception as e:messagebox.showerror('New sessions',str(e),parent=self.win)
