@@ -34,17 +34,23 @@ def read_character(rgb):
     from PIL import Image,ImageOps
     if rgb.ndim!=3 or rgb.shape[2]!=3 or not 7<=rgb.shape[0]<=32 or not 12<=rgb.shape[1]<=512:return None
     gray=Image.fromarray(rgb).convert('L')
-    votes=[]
+    masks=[]
     for threshold in (160,190):
         mask=gray.point(lambda v:0 if v>=threshold else 255)
         if mask.getextrema()!=(0,255):return None
-        # Reject clipped foreground before adding a white OCR margin.
+        # Both geometries must be viable before launching either process.
         ink=np.asarray(mask)==0
         if ink[0].any() or ink[-1].any() or ink[:,0].any() or ink[:,-1].any():return None
+        masks.append(mask)
+    first=None
+    for i,mask in enumerate(masks):
         image=ImageOps.expand(mask.resize((mask.width*4,mask.height*4),Image.Resampling.NEAREST),border=12,fill=255)
         text=pytesseract.image_to_string(image,config='--psm 7',lang='eng',timeout=3)
-        votes.append(clean_character(text))
-    return votes[0] if votes[0] is not None and votes[0]==votes[1] else None
+        vote=clean_character(text)
+        if vote is None:return None
+        if i==0:first=vote
+        elif vote!=first:return None
+    return first
 
 
 class CharacterMonitor:
