@@ -3,7 +3,7 @@ import queue,threading
 from collections import OrderedDict
 import numpy as np
 from leveling import binding_for
-from vital_digits import recognise_vital_pair,native_miss_evidence,neutral_vital_evidence,exact_native_pair
+from vital_digits import recognise_vital_pair,native_miss_evidence,neutral_vital_evidence,exact_native_pair,exact_pair_reader
 from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
@@ -109,9 +109,10 @@ class VitalMonitor:
                         # Decode the same luminance bytes already used by the
                         # exact cache identity. Both paths share a read-only view.
                         gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-                        native=recognise_vital_pair(bar,fraction,gray=gray)
+                        exact_for=exact_pair_reader(gray)
+                        native=recognise_vital_pair(bar,fraction,gray=gray,_exact_for=exact_for)
                         provisional=vital_candidate(bar,fraction,gray=gray) if tahoma_active() and native is None else None
-                        exact=exact_native_pair(gray) if native is None and provisional is None else None
+                        exact=exact_for() if native is None and provisional is None else None
                         fill_conflict=exact is not None and not compatible_pair(exact,fraction)
                         self.native_attempts[k]=(identity,native,provisional,fill_conflict)
                     self.native_fill_conflicts[k]=fill_conflict
