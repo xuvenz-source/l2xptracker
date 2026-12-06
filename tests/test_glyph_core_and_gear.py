@@ -51,6 +51,50 @@ class GlyphCoreTests(unittest.TestCase):
         add_variants(index,{'l':[[9,1,single.hex()]],'I':[[9,1,single.hex()]]},12)
         self.assertEqual(next(iter(index[1].values())),{'l','I'})
 
+    def test_next_ink_table_matches_original_blank_walk(self):
+        from glyph_core import next_ink_columns
+        from itertools import product
+        for n in range(9):
+            for columns in product((False,True),repeat=n):
+                expected=[]
+                for start in range(n+1):
+                    pos=start
+                    while pos<n and not columns[pos]:pos+=1
+                    expected.append(pos)
+                self.assertEqual(next_ink_columns(columns),expected)
+
+    def test_boundary_table_segmentation_parity_on_recorded_yellow_words(self):
+        from glyph_core import next_ink_columns
+        from paired_glyphs import paired_word_details,_paired_packed
+        from shared_item import _aligned_item_layout
+        from yellow_stack_06346_data import cases as old
+        from yellow_stack_06346_1106_data import cases as new
+        def original(ink):
+            result=[]
+            for start in range(len(ink)+1):
+                pos=start
+                while pos<len(ink) and not ink[pos]:pos+=1
+                result.append(pos)
+            return result
+        words=[]
+        for _,_,row,*_ in (*old(),*new()):
+            layout=_aligned_item_layout(row,'adena')
+            if layout is None:continue
+            lo,hi,spans=layout
+            for a,b in spans:
+                words.append((lo[:,a:b],hi[:,a:b]))
+        def evaluate():
+            return [(distinct_spellings(lo,glyph_index(lo.shape[0]),ordered_widths=True),
+                     paired_word_details(lo,hi,'adena'),
+                     paired_word_details(lo,hi,'adena',max_gap=4)) for lo,hi in words]
+        _paired_packed.cache_clear()
+        self.addCleanup(_paired_packed.cache_clear)
+        with patch('glyph_core.next_ink_columns',original),patch('paired_glyphs.next_ink_columns',original):
+            baseline=evaluate()
+        _paired_packed.cache_clear()
+        self.assertEqual(evaluate(),baseline)
+        self.assertGreater(len(words),100)
+
     def test_segmentation_releases_word_mask_without_cyclic_gc(self):
         import gc,weakref
         from glyph_core import memoized_paths
