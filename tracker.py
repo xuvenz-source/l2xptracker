@@ -721,9 +721,10 @@ def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
     """Decode an already witnessed adjacent pair, preserving both raw rows."""
     votes=[[],[]];passes=[];locations=[];failed_attempts=[]
     for physical,(row,reads) in enumerate(zip((prefix,continuation),votes),1):
+        palette_for=row_palette_reader(row,colours)
         for attempt,(tolerance,nearest) in enumerate(((40,False),(55,True),(30,False)),1):
             try:
-                mask=pixel_masks(row,colours,tolerance).get(('item',))
+                mask=palette_for(tolerance).get(('item',))
                 if mask is None:
                     failed_attempts.append((physical,attempt,'no_mask'))
                     reads.append('');continue
