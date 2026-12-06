@@ -1030,11 +1030,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                      'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
         if use_templates and tahoma_active() and shared_kind:
             try:
-                from shared_item import item_candidate_details,item_layout_reader
+                from shared_item import item_candidate_details,item_layout_reader,item_mask_reader
                 from experimental_tahoma import count
-                shared_layout_for=item_layout_reader(row,shared_kind)
+                masks_for=item_mask_reader(row,shared_kind)
+                shared_layout_for=item_layout_reader(row,shared_kind,_masks_for=masks_for)
                 with performance.timed('recognition_shared_item'):
-                    shared_item,item_reason=item_candidate_details(row,shared_kind)
+                    shared_item,item_reason=item_candidate_details(row,shared_kind,_masks_for=masks_for)
                 count('shared_item_'+shared_kind+('_candidate' if shared_item else '_abstain'))
                 if shared_item is None:
                     count('shared_item_'+shared_kind+'_reason_'+item_reason)
