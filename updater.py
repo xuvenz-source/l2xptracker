@@ -125,6 +125,9 @@ def download(url,dest,digest,progress=None,expected_size=None):
         while chunk:=response.read(256*1024):
             total+=len(chunk)
             if total>MAX_ZIP:raise ValueError('Update archive too large')
+            # The release size or response length, when known, is an
+            # exact upper bound. Stop before writing excess payload bytes.
+            if size is not None and total>size:raise ValueError('Update download exceeds expected size')
             h.update(chunk);out.write(chunk)
             now=time.monotonic()
             if progress and now-last>=.1:progress(total,size);last=now
