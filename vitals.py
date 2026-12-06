@@ -55,6 +55,29 @@ def _fill_geometry(columns,height):
     if len(xs)>1 and np.max(np.diff(xs))>75:return None,'disconnected_coverage'
     return min(1.,end/len(columns)),'geometry_accepted'
 
+def anchored_band_fraction(mask):
+    """Diagnostic-only estimate from the left-anchored active height.
+
+    Uses no numeric ratio and never authorizes a live fill or reading.
+    """
+    if (not isinstance(mask,np.ndarray) or mask.ndim!=2 or mask.dtype!=bool
+            or not 5<=mask.shape[0]<=26 or not 65<=mask.shape[1]<=512):
+        return None,'geometry'
+    h,w=mask.shape
+    # The left eight columns are outside the centre numeric text in
+    # these recorded compact bars. Require a continuous strong anchor.
+    active=np.flatnonzero(mask[:,:8].sum(1)>=4)
+    if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
+    if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
+    columns=mask[active].sum(0)
+    qualifying=np.flatnonzero(columns>=max(2,round(len(active)*.3)))
+    # Do not accept a detached island through the more permissive
+    # historical 75-column gap limit. No interpolation of absent ink.
+    if len(qualifying)>1 and np.max(np.diff(qualifying))>2*len(active):
+        return None,'detached_tail'
+    return _fill_geometry(columns,len(active))
+
+
 def fill_colour_evidence(bar,kind):
     """Opt-in comparison of full-track colour coverage, never a fill vote.
 
@@ -73,17 +96,21 @@ def fill_colour_evidence(bar,kind):
     else:
         channel=b;first=b-r;second=b-g
         profiles=((100,85,45),(80,65,35),(60,45,25))
-    results=[]
+    results=[];anchored=None
     for label,(minimum,a,c) in zip(('production','moderate','relaxed'),profiles):
         mask=(channel>minimum)&(first>a)&(second>c)
         columns=mask.sum(0)
         fraction,reason=_fill_geometry(columns,mask.shape[0])
+        if label=='production':
+            candidate,anchor_reason=anchored_band_fraction(mask)
+            anchored=dict(candidate_fraction=candidate,geometry_reason=anchor_reason,profile='production')
         results.append(dict(profile=label,channel_min_exclusive=minimum,
                             contrast_min_exclusive=[a,c],
                             column_counts=columns.tolist(),row_counts=mask.sum(1).tolist(),
                             packed_hex=np.packbits(mask).tobytes().hex(),
                             candidate_fraction=fraction,geometry_reason=reason))
     return dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
+                anchored_band_comparison=anchored,
                 scope='Comparison-only full-bar colour masks and occupancy. Row-major packed bits, zero padding. Relaxed profiles never authorize a value.')
 
 
