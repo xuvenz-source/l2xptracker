@@ -1207,14 +1207,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         if spelling:count('shared_item_spelling_recovery')
                         if apostrophe:count('shared_item_apostrophe_recovery')
                         yield report('template_line',candidate,'recovery');continue
+            paired_stack_for=None
             # Full yellow stack recovery is restricted to the experimental
             # native colour and three unanimous complete OCR claims. It
             # never repairs item names, quantities, verbs or recipients.
             if use_templates and tahoma_active() and shared_kind=='adena' and not any(currency_message(x) for x in reads):
                 try:
-                    from shared_item import recover_strict_yellow_stack
+                    from shared_item import recover_strict_yellow_stack,yellow_stack_reader
+                    paired_stack_for=yellow_stack_reader(row)
                     with performance.timed('recognition_shared_stack_recovery'):
-                        recovered_stack=recover_strict_yellow_stack(row,reads,shared_item,strict_stack)
+                        recovered_stack=recover_strict_yellow_stack(row,reads,shared_item,strict_stack,_paired_for=paired_stack_for)
                     if recovered_stack is not None:
                         event=parse(recovered_stack)
                         if event and event[0]=='item' and event[1]=='You' and event[3]>=2 and not item_name_review_reason(event) and not item_fields_conflict(event):
@@ -1297,7 +1299,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 try:
                     from shared_item import strict_yellow_review_hint
                     with performance.timed('recognition_shared_stack_review'):
-                        hint=strict_yellow_review_hint(row,reads)
+                        hint=strict_yellow_review_hint(row,reads,_paired_for=paired_stack_for)
                     if hint:
                         review_text=review_text[:-1]+' | native pixel candidate: '+hint+']'
                         if category in (None,'adena','item'):category='item'
