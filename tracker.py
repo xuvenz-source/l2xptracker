@@ -62,7 +62,7 @@ from vital_globes import globe_rectangles
 from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, MAIN_TOTALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
-from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_alignment, aligned_rows, bottom_clipped
+from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_alignment, aligned_rows, bottom_clipped
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
@@ -761,7 +761,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
     for index,row in enumerate(rows):
         if skip_next:
             skip_next=False;continue
-        group=row_group(row,colours)
+        palette_for=row_palette_reader(row,colours)
+        group=row_group(row,colours,_masks_for=palette_for)
         if not group or group==('other',):continue
         passes=[]
         strict_item=None
@@ -1095,7 +1096,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 yield _wrapped_sweeper_rows(row,next_row,colours,evidence)
                 continue
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
-            m=pixel_masks(row,colours,tolerance).get(group)
+            m=palette_for(tolerance).get(group)
             if m is None:break
             text=read(np.where(m,0,255).astype(np.uint8),nearest=nearest)
             reads.append(text)
