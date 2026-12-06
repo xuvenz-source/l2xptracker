@@ -39,19 +39,48 @@ def _item_masks(row,kind):
             yield hue & (strength>=t)
 
 
+def item_mask_reader(row,kind):
+    """Replay lazy threshold masks within one immutable captured row.
+
+    Low-mask abstentions still avoid high-mask construction. A later
+    strict/partial reader can finish the same iterator rather than repeat
+    the RGB conversion and masks. No result survives the row, and a failed
+    computation clears the iterator and cache before propagating.
+    """
+    cache=[]
+    source=None
+    def read():
+        nonlocal source
+        yield from cache
+        if len(cache)==2:return
+        if source is None:source=iter(_item_masks(row,kind))
+        while len(cache)<2:
+            try:mask=next(source)
+            except StopIteration:
+                source=None
+                return
+            except Exception:
+                cache.clear();source=None
+                raise
+            cache.append(mask)
+            if len(cache)==2:source=None
+            yield mask
+    return read
+
+
 def item_candidate(row, kind='item'):
     """Return (canonical line, strict claim) only for complete two-mask loot."""
     return item_candidate_details(row,kind)[0]
 
 
-def item_candidate_details(row,kind='item'):
+def item_candidate_details(row,kind='item',*,_masks_for=None):
     """Candidate and fixed rejection stage; no raw names or masks in reason."""
     if kind not in ('item','adena') or getattr(row, 'ndim', None) != 3 or row.shape[2] != 3:
         return None,'geometry'
     if not 11 <= row.shape[0] <= 40 or not 30 <= row.shape[1] <= 2048:
         return None,'geometry'
     readings = []
-    for mask in _item_masks(row,kind):
+    for mask in (_item_masks(row,kind) if _masks_for is None else _masks_for()):
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
             return None,'edge_pixels'
         ys = np.flatnonzero(mask.any(1))
@@ -399,12 +428,12 @@ def strict_stack_checks(row,kind,candidate,*,_layout_for=None):
     return line,number
 
 
-def _aligned_item_layout(row,kind):
+def _aligned_item_layout(row,kind,*,_masks_for=None):
     """Shared strict geometry only, never a grammar or quantity vote."""
     if kind not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None
     masks=[]
-    for mask in _item_masks(row,kind):
+    for mask in (_item_masks(row,kind) if _masks_for is None else _masks_for()):
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
         ys=np.flatnonzero(mask.any(1))
         if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):return None
@@ -417,7 +446,7 @@ def _aligned_item_layout(row,kind):
     return low,high,spans
 
 
-def item_layout_reader(row,kind):
+def item_layout_reader(row,kind,*,_masks_for=None):
     """Lazy strict geometry, scoped to one synchronous immutable row.
 
     Cache a successful calculation or an ordinary geometry abstention,
@@ -428,7 +457,8 @@ def item_layout_reader(row,kind):
     def read():
         nonlocal ready,layout
         if not ready:
-            layout=_aligned_item_layout(row,kind)
+            layout=(_aligned_item_layout(row,kind) if _masks_for is None else
+                    _aligned_item_layout(row,kind,_masks_for=_masks_for))
             ready=True
         return layout
     return read
