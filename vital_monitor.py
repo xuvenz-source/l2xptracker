@@ -68,6 +68,10 @@ class VitalMonitor:
                 self.capture_counts['unavailable']+=1
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
             self.capture_counts['accepted']+=1
+            observer=getattr(self,'character_observer',None)
+            if observer is not None:
+                try:observer(a,config,key,stamp,rgb,now)
+                except Exception:pass # optional identity must not interrupt vitals
             with performance.timed('vital_decode'):
                 bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
                 fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
