@@ -99,7 +99,7 @@ def recognise(row,kind,*,_mask_for=None):
     for t in ((235,245) if kind=='xp' else (180,195) if kind=='adena' else (230,250)):
         if kind=='item':
             r,g,b=row.transpose(2,0,1)
-            mask=(g>=t)&(r<90)&(b<90)
+            mask=(g>=t)&(r<90)&(b<90) if _mask_for is None else _mask_for(t)
         else:mask=colour_mask(row,kind,t) if _mask_for is None else _mask_for(t)
         if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
         current=ink_bounds(mask)

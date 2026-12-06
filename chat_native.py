@@ -42,6 +42,25 @@ def reward_mask_reader(row,kind,*,_make=None):
     return read
 
 
+def green_mask_reader(row):
+    """Shared green witnesses for ordinary captured uint8 RGB rows only.
+
+    At g>=230, r,b<=89 implies both green contrasts are >=141.
+    All existing strict and simple green witness masks are equivalent.
+    Sweeper's wider hue is deliberately excluded. Unusual input dtypes
+    retain their historical caller-specific policies.
+    """
+    if row.dtype!=np.uint8:return None
+    cache={}
+    def read(threshold):
+        if threshold not in (230,250):raise ValueError('Unsupported green threshold')
+        if threshold not in cache:
+            r,g,b=row.transpose(2,0,1)
+            cache[threshold]=(g>=threshold)&(r<90)&(b<90)
+        return cache[threshold]
+    return read
+
+
 def shot_mask_reader(row):
     """Compatibility entry point for the five calibrated blue masks."""
     return reward_mask_reader(row,'shot')
@@ -209,25 +228,34 @@ BLUE_DIAMOND_RECIPE_PAIRS=frozenset((
     ('7bdab36e9a1628653617ce4465650793650a6663beb28bb817e45a6345e8f853','5284044c9a720062bc0534e8a20b9e60a920ee468b5db80643c8d98deedfcaf2'),
 ))
 
-def recognise_blue_diamond_recipe(row):
+def recognise_blue_diamond_recipe(row,*,_mask_for=None):
     """Exact complete green one-recipe line, including its Recipe prefix."""
     if getattr(row,'ndim',None)!=3 or not 14<=row.shape[0]<=40 or row.shape[2]!=3:return False
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
-    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    mask_for=green_mask_reader(row) if _mask_for is None else _mask_for
+    if mask_for is None:
+        r,g,b=row.astype(np.int16).transpose(2,0,1)
+        masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    else:masks=[mask_for(t) for t in (230,250)]
     return complete_mask_pair(masks,(12,286)) in BLUE_DIAMOND_RECIPE_PAIRS
 
-def recognise_wisdom_necklace(row):
+def recognise_wisdom_necklace(row,*,_mask_for=None):
     """Verify the necklace itself, not its crafting material."""
     if getattr(row,'ndim',None)!=3 or not 11<=row.shape[0]<=40 or row.shape[2]!=3:return False
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
-    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    mask_for=green_mask_reader(row) if _mask_for is None else _mask_for
+    if mask_for is None:
+        r,g,b=row.astype(np.int16).transpose(2,0,1)
+        masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    else:masks=[mask_for(t) for t in (230,250)]
     return complete_mask_pair(masks,(9,224)) in WISDOM_NECKLACE_PAIRS
 
-def recognise_wisdom_chain(row):
+def recognise_wisdom_chain(row,*,_mask_for=None):
     """Verify the complete one-item green message; no fuzzy item matching."""
     if getattr(row,'ndim',None)!=3 or not 11<=row.shape[0]<=40 or row.shape[2]!=3:return False
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
-    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    mask_for=green_mask_reader(row) if _mask_for is None else _mask_for
+    if mask_for is None:
+        r,g,b=row.astype(np.int16).transpose(2,0,1)
+        masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    else:masks=[mask_for(t) for t in (230,250)]
     return complete_mask_pair(masks,(9,260)) in WISDOM_CHAIN_PAIRS
 
 # Paired exact word masks from five verified v0.63.12 No Grade lines.

@@ -8,7 +8,7 @@ import re
 import numpy as np
 
 from chat_glyphs import decode_word
-from chat_native import parts
+from chat_native import parts,green_mask_reader
 from item_quantity import claim
 
 # A deliberately narrow initial grammar. Unrecognised punctuation and
@@ -24,6 +24,10 @@ def _item_masks(row,kind):
     the high-threshold mask. Keep the calibrated hue rules unchanged.
     """
     from paired_glyphs import THRESHOLDS
+    if kind=='item' and row.dtype==np.uint8:
+        read=green_mask_reader(row)
+        for t in THRESHOLDS[kind]:yield read(t)
+        return
     # Yellow masks use comparisons only, so captured uint8 needs no
     # signed full-row conversion. Green contrast still requires it.
     channels=row if kind=='adena' and row.dtype==np.uint8 else row.astype(np.int16)

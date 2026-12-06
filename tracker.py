@@ -42,7 +42,7 @@ from party_setup_ui import PartySetup
 from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
-from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain, recognise_wisdom_necklace, recognise_blue_diamond_recipe, shot_mask_reader, reward_mask_reader
+from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain, recognise_wisdom_necklace, recognise_blue_diamond_recipe, shot_mask_reader, reward_mask_reader, green_mask_reader
 from small_reward import recognise as recognise_small_reward
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png
@@ -667,16 +667,16 @@ def recover_no_grade_soulshot(reads):
             return None
     return 'Use Soulshot: No Grade.' if votes>=2 and non_ao>=1 else None
 
-def recover_wisdom_necklace(row,reads):
+def recover_wisdom_necklace(row,reads,*,_mask_for=None):
     """Recognise the complete necklace, never its Chain crafting material."""
     normalized=[re.sub(r'\s+',' ',r).strip(' .,;:|').casefold() for r in reads]
     pattern=r'you (?:have|haye|heave) obtained (?:necklace|hecklace) of wisdom'
     if len(normalized)!=3 or not all(re.fullmatch(pattern,r) for r in normalized):return None
     if not any(re.fullmatch(r'you (?:have|haye|heave) obtained necklace of wisdom',r) for r in normalized):return None
-    if recognise_wisdom_necklace(row):return 'You have obtained Necklace of Wisdom.'
+    if (recognise_wisdom_necklace(row) if _mask_for is None else recognise_wisdom_necklace(row,_mask_for=_mask_for)):return 'You have obtained Necklace of Wisdom.'
     return None
 
-def recover_wisdom_chain(row,reads):
+def recover_wisdom_chain(row,reads,*,_mask_for=None):
     """Require a verified full green pixel line and corroborating text.
 
     Only the observed spelling variations are permitted, and at least
@@ -686,10 +686,10 @@ def recover_wisdom_chain(row,reads):
     pattern=r'you (?:have|haye|heave) obtained (?:necklace of (?:wisdom|yisdom)|hercklace of yisdom) chain'
     if len(normalized)!=3 or not all(re.fullmatch(pattern,r) for r in normalized):return None
     if not any(re.fullmatch(r'you (?:have|haye|heave) obtained necklace of wisdom chain',r) for r in normalized):return None
-    if recognise_wisdom_chain(row):return 'You have obtained Necklace of Wisdom Chain.'
+    if (recognise_wisdom_chain(row) if _mask_for is None else recognise_wisdom_chain(row,_mask_for=_mask_for)):return 'You have obtained Necklace of Wisdom Chain.'
     return None
 
-def recover_blue_diamond_pixels(row,reads):
+def recover_blue_diamond_pixels(row,reads,*,_mask_for=None):
     """Require the exact native recipe line plus three observed full OCR names.
 
     No fuzzy item matching, guessed quantity or non-recipe conversion.
@@ -702,7 +702,7 @@ def recover_blue_diamond_pixels(row,reads):
     }
     normalized=[re.sub(r'\s+',' ',r).strip(' .,;:|').casefold() for r in reads]
     if len(normalized)!=3 or not all(n in names for n in normalized):return None
-    if recognise_blue_diamond_recipe(row):return 'You have obtained Recipe: Blue Diamond Necklace.'
+    if (recognise_blue_diamond_recipe(row) if _mask_for is None else recognise_blue_diamond_recipe(row,_mask_for=_mask_for)):return 'You have obtained Recipe: Blue Diamond Necklace.'
     return None
 
 def recover_blue_diamond_recipe(reads):
@@ -786,6 +786,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         reward_kind=('xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else
                      'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
         reward_mask_for=reward_mask_reader(row,reward_kind) if reward_kind else None
+        green_mask_for=green_mask_reader(row) if group==('item',) and colours['item'].upper()=='#00FF00' else None
         reads=[]
         # Exact text parsing is deterministic. Keep only a row-local
         # memo: duplicate OCR strings still count as separate votes.
@@ -803,7 +804,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if use_templates and tahoma_active() and group==('item',) and colours['item'].upper()=='#00FF00':
                     try:
                         from party_item_suffix import recognise_details
-                        details=recognise_details(row)
+                        details=recognise_details(row) if green_mask_for is None else recognise_details(row,_mask_for=green_mask_for)
                         if details:suffix_name,suffix_recipient=details
                     except Exception:diagnostic('Party item suffix comparison failed',exc_info=True)
             return suffix_name
@@ -932,7 +933,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             try:
                 from verified_rewards_06330 import recognise as verified_item
                 with performance.timed('recognition_exact_item'):
-                    witnessed=verified_item(row,'item')
+                    witnessed=verified_item(row,'item') if green_mask_for is None else verified_item(row,'item',_mask_for=green_mask_for)
                 if witnessed is not None:
                     event=parsed_text(witnessed)
                     if event and event[0]=='item' and event[1]=='You' and event[3]==1:
@@ -1051,7 +1052,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 from experimental_tahoma import count
                 # Yellow loot and native Adena use exactly the same inclusive
                 # RGB mask; never share the differently calibrated green hue.
-                masks_for=(lambda:(reward_mask_for(v) for v in (180,195))) if shared_kind=='adena' else item_mask_reader(row,shared_kind)
+                masks_for=(lambda:(reward_mask_for(v) for v in (180,195))) if shared_kind=='adena' else (lambda:(green_mask_for(v) for v in (230,250))) if green_mask_for is not None else item_mask_reader(row,shared_kind)
                 shared_layout_for=item_layout_reader(row,shared_kind,_masks_for=masks_for)
                 with performance.timed('recognition_shared_item'):
                     shared_item,item_reason=item_candidate_details(row,shared_kind,_masks_for=masks_for)
@@ -1244,7 +1245,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     try:
                         from item_words import recover_item_words
                         with performance.timed('recognition_fallback'):
-                            chain=recover_item_words(row,reads) or recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)
+                            chain=(recover_item_words(row,reads) or recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)) if green_mask_for is None else (
+                                recover_item_words(row,reads,_mask_for=green_mask_for) or recover_wisdom_chain(row,reads,_mask_for=green_mask_for) or
+                                recover_wisdom_necklace(row,reads,_mask_for=green_mask_for) or recover_blue_diamond_pixels(row,reads,_mask_for=green_mask_for))
                     except Exception:
                         diagnostic('Item pixel verification failed; using OCR',exc_info=True);chain=None
                     if shared_item is not None:
