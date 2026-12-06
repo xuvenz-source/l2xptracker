@@ -75,3 +75,17 @@ class YellowStack06346Tests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(shadow_stack_corroboration(candidate,line,reads[:2]+[text]),reason)
         self.assertEqual(reads[2],'You hase obtained 2 Varnish,')
+
+    def test_known_conflicting_quantity_rows_stay_in_review(self):
+        from unittest.mock import patch
+        from itertools import chain,repeat
+        from tracker import configured_ocr_rows
+        from chat_style import CUSTOM_COLOURS
+        for source,expected,row,reads in cases():
+            if source not in ('0913/1','0913/3','1005/9','1005/19'):continue
+            with self.subTest(source=source):
+                with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=chain(reads,repeat(''))) as ocr:
+                    outcomes=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+                self.assertEqual(len(outcomes),1)
+                self.assertEqual(outcomes[0][0],'uncertain:item')
+                self.assertGreaterEqual(ocr.call_count,3)
