@@ -877,6 +877,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     from experimental_tahoma import count
                     from shared_item import shadow_number_outcome
                     count('shared_stack_number_ocr_'+shadow_number_outcome(shared_item,reads))
+                    if evidence is not None:
+                        from shared_item import shadow_prefix_number_outcome
+                        count('shared_stack_number_prefix_audit_'+shadow_prefix_number_outcome(shared_item,reads))
                 except Exception:
                     diagnostic('Strict stack number comparison failed; recognition unchanged',exc_info=True)
             if tahoma_active():
