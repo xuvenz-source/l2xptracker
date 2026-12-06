@@ -212,3 +212,42 @@ class CharacterMonitorTests(unittest.TestCase):
             a.pause_gate.set_focus_policy(True)
             m.tick(a,config,1,10.25)
             self.assertEqual(m.character_invalidator.call_count,2)
+
+
+    def test_name_reader_skips_only_irrecoverable_ocr_attempts(self):
+        rgb=np.zeros((10,50,3),np.uint8)
+        rgb[2:8,10:15]=170
+        with patch('pytesseract.image_to_string') as ocr:
+            self.assertIsNone(read_character(rgb))
+            ocr.assert_not_called() # high threshold has no foreground
+        rgb[2:8,10:15]=255
+        with patch('pytesseract.image_to_string',return_value='') as ocr:
+            self.assertIsNone(read_character(rgb))
+            ocr.assert_called_once() # no second vote can repair the first
+        with patch('pytesseract.image_to_string',return_value='AdenKnight') as ocr:
+            self.assertEqual(read_character(rgb),'AdenKnight')
+            self.assertEqual(ocr.call_count,2)
+
+    def test_calibration_name_preview_is_crop_only_and_never_attributes_session(self):
+        import queue
+        from PIL import Image
+        from player_ui import PlayerStatus
+        p=PlayerStatus.__new__(PlayerStatus)
+        region=dict(left=12,top=5,width=30,height=10)
+        p.config=dict(binding=['game','class',100,50],regions={},name_region=region)
+        p.calibration_results=queue.Queue()
+        p.regions=Mock()
+        p.app=SimpleNamespace(session_character=None)
+        shot=Image.new('RGB',(100,50))
+        shot.putpixel((13,6),(255,255,255))
+        with patch('player_ui.threading.Thread',ImmediateThread),patch('player_ui.read_character',return_value='AdenKnight') as read:
+            p.preview_regions(shot)
+        read.assert_called_once()
+        crop=read.call_args.args[0]
+        self.assertEqual(crop.shape,(10,30,3))
+        self.assertEqual(tuple(crop[1,1]),(255,255,255))
+        self.assertEqual(p.calibration_results.get_nowait(),(p.config['binding'],'name',region,'AdenKnight'))
+        self.assertIsNone(p.app.session_character)
+        p.calibration_preview['name']='AdenKnight (preview only)'
+        p.region_labels()
+        self.assertIn('name: AdenKnight (preview only)',p.regions.set.call_args.args[0])
