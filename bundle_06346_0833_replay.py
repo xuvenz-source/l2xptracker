@@ -36,3 +36,41 @@ def mana_cases():
         lo,hi=masks(12,100,data)
         gray=np.zeros(lo.shape,np.uint8);gray[lo]=140;gray[hi]=175
         yield label,fraction,count,gray
+
+def run_replay():
+    from bundle_06344_1339_replay import reward_row
+    import paired_glyphs as paired
+    import paired_reward_glyphs as strict
+    import expanded_reward_shadow as shadow
+    from contextual_glyph_replay import numeric_reference
+    from vital_digits import exact_native_pair,recognise_vital_gray
+    rewards=[]
+    paired._paired_packed.cache_clear();shadow._shadow_word.cache_clear()
+    try:
+        for i,p,label,lo,hi in reward_cases():
+            row=reward_row(p,lo,hi)
+            result=dict(row=i,profile=p,expected=label)
+            for name,reader,numeric in (
+                ('strict',strict.candidate_details,lambda a,b,p:paired.paired_word_details(a,b,p,max_gap=4)),
+                ('expanded',shadow.candidate_details,lambda a,b,p:shadow.word_details(a,b,p,numeric=True))):
+                candidate,reason=reader(row,p)
+                tokens=[]
+                geometry,why=strict._reward_geometry(row,p)
+                for j,expected in numeric_reference(p,label).items():
+                    if geometry is None:value,token_reason=None,why
+                    else:
+                        a,b,spans=geometry;left,right=spans[j]
+                        value,token_reason=numeric(a[:,left:right],b[:,left:right],p)
+                    tokens.append(dict(expected=expected,candidate=value,reason=token_reason))
+                result[name]=dict(candidate=candidate,reason=reason,tokens=tokens)
+            rewards.append(result)
+    finally:
+        paired._paired_packed.cache_clear();shadow._shadow_word.cache_clear()
+    return dict(scope=__doc__.strip(),rewards=rewards,mana=[
+        dict(expected=label,observations=count,fraction=fraction,exact=exact_native_pair(gray),
+             verified=recognise_vital_gray(gray,fraction))
+        for label,fraction,count,gray in mana_cases()])
+
+if __name__=='__main__':
+    import json
+    print(json.dumps(run_replay(),indent=2))
