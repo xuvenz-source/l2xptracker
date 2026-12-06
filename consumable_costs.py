@@ -7,6 +7,12 @@ from preferences import read_preferences,write_preference
 
 def canonical_shot_name(name):
     """Accept observed grade punctuation without guessing damaged letters."""
+    # Exact punctuation in the 0.63.48 client: the ordinary Spiritshot
+    # has a hyphen within No-Grade; the Blessed form uses a dash separator.
+    # Keep both names distinct, and do not infer damaged grade letters.
+    observed=re.fullmatch(r'(Spiritshot)\s*:\s*No\s*-\s*Grade|(Blessed\s+Spiritshot)\s+-\s+No\s+Grade',name.strip(),re.I)
+    if observed:
+        return 'Spiritshot: No Grade' if observed[1] else 'Blessed Spiritshot: No Grade'
     m=re.fullmatch(r'(Blessed\s+)?(Soulshot|Spiritshot)\s*:\s*(?:(No)\s+Grade|([DCSBA])(?:\s*-\s*|\s+)Grade)',name.strip(),re.I)
     if not m:return None
     prefix='Blessed ' if m[1] else ''
