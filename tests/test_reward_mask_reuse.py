@@ -99,3 +99,29 @@ class RewardMaskReuseTests(unittest.TestCase):
             self.assertEqual(reader(),(None,'glyph_height'))
             self.assertEqual(reader(),(None,'glyph_height'))
             self.assertEqual(build.call_count,2)
+
+    def test_large_trim_and_groups_match_original_coordinate_search(self):
+        rng=np.random.default_rng(6349)
+        for shape in ((12,7),(19,345),(0,4),(4,0),(1,1)):
+            for mask in (np.zeros(shape,bool),np.ones(shape,bool),rng.random(shape)>.8):
+                y,x=np.nonzero(mask)
+                result=numeric_templates.trim(mask)
+                if not len(x):self.assertIsNone(result)
+                else:np.testing.assert_array_equal(result,mask[y.min():y.max()+1,x.min():x.max()+1])
+                xs=np.flatnonzero(mask.any(0))
+                for gap in (1,3,4,5):
+                    expected=[(int(g[0]),int(g[-1])+1) for g in np.split(xs,np.where(np.diff(xs)>gap)[0]+1)] if len(xs) else []
+                    self.assertEqual(numeric_templates.groups(mask,gap),expected)
+
+    def test_ocr_uint8_conversion_preserves_pixels_and_resampling(self):
+        from tracker import ocr_mask_image,padded
+        rng=np.random.default_rng(6349)
+        for shape in ((19,345),(12,7),(1,1)):
+            for mask in (np.zeros(shape,bool),np.ones(shape,bool),rng.random(shape)>.8):
+                expected=np.where(mask,0,255).astype(np.uint8)
+                actual=ocr_mask_image(mask)
+                self.assertEqual(actual.dtype,np.uint8)
+                np.testing.assert_array_equal(actual,expected)
+                for nearest in (True,False):
+                    np.testing.assert_array_equal(np.asarray(padded(actual,nearest=nearest)),
+                                                  np.asarray(padded(expected,nearest=nearest)))

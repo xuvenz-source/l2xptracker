@@ -217,10 +217,15 @@ def row_images(rgb):
     yellow=(y>105)&(rgb[:,:,0]>155)&(rgb[:,:,1]>155)
     is_yellow=yellow.sum()>35
     if is_yellow:
-        img=np.where(y>105,0,255).astype(np.uint8)
+        img=ocr_mask_image(y>105)
     else:
-        img=np.where(mask(rgb),0,255).astype(np.uint8)
+        img=ocr_mask_image(mask(rgb))
     return img,is_yellow
+
+
+def ocr_mask_image(mask):
+    """Black text on white, allocating uint8 directly instead of int64."""
+    return np.where(mask,np.uint8(0),np.uint8(255))
 
 
 def padded(im,scale=4,nearest=False):
@@ -276,7 +281,7 @@ def xp_retry(row, first):
     reads=[]
     for threshold in (90,110,130):
         m=(r>threshold)&(g>threshold-15)&(r-b>15)&(g-b>10)
-        reads.append(single_ocr(np.where(m,0,255).astype(np.uint8)))
+        reads.append(single_ocr(ocr_mask_image(m)))
         votes={v for t in [first,*reads] if (v:=xp_numeric_candidate(t)) is not None}
         if len(votes)>1: return None,reads
         if len(reads)>=2:
@@ -317,7 +322,7 @@ def recover_sp_conflict(row, first, reads):
     extra=[]
     for threshold,nearest in ((115,True),(145,False)):
         m=(r>threshold)&(g>threshold-15)&(r-b>15)&(g-b>10)
-        extra.append(single_ocr(np.where(m,0,255).astype(np.uint8),nearest=nearest))
+        extra.append(single_ocr(ocr_mask_image(m),nearest=nearest))
     all_reads=[first,*reads,*extra]
     votes=[v for t in all_reads if (v:=xp_numeric_candidate(t)) is not None]
     if len({v[0] for v in votes})!=1:
@@ -359,7 +364,7 @@ def adena_numeric_retry(raw, event):
     config='--psm 7 -c tessedit_char_whitelist=0123456789'
     reads=[]
     for threshold in (90,120,65,105):
-        crop=np.where(y>threshold,0,255).astype(np.uint8)
+        crop=ocr_mask_image(y>threshold)
         reads.append(single_ocr(crop,config=config))
         valid={int(t) for t in reads if re.fullmatch(r'[0-9]+',t)}
         if len(valid)>1 or (event is not None and valid and (event[0]!='adena' or event[3] not in valid)):
@@ -423,17 +428,17 @@ def legacy_ocr_rows(rows):
                     yield ('line',f'You have earned {amount} Adena.'); continue
                 yield ('uncertain',f"{first} [numeric OCR: {' | '.join(t or '(blank)' for t in reads)}]"); continue
             # When the word boundaries cannot be located, require two readings.
-            alt=single_ocr(np.where(mask(row),0,255).astype(np.uint8)); alt_event=parse(alt)
+            alt=single_ocr(ocr_mask_image(mask(row))); alt_event=parse(alt)
             if event and event==alt_event:
                 yield ('line',first); continue
             yield ('uncertain',f'{first} [alternative: {alt}]'); continue
         if is_yellow and event and event[0]=='item' and re.search(r'\b(?:earned|eamed)\b',first,re.I):
-            alt=single_ocr(np.where(mask(row),0,255).astype(np.uint8))
+            alt=single_ocr(ocr_mask_image(mask(row)))
             if parse(alt)==event:yield ('line',first)
             else:yield ('uncertain',f'{first} [alternative: {alt}]')
             continue
         if is_yellow and not event:
-            alt=single_ocr(np.where(mask(row),0,255).astype(np.uint8)); alt_event=parse(alt)
+            alt=single_ocr(ocr_mask_image(mask(row))); alt_event=parse(alt)
             # Do not assume an unrecognised yellow message is a valid drop.
             yield ('uncertain',f'{first} [alternative: {alt}]'); continue
 
@@ -459,7 +464,7 @@ def colour_ocr_row(row,category):
     reads=[]
     for threshold,contrast,nearest in ((140,75,False),(115,60,True),(165,95,False)):
         m=colour_mask_for(row,category,threshold,contrast)
-        reads.append(single_ocr(np.where(m,0,255).astype(np.uint8),nearest=nearest))
+        reads.append(single_ocr(ocr_mask_image(m),nearest=nearest))
     votes=[parse(s) for s in reads]
     # Yellow was the old loot colour. Preserve verified legacy yellow item drops.
     allowed={category} if category!='adena' else {'adena','item'}
@@ -514,7 +519,7 @@ def configured_xp_resolution(row,reads,read= None):
         if colour_category(row)=='xp':
             for threshold,contrast in ((110,72),(170,110)):
                 m=colour_mask_for(row,'xp',threshold,contrast)
-                reads.append(read(np.where(m,0,255).astype(np.uint8)))
+                reads.append(read(ocr_mask_image(m)))
             x,sp=fields()
     xv,sv=agreed(x),agreed(sp)
     evidence=' | '.join(text or '(blank)' for text in reads)
@@ -722,7 +727,7 @@ def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
                 if mask is None:
                     failed_attempts.append((physical,attempt,'no_mask'))
                     reads.append('');continue
-                im=np.where(mask,0,255).astype(np.uint8)
+                im=ocr_mask_image(mask)
                 text=single_ocr(im,nearest=nearest)
             except Exception:
                 # One failed pass must not discard this pair or later rewards.
@@ -1103,7 +1108,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
             m=palette_for(tolerance).get(group)
             if m is None:break
-            text=read(np.where(m,0,255).astype(np.uint8),nearest=nearest)
+            text=read(ocr_mask_image(m),nearest=nearest)
             reads.append(text)
             if 'item' in allowed and (sweep_pixel or any(sweep_hint(x) for x in reads)):
                 # Source must agree as well as the quantity and recipient.
@@ -1256,7 +1261,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             def read_number(crop,nearest):
                 # Use the same isolated digits and sixfold scaling as
                 # the screenshot benchmark; no replacement of / with 7.
-                im=np.where(crop,0,255).astype(np.uint8)
+                im=ocr_mask_image(crop)
                 # Match the verified benchmark's compact white margin.
                 im=np.pad(im,((6,6),(8,8)),constant_values=255)
                 image=Image.fromarray(im).resize((im.shape[1]*6,im.shape[0]*6),Image.Resampling.NEAREST if nearest else Image.Resampling.LANCZOS)

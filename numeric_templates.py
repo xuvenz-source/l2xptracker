@@ -3,11 +3,13 @@ import numpy as np
 from functools import lru_cache
 
 from font_library import LARGE_DATA as DATA,large_library as library
+from glyph_core import ink_bounds,column_spans
 
 def trim(mask):
-    y,x=np.nonzero(mask)
-    if not len(x):return None
-    return mask[y.min():y.max()+1,x.min():x.max()+1]
+    bounds=ink_bounds(mask)
+    if bounds is None:return None
+    top,bottom,left,right=bounds
+    return mask[top:bottom,left:right]
 
 def decode(value):
     h,w,raw=value.split(',');h,w=int(h),int(w)
@@ -58,9 +60,7 @@ def classify_digit(height,width,packed,strict=False):
     return digit if best>=(.97 if strict else .90) and best-other>=(.17 if strict else .10) else None
 
 def groups(mask,gap):
-    xs=np.flatnonzero(mask.any(0))
-    if not len(xs):return []
-    return [(int(g[0]),int(g[-1])+1) for g in np.split(xs,np.where(np.diff(xs)>gap)[0]+1)]
+    return column_spans(np.flatnonzero(mask.any(0)),gap)
 
 def number(mask,strict=False):
     pieces=groups(mask,1)
@@ -81,11 +81,13 @@ AD_PATTERN=('You','have','earned',None,'Adena.')
 
 def match_mask(mask,kind,strict=False,fields=None):
     if mask.ndim!=2 or not 14<=mask.shape[0]<=40:return None
-    ys,xs=np.nonzero(mask)
-    if not len(xs) or ys.min()==0 or ys.max()==len(mask)-1 or xs.min()==0 or xs.max()==mask.shape[1]-1:return None
+    bounds=ink_bounds(mask)
+    if bounds is None:return None
+    top,bottom,left,right=bounds
+    if top==0 or bottom==len(mask) or left==0 or right==mask.shape[1]:return None
     band=np.flatnonzero(mask.sum(axis=1)>=4)
     if len(band)==0 or band[-1]-band[0]+1!=12:return None
-    if band[0]-ys.min()>2 or ys.max()-band[-1]>3:return None
+    if band[0]-top>2 or bottom-1-band[-1]>3:return None
     mask=mask[band[0]:band[-1]+1]
     words=groups(mask,5);pattern=XP_PATTERN if kind=='xp' else AD_PATTERN
     if len(words)!=len(pattern):return None
