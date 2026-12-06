@@ -9,10 +9,10 @@ class JoinedGlyph1106Tests(unittest.TestCase):
         observed={(s,t,label,w,bits.hex()) for s,t,label,h,w,bits in records}
         # Directly extracted from the original archive, not from the audit.
         for source in (3,11):
-            self.assertIn((source,195,'W',10,'84111485294a08a308c63180'),observed)
-            self.assertIn((source,180,'ow',15,'00000001c88e49285550aaa15564447888'),observed)
+            self.assertIn((str(source),195,'W',10,'84111485294a08a308c63180'),observed)
+            self.assertIn((str(source),180,'ow',15,'00000001c88e49285550aaa15564447888'),observed)
         for source in (5,12):
-            self.assertIn((source,195,'ow',15,'00000001c88e49285550aaa14564447088'),observed)
+            self.assertIn((str(source),195,'ow',15,'00000001c88e49285550aaa14564447088'),observed)
 
     def test_overlay_rejects_duplicate_source_and_conflicting_labels(self):
         bits=b'abc';shape=(180,9,2,bits)
@@ -46,4 +46,23 @@ class JoinedGlyph1106Tests(unittest.TestCase):
         self.assertGreaterEqual(result['expanded']['complete'],result['baseline']['complete'])
         print('JOINED GLYPH VARIANTS:',result['variants'])
         print('JOINED GLYPH REPLAY:',[(m,result[m]['complete'],result[m]['recoveries'],
+              [(r['source'],r['reason']) for r in result[m]['rows']]) for m in ('baseline','expanded')])
+
+
+    def test_cross_bundle_overlay_is_conservative_and_does_not_mutate_index(self):
+        from paired_glyphs import profile_index
+        from copy import deepcopy
+        before={t:deepcopy(profile_index('adena',t,9)) for t in (180,195)}
+        result=run(include_earlier=True)
+        self.assertGreaterEqual(result['observations'],len(list(observations())))
+        for mode in ('baseline','expanded'):
+            data=result[mode]
+            self.assertEqual(data['false_controls'],[])
+            for r in data['rows']:
+                self.assertIn(r['candidate'],(None,r['expected']),r)
+                if r['source']!='0913/2':self.assertIsNone(r['recovered'],r)
+            self.assertEqual(data['recoveries'],1)
+        for t in (180,195):self.assertEqual(profile_index('adena',t,9),before[t])
+        print('CROSS BUNDLE JOINED VARIANTS:',result['variants'])
+        print('CROSS BUNDLE JOINED REPLAY:',[(m,result[m]['complete'],
               [(r['source'],r['reason']) for r in result[m]['rows']]) for m in ('baseline','expanded')])
