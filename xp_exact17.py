@@ -11,6 +11,7 @@ from functools import lru_cache
 import numpy as np
 from chat_native import colour_mask, parts, signature
 from small_reward import small_xp_library
+from glyph_core import memoized_paths,next_ink_columns
 
 VERIFIED = {
   "235": {
@@ -257,8 +258,8 @@ def number(body,table):
         return None
     ends=np.flatnonzero(ink & ~np.r_[ink[1:],False])+1
     widths={int(shape.split('x')[1]) for shape,_ in table}
-    @lru_cache(maxsize=None)
-    def paths(start):
+    following=next_ink_columns(ink)
+    def paths(recurse,start):
         if start==end:return ('',)
         found=set()
         for stop in ends:
@@ -266,15 +267,14 @@ def number(body,table):
             if stop<=start or stop-start not in widths:continue
             labels=table.get(signature(body[:,start:stop]),())
             if not labels:continue
-            nxt=stop
-            while nxt<end and not ink[nxt]:nxt+=1
+            nxt=following[stop]
             if stop<end and not 1<=nxt-stop<=4:continue
             for label in labels:
-                for tail in paths(nxt):
+                for tail in recurse(recurse,nxt):
                     found.add(label+tail)
                     if len(found)>1:return tuple(sorted(found))
         return tuple(sorted(found))
-    out=paths(0)
+    out=memoized_paths(paths,0)
     if len(out)!=1 or not 1<=len(out[0])<=7 or (len(out[0])>1 and out[0][0]=='0'):
         return None
     return int(out[0])
