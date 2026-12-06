@@ -340,7 +340,7 @@ def paired_personal_stack_details(row,kind):
             return None,'prefix_grammar'
         if i==3 and not re.fullmatch(r'[1-9][0-9]{0,8}',value):
             return None,'number_grammar'
-        if i>=4 and not re.fullmatch(r'[A-Za-z]+\\.' if i==len(spans)-1 else r'[A-Za-z]+',value):
+        if i>=4 and not re.fullmatch(r'[A-Za-z]+\.' if i==len(spans)-1 else r'[A-Za-z]+',value):
             return None,'name_grammar'
         words.append(value)
     line=' '.join(words)
