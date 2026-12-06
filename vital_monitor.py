@@ -352,13 +352,21 @@ class VitalMonitor:
                 p['packed_hex'] for p in report['profiles']),
                 None if numeric is None else (numeric['height'],numeric['width'],
                     tuple(t['packed_hex'] for t in numeric['thresholds'])))
-            report['recorded_at']=datetime.now(timezone.utc).isoformat()
             history=self.missing_fill_history[k]
+            previous=history.get(fingerprint)
+            if previous is not None:
+                # Non-foreground RGB changes do not make a distinct mask.
+                # Keep its original capture timestamp and refresh only
+                # when an actual timed observation is supplied.
+                report=previous
+                self.refresh_miss_observation('missing',k,report,now)
+            else:
+                report['recorded_at']=datetime.now(timezone.utc).isoformat()
             history[fingerprint]=report;history.move_to_end(fingerprint)
             while len(history)>MISSING_FILL_HISTORY_LIMIT:history.popitem(last=False)
             self.missing_fill[k]=report
             self.missing_fill_attempts[k]=attempt
-            if now is not None:self.miss_observation_due['missing',k]=now+MISS_OBSERVATION_REFRESH
+            if now is not None and previous is None:self.miss_observation_due['missing',k]=now+MISS_OBSERVATION_REFRESH
 
     def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None):
         """Retain a small set of distinct masks, never raw RGB in the report."""
