@@ -381,6 +381,16 @@ def launch_app(root):
     except subprocess.TimeoutExpired:return
     raise RuntimeError(f'Updated application exited during startup ({code})')
 
+def update_failure_detail(exc):
+    """Distinguish possible Windows file locks from unrelated failures."""
+    if isinstance(exc,OSError) and getattr(exc,'winerror',None) in (5,32,33):
+        return ('Windows denied access to an update file or folder. Close File Explorer '
+                'windows showing the tracker or diagnostics folder, close open diagnostic '
+                'files and terminals, and check that the installation folder is writable. '
+                'Then retry the update.\nDetails: '+str(exc))
+    return str(exc)
+
+
 class FolderRenameLocked(RuntimeError):
     """A directory rename exhausted bounded Windows sharing retries."""
 
