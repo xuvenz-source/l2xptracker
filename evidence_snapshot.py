@@ -118,14 +118,14 @@ def recent_vitals(vital,start,end):
         bars={}
         for kind in ('hp','mp'):
             rows=[row for row in report.get(source,{}).get(kind,())
-                  if in_window(row.get('recorded_at'),start,end)]
+                  if in_window(row.get('last_observed_at',row.get('recorded_at')),start,end)]
             if rows:bars[kind]=rows
         if bars:selected[target]=bars
     if not selected:return None
     count=sum(len(rows) for bars in selected.values() for rows in bars.values())
     return dict(schema=1,version=VERSION,window_start=start.isoformat(),
                 window_end=end.isoformat(),retained_observations=count,
-                scope='Only retained opted-in HP/MP mask observations recorded within this window. Repeated unchanged captures may be absent; successful controls are production-compatible, not independent ground truth. No player names or full screenshots.',
+                scope='Only retained opted-in HP/MP masks recorded or actually re-observed within this window. Exact repeat timestamps are rate-limited; unchanged captures may be absent; successful controls are production-compatible, not independent ground truth. No player names or full screenshots.',
                 **selected)
 
 
@@ -147,7 +147,7 @@ def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None,vital=None):
     counts=dict(ocr_rows=len(entries),resource_samples=len(resources['samples']) if resources else 0)
     if vitals is not None:counts['vital_observations']=vitals['retained_observations']
     scope=dict(kind='recent_evidence_snapshot',channel=BUILD_CHANNEL,window_minutes=minutes,window_start=start.isoformat(),window_end=end.isoformat(),counts=counts,
-               note='Bounded retained evidence only, not complete session history. OCR timestamps are recording times. No full chat frame or lifetime counters. Resource intervals selected by end timestamp; HP/MP masks selected by recording timestamp if retained. Full exports remain available.')
+               note='Bounded retained evidence only, not complete session history. OCR timestamps are recording times. No full chat frame or lifetime counters. Resource intervals selected by end timestamp; HP/MP masks selected by most recent recording or exact repeat observation timestamp if retained. Full exports remain available.')
     prepared=(end,dict(deepcopy(metadata) if entries else {},snapshot=scope),entries,resources,counts)
     return prepared if vitals is None else (*prepared,vitals)
 
