@@ -557,6 +557,34 @@ def shadow_stack_corroboration(candidate,strict_line,reads):
     return 'agree' if states=={'agree'} else 'incomplete'
 
 
+def recover_strict_yellow_stack(row,reads,pooled=None,strict_line=None):
+    """Recover only a full strict personal yellow stack with three exact claims.
+
+    A known pooled conflict is a veto, even if the paired line is complete.
+    Attempt native decoding only when all three OCR claims agree on every
+    field after witnessed personal prefix normalization. This keeps the
+    added work off the common conflicting/unreadable review path.
+    """
+    if len(reads)!=3:return None
+    normalized=[re.sub(r'^You (?:haye|heave|hase) (?=(?:earned|obtained) )',
+                       'You have ',text.strip(),flags=re.I) for text in reads]
+    claims=[claim(text) for text in normalized]
+    if any(state!='explicit' or value is None for state,value in claims):return None
+    if not all(c==claims[0] for c in claims):return None
+    status,value=claims[0]
+    if value[0]!='You' or value[2]<2:return None
+    if pooled is not None and pooled[1]!=claims[0]:return None
+    if strict_line is not None:
+        candidate=pooled
+    else:
+        candidate,_=paired_personal_stack_details(row,'adena')
+        if candidate is None:return None
+        if pooled is not None and candidate!=pooled:return None
+        strict_line=candidate[0]
+    if shadow_stack_corroboration(candidate,strict_line,reads)!='agree':return None
+    return strict_line
+
+
 def shadow_prefix_number_outcome(candidate,reads):
     """Diagnostic-only quantity comparison through witnessed prefix typos.
 
