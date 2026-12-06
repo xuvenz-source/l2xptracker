@@ -13,7 +13,7 @@ class YellowStackRecoveryTests(unittest.TestCase):
         for t in (180,195):
             self.assertEqual(profile_index('adena',t,9)[7][bits],{'V'})
         index={7:{bits:{'Y'}}}
-        add_yellow_variants(index,9)
+        add_yellow_variants(index,9,180)
         self.assertEqual(index,{7:{bits:{'Y'}}})
         mask=np.unpackbits(np.frombuffer(bits,np.uint8),count=63).reshape(9,7).astype(bool)
         self.assertEqual(paired_word_details(mask,mask,'adena')[0],'V')
@@ -60,3 +60,15 @@ class YellowStackRecoveryTests(unittest.TestCase):
         bad=row.copy();bad[0,0]=(255,255,0)
         for invalid in (np.zeros_like(row),bad):
             self.assertIsNone(recover_strict_yellow_stack(invalid,reads))
+
+    def test_upper_ore_variant_recovers_native_name_without_overriding_ocr(self):
+        for source,_,row,reads in cases():
+            if source not in ('1005/2','1005/5'):continue
+            candidate,reason=paired_personal_stack_details(row,'adena')
+            self.assertIsNotNone(candidate,(source,reason))
+            self.assertEqual(candidate[1],('explicit',('You','Iron Ore',2)))
+            self.assertIsNone(recover_strict_yellow_stack(row,reads))
+        bits=bytes.fromhex('3c428181818180423c')
+        index={8:{bits:{'0'}}}
+        add_yellow_variants(index,9,195)
+        self.assertEqual(index[8][bits],{'0'})
