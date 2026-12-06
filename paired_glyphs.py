@@ -19,7 +19,23 @@ THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp'
 def profile_index(profile,threshold,height):
     index={}
     add_variants(index,inventory().get(profile,{}).get(str(threshold),{}),height)
+    if profile=='adena' and threshold in THRESHOLDS['adena'] and height in (9,12):
+        # Exact V in Varnish: 0.63.46 09:13 row 02 and 10:05 row 04.
+        # Identical low/high shape, independently recorded in both exports.
+        # Keep this yellow-only; do not introduce it into the pooled index.
+        # Retain every existing competing label rather than overriding it.
+        add_yellow_variants(index,height)
     return index
+
+
+def add_yellow_variants(index,height):
+    additions={}
+    add_variants(additions,{'V':((9,7,'82851222450a0c10'),)},height)
+    for width,shapes in additions.items():
+        for bits,labels in shapes.items():
+            existing=index.get(width,{}).get(bits,set())
+            if not existing or existing==labels:
+                index.setdefault(width,{}).setdefault(bits,set()).update(labels)
 
 
 def nested_word_masks(low,high):
