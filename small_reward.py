@@ -200,7 +200,7 @@ def small_xp_library(threshold):
         if labels<={label}:
             data.setdefault(label,set()).add(sig)
     # 13:28 evidence: the lower-threshold 9 appeared in all six
-    # partial rows (11 digit occurrences). Two upper-threshold context
+    # partial rows (10 digit occurrences). Two upper-threshold context
     # words were already exact in the historical padded reader.
     # Check every existing label in BOTH libraries before consolidation.
     from xp_exact17 import verified,historical
