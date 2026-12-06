@@ -392,3 +392,31 @@ class EvidenceSnapshotTests(unittest.TestCase):
             a.export_evidence_snapshot()
             prepare.assert_called_once_with(5,None,None,{},vital=vital)
             start.assert_called_once()
+
+
+    def test_persistent_missing_fill_reobserved_without_rebuilding_masks(self):
+        from vital_monitor import VitalMonitor,MISS_OBSERVATION_REFRESH
+        from vitals import fill_colour_evidence
+        vital=VitalMonitor()
+        bar=np.zeros((10,153,3),np.uint8)
+        numeric=np.zeros((12,100,3),np.uint8)
+        with patch('vital_monitor.datetime') as clock,patch('vital_monitor.fill_colour_evidence',wraps=fill_colour_evidence) as build:
+            clock.now.return_value=NOW-timedelta(minutes=10)
+            vital.fraction_for('mp',bar)
+            vital.record_missing_fill('mp',bar,numeric_bar=numeric,now=10.)
+            clock.now.return_value=NOW-timedelta(seconds=1)
+            vital.record_missing_fill('mp',bar,numeric_bar=numeric,now=10.+MISS_OBSERVATION_REFRESH-.01)
+            build.assert_called_once()
+            with self.assertRaises(NoRecentEvidence):
+                prepare_snapshot(5,None,None,{},now=NOW,vital=vital)
+            vital.record_missing_fill('mp',bar,numeric_bar=numeric,now=10.+MISS_OBSERVATION_REFRESH)
+            build.assert_called_once()
+        path,counts=export_snapshot(self.folder,5,None,None,{},now=NOW,vital=vital)
+        self.assertEqual(counts['vital_observations'],1)
+        with zipfile.ZipFile(path) as z:
+            evidence=json.loads(z.read('l2-vital-evidence.json'))['missing_fill']['mp'][0]
+            self.assertEqual(evidence['recorded_at'],(NOW-timedelta(minutes=10)).isoformat())
+            self.assertEqual(evidence['last_observed_at'],(NOW-timedelta(seconds=1)).isoformat())
+        # No new accepted frame means no fabricated recent timestamp.
+        with self.assertRaises(NoRecentEvidence):
+            prepare_snapshot(5,None,None,{},now=NOW+timedelta(minutes=10),vital=vital)
