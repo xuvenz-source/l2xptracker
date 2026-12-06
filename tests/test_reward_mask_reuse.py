@@ -64,3 +64,38 @@ class RewardMaskReuseTests(unittest.TestCase):
         self.assertTrue(cash(195)[4,6]);self.assertFalse(cash(195)[4,5])
         self.assertIs(xp(235),xp(235))
         with self.assertRaises(ValueError):cash(235)
+
+    def test_shadow_readers_reuse_geometry_without_sharing_decisions(self):
+        import paired_reward_glyphs as paired
+        import expanded_reward_shadow as expanded
+        from chat_glyphs import reward_candidate
+        from shared_item import _item_masks
+        checked=0
+        for source,kind,line,row,reads in cases():
+            if kind not in ('xp','adena'):continue
+            direct=(paired.candidate_details(row,kind),expanded.candidate_details(row,kind),
+                    reward_candidate(row,kind))
+            with patch('paired_reward_glyphs._reward_geometry',wraps=paired._reward_geometry) as geometry,patch('chat_native.colour_mask',wraps=chat_native.colour_mask) as mask:
+                shared=chat_native.reward_mask_reader(row,kind)
+                layout=paired.reward_geometry_reader(row,kind,_mask_for=shared)
+                actual=(paired.candidate_details(row,kind,_geometry_for=layout),
+                        expanded.candidate_details(row,kind,_geometry_for=layout),
+                        reward_candidate(row,kind,_mask_for=shared))
+                self.assertEqual(actual,direct)
+                self.assertEqual(geometry.call_count,1)
+                self.assertTrue(all(n==1 for n in Counter(c.args[2] for c in mask.call_args_list).values()))
+            if kind=='adena':
+                for a,b in zip(_item_masks(row,kind),(shared(v) for v in (180,195))):
+                    np.testing.assert_array_equal(a,b)
+            checked+=1
+        self.assertEqual(checked,18)
+
+    def test_shadow_geometry_exception_is_retryable_and_abstention_is_cached(self):
+        import paired_reward_glyphs as paired
+        row=np.zeros((19,80,3),np.uint8)
+        reader=paired.reward_geometry_reader(row,'xp')
+        with patch('paired_reward_glyphs._reward_geometry',side_effect=[RuntimeError('test'),(None,'glyph_height')]) as build:
+            with self.assertRaises(RuntimeError):reader()
+            self.assertEqual(reader(),(None,'glyph_height'))
+            self.assertEqual(reader(),(None,'glyph_height'))
+            self.assertEqual(build.call_count,2)

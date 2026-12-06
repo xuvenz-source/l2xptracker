@@ -473,13 +473,13 @@ def _strict_layout(row,kind,line,*,_layout_for=None):
     return low,high,spans,words
 
 
-def partial_adena_pattern(row):
+def partial_adena_pattern(row,*,_layout_for=None):
     """Compare partial native digits only in a verified personal cash row.
 
     All context words must match at both thresholds with identical layout.
     No partial amount can be recorded, even if its anchors match OCR.
     """
-    layout=_strict_layout(row,'adena','You have earned 1 Adena.')
+    layout=_strict_layout(row,'adena','You have earned 1 Adena.',_layout_for=_layout_for)
     if layout is None:return None
     low,high,spans,_=layout
     context=[]

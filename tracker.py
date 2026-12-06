@@ -548,15 +548,15 @@ def check_xp_pixel_conflict(row,resolved,reads,*,_mask_for=None):
     if values[0]==xp:return 'xp_partial',f'You have acquired {xp} XP; SP unknown. [SP conflict: {evidence}]'
     return 'uncertain:xp',f'{resolved[1]} [XP pixel conflict: {evidence}]'
 
-def adena_pixel_conflict(row,value):
+def adena_pixel_conflict(row,value,*,_mask_for=None,_layout_for=None):
     """Comparison only: never authorize a different Adena amount."""
     try:
         from chat_glyphs import reward_candidate
-        candidate=reward_candidate(row,'adena')
+        candidate=reward_candidate(row,'adena') if _mask_for is None else reward_candidate(row,'adena',_mask_for=_mask_for)
         if candidate is not None:
             return candidate[0] if candidate!=(value,) else None
         from shared_item import partial_adena_pattern,partial_amount_conflict
-        pattern=partial_adena_pattern(row)
+        pattern=partial_adena_pattern(row) if _layout_for is None else partial_adena_pattern(row,_layout_for=_layout_for)
         if partial_amount_conflict(pattern,value):return pattern
     except Exception:
         diagnostic('Adena glyph cross-check failed; existing OCR unchanged',exc_info=True)
@@ -910,10 +910,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         pattern=r'You have acquired (\d+) XP and (\d+) SP\.' if native_kind=='xp' else r'You have (?:earned|obtained) (\d+) Adena\.'
                         m=re.fullmatch(pattern,text.strip(),re.I)
                         if m:expected=tuple(map(int,m.groups()))
-                    compare_chat(row,native_kind,expected)
+                    compare_chat(row,native_kind,expected,_mask_for=reward_mask_for)
                     if use_templates and evidence is not None and (expected is not None or kind=='uncertain:'+native_kind or native_kind=='xp' and kind in ('xp_partial','sp_partial')):
                         from experimental_tahoma import compare_paired_reward
-                        compare_paired_reward(row,native_kind,expected)
+                        compare_paired_reward(row,native_kind,expected,_mask_for=reward_mask_for)
             if evidence is not None:
                 if kind=='line' and engine=='ocr' and event and event[0]=='item':
                     evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]),**({'sweeper':True} if sweep_claim(text)==event else {}))
@@ -1044,7 +1044,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             try:
                 from shared_item import item_candidate_details,item_layout_reader,item_mask_reader
                 from experimental_tahoma import count
-                masks_for=item_mask_reader(row,shared_kind)
+                # Yellow loot and native Adena use exactly the same inclusive
+                # RGB mask; never share the differently calibrated green hue.
+                masks_for=(lambda:(reward_mask_for(v) for v in (180,195))) if shared_kind=='adena' else item_mask_reader(row,shared_kind)
                 shared_layout_for=item_layout_reader(row,shared_kind,_masks_for=masks_for)
                 with performance.timed('recognition_shared_item'):
                     shared_item,item_reason=item_candidate_details(row,shared_kind,_masks_for=masks_for)
@@ -1128,7 +1130,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         and colours['adena'].upper()=='#FFFF00'):
                     if not adena_checked:
                         adena_checked=True
-                        adena_conflict=adena_pixel_conflict(row,valid[0][3])
+                        adena_conflict=adena_pixel_conflict(row,valid[0][3],_mask_for=reward_mask_for,_layout_for=shared_layout_for)
                         if adena_conflict is not None:
                             from experimental_tahoma import count
                             count('shared_adena_pixel_conflict')

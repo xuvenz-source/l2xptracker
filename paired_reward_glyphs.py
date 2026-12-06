@@ -30,14 +30,14 @@ def word_layouts(mask,kind):
     return layouts
 
 
-def _reward_geometry(row,kind):
+def _reward_geometry(row,kind,*,_mask_for=None):
     """Return shared masks and one common layout, or a fixed rejection reason."""
     if kind not in PATTERNS:return None,'unsupported_profile'
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None,'geometry'
     bodies=[]
     for threshold in THRESHOLDS[kind]:
-        mask=colour_mask(row,kind,threshold)
+        mask=colour_mask(row,kind,threshold) if _mask_for is None else _mask_for(threshold)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
             return None,'edge_pixels'
         ys=np.flatnonzero(mask.any(1))
@@ -55,13 +55,30 @@ def _reward_geometry(row,kind):
     return (low,high,spans),'layout_verified'
 
 
+def reward_geometry_reader(row,kind,*,_mask_for=None):
+    """Share exact geometry or ordinary abstention between shadow readers.
+
+    Neither decoding policy nor generated training index is shared.
+    Exceptions are not cached; the second diagnostic can retry.
+    """
+    ready=False
+    value=None
+    def read():
+        nonlocal ready,value
+        if not ready:
+            value=_reward_geometry(row,kind) if _mask_for is None else _reward_geometry(row,kind,_mask_for=_mask_for)
+            ready=True
+        return value
+    return read
+
+
 def _numeric_position(kind,i):
     return i in ((3,6) if kind=='xp' else (3,))
 
 
-def candidate_details(row,kind):
+def candidate_details(row,kind,*,_geometry_for=None):
     """Return (numeric tuple or None, fixed reason), never a game event."""
-    geometry,reason=_reward_geometry(row,kind)
+    geometry,reason=_reward_geometry(row,kind) if _geometry_for is None else _geometry_for()
     if geometry is None:return None,reason
     low,high,spans=geometry
     words=[]
