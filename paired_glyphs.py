@@ -10,7 +10,7 @@ from functools import lru_cache
 import numpy as np
 
 from chat_glyphs import inventory
-from glyph_core import add_variants,memoized_paths
+from glyph_core import add_variants,memoized_paths,next_ink_columns
 
 THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp': (235,245)}
 
@@ -119,6 +119,7 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup):
     t1,t2=THRESHOLDS[profile]
     a=lookup(profile,t1,h);b=lookup(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
+    following=next_ink_columns(ink)
     def paths(recurse,start):
         if start==w:return ('',)
         if not strong[start]:return ()
@@ -131,8 +132,7 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup):
                 continue
             # The same invalid gap rejects every label of this width.
             # Check it before packing a glyph or consulting either index.
-            nxt=stop
-            while nxt<w and not ink[nxt]:nxt+=1
+            nxt=following[stop]
             if stop<w and not 1<=nxt-stop<=max_gap:continue
             labels=matching_labels(low,high,start,stop,a[width],b[width])
             if labels is None:continue
