@@ -42,3 +42,19 @@ After a verified experimental publication, the serialized publishing job retains
 This candidate includes native HP/MP mask variants verified from the 0.63.45 diagnostics, exact capture overlap and OCR preprocessing optimizations, bounded caches, native HUD resource ownership, session persistence and history restoration safeguards, diagnostic export recovery, and hardened updater staging. The evidence release gate runs under unittest discovery; it rejects wrong recorded reward candidates, lost established numeric coverage, invalid suffix acceptance and native vital fill-guard regressions. Run `python evidence_release_gate.py` for a separate deterministic report. These fixtures are recorded foreground masks and synthetic controls, not independent live accuracy measurements.
 
 For first gameplay validation, preserve a backup of shared session history, verify HP/MP current/maximum and percent against the player frame (especially low MP), check XP/SP/Adena and stacked loot against visible messages, and test focus loss, pause/resume, HUD movement, reset, save/reopen, evidence snapshot and full diagnostic export. Compare opt-in resource reports over comparable session lengths. The unresolved low-MP fill mismatch is deliberately not accepted as a valid native numeric pair. No live CPU or memory savings are guaranteed. Check the actual release ZIP and SHA-256; experimental publication remains gated by the independent Windows test, frozen executable and package verification workflow.
+
+
+## 0.63.47 experimental verification
+
+This candidate retains strict reward, loot and vital verification while improving exact Small-font XP glyph coverage, reducing repeated reward-mask construction and glyph segmentation work, and reusing paired yellow-stack results within a single capture. A narrowly scoped personal yellow-stack recovery requires a complete exact native line and three agreeing OCR claims. Conflicting names or amounts remain in Reviews; native suggestions are not automatic credits.
+
+The standalone evidence release gate now includes retained 0.63.46 production cases: 236 and 237 XP/9 SP, 23 yellow rows (including a cash negative control), and three exact mana-pair masks representing twelve observations. Joined-character overlays and adaptive threshold-boundary comparison remain offline research only. The broader research candidate counts do not describe runtime coverage.
+
+For live verification:
+- Compare 236/237 XP and SP against visible messages, including partial or withheld reads.
+- Compare stacked Wooden Arrow, Varnish, Iron Ore and Adena against the visible quantities; confirm review suggestions do not change totals before approval.
+- Watch low MP, current/maximum values and fill agreement; unchanged incompatible native pairs retain an independent OCR attempt, then may wait six seconds after a failure. Changed inputs retain ordinary scheduling. Never display a fill-incompatible pair as verified.
+- Enable opted-in OCR evidence and resource diagnostics, exercise snapshots and the full diagnostic export, and compare fallback attempts, individual OCR calls, HUD timing and process working set over comparable sessions.
+- Confirm pause/resume, focus loss, HUD movement, reset and save/reopen; back up shared history and settings before testing an update.
+
+Do not treat offline fixture recovery, fewer mask builds or research-only candidate counts as measured live accuracy or CPU savings. The latest candidate must pass Windows tests and the separate frozen executable/package verification before distribution. Publication is separate from this preparation step.
