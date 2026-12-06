@@ -143,3 +143,40 @@ class NativeVitalTests(unittest.TestCase):
             m.frames.put((key,10.25,rgb.copy()))
             m.tick(a,config,1,10.25)
             self.assertEqual(decode.call_count,1)
+
+
+    def test_exact_native_miss_refresh_requires_accepted_capture(self):
+        from bundle_06346_0833_replay import mana_cases
+        from datetime import datetime,timezone,timedelta
+        from vital_monitor import MISS_OBSERVATION_REFRESH
+        from vitals import fill_colour_evidence
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate.vital_policy.return_value=(0,False);a.ocr_evidence=object()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'mp':dict(left=0,top=1,width=100,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.ocr_busy={'mp'}
+        m.next_capture=1000
+        expected,fraction,_,gray=next(mana_cases())
+        rgb=np.repeat(gray[:,:,None],3,axis=2)
+        start=datetime(2026,12,6,14,0,tzinfo=timezone.utc)
+        with patch('vital_monitor.bar_fraction',return_value=fraction),patch('vital_monitor.tahoma_active',return_value=False),patch('vital_monitor.fill_colour_evidence',wraps=fill_colour_evidence) as build,patch('vital_monitor.datetime') as clock:
+            clock.now.return_value=start
+            m.frames.put((key,10.,rgb))
+            m.tick(a,config,1,10.)
+            original=m.native_miss_report()['history']['mp'][0]
+            build.assert_called_once()
+            clock.now.return_value=start+timedelta(seconds=MISS_OBSERVATION_REFRESH)
+            # Ticking without an accepted frame cannot renew evidence.
+            now=10.+MISS_OBSERVATION_REFRESH
+            m.tick(a,config,1,now)
+            self.assertEqual(m.native_miss_report()['history']['mp'][0],original)
+            # Neither can a stale capture from a different generation.
+            m.frames.put(((0,*key[1:]),now,rgb.copy()))
+            m.tick(a,config,1,now)
+            self.assertEqual(m.native_miss_report()['history']['mp'][0],original)
+            m.frames.put((key,now,rgb.copy()))
+            m.tick(a,config,1,now)
+            build.assert_called_once()
+            history=m.native_miss_report()['history']['mp']
+            self.assertEqual(len(history),1)
+            self.assertEqual(history[0]['last_observed_at'],clock.now.return_value.isoformat())
+            self.assertEqual({k:v for k,v in history[0].items() if k!='last_observed_at'},original)
