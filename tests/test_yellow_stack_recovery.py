@@ -72,3 +72,25 @@ class YellowStackRecoveryTests(unittest.TestCase):
         index={8:{bits:{'0'}}}
         add_yellow_variants(index,9,195)
         self.assertEqual(index[8][bits],{'0'})
+
+    def test_native_review_suggestions_preserve_every_original_ocr_vote(self):
+        from tracker import configured_ocr_rows,parse
+        from chat_style import CUSTOM_COLOURS
+        from review import Review,native_suggestion
+        for source,expected,row,reads in cases():
+            if source not in ('1005/2','1005/4','1005/5'):continue
+            with self.subTest(source=source),patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=chain(reads,repeat(''))):
+                outcomes=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+            self.assertEqual(len(outcomes),1)
+            kind,text=outcomes[0]
+            self.assertEqual(kind,'uncertain:item')
+            for read in reads:self.assertIn(read,text)
+            suggestion=native_suggestion(Review(1,'now',text,category='item'),parse)
+            self.assertEqual(parse(suggestion),('item',*expected,0))
+
+    def test_review_hint_skips_nonpersonal_nonstack_and_cash(self):
+        from shared_item import strict_yellow_review_hint
+        for reads in ([],[''],['You have obtained Varnish.'],['Alice has obtained 2 Varnish.'],
+                      ['You have obtained 2 Varnish.','You hase obtained 2 Adena.']):
+            with patch('shared_item.paired_personal_stack_details',side_effect=AssertionError('no native review work')):
+                self.assertIsNone(strict_yellow_review_hint(None,reads))
