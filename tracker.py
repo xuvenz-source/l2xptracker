@@ -882,6 +882,13 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         count('shared_stack_number_prefix_audit_'+shadow_prefix_number_outcome(shared_item,reads))
                 except Exception:
                     diagnostic('Strict stack number comparison failed; recognition unchanged',exc_info=True)
+            if evidence is not None and shared_kind=='adena' and shared_item is not None and shared_item[1][0]=='explicit':
+                try:
+                    from shared_item import shadow_stack_corroboration
+                    from experimental_tahoma import count
+                    count('shared_stack_full_corroboration_'+shadow_stack_corroboration(shared_item,strict_stack,reads))
+                except Exception:
+                    diagnostic('Full stack corroboration audit failed; recognition unchanged',exc_info=True)
             if tahoma_active():
                 native_kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
                 if native_kind:
