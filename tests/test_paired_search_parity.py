@@ -83,3 +83,42 @@ class PairedSearchParityTests(unittest.TestCase):
         with patch('paired_glyphs.np.packbits',wraps=np.packbits) as pack:
             self.assertEqual(decode_masks_with_index(word,word,'item',4,lambda *args:index),(None,'no_common_segmentation'))
             pack.assert_not_called()
+
+    def test_shared_label_lookup_keeps_disjoint_and_ambiguous_evidence(self):
+        from paired_glyphs import matching_labels
+        word=np.ones((9,1),bool);key=np.packbits(word).tobytes()
+        for left,right in (({'l'},{'I'}),({'l','I'},{'l'}),({'l'},{'l'})):
+            with patch('paired_glyphs.np.packbits',wraps=np.packbits) as pack:
+                self.assertEqual(matching_labels(word,word,0,1,{key:left},{key:right}),(left,right))
+                pack.assert_called_once()
+        with patch('paired_glyphs.np.packbits',wraps=np.packbits) as pack:
+            self.assertEqual(matching_labels(word,word.copy(),0,1,{key:{'l'}},{key:{'l'}}),({'l'},{'l'}))
+            self.assertEqual(pack.call_count,2)
+
+    def test_shared_word_geometry_does_not_relax_threshold_or_anchor_policy(self):
+        from paired_glyphs import nested_word_masks,paired_word_details,partial_word_pattern
+        word=np.ones((9,2),bool)
+        masks,reason=nested_word_masks(word,word)
+        self.assertIsNone(reason)
+        self.assertIs(masks[0],masks[1])
+        for low,high,reason in ((word[:8],word[:8],'geometry'),
+                                (word,word[:,:1],'geometry'),
+                                (np.zeros_like(word),word,'non_nested')):
+            self.assertEqual(paired_word_details(low,high,'item'),(None,reason))
+            self.assertIsNone(partial_word_pattern(low,high,'item'))
+        self.assertEqual(paired_word_details(word,word,'unknown'),(None,'unsupported_profile'))
+        self.assertEqual(paired_word_details(word,word,'item',max_gap=5),(None,'geometry'))
+
+    def test_partial_anchor_disjoint_known_labels_are_not_unknown_ink(self):
+        from paired_glyphs import partial_word_pattern,partial_word_prefix
+        glyph=np.ones((9,1),bool)
+        unknown=np.zeros((9,2),bool);unknown[0,:]=True
+        gap=np.zeros((9,1),bool)
+        word=np.concatenate((glyph,gap,glyph,gap,unknown),axis=1)
+        key=np.packbits(glyph).tobytes()
+        with patch('paired_glyphs.profile_index',return_value={1:{key:{'a'}}}):
+            self.assertEqual(partial_word_prefix(word,word),'aa')
+            self.assertEqual(partial_word_pattern(word,word),'aa?')
+        with patch('paired_glyphs.profile_index',side_effect=lambda p,t,h:{1:{key:{'a' if t==230 else 'b'}}}):
+            self.assertIsNone(partial_word_prefix(word,word))
+            self.assertIsNone(partial_word_pattern(word,word))
