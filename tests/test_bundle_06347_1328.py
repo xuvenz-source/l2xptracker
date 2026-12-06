@@ -15,6 +15,7 @@ class Bundle1328Tests(unittest.TestCase):
             with self.subTest(source=source):
                 actual=(small.recognise(row,'xp'),exact.recognise_padded(row))
                 self.assertTrue(all(v in (None,(299,13)) for v in actual))
+                if source!=4:self.assertEqual(actual[0],(299,13))
                 missing=[]
                 for t in (235,245):
                     mask=colour_mask(row,'xp',t)
@@ -41,3 +42,40 @@ class Bundle1328Tests(unittest.TestCase):
                 for bad in (np.zeros_like(row),row[:,24:],wrong,row[:,::-1]):
                     self.assertIsNone(small.recognise(bad,'xp'))
                     self.assertIsNone(exact.recognise_padded(bad))
+
+
+    def test_repeated_nine_provenance_and_collision_veto(self):
+        from unittest.mock import patch
+        sig=('9x6',int('32286185d00260',16))
+        self.assertNotIn(sig,small.small_xp_library(245).get('d:9',()))
+        observed=[]
+        for source,row,_ in xp_cases():
+            mask=colour_mask(row,'xp',235)
+            a,b=parts(mask,5)[3]
+            for l,r in parts(mask[:,a:b],1):
+                if signature(mask[:,a+l:a+r])==sig:observed.append(source)
+        self.assertEqual(set(observed),set(PARTIALS))
+        self.assertEqual(len(observed),11)
+        self.assertEqual(exact.word_labels(235)[sig],{'d:9'})
+        for target in ('small_reward.merge_small_library','xp_exact17.verified'):
+            try:
+                small.small_xp_library.cache_clear()
+                with patch(target,return_value={'d:0':{sig}}):
+                    self.assertNotIn(sig,small.small_xp_library(235).get('d:9',()))
+            finally:
+                small.small_xp_library.cache_clear()
+                exact.digits.cache_clear()
+                exact.word_labels.cache_clear()
+
+    def test_recovered_partials_bypass_ocr_in_configured_pipeline(self):
+        from unittest.mock import patch
+        from tracker import configured_ocr_rows,parse
+        from chat_style import CUSTOM_COLOURS
+        for source,row,_ in xp_cases():
+            if source not in PARTIALS or source==4:continue
+            with self.subTest(source=source),patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('native XP should bypass OCR')) as ocr:
+                outcomes=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+                self.assertEqual(len(outcomes),1)
+                self.assertEqual(outcomes[0][0],'template_line')
+                self.assertEqual(parse(outcomes[0][1]),parse('You have acquired 299 XP and 13 SP.'))
+                ocr.assert_not_called()
