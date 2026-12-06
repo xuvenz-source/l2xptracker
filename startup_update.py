@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from version import VERSION,BUILD_CHANNEL
 from preferences import load_auto_update,failed_update,load_update_channel
-from updater import check_release,stage_update,launch_helper,prune_backups
+from updater import check_release,stage_update,launch_helper,prune_backups,update_failure_detail
 from diagnostics import diagnostic
 from performance_stats import performance
 from updater_view import UpdateView,download_offer
@@ -58,7 +58,7 @@ class StartupUpdater:
             except HTTPError as e:
                 message='This release package is no longer available. Open the tracker and check for updates again.' if e.code in (404,410) else str(e)
                 self.q.put(('error',message))
-            except Exception as e:self.q.put(('error',str(e)))
+            except Exception as e:self.q.put(('error',update_failure_detail(e)))
         try:threading.Thread(target=work,daemon=True,name='StartupUpdateInstall').start()
         except Exception as e:self.q.put(('error','Could not start update download: '+str(e)))
     def offer(self,info):
@@ -91,7 +91,7 @@ class StartupUpdater:
                         launch_helper(root,staging,version,channel)
                     except Exception as e:
                         shutil.rmtree(staging,ignore_errors=True)
-                        self.state='error';self.view.error(str(e));self.view.actions([('Open tracker',self.continue_tracker)])
+                        self.state='error';self.view.error(update_failure_detail(e));self.view.actions([('Open tracker',self.continue_tracker)])
                     else:
                         self.root.destroy();return
         except queue.Empty:pass
