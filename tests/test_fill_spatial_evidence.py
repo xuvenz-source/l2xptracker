@@ -1,0 +1,52 @@
+"""Opt-in fill diagnostics preserve geometry without changing fill authority."""
+import unittest
+import numpy as np
+from vitals import fill_colour_evidence,bar_fraction
+from vital_monitor import VitalMonitor,MISSING_FILL_HISTORY_LIMIT
+
+
+class FillSpatialEvidenceTests(unittest.TestCase):
+    def test_packed_profiles_reconstruct_original_masks_and_marginals(self):
+        rng=np.random.default_rng(6347)
+        for kind in ('hp','mp'):
+            for h,w in ((5,65),(10,153),(26,512)):
+                bar=rng.integers(0,256,(h,w,3),dtype=np.uint8)
+                r,g,b=bar.astype(np.int16).transpose(2,0,1)
+                report=fill_colour_evidence(bar,kind)
+                self.assertEqual(report['profiles'][0]['candidate_fraction'],bar_fraction(bar,kind))
+                for p in report['profiles']:
+                    a,c=p['contrast_min_exclusive']
+                    expected=(r>p['channel_min_exclusive'])&(r-g>a)&(r-b>c) if kind=='hp' else (b>p['channel_min_exclusive'])&(b-r>a)&(b-g>c)
+                    packed=bytes.fromhex(p['packed_hex'])
+                    self.assertEqual(len(packed),(h*w+7)//8)
+                    restored=np.unpackbits(np.frombuffer(packed,np.uint8),count=h*w).reshape(h,w)
+                    np.testing.assert_array_equal(restored,expected)
+                    self.assertEqual(p['column_counts'],expected.sum(0).tolist())
+                    self.assertEqual(p['row_counts'],expected.sum(1).tolist())
+
+    def test_different_spatial_masks_with_equal_marginals_remain_distinct(self):
+        m=VitalMonitor()
+        for swapped in (False,True,False):
+            bar=np.zeros((10,153,3),np.uint8)
+            for y,x in ((0,22),(1,21)) if swapped else ((0,21),(1,22)):
+                bar[y,x]=(0,0,255)
+            self.assertIsNone(m.fraction_for('mp',bar))
+            m.record_missing_fill('mp',bar)
+        history=m.native_miss_report()['missing_fill_history']['mp']
+        self.assertEqual(len(history),2)
+        for a,b in zip(history[0]['profiles'],history[1]['profiles']):
+            self.assertEqual(a['column_counts'],b['column_counts'])
+            self.assertEqual(a['row_counts'],b['row_counts'])
+            self.assertNotEqual(a['packed_hex'],b['packed_hex'])
+        for i in range(10):
+            bar=np.zeros((10,153,3),np.uint8);bar[0,40+i]=(0,0,255)
+            self.assertIsNone(m.fraction_for('mp',bar))
+            m.record_missing_fill('mp',bar)
+        self.assertEqual(len(m.native_miss_report()['missing_fill_history']['mp']),MISSING_FILL_HISTORY_LIMIT)
+        report=m.native_miss_report()
+        report['missing_fill']['mp']['profiles'][0]['packed_hex']='bad'
+        self.assertNotEqual(m.native_miss_report()['missing_fill']['mp']['profiles'][0]['packed_hex'],'bad')
+
+    def test_out_of_bounds_crops_never_export_masks(self):
+        for h,w in ((4,153),(27,153),(10,64),(10,513)):
+            self.assertIsNone(fill_colour_evidence(np.zeros((h,w,3),np.uint8),'mp'))
