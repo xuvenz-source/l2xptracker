@@ -557,7 +557,24 @@ def shadow_stack_corroboration(candidate,strict_line,reads):
     return 'agree' if states=={'agree'} else 'incomplete'
 
 
-def recover_strict_yellow_stack(row,reads,pooled=None,strict_line=None):
+def yellow_stack_reader(row):
+    """One lazy paired decode per immutable row, including abstentions.
+
+    Shared only by recovery and manual review during this row's fallback.
+    Never cache exceptions or reuse results across different captures.
+    """
+    ready=False
+    candidate=None
+    def read():
+        nonlocal ready,candidate
+        if not ready:
+            candidate,_=paired_personal_stack_details(row,'adena')
+            ready=True
+        return candidate
+    return read
+
+
+def recover_strict_yellow_stack(row,reads,pooled=None,strict_line=None,*,_paired_for=None):
     """Recover only a full strict personal yellow stack with three exact claims.
 
     A known pooled conflict is a veto, even if the paired line is complete.
@@ -577,7 +594,7 @@ def recover_strict_yellow_stack(row,reads,pooled=None,strict_line=None):
     if strict_line is not None:
         candidate=pooled
     else:
-        candidate,_=paired_personal_stack_details(row,'adena')
+        candidate=(yellow_stack_reader(row) if _paired_for is None else _paired_for)()
         if candidate is None:return None
         if pooled is not None and candidate!=pooled:return None
         strict_line=candidate[0]
@@ -585,7 +602,7 @@ def recover_strict_yellow_stack(row,reads,pooled=None,strict_line=None):
     return strict_line
 
 
-def strict_yellow_review_hint(row,reads):
+def strict_yellow_review_hint(row,reads,*,_paired_for=None):
     """Complete native stack suggestion for manual review, never approval.
 
     Avoid further pixel work on non-item, currency or entirely unreadable
@@ -597,7 +614,7 @@ def strict_yellow_review_hint(row,reads):
     if not any(state=='explicit' and value is not None and value[0]=='You'
                for state,value in claims):return None
     if any(re.search(r'\bAdena\b',text,re.I) for text in reads):return None
-    candidate,_=paired_personal_stack_details(row,'adena')
+    candidate=(yellow_stack_reader(row) if _paired_for is None else _paired_for)()
     return None if candidate is None else candidate[0]
 
 
