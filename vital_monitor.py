@@ -17,6 +17,7 @@ MISSING_FILL_HISTORY_LIMIT=4  # distinct full-track occupancy summaries per bar
 FILL_CONTROL_BANDS=6  # five 20% bands below full, plus full
 FILL_CONTROL_INTERVAL=5.  # at most one expensive control sample per bar per interval
 FILL_CONTROL_REFRESH=240.  # revisit a band's success control at most every four minutes
+MISS_OBSERVATION_REFRESH=60.  # refresh timestamps of exact repeated failures, not masks
 FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass caching
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
@@ -93,7 +94,7 @@ class VitalMonitor:
                 if collect:
                     for k,b in bars.items():
                         if fractions[k] is None:
-                            try:self.record_missing_fill(k,b,numeric_bar=numeric_crop(rgb,layout['bars'][k]))
+                            try:self.record_missing_fill(k,b,numeric_bar=numeric_crop(rgb,layout['bars'][k]),now=now)
                             except Exception:pass # diagnostics cannot interrupt the HUD
                 # Fill still uses the entire measured bar. Every numeric
                 # decoder and signature consumes only the centre 100 columns,
@@ -144,10 +145,14 @@ class VitalMonitor:
                         if self.miss_attempts.get(k)!=diagnostic_identity:
                             try:
                                 gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-                                self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k])
-                                self.miss_attempts[k]=diagnostic_identity
+                                if self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k]):
+                                    self.miss_attempts[k]=diagnostic_identity
+                                    self.miss_observation_due['native',k]=now+MISS_OBSERVATION_REFRESH
                             except Exception:
                                 pass # diagnostics never interrupt vitals
+                        elif fill_identity is not None:
+                            try:self.refresh_miss_observation('native',k,self.native_misses.get(k),now)
+                            except Exception:pass
                     if collect and native is not None:
                         try:
                             self.record_fill_control(k,bars[k],native,fraction,gray_shape,gray_bytes,now)
@@ -278,6 +283,7 @@ class VitalMonitor:
         self.missing_fill={}
         self.missing_fill_history={k:OrderedDict() for k in ('hp','mp')}
         self.missing_fill_attempts={}
+        self.miss_observation_due={}
         self.fill_controls={k:{} for k in ('hp','mp')}
         self.fill_control_due={}
         self.fill_control_recorded={k:{} for k in ('hp','mp')}
@@ -307,7 +313,19 @@ class VitalMonitor:
                             numeric_comparison=numeric,fill_colour_comparison=fill)
         recorded[band]=now
 
-    def record_missing_fill(self,k,bar,*,numeric_bar=None):
+    def refresh_miss_observation(self,category,k,report,now):
+        """Record a real exact repeat without recreating its existing masks.
+
+        The caller has already matched the current captured RGB identity
+        (and fill, where applicable). A repeat is not new glyph evidence.
+        """
+        if report is None or now is None:return
+        key=(category,k)
+        if now<self.miss_observation_due.get(key,0):return
+        report['last_observed_at']=datetime.now(timezone.utc).isoformat()
+        self.miss_observation_due[key]=now+MISS_OBSERVATION_REFRESH
+
+    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None):
         """Recent distinct bounded colour summaries when production fill abstains."""
         entry=self.fill_attempts.get(k)
         if entry is None:return # unbounded crops are not retained
@@ -317,7 +335,9 @@ class VitalMonitor:
         # Keep its exact identity local and never export RGB bytes.
         raw=self.crop_identity(numeric_bar) if numeric_bar is not None else None
         attempt=(identity,raw)
-        if self.missing_fill_attempts.get(k)==attempt:return
+        if self.missing_fill_attempts.get(k)==attempt:
+            self.refresh_miss_observation('missing',k,self.missing_fill.get(k),now)
+            return
         report=fill_colour_evidence(bar,k)
         if report is not None:
             numeric=None
@@ -338,6 +358,7 @@ class VitalMonitor:
             while len(history)>MISSING_FILL_HISTORY_LIMIT:history.popitem(last=False)
             self.missing_fill[k]=report
             self.missing_fill_attempts[k]=attempt
+            if now is not None:self.miss_observation_due['missing',k]=now+MISS_OBSERVATION_REFRESH
 
     def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None):
         """Retain a small set of distinct masks, never raw RGB in the report."""
@@ -357,11 +378,12 @@ class VitalMonitor:
         history.move_to_end(identity)
         while len(history)>MISS_HISTORY_LIMIT:history.popitem(last=False)
         self.native_misses[k]=evidence
+        return True
 
     def native_miss_report(self):
         """Detached, bounded native-mask evidence from current/last collection."""
         from copy import deepcopy
-        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold and full-track colour masks, with aggregate occupancy; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar and missing_fill_history retains distinct recent occupancy summaries with optional exact centre threshold comparisons, never verified without fill.',
+        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. Exact repeated failures may refresh last_observed_at without adding another mask observation. OCR fallback may subsequently succeed. Exact threshold and full-track colour masks, with aggregate occupancy; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar and missing_fill_history retains distinct recent occupancy summaries with optional exact centre threshold comparisons, never verified without fill.',
                     capacity_per_bar=MISS_HISTORY_LIMIT,bars=deepcopy(self.native_misses),
                     missing_fill=deepcopy(self.missing_fill),
                     missing_fill_capacity_per_bar=MISSING_FILL_HISTORY_LIMIT,
