@@ -106,7 +106,7 @@ def parse(line):
     if m:
         item=m[1].strip()
         # Reject damaged grade words rather than creating fictitious consumables.
-        if re.match(r'(?:Blessed\s+)?(?:Soulshot|Spiritshot)\s*:',item,re.I):
+        if re.match(r'(?:Blessed\s+)?(?:Soulshot|Spiritshot)\s*:|Blessed\s+Spiritshot\s*-',item,re.I):
             item=canonical_shot_name(item)
             if item is None:return None
         if item: return ('consumable','You',item,1,0)
