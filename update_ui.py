@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from tkinter import ttk, messagebox
 import tkinter as tk
-from updater import check_release, stage_update, launch_helper
+from updater import check_release, stage_update, launch_helper, update_failure_detail
 from preferences import failed_update,load_update_channel
 from version import BUILD_CHANNEL
 from updater_view import UpdateView,download_offer
@@ -126,7 +126,7 @@ class UpdateUI:
                 # retention policy while an application remains open.
                 kind='offer_expired' if e.code in (404,410) else 'install_error'
                 self.queue.put((kind,str(e),True))
-            except Exception as e:self.queue.put(('install_error',str(e),True))
+            except Exception as e:self.queue.put(('install_error',update_failure_detail(e),True))
         try:threading.Thread(target=work,daemon=True,name='UpdateInstall').start()
         except Exception as e:self.queue.put(('install_error','Could not start update download: '+str(e),True))
 
@@ -143,6 +143,7 @@ class UpdateUI:
         self.reset()
         self.present(self.app.status.set,'Update failed — current tracker preserved. Use the update button to retry.')
         self.present(self.app.append,f'WARNING: Update failed: {error}')
+        self.present(messagebox.showwarning,'Update not installed',f'{error}\n\nThe current tracker remains installed. Use the update button to retry.',parent=self.app.root)
 
     def poll(self):
         try:
@@ -187,7 +188,7 @@ class UpdateUI:
                         if self.progress_view:self.present(self.progress_view.stage,'Installing verified update…')
                         launch_helper(root,staging,version,channel)
                     except Exception as e:
-                        shutil.rmtree(staging,ignore_errors=True);self.fail(str(e));continue
+                        shutil.rmtree(staging,ignore_errors=True);self.fail(update_failure_detail(e));continue
                     try:
                         if self.app.hud:self.app.hud.close()
                     finally:self.app.root.destroy()
