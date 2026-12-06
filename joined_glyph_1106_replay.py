@@ -16,8 +16,11 @@ from yellow_stack_06346_1106_data import cases as new_cases
 from yellow_stack_06346_data import cases as old_cases
 
 
-def observations():
-    for source,expected,row,reads,_ in new_cases():
+def observations(*,include_earlier=False):
+    cohort=[(str(source),expected,row,reads) for source,expected,row,reads,_ in new_cases()]
+    if include_earlier:
+        cohort.extend(old_cases())
+    for source,expected,row,reads in cohort:
         if expected[1]!='Wooden Arrow':continue
         layout=_aligned_item_layout(row,'adena')
         if layout is None:raise ValueError('Evidence geometry changed')
@@ -56,8 +59,8 @@ def overlay(records,lookup):
     return indexes,report
 
 
-def run():
-    records=list(observations())
+def run(*,include_earlier=False):
+    records=list(observations(include_earlier=include_earlier))
     original=paired.profile_index
     indexes,report=overlay(records,original)
     cohort=[('1106/'+str(s),e,r,v) for s,e,r,v,_ in new_cases()]
