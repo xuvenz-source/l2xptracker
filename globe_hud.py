@@ -83,14 +83,20 @@ class GlobeHud(Hud):
         return
     def release_alpha_surface(self):
         surface=getattr(self,'alpha_surface',None)
-        if surface is not None:surface.release()
+        if surface is not None:return surface.release()
+        return True
     def hide(self):
         if self.shown:self.surface_key=None
         self.release_alpha_surface()
         super().hide()
     def close(self):
-        try:self.release_alpha_surface()
-        finally:super().close()
+        released=self.release_alpha_surface()
+        super().close()
+        # Base close destroys the window and releases unrelated handles.
+        # Preserve the owner if alpha cleanup still needs a retry.
+        surface=getattr(self,'alpha_surface',None)
+        if released is False and surface is not None and surface.buffer is not None:
+            raise RuntimeError('Could not release globe alpha surface')
 
     def wndproc(self,h,msg,wp,lp):
         if msg in (0x1A,0x1D,0x7E,0x2E0,0x82):
