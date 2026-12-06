@@ -96,6 +96,24 @@ def centered(draw,text,n,y,size,maximum,stroke):
         box=text_bounds(draw,text,font,stroke)
     draw.text(((n-(box[2]-box[0]))/2-box[0],y-(box[3]-box[1])/2-box[1]),text,font=font,fill=(250,247,242,255),stroke_width=stroke,stroke_fill=(11,10,14,255))
 
+@lru_cache(maxsize=3)
+def glass_reflection(d):
+    """Sparse, byte-exact static reflection, independent of fill and text.
+
+    Retain only the positive-gloss coordinates and final RGB bytes.
+    Liquid shading replaces these pixels where the resource overlaps.
+    """
+    _,_,_,base,_,_,gloss=art_layers(d)
+    rows,cols=np.nonzero(gloss>0)
+    colour=base[rows,cols].astype(np.float32)
+    patch=np.clip(colour+(255-colour)*gloss[rows,cols,None],0,255).astype(np.uint8)
+    # Supersampled dimensions are bounded to 720 pixels; uint16 indices
+    # keep the sparse cache small without retaining a full boolean grid.
+    rows=rows.astype(np.uint16);cols=cols.astype(np.uint16)
+    for array in (rows,cols,patch):array.flags.writeable=False
+    return rows,cols,patch
+
+
 @lru_cache(maxsize=8)
 def liquid_layer(kind,d,steps):
     # Cached supersampled background, independent of numerical text.
@@ -104,12 +122,9 @@ def liquid_layer(kind,d,steps):
     # full-size RGB copy followed by a second RGB+alpha stack allocation.
     rgba=np.empty((*base.shape[:2],4),dtype=np.uint8)
     rgb=rgba[:,:,:3];rgb[:]=base;rgba[:,:,3]=alpha
+    rows,cols,patch=glass_reflection(d)
+    rgb[rows,cols]=patch
     if steps==0:
-        # Empty glass needs only the small reflection patch. Keep the rest
-        # of the already byte-valued background out of floating-point work.
-        reflected=gloss>0
-        colour=base[reflected].astype(np.float32)
-        rgb[reflected]=np.clip(colour+(255-colour)*gloss[reflected,None],0,255).astype(np.uint8)
         return Image.fromarray(rgba,'RGBA')
     # Keep unchanged metal/glass pixels in the original uint8 image.
     # The previous float32 assignment was a precision boundary; preserve
@@ -166,9 +181,8 @@ def liquid_layer(kind,d,steps):
     colour[selected]=patch+(255-patch)*weights[selected,None]
     np.clip(colour,0,255,out=colour)
     rgb[liquid]=colour.astype(np.uint8)
-    reflected=(gloss>0)&~liquid
-    patch=base[reflected].astype(np.float32)
-    rgb[reflected]=np.clip(patch+(255-patch)*gloss[reflected,None],0,255).astype(np.uint8)
+    # The static reflection is already present outside the liquid. The
+    # shaded liquid assignment above overwrites the overlapping pixels.
     return Image.fromarray(rgba,'RGBA')
 
 @lru_cache(maxsize=24)
@@ -242,6 +256,11 @@ def with_move_bar(image,kind):
     # Paste copies pixels: the cached toolbar is never exposed or modified.
     canvas.paste(_move_bar_layer(w,kind),(0,0))
     return canvas
+
+
+def glass_reflection_cache_summary():
+    info=glass_reflection.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
 
 
 def move_bar_cache_summary():
