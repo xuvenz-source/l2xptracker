@@ -35,6 +35,7 @@ class CrossBundleGlyphReplayTests(unittest.TestCase):
                         correct+=actual==witness;total+=1
                 counts[profile][mode+'_words']=(correct,total)
         for key,index in before.items():self.assertEqual(profile_index(*key),index)
+        print('CROSS BUNDLE THRESHOLD OVERLAP EXCLUDED:',result['held_out_overlap_excluded'])
         print('CROSS BUNDLE GLYPH VARIANTS:',result['variants'])
         print('CROSS BUNDLE GLYPH REPLAY:',counts)
 
@@ -59,3 +60,32 @@ class CrossBundleGlyphReplayTests(unittest.TestCase):
             self.assertEqual(row_fingerprint(geometry),row_fingerprint(shifted))
             self.assertEqual(overlay([(bundle,source,profile,line,row),
                                      ('alias',source,profile,line,translated)])[1],[])
+
+    def test_holdout_rejects_either_threshold_overlap_only_within_profile(self):
+        import numpy as np
+        from unittest.mock import patch
+        from cross_bundle_glyph_replay import held_out_training,row_fingerprint,threshold_fingerprints
+        # Synthetic geometries isolate identity logic from the live
+        # segmentation grammar. All high masks are subsets of the low.
+        lo=np.ones((9,5),dtype=bool)
+        hi=lo.copy();hi[2,2]=False
+        changed_hi=hi.copy();changed_hi[3,2]=False
+        changed_lo=lo.copy();changed_lo[2,2]=False
+        other_lo=lo.copy();other_lo[1,1]=False
+        other_hi=hi.copy();other_hi[1,1]=False
+        base=(lo,hi,[(0,5)])
+        low_match=(lo,changed_hi,[(0,5)])
+        high_match=(changed_lo,hi,[(0,5)])
+        different=(other_lo,other_hi,[(0,5)])
+        translated=(np.pad(lo,((0,0),(3,6))),np.pad(hi,((0,0),(3,6))),[(3,8)])
+        self.assertNotEqual(row_fingerprint(base),row_fingerprint(low_match))
+        self.assertNotEqual(row_fingerprint(base),row_fingerprint(high_match))
+        self.assertEqual(threshold_fingerprints(base,'item'),
+                         threshold_fingerprints(translated,'item'))
+        records=[('earlier',i,'item','fixture',geometry) for i,geometry in
+                 enumerate((base,low_match,high_match,different,translated,None))]
+        records.append(('earlier',6,'consumable','fixture',base))
+        withheld=[('later',0,'item','fixture',base)]
+        with patch('cross_bundle_glyph_replay.layout',side_effect=lambda row,profile:row):
+            self.assertEqual([r[1] for r in held_out_training(records,withheld)],[3,5,6])
+            self.assertEqual([r[1] for r in held_out_training(records,[])],list(range(7)))

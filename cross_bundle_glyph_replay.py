@@ -53,6 +53,39 @@ def row_fingerprint(geometry):
                           +np.packbits(low).tobytes()+np.packbits(high).tobytes()).hexdigest()
 
 
+def threshold_fingerprints(geometry,profile):
+    """Profile-specific identity for each corresponding tight mask.
+
+    A small intensity change can modify one threshold while the other
+    remains identical. Such rows are not independent held-out evidence.
+    Do not conflate different colour profiles or low/high thresholds.
+    """
+    if geometry is None:return frozenset()
+    lo,hi,spans=geometry
+    left,right=spans[0][0],spans[-1][1]
+    keys=[]
+    for threshold,mask in zip(THRESHOLDS[profile],(lo,hi)):
+        tight=mask[:,left:right]
+        digest=hashlib.sha256(f'{tight.shape[0]}x{tight.shape[1]}:'.encode('ascii')
+                              +np.packbits(tight).tobytes()).hexdigest()
+        keys.append((profile,threshold,digest))
+    return frozenset(keys)
+
+
+def held_out_training(records,withheld):
+    """Drop training rows sharing either corresponding mask with a holdout.
+
+    Callers still exclude the entire withheld bundle where applicable.
+    Exact threshold overlap is only a conservative proxy for shared
+    captures; different masks can still come from overlapping snapshots.
+    """
+    excluded=set()
+    for _,_,profile,_,row in withheld:
+        excluded.update(threshold_fingerprints(layout(row,profile),profile))
+    return [r for r in records if not excluded.intersection(
+        threshold_fingerprints(layout(r[4],r[2]),r[2]))]
+
+
 def collect(records):
     groups=defaultdict(list)
     for bundle,source,profile,line,row in records:
@@ -117,13 +150,13 @@ def read(row,profile,lookup):
 
 def run():
     records=list(cases());lookup,variants=overlay(records)
-    fingerprints=[row_fingerprint(layout(r[4],r[2])) for r in records]
     by_bundle={}
-    for b in {r[0] for r in records}:
-        # Snapshots may overlap. Remove any exact tight mask pair also
-        # appearing in the withheld bundle, even under another source ID.
-        excluded={d for r,d in zip(records,fingerprints) if r[0]==b and d is not None}
-        training=[r for r,d in zip(records,fingerprints) if r[0]!=b and d not in excluded]
+    overlap_excluded={}
+    for b in sorted({r[0] for r in records}):
+        withheld=[r for r in records if r[0]==b]
+        other=[r for r in records if r[0]!=b]
+        training=held_out_training(other,withheld)
+        overlap_excluded[b]=len(other)-len(training)
         by_bundle[b]=overlay(training)[0]
     details=[]
     for bundle,source,profile,line,row in records:
@@ -136,8 +169,8 @@ def run():
         details.append(dict(bundle=bundle,source=source,profile=profile,expected=line,
                             baseline=baseline,expanded=expanded,held_out=held,controls=controls,
                             word_comparison=words))
-    return dict(scope='Offline exact full-line strict comparisons. Expanded mode reuses target evidence; held-out mode excludes target bundle and matching tight mask pairs in other bundles. Non-identical overlapping snapshots may still share captures. No production glyph promotion.',
-                variants=variants,details=details)
+    return dict(scope='Offline exact full-line strict comparisons. Expanded mode reuses target evidence; held-out mode excludes target bundle and any matching corresponding tight threshold mask in other bundles. Rows differing at both thresholds may still share captures. No production glyph promotion.',
+                variants=variants,held_out_overlap_excluded=overlap_excluded,details=details)
 
 
 if __name__=='__main__':

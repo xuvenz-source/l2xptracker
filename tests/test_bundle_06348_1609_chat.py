@@ -37,11 +37,14 @@ class Final06348ChatTests(unittest.TestCase):
         print('1609 CHAT REPLAY:',dict(counts))
 
     def test_final_blue_masks_are_held_out_from_native_research(self):
-        from cross_bundle_glyph_replay import cases as training,overlay,layout,row_fingerprint
+        from cross_bundle_glyph_replay import cases as training,overlay,held_out_training
         final=list(cases())
-        excluded={row_fingerprint(layout(row,'consumable')) for _,kind,_,row,_ in final if kind=='shot'}
-        excluded.discard(None)
-        lookup,variants=overlay([r for r in training() if row_fingerprint(layout(r[4],r[2])) not in excluded])
+        withheld=[('1609',source,'consumable',line,row)
+                  for source,kind,line,row,_ in final if kind=='shot']
+        earlier=list(training())
+        independent=held_out_training(earlier,withheld)
+        lookup,variants=overlay(independent)
+        print('1609 BLUE THRESHOLD OVERLAP EXCLUDED:',len(earlier)-len(independent))
         counts=Counter()
         for source,kind,line,row,reads in final:
             if kind!='shot':continue
