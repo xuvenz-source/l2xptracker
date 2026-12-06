@@ -13,6 +13,8 @@ from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_sig
 CACHE_LIMIT=96
 MISS_HISTORY_LIMIT=8  # distinct threshold-mask observations per bar
 MISSING_FILL_HISTORY_LIMIT=4  # distinct full-track occupancy summaries per bar
+FILL_CONTROL_BANDS=6  # five 20% bands below full, plus full
+FILL_CONTROL_INTERVAL=5.  # at most one expensive control sample per bar per interval
 FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass caching
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
@@ -58,7 +60,7 @@ class VitalMonitor:
         active=bool(layout and target and config['binding']==binding_for(target) and a.running and not a.selecting)
         key=(generation,revision,a.run_id,target.hwnd,target.pid) if active else None
         collect=getattr(a,'ocr_evidence',None) is not None
-        if not collect and (self.native_misses or self.miss_attempts or self.missing_fill):self.clear_native_misses()
+        if not collect and (self.native_misses or self.miss_attempts or self.missing_fill or any(self.fill_controls.values())):self.clear_native_misses()
         if key!=self.key:
             self.invalidate_character_capture()
             if key is not None:self.clear_native_misses()
@@ -142,6 +144,10 @@ class VitalMonitor:
                                 self.miss_attempts[k]=diagnostic_identity
                             except Exception:
                                 pass # diagnostics never interrupt vitals
+                    if collect and native is not None:
+                        try:
+                            self.record_fill_control(k,bars[k],native,fraction,gray_shape,gray_bytes,now)
+                        except Exception:pass # optional diagnostics must not interrupt vitals
                     self.native[k]=native
                     self.provisional[k]=provisional
                     self.scheduler_counts[k]['native_frames' if native is not None else 'unresolved_frames']+=1
@@ -264,6 +270,28 @@ class VitalMonitor:
         self.missing_fill={}
         self.missing_fill_history={k:OrderedDict() for k in ('hp','mp')}
         self.missing_fill_attempts={}
+        self.fill_controls={k:{} for k in ('hp','mp')}
+        self.fill_control_due={}
+
+    def record_fill_control(self,k,bar,pair,fraction,gray_shape,gray_bytes,now):
+        """Sample production-native successes, stratified by fill band.
+
+        First usable sample in each band only; no raw RGB or name capture.
+        These are production-compatible controls, not independent truth.
+        Limit expensive mask generation even when a band is unavailable.
+        """
+        if k not in self.fill_controls or not compatible_pair(pair,fraction):return
+        band=min(FILL_CONTROL_BANDS-1,int(fraction*5))
+        controls=self.fill_controls[k]
+        if band in controls or now<self.fill_control_due.get(k,0):return
+        self.fill_control_due[k]=now+FILL_CONTROL_INTERVAL
+        fill=fill_colour_evidence(bar,k)
+        if fill is None or fill['profiles'][0]['candidate_fraction']!=fraction:return
+        gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
+        numeric=native_miss_evidence(gray,fraction)
+        if numeric is None or any(t['decoded_pair']!=list(pair) for t in numeric['thresholds']):return
+        controls[band]=dict(band=band,pair=list(pair),fraction=fraction,
+                            numeric_comparison=numeric,fill_colour_comparison=fill)
 
     def record_missing_fill(self,k,bar,*,numeric_bar=None):
         """Recent distinct bounded colour summaries when production fill abstains."""
@@ -322,7 +350,10 @@ class VitalMonitor:
                     missing_fill=deepcopy(self.missing_fill),
                     missing_fill_capacity_per_bar=MISSING_FILL_HISTORY_LIMIT,
                     missing_fill_history={k:deepcopy(list(v.values())) for k,v in self.missing_fill_history.items() if v},
-                    history={k:deepcopy(list(v.values())) for k,v in self.miss_history.items() if v})
+                    history={k:deepcopy(list(v.values())) for k,v in self.miss_history.items() if v},
+                    success_controls_scope='First production-native compatible sample per fill band per capture context; not independent ground truth. Diagnostic only.',
+                    success_controls_capacity_per_bar=FILL_CONTROL_BANDS,
+                    success_controls={k:deepcopy([v[b] for b in sorted(v)]) for k,v in self.fill_controls.items() if v})
 
     def fraction_for(self,k,bar):
         """Skip repeated fill decoding only for byte-identical full bar crops."""
