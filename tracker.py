@@ -774,6 +774,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         partial_conflict=None
         shared_item=None
         shared_kind=None
+        shared_layout_for=None
         shot_shadow=None
         reads=[]
         suffix_name=None
@@ -806,7 +807,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 try:
                     from shared_item import partial_item_fields
                     with performance.timed('recognition_shared_stack_partial'):
-                        partial_claim=partial_item_fields(row,shared_kind)
+                        partial_claim=partial_item_fields(row,shared_kind,_layout_for=shared_layout_for)
                 except Exception:
                     diagnostic('Partial stack verification failed; existing OCR unchanged',exc_info=True)
                 if partial_claim is not None:
@@ -1029,8 +1030,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                      'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
         if use_templates and tahoma_active() and shared_kind:
             try:
-                from shared_item import item_candidate_details
+                from shared_item import item_candidate_details,item_layout_reader
                 from experimental_tahoma import count
+                shared_layout_for=item_layout_reader(row,shared_kind)
                 with performance.timed('recognition_shared_item'):
                     shared_item,item_reason=item_candidate_details(row,shared_kind)
                 count('shared_item_'+shared_kind+('_candidate' if shared_item else '_abstain'))
@@ -1041,10 +1043,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         from shared_item import strict_item_candidate,strict_stack_checks
                         with performance.timed('recognition_shared_item_strict'):
                             if shared_item[1][0]=='explicit':
-                                strict_stack,strict_number=strict_stack_checks(row,shared_kind,shared_item)
+                                strict_stack,strict_number=strict_stack_checks(row,shared_kind,shared_item,_layout_for=shared_layout_for)
                                 count('shared_stack_number_candidate' if strict_number is not None else 'shared_stack_number_abstain')
                             else:
-                                strict_item=strict_item_candidate(row,shared_kind,shared_item)
+                                strict_item=strict_item_candidate(row,shared_kind,shared_item,_layout_for=shared_layout_for)
                         if shared_item[1][0]=='explicit':
                             count('shared_stack_strict_candidate' if strict_stack else 'shared_stack_strict_abstain')
                         else:
@@ -1057,7 +1059,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                                 from shared_item import strict_failure_reason
                                 prefix='shared_stack_strict_reason_' if shared_item[1][0]=='explicit' else 'shared_item_strict_reason_'
                                 with performance.timed('recognition_shared_item_diagnosis'):
-                                    reason=strict_failure_reason(row,shared_kind,shared_item)
+                                    reason=strict_failure_reason(row,shared_kind,shared_item,_layout_for=shared_layout_for)
                                 count(prefix+reason)
                             except Exception:
                                 diagnostic('Strict abstention diagnosis failed; recognition unchanged',exc_info=True)
@@ -1205,7 +1207,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if use_templates and tahoma_active() and shared_kind=='adena' and not any(currency_message(x) for x in reads):
                 try:
                     from shared_item import recover_strict_yellow_stack,yellow_stack_reader
-                    paired_stack_for=yellow_stack_reader(row)
+                    paired_stack_for=yellow_stack_reader(row,_layout_for=shared_layout_for)
                     with performance.timed('recognition_shared_stack_recovery'):
                         recovered_stack=recover_strict_yellow_stack(row,reads,shared_item,strict_stack,_paired_for=paired_stack_for)
                     if recovered_stack is not None:
