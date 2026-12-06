@@ -8,7 +8,7 @@ import base64
 import json
 import zlib
 from functools import lru_cache
-from chat_native import colour_mask, parts, signature
+from chat_native import colour_mask, parts, signature, reward_mask_reader
 
 DATA='eNrNls9u2zAMxt8l52IgKVqmfNsbFNhlw9CDq9jYLt1WoGuBou++T3+cpIiTuMlWLAcnJUWKovj73OdVvx7u+o6NVt3z6rH78uNh1X1dhSehzjwRqeLhrWUWi4GZrHn1yLaW1rS6elOUQ5QdiAono26uUOu3/vdQi206o/TR/JToAoU1k2gIZk7UosYg7SCqXlCUODazNVtrNdnQ398N65LOtR1NH5t+NNFZf0sDjwF5Ffk4pRb8tjGmct2gHmcwwwJnkhcxo14scrG1fNaFucNbc+MQ6y6U+n3XOjHP1oxoRkvF6ScnmmNusAGnlxL52H1MY/Bhc3yeiuNYe0o9D85QI+Em0FElQzm4KaGI4nQMsKbOwhEQ3rBL9QbDFiNq1M3xL83NZ+cO5+XO3Wun7o0R0yhMKmxaW+uKs+lGmNF3FTdWFxeXdjJI/kwOmmJa7TGN0bvNTdnW5Z2lB0+uZrNTFB7STjLA9XI1gRyaGZBpgksLkrYIZPkrUW8UjUVRy/EHozyLP52NP2dEraQ+hChlRG2LqF+E/3m59/GXRfg31XkYf9rHSDMsoIUqRjqPv1SM/CFEaRb/v5ObL899En/ax79N+GMMt5S/G/5PPztxR9kncoksmiEr29wuj9soWxC1gEdLPOJiCo9pfinzSIVHSjyiQqslnMwQVcOhDLmcPv56+H5fmGZ5Ul/B423a8ndL3kUL0BwXU37MgpExhTwIaVAaKUNvmBbbmr1QMePLm3fqQ3qp6LRJ/ezuVb9xxncsaVhU0u4kazdgwilpbrmPbPDVsDekkocU/rx21zTNrewSwnnPsf7n8fm6+Fg6YIuzYLTSKwBSz7HBqIVcZE6NNXZsTbn4u6rjHHJ/pUhsA7GHgKKJaBCahRo1jRGw9xjk/jWwrmsCXh+ZrlfSCvVN0qoYNakH3hibasxlfLquesoKycU1QmE4qwtePumKqUk3gXOQlj102oPMo0K7HaE0dESASOdkISYBguDVy9iYdpVCFykFzzDPh5XiSFQ4GXWpvtAyfaEz1IELivz/qcP7lXRQHfbFgNyeGNCMPkyrztEHyew3c/qwWeNn1hzXB/cP9GGBFNDFUkAnpeDm5eUPpY2Sqg=='
 PATTERNS={'xp':('You','have','acquired',None,'XP','and',None,'SP.'),
@@ -647,7 +647,7 @@ def paired_small_reward(row,kind,*,_mask_for=None):
     if not adapted or not values or values[0]<=0:return None
     return tuple(values)
 
-def recognise(row,kind,*,allow_paired=True):
+def recognise(row,kind,*,allow_paired=True,_mask_for=None):
     if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
     # Alignment pitch is padding, not glyph size. Keep the established
     # 16/18-pixel legacy readers; the strict glyph paths validate complete
@@ -656,10 +656,7 @@ def recognise(row,kind,*,allow_paired=True):
     # These immutable masks belong to this invocation only. Full-mask,
     # legacy-word, strict and paired readers all see the same threshold
     # pixels. Preserve lazy high-threshold work in the exact XP reader.
-    masks={}
-    def mask_for(threshold):
-        if threshold not in masks:masks[threshold]=colour_mask(row,kind,threshold)
-        return masks[threshold]
+    mask_for=reward_mask_reader(row,kind,_make=colour_mask) if _mask_for is None else _mask_for
     exact=recognise_adena16(row,_mask_for=mask_for) if kind=='adena' else recognise_xp16(row,_mask_for=mask_for)
     if exact is not None:return exact
     # Keep the original priority at 16px, but use the exact legacy word

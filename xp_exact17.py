@@ -372,17 +372,15 @@ def recognise_descender_edge(row,*,_mask_for=None):
     return reads[0][0] if reads[0] is not None and reads[0]==reads[1] else None
 
 
-def recognise_fallback(row):
+def recognise_fallback(row,*,_mask_for=None):
     """Original exact XP fallback order, with one threshold mask per capture.
 
     Cache lifetime is one synchronous invocation. No frame identity, global
     mask cache, new geometry exception, or recognition policy is introduced.
     Return the existing successful reader's diagnostic suffix separately.
     """
-    masks={}
-    def mask_for(t):
-        if t not in masks:masks[t]=colour_mask(row,'xp',t)
-        return masks[t]
+    from chat_native import reward_mask_reader
+    mask_for=reward_mask_reader(row,'xp',_make=colour_mask) if _mask_for is None else _mask_for
     for suffix,reader in (('exact17',recognise),('exact_padded',recognise_padded),
                           ('exact_descender_edge',recognise_descender_edge)):
         result=reader(row,_mask_for=mask_for)

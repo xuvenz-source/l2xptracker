@@ -23,21 +23,28 @@ def colour_mask(row,kind,threshold):
     if kind=='adena':return (r>=threshold)&(g>=threshold)&(b<100)
     return (r<90)&(g>=120)&(b>=threshold)&(b-r>=120)
 
-def shot_mask_reader(row):
-    """Lazy exact blue masks for one synchronous, immutable chat row.
+def reward_mask_reader(row,kind,*,_make=None):
+    """Lazy inclusive native masks, scoped to one immutable captured row.
 
-    Share only the five calibrated brightness thresholds between readers.
-    No geometry, match, or OCR result is cached, and no pixels survive
-    beyond the caller's row. Failed mask calculations are never cached.
+    Large numeric >175/>180 becomes >=176/>=181 only for uint8.
+    Callers retain their unusual-dtype path. No OCR result is cached.
     """
+    allowed={'shot':(230,235,245,250,255),'xp':(176,181,235,245),
+             'adena':(176,180,181,195)}
+    if kind not in allowed:raise ValueError('Unsupported reward mask profile')
     cache={}
     def read(threshold):
-        if threshold not in (230,235,245,250,255):
-            raise ValueError('Unsupported shot threshold')
+        if threshold not in allowed[kind]:raise ValueError('Unsupported reward threshold')
         if threshold not in cache:
-            cache[threshold]=colour_mask(row,'shot',threshold)
+            cache[threshold]=(colour_mask(row,kind,threshold) if _make is None
+                              else _make(row,kind,threshold))
         return cache[threshold]
     return read
+
+
+def shot_mask_reader(row):
+    """Compatibility entry point for the five calibrated blue masks."""
+    return reward_mask_reader(row,'shot')
 
 
 def parts(mask,gap):

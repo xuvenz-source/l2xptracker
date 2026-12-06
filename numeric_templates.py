@@ -104,13 +104,14 @@ def match_mask(mask,kind,strict=False,fields=None):
     if not values or values[0]<=0:return None
     return tuple(values)
 
-def recognise(row,kind):
+def recognise(row,kind,*,_mask_for=None):
     """Two contrast thresholds must agree; unsupported layouts fall back."""
     if kind not in ('xp','adena') or row.ndim!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
     r,g,b=row.transpose(2,0,1)
     results=[]
     for threshold in (175,180):
-        mask=(r>threshold)&((b>threshold)&(g<100) if kind=='xp' else (g>threshold)&(b<100))
+        mask=(_mask_for(threshold+1) if _mask_for is not None and row.dtype==np.uint8 else
+              (r>threshold)&((b>threshold)&(g<100) if kind=='xp' else (g>threshold)&(b<100)))
         # New padding heights use the existing stricter scoring profile.
         # No resizing or synthetic pixels are introduced.
         result=match_mask(mask,kind,strict=row.shape[0] not in (20,21,22,23))
@@ -119,23 +120,24 @@ def recognise(row,kind):
     return results[0] if results[0]==results[1] else None
 
 
-def strict_reward(row,kind):
+def strict_reward(row,kind,*,_mask_for=None):
     """Verified full-line Large glyphs plus isolated numeric field masks."""
     if kind not in ('xp','adena') or row.ndim!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
     r,g,b=row.transpose(2,0,1)
     results=[];crops=[]
     for threshold in (175,180):
         fields=[]
-        mask=(r>threshold)&((b>threshold)&(g<100) if kind=='xp' else (g>threshold)&(b<100))
+        mask=(_mask_for(threshold+1) if _mask_for is not None and row.dtype==np.uint8 else
+              (r>threshold)&((b>threshold)&(g<100) if kind=='xp' else (g>threshold)&(b<100)))
         v=match_mask(mask,kind,strict=True,fields=fields)
         if v is None or len(fields)!=(2 if kind=='xp' else 1):return None
         results.append(v);crops.append(fields)
     if results[0]!=results[1]:return None
     return results[0],crops[0]
 
-def strict_adena(row):
+def strict_adena(row,*,_mask_for=None):
     """Return the value and isolated field only for a complete verified line."""
-    result=strict_reward(row,'adena')
+    result=strict_reward(row,'adena') if _mask_for is None else strict_reward(row,'adena',_mask_for=_mask_for)
     if result is None:return None
     values,fields=result
     return values[0],fields[0]
