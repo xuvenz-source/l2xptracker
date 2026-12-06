@@ -180,7 +180,18 @@ def merge_small_library(kind,threshold,verified):
 
 @lru_cache(maxsize=2)
 def small_xp_library(threshold):
-    return merge_small_library('xp',threshold,XP_SMALL_GLYPHS)
+    data=merge_small_library('xp',threshold,XP_SMALL_GLYPHS)
+    # 0.63.46 raw captures: row 02 at 08:29 UTC, rows 07/08 at
+    # 09:08 UTC, and rows 08/16 in the 10:05 snapshot. The same
+    # isolated 7 is visible at both native thresholds. The 9 shape
+    # in those SP fields was already in this library. Admit only
+    # this exact high-threshold 7, with no competing known label.
+    if threshold==245:
+        sig=('9x6',int('fc108210420040',16))
+        labels={label for label,variants in data.items() if sig in variants}
+        if labels<={'d:7'}:
+            data.setdefault('d:7',set()).add(sig)
+    return data
 
 def small_reject(kind,reason):
     # Experimental aggregate diagnostics only; no text, amounts or images.
