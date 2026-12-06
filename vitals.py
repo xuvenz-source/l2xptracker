@@ -129,11 +129,34 @@ def vital_signature(bar):
 def compatible_pair(pair,fraction):
     return pair is not None and fraction is not None and abs(pair[0]/pair[1]-fraction)<=.04
 
-def read_vital_pair(bar,fraction):
+def ocr_mask_inputs(bar,signature=None):
+    """Reuse the monitor's exact packed inputs for the same captured bar.
+
+    The signature is an internal, immutable snapshot from vital_signature,
+    not a caller-supplied recognition hint. Raw/sparse keys and unsupported
+    shapes retain the original RGB preprocessing path.
+    """
+    h,w=bar.shape[:2]
+    shape=(h,min(w,100))
+    if (isinstance(signature,tuple) and len(signature)==6 and signature[0]==shape
+            and all(type(bits) is bytes and len(bits)==(shape[0]*shape[1]+7)//8 for bits in signature[1:])):
+        packed=signature[1:]
+        decoded={}
+        masks=[]
+        for bits in packed:
+            if bits not in decoded:
+                decoded[bits]=np.unpackbits(np.frombuffer(bits,np.uint8),count=shape[0]*shape[1]).reshape(shape).astype(bool)
+            masks.append(decoded[bits])
+        return tuple(masks),packed
+    masks=vital_masks(bar)
+    return masks,tuple(np.packbits(mask).tobytes() for mask in masks)
+
+
+def read_vital_pair(bar,fraction,*,signature=None):
     """Use isolated white digits and require two matching, fill-checked reads."""
     if fraction is None:return None
     import pytesseract
-    masks=vital_masks(bar)
+    masks,packed=ocr_mask_inputs(bar,signature)
     counts=Counter()
     any_parseable=False
     # Audit exact preprocessing identities without skipping any existing
@@ -150,8 +173,8 @@ def read_vital_pair(bar,fraction):
     # another scheduled use (including non-adjacent identical masks).
     # The two alternate masks have a different scale/PSM; never reuse
     # across those configurations. All actual OCR votes still execute.
-    identities=tuple((mask.shape,np.packbits(mask).tobytes(),7 if i<3 else 8,6 if i<3 else 8)
-                     for i,mask in enumerate(masks))
+    identities=tuple((mask.shape,bits,7 if i<3 else 8,6 if i<3 else 8)
+                     for i,(mask,bits) in enumerate(zip(masks,packed)))
     remaining=Counter(identities)
     prepared_images={}
     def read(index):
