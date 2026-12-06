@@ -159,3 +159,63 @@ class UpdateTests(unittest.TestCase):
             with patch('updater.json.loads') as decode:
                 with self.assertRaisesRegex(ValueError,'Invalid installation marker'):validate_install(root,VERSION)
             decode.assert_not_called()
+
+    def test_fresh_self_test_identity_enforced_for_channel_aware_builds(self):
+        from updater import smoke_test
+        from unittest.mock import Mock
+        cases=[
+            (dict(ok=True,app_version=NEXT_VERSION,channel='experimental'),0,True),
+            (dict(ok=True,app_version=VERSION,channel='experimental'),0,False),
+            (dict(ok=True,app_version=NEXT_VERSION,channel='stable'),0,False),
+            (dict(ok=True),0,False),
+            (dict(ok=1,app_version=NEXT_VERSION,channel='experimental'),0,False),
+            (dict(ok=True,app_version=NEXT_VERSION,channel='experimental'),1,False),
+        ]
+        for data,code,accepted in cases:
+            with self.subTest(data=data,code=code),tempfile.TemporaryDirectory() as d:
+                root=Path(d);report=root/'fresh.json'
+                def run(*args,**kwargs):
+                    report.write_text(json.dumps(data),encoding='utf-8')
+                    return Mock(returncode=code)
+                with patch('updater.subprocess.run',side_effect=run):
+                    if accepted:
+                        smoke_test(root,report,version=NEXT_VERSION,channel='experimental',require_identity=True)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError,'current version unchanged'):
+                            smoke_test(root,report,version=NEXT_VERSION,channel='experimental',require_identity=True)
+
+    def test_legacy_stable_self_test_without_identity_remains_compatible(self):
+        from updater import smoke_test
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);report=root/'fresh.json'
+            def run(*args,**kwargs):
+                report.write_text(json.dumps({'ok':True}),encoding='utf-8')
+                return Mock(returncode=0)
+            with patch('updater.subprocess.run',side_effect=run):
+                smoke_test(root,report,version=NEXT_VERSION,channel='stable')
+
+    def test_stale_self_test_report_cannot_satisfy_new_invocation(self):
+        from updater import smoke_test
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);report=root/'fresh.json'
+            report.write_text(json.dumps({'ok':True}),encoding='utf-8')
+            with patch('updater.subprocess.run') as run:
+                with self.assertRaisesRegex(ValueError,'already exists'):smoke_test(root,report)
+            run.assert_not_called()
+
+    def test_linked_extraction_ancestor_is_rejected(self):
+        import stat
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);archive=p/'update.zip';stage=p/'stage'
+            stage.mkdir()
+            with zipfile.ZipFile(archive,'w') as z:z.writestr(APP_NAME+'/file.txt','ok')
+            original=Path.lstat
+            def lstat(path,*args,**kwargs):
+                if path==stage:return Mock(st_mode=stat.S_IFDIR,st_file_attributes=0x400)
+                return original(path,*args,**kwargs)
+            with patch.object(Path,'lstat',lstat):
+                with self.assertRaisesRegex(ValueError,'Unsafe extraction destination'):
+                    extract_portable(archive,stage/'child')
+            self.assertFalse((stage/'child').exists())
