@@ -1,0 +1,64 @@
+import unittest
+from unittest.mock import patch
+import numpy as np
+import small_reward as small
+from chat_native import colour_mask,parts,signature
+from snapshot_06346_1005_data import xp_cases
+from snapshot_06346_1005_replay import run_replay
+from evidence_release_gate import verify_loot_report
+import xp_exact17 as exact
+
+
+class Snapshot1005Tests(unittest.TestCase):
+    def test_existing_nine_and_new_seven_are_exact_and_separate(self):
+        prior={t:small.merge_small_library('xp',t,small.XP_SMALL_GLYPHS) for t in (235,245)}
+        seven=('9x6',int('fc108210420040',16))
+        nine_low=('9x6',int('30286185d00260',16))
+        nine_high=('9x6',int('30286184d00260',16))
+        self.assertEqual({label for label,values in prior[235].items() if seven in values},{'d:7'})
+        self.assertEqual({label for label,values in prior[245].items() if seven in values},set())
+        self.assertEqual({label for label,values in small.small_xp_library(245).items() if seven in values},{'d:7'})
+        self.assertIn(nine_low,prior[235]['d:9']);self.assertIn(nine_high,prior[245]['d:9'])
+        for n,row in xp_cases():
+            if n not in (8,16):continue
+            for t,sp in ((235,nine_low),(245,nine_high)):
+                mask=colour_mask(row,'xp',t);words=parts(mask,5)
+                a,b=words[3];word=mask[:,a:b];l,r=parts(word,1)[-1]
+                self.assertEqual(signature(word[:,l:r]),seven)
+                a,b=words[6];self.assertEqual(signature(mask[:,a:b]),sp)
+
+    def test_new_variant_never_overrides_competing_digit_or_word(self):
+        sig=('9x6',int('fc108210420040',16))
+        try:
+            for label in ('d:8','w:SP.'):
+                small.small_xp_library.cache_clear()
+                with patch('small_reward.merge_small_library',return_value={label:{sig}}):
+                    self.assertNotIn(sig,small.small_xp_library(245).get('d:7',set()))
+        finally:
+            small.small_xp_library.cache_clear()
+            exact.digits.cache_clear();exact.word_labels.cache_clear()
+
+    def test_recovered_clean_partial_and_existing_controls(self):
+        report=run_replay()
+        rows={r['row']:r for r in report['xp']}
+        self.assertEqual(set(rows),{8,16,18,21,23,25})
+        self.assertIsNone(rows[16]['baseline'])
+        self.assertEqual(rows[16]['updated'],(237,9))
+        for n in (18,21,23,25):
+            self.assertEqual(rows[n]['baseline'],(237,9))
+            self.assertEqual(rows[n]['updated'],(237,9))
+        self.assertIn(rows[8]['updated'],(None,(237,9)))
+        self.assertEqual(report['loot_source_rows'],7)
+        verify_loot_report(report['loot'],6)
+        self.assertEqual(run_replay(),report)
+
+    def test_native_negative_controls_still_abstain(self):
+        row=dict(xp_cases())[16]
+        for altered in (np.zeros_like(row),row[:,23:],row[:,:,::-1].copy()):
+            # Magenta is symmetric under RGB reversal; use explicit wrong hue instead.
+            if np.array_equal(altered,row):continue
+            self.assertIsNone(small.recognise(altered,'xp'))
+            self.assertIsNone(exact.recognise_padded(altered))
+        wrong=row.copy();wrong[:,:,1]=wrong[:,:,0];wrong[:,:,2]=0
+        self.assertIsNone(small.recognise(wrong,'xp'))
+        self.assertIsNone(exact.recognise_padded(wrong))
