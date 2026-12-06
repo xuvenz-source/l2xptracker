@@ -231,6 +231,35 @@ def run_06349_gate():
                 native_chat_controls=chat_count,vital_successes=successes,vital_misses=misses)
 
 
+def run_1538_gate():
+    """Keep exact parser recoveries and reject incorrect disputed events."""
+    from unittest.mock import patch
+    from bundle_06348_1538_data import cases
+    from tracker import configured_ocr_rows,parse
+    from chat_style import CUSTOM_COLOURS
+    from collections import Counter
+    counts=Counter();seen=set()
+    for source,kind,line,row,reads in cases():
+        expected=parse(line)
+        require(expected is not None,'1538 reference grammar')
+        seen.add(source)
+        with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=reads):
+            outcomes=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        require(len(outcomes)==1,'1538 duplicate or missing outcome')
+        outcome,text=outcomes[0]
+        accepted=outcome in ('line','template_line')
+        if accepted:
+            require(parse(text)==expected,'1538 wrong disputed event')
+        else:
+            require(outcome=='uncertain:'+('consumable' if kind=='shot' else kind),'1538 wrong review category')
+            for vote in reads:require(vote in text,'1538 raw vote lost')
+        if source in (1,4,6,11,15):
+            require(accepted,'1538 known shot recovery regression')
+        counts[kind+'_accepted' if accepted else kind+'_review']+=1
+    require(seen=={1,2,3,4,5,6,7,8,11,14,15},'1538 denominator')
+    return dict(rows=len(seen),outcomes=dict(counts))
+
+
 def run_gate():
     tests=str(Path(__file__).resolve().parent/'tests')
     if tests not in sys.path:sys.path.insert(0,tests)
@@ -250,7 +279,7 @@ def run_gate():
                 final_loot=verify_loot_report(final_report['loot'],7),
                 final_adena={k:v['outcome'] for k,v in final_report['adena58'].items()},
                 vitals=verify_native_vitals((('1536',earlier),('1633',final)),gray_for,decode,recognise_vital_gray),
-                release_06347=run_06347_gate(),release_06348=run_06348_gate(),release_06349=run_06349_gate())
+                release_06347=run_06347_gate(),release_06348=run_06348_gate(),release_06349=run_06349_gate(),snapshot_1538=run_1538_gate())
 
 
 if __name__=='__main__':
