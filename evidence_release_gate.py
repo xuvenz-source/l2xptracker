@@ -144,6 +144,42 @@ def run_06347_gate():
                 new_yellow_recoveries=0,vital_pairs=vital_pairs,vital_observations=vital_observations)
 
 
+def run_06348_gate():
+    """Check new production XP coverage and preserve vital fill guard."""
+    import numpy as np
+    from bundle_06347_1328_data import xp_cases,PARTIALS,NATIVE
+    from bundle_06347_1328_vitals import cases
+    from small_reward import recognise
+    from xp_exact17 import recognise_padded
+    from vital_digits import exact_native_pair,recognise_vital_gray
+    from vitals import _fill_from_mask,compatible_pair
+    recovered=0;direct=0;controls=0;seen=set();sources=set()
+    for source,row,digest in xp_cases():
+        seen.add(digest);sources.add(source)
+        small=recognise(row,'xp');padded=recognise_padded(row)
+        require(all(v in (None,(299,13)) for v in (small,padded)),'1328 wrong XP')
+        if source!=4:require(small==(299,13),'1328 direct XP coverage regression')
+        recovered+=source in PARTIALS and small==(299,13)
+        direct+=small==(299,13)
+        wrong=row.copy();wrong[:,:,1]=wrong[:,:,0];wrong[:,:,2]=0
+        for invalid in (np.zeros_like(row),row[:,24:],wrong,row[:,::-1]):
+            require(recognise(invalid,'xp') is None and recognise_padded(invalid) is None,'1328 XP invalid control')
+            controls+=1
+    require(sources==set(PARTIALS+NATIVE) and len(seen)==9,'1328 XP denominator')
+    counts=[0,0,0];vital_cases=0
+    for i,kind,gray,masks in cases():
+        pair=exact_native_pair(gray)
+        require(pair is not None,'1328 native digit regression')
+        fractions=[_fill_from_mask(mask) for mask in masks]
+        require(recognise_vital_gray(gray,fractions[0]) is None,'1328 incompatible fill accepted')
+        for j,fraction in enumerate(fractions):counts[j]+=int(compatible_pair(pair,fraction))
+        vital_cases+=1
+    require(vital_cases==15 and counts==[0,9,9],'1328 profile comparison denominator')
+    return dict(xp_rows=len(sources),xp_distinct=len(seen),xp_direct=direct,
+                xp_recovered_partials=recovered,xp_controls=controls,
+                vital_cases=vital_cases,vital_profile_agreement=counts)
+
+
 def run_gate():
     tests=str(Path(__file__).resolve().parent/'tests')
     if tests not in sys.path:sys.path.insert(0,tests)
@@ -163,7 +199,7 @@ def run_gate():
                 final_loot=verify_loot_report(final_report['loot'],7),
                 final_adena={k:v['outcome'] for k,v in final_report['adena58'].items()},
                 vitals=verify_native_vitals((('1536',earlier),('1633',final)),gray_for,decode,recognise_vital_gray),
-                release_06347=run_06347_gate())
+                release_06347=run_06347_gate(),release_06348=run_06348_gate())
 
 
 if __name__=='__main__':
