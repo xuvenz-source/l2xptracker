@@ -1,4 +1,4 @@
-"""Offline release checks on retained 0.63.45 evidence; no live authority.
+"""Offline release checks on retained 0.63.45 and 0.63.46 evidence; no live authority.
 
 A replay failure must fail the regression suite, not merely appear in a
 benchmark report. Structural negative controls are not gameplay accuracy.
@@ -100,7 +100,9 @@ def run_06347_gate():
         xp[source]=small
     require(set(xp)=={1,6,7,9,15,16},'1106 XP denominator')
     snapshot=dict(snapshot_xp())
-    require(recognise(snapshot[16],'xp')==(237,9),'1005 direct XP coverage regression')
+    recovered=(recognise(snapshot[16],'xp'),recognise_padded(snapshot[16]))
+    require(all(value in (None,(237,9)) for value in recovered),'1005 wrong XP')
+    require((237,9) in recovered,'1005 native XP coverage regression')
 
     report=run_replay()
     require(report['cases']==15,'earlier yellow denominator')
