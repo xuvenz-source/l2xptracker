@@ -39,6 +39,20 @@ def layout(row,profile):
     return low,high,spans
 
 
+def row_fingerprint(geometry):
+    """Ignore horizontal translation and blank canvas padding.
+
+    Retain exact relative word placement and both foreground masks.
+    Include the tight dimensions so packed padding cannot alias shapes.
+    """
+    if geometry is None:return None
+    lo,hi,spans=geometry
+    left,right=spans[0][0],spans[-1][1]
+    low,high=lo[:,left:right],hi[:,left:right]
+    return hashlib.sha256(f'{low.shape[0]}x{low.shape[1]}:'.encode('ascii')
+                          +np.packbits(low).tobytes()+np.packbits(high).tobytes()).hexdigest()
+
+
 def collect(records):
     groups=defaultdict(list)
     for bundle,source,profile,line,row in records:
@@ -46,7 +60,7 @@ def collect(records):
         if geometry is None:continue
         lo,hi,spans=geometry;words=line.split()
         if len(words)!=len(spans):continue
-        digest=hashlib.sha256(np.packbits(lo).tobytes()+np.packbits(hi).tobytes()).hexdigest()
+        digest=row_fingerprint(geometry)
         for word,(a,b) in zip(words,spans):
             low,high=lo[:,a:b],hi[:,a:b]
             report=audit_pair(low,high,profile,word,profile_index)
@@ -86,31 +100,43 @@ def overlay(records):
     return lookup,accepted
 
 
-def read(row,profile,lookup):
-    geometry=layout(row,profile)
+def read_words(geometry,profile,lookup):
     if geometry is None:return None
     lo,hi,spans=geometry
-    words=[]
-    for a,b in spans:
-        word,reason=decode_masks_with_index(lo[:,a:b],hi[:,a:b],profile,3,lookup)
-        if word is None:return None
-        words.append(word)
-    return ' '.join(words)
+    return [decode_masks_with_index(lo[:,a:b],hi[:,a:b],profile,3,lookup)[0]
+            for a,b in spans]
+
+
+def complete(words):
+    return ' '.join(words) if words and all(word is not None for word in words) else None
+
+
+def read(row,profile,lookup):
+    return complete(read_words(layout(row,profile),profile,lookup))
 
 
 def run():
     records=list(cases());lookup,variants=overlay(records)
-    by_bundle={b:overlay([r for r in records if r[0]!=b])[0] for b in {r[0] for r in records}}
+    fingerprints=[row_fingerprint(layout(r[4],r[2])) for r in records]
+    by_bundle={}
+    for b in {r[0] for r in records}:
+        # Snapshots may overlap. Remove any exact tight mask pair also
+        # appearing in the withheld bundle, even under another source ID.
+        excluded={d for r,d in zip(records,fingerprints) if r[0]==b and d is not None}
+        training=[r for r,d in zip(records,fingerprints) if r[0]!=b and d not in excluded]
+        by_bundle[b]=overlay(training)[0]
     details=[]
     for bundle,source,profile,line,row in records:
-        baseline=read(row,profile,profile_index)
-        expanded=read(row,profile,lookup)
-        held=read(row,profile,by_bundle[bundle])
+        geometry=layout(row,profile)
+        words={mode:read_words(geometry,profile,index) for mode,index in
+               (('baseline',profile_index),('expanded',lookup),('held_out',by_bundle[bundle]))}
+        baseline,expanded,held=(complete(words[mode]) for mode in ('baseline','expanded','held_out'))
         edge=row.copy();edge[0,0]=(0,255,0) if profile=='item' else (0,170,255)
         controls=[read(bad,profile,lookup) for bad in (np.zeros_like(row),row[:,::-1],edge,row[:,:,[1,0,2]])]
         details.append(dict(bundle=bundle,source=source,profile=profile,expected=line,
-                            baseline=baseline,expanded=expanded,held_out=held,controls=controls))
-    return dict(scope='Offline exact full-line strict comparisons. Expanded mode reuses target evidence; held-out mode excludes target bundle. Overlapping snapshots may share captures. No production glyph promotion.',
+                            baseline=baseline,expanded=expanded,held_out=held,controls=controls,
+                            word_comparison=words))
+    return dict(scope='Offline exact full-line strict comparisons. Expanded mode reuses target evidence; held-out mode excludes target bundle and matching tight mask pairs in other bundles. Non-identical overlapping snapshots may still share captures. No production glyph promotion.',
                 variants=variants,details=details)
 
 
