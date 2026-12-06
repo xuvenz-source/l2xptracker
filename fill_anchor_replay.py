@@ -1,4 +1,4 @@
-"""Offline fill geometry experiment; never imported by live recognition.
+"""Offline replay of the diagnostic-only active-band fill comparison.
 
 Measure the production colour mask only within the contiguous vertical
 band supported by the left-hand coloured track. No numeric pair is used
@@ -7,27 +7,8 @@ geometry rather than replacing it; calibration padding and glyph overlap
 can both alter apparent occupancy.
 """
 from collections import Counter
-import numpy as np
-from vitals import _fill_geometry,compatible_pair
+from vitals import _fill_geometry,compatible_pair,anchored_band_fraction
 
-
-def anchored_band_fraction(mask):
-    if (not isinstance(mask,np.ndarray) or mask.ndim!=2 or mask.dtype!=bool
-            or not 5<=mask.shape[0]<=26 or not 65<=mask.shape[1]<=512):
-        return None,'geometry'
-    h,w=mask.shape
-    # The left eight columns are outside the centre numeric text in
-    # these recorded compact bars. Require a continuous strong anchor.
-    active=np.flatnonzero(mask[:,:8].sum(1)>=4)
-    if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
-    if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
-    columns=mask[active].sum(0)
-    qualifying=np.flatnonzero(columns>=max(2,round(len(active)*.3)))
-    # Do not accept a detached island through the more permissive
-    # historical 75-column gap limit. No interpolation of absent ink.
-    if len(qualifying)>1 and np.max(np.diff(qualifying))>2*len(active):
-        return None,'detached_tail'
-    return _fill_geometry(columns,len(active))
 
 
 def cohorts():
