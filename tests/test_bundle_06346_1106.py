@@ -103,3 +103,26 @@ class Bundle1106Tests(unittest.TestCase):
                 self.assertEqual(result[0][0],'template_line')
                 self.assertEqual(parse(result[0][1]),parse('You have acquired 236 XP and 9 SP.'))
                 ocr.assert_not_called()
+
+
+    def test_historical_six_consolidation_avoids_padded_fallback(self):
+        from unittest.mock import patch
+        sig=('9x6',int('19002c82184030',16))
+        for threshold in (235,245):
+            # This form was already exact in the historical padded index.
+            old_sources=(exact.verified(threshold),exact.historical()[threshold])
+            self.assertEqual({label for data in old_sources for label,variants in data.items() if sig in variants},{'d:6'})
+            self.assertEqual({label for label,variants in small.small_xp_library(threshold).items() if sig in variants},{'d:6'})
+        for source,row,_ in xp_cases():
+            if source in (1,6,15,16):
+                self.assertEqual(small.recognise(row,'xp'),(236,9),source)
+        try:
+            for t in (235,245):
+                for label in ('d:8','w:SP.'):
+                    small.small_xp_library.cache_clear()
+                    with patch('small_reward.merge_small_library',return_value={label:{sig}}):
+                        self.assertNotIn(sig,small.small_xp_library(t).get('d:6',set()))
+        finally:
+            small.small_xp_library.cache_clear()
+            exact.digits.cache_clear()
+            exact.word_labels.cache_clear()
