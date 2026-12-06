@@ -198,14 +198,17 @@ class Archive:
     @staticmethod
     def _automatic_character_folders(db):
         row=db.execute("SELECT value FROM history_preferences WHERE key='destination'").fetchone()
-        return row is None or row[0]==AUTO_CHARACTER_DESTINATION
+        return row is None
     def automatic_character_folders(self):
         with self.db() as db:return self._automatic_character_folders(db)
     def default_folder(self):
         with self.db() as db:return self._default_folder(db)
     def set_default_folder(self,folder):
         with self.db() as db:
-            if folder and folder!=AUTO_CHARACTER_DESTINATION and not db.execute('SELECT 1 FROM folders WHERE id=?',(folder,)).fetchone():raise ValueError('Folder no longer exists.')
+            if folder==AUTO_CHARACTER_DESTINATION:
+                db.execute("DELETE FROM history_preferences WHERE key='destination'")
+                return
+            if folder and not db.execute('SELECT 1 FROM folders WHERE id=?',(folder,)).fetchone():raise ValueError('Folder no longer exists.')
             db.execute("INSERT INTO history_preferences VALUES ('destination',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(folder,))
     def create_folder(self,name,parent=''):
         i=new_id()
