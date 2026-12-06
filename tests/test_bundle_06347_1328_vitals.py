@@ -50,11 +50,14 @@ class Bundle1328VitalsTests(unittest.TestCase):
             self.assertLess(int(extra.sum()),15)
             # There is no continuous run of qualifying new columns.
             self.assertFalse(np.all(extra>=3))
-        # The looser profile overextends two recorded crops. Agreement
-        # on some selected failures cannot establish general accuracy.
-        overshoots=[]
+        # The looser profile overextends one crop and rejects another
+        # on sparse coverage. Neither is a safe recovery.
+        from vitals import _fill_geometry
+        overshoots=[];sparse=[]
         for i,_,gray,masks in cases():
-            f=_fill_from_mask(masks[2])
-            if f is not None and not compatible_pair(exact_native_pair(gray),f):
+            f,reason=_fill_geometry(masks[2].sum(0),masks[2].shape[0])
+            if f is not None and f>exact_native_pair(gray)[0]/exact_native_pair(gray)[1]+.04:
                 overshoots.append(i)
-        self.assertEqual(overshoots,[3,6])
+            if reason=='sparse_coverage':sparse.append(i)
+        self.assertEqual(overshoots,[3])
+        self.assertIn(6,sparse)
