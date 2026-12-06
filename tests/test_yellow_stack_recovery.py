@@ -94,3 +94,44 @@ class YellowStackRecoveryTests(unittest.TestCase):
                       ['You have obtained 2 Varnish.','You hase obtained 2 Adena.']):
             with patch('shared_item.paired_personal_stack_details',side_effect=AssertionError('no native review work')):
                 self.assertIsNone(strict_yellow_review_hint(None,reads))
+
+
+    def test_recovery_and_review_share_one_decode_even_on_abstention(self):
+        from shared_item import yellow_stack_reader,strict_yellow_review_hint
+        row,reads=next((row,reads) for s,_,row,reads in cases() if s=='0913/2')
+        # All claims agree with one another, but use the wrong acquisition verb.
+        # Recovery must abstain while review may display the native candidate.
+        candidate,reason=paired_personal_stack_details(row,'adena')
+        self.assertIsNotNone(candidate,reason)
+        reads=('You have earned 2 Varnish.',)*3
+        for decoded in (candidate,None):
+            with self.subTest(decoded=decoded),patch('shared_item.paired_personal_stack_details',return_value=(decoded,'test')) as decode:
+                reader=yellow_stack_reader(row)
+                self.assertEqual(decode.call_count,0)
+                self.assertIsNone(recover_strict_yellow_stack(row,reads,_paired_for=reader))
+                self.assertEqual(strict_yellow_review_hint(row,reads,_paired_for=reader),
+                                 None if decoded is None else decoded[0])
+                self.assertEqual(decode.call_count,1)
+                # A new capture must not inherit a prior result or miss.
+                fresh=yellow_stack_reader(row.copy())
+                self.assertEqual(fresh(),decoded)
+                self.assertEqual(decode.call_count,2)
+
+    def test_lazy_reader_does_not_cache_decoder_exceptions(self):
+        from shared_item import yellow_stack_reader
+        with patch('shared_item.paired_personal_stack_details',side_effect=[ValueError('test'),(None,'missing')]) as decode:
+            reader=yellow_stack_reader(None)
+            with self.assertRaises(ValueError):reader()
+            self.assertIsNone(reader())
+            self.assertIsNone(reader())
+            self.assertEqual(decode.call_count,2)
+
+    def test_conflicting_claims_do_not_eagerly_decode(self):
+        from shared_item import yellow_stack_reader,strict_yellow_review_hint
+        reads=('You have obtained 2 Varnish.','You have obtained 3 Varnish.','You have obtained 2 Varnish.')
+        with patch('shared_item.paired_personal_stack_details',return_value=(None,'missing')) as decode:
+            reader=yellow_stack_reader(None)
+            self.assertIsNone(recover_strict_yellow_stack(None,reads,_paired_for=reader))
+            self.assertEqual(decode.call_count,0)
+            self.assertIsNone(strict_yellow_review_hint(None,reads,_paired_for=reader))
+            self.assertEqual(decode.call_count,1)
