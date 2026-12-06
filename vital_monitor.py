@@ -21,11 +21,13 @@ FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass cach
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
 MAX_RETRY_SECONDS=6.
-FILL_CONFLICT_RETRY_SECONDS=6.  # only after a failed OCR read for this exact input
+FILL_CONFLICT_RETRY_SECONDS=6.  # preserve first independent retry
+FILL_CONFLICT_MAX_RETRY_SECONDS=24.  # repeated exact-input failures only
 FAILURE_HISTORY_LIMIT=16  # per bar, exact OCR signature and fill
 FAILURE_HISTORY_TTL=30.  # forget inactive failures after their retry window
 SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
-                  'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale')
+                  'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale',
+                  'native_fill_conflict_backoff_ticks')
 CAPTURE_COUNTS=('started','start_failed','accepted','unavailable','stale')
 DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','ocr_cache','provisional','fill_only')
 
@@ -188,11 +190,15 @@ class VitalMonitor:
             if self.conflicted(k,signature):
                 self.scheduler_gates[k]='signature_conflict';continue
             if failed is not None and self.native_fill_conflicts.get(k,False):
-                # Keep the first independent OCR attempt and retry eventually.
-                # Only prolong backoff after an exact signature/fill failure;
-                # different current digits or fill retain ordinary scheduling.
+                # Keep the first independent OCR attempt and the original
+                # six-second first retry. Progressively defer repeated
+                # failures for this exact signature/fill, not changed
+                # digits or changed fill. Never disable eventual retry.
                 ordinary_delay=min(MAX_RETRY_SECONDS,RETRY_SECONDS*2**(failed[0]-1))
-                if now<failed[1]-ordinary_delay+FILL_CONFLICT_RETRY_SECONDS:
+                extended_delay=min(FILL_CONFLICT_MAX_RETRY_SECONDS,
+                                   FILL_CONFLICT_RETRY_SECONDS*2**(failed[0]-1))
+                if now<failed[1]-ordinary_delay+extended_delay:
+                    self.scheduler_counts[k]['native_fill_conflict_backoff_ticks']+=1
                     self.scheduler_gates[k]='native_fill_conflict_backoff';continue
             if failed is not None and now<failed[1]:
                 self.scheduler_gates[k]='failure_backoff';continue
@@ -417,6 +423,7 @@ class VitalMonitor:
                           'Each accepted frame contributes one native/unresolved/missing-fill count per configured bar. '
                           'OCR results count at queue drain; verified means compatible with the job fill, not necessarily displayed. '
                           'Latest gates describe scheduling order; display sources describe the actual last tick. '
+                          'Native fill conflict backoff ticks count scheduler evaluations, not avoided OCR calls. '
                           'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded.',
                     bars={k:dict(v) for k,v in self.scheduler_counts.items()},
                     latest_gates=dict(self.scheduler_gates),
