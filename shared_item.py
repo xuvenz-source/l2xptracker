@@ -350,12 +350,17 @@ def strict_stack_checks(row,kind,candidate):
     for (a,b),word in zip(spans,words):
         if decode_word(low[:,a:b])!=word or decode_word(high[:,a:b])!=word:
             return None,None
-    # Run the stricter per-profile verifier once for each word; reuse
-    # the numeric token's result rather than re-reading the row.
-    readings=[paired_word(low[:,a:b],high[:,a:b],kind) for a,b in spans]
-    full=line if readings==words else None
-    number=int(readings[3]) if readings[3]==words[3] else None
-    return full,number
+    # The number is independently reportable even when another word
+    # fails. Verify it first, then stop full-line work at the first
+    # failed word instead of segmenting every remaining token.
+    a,b=spans[3]
+    reading=paired_word(low[:,a:b],high[:,a:b],kind)
+    if reading!=words[3]:return None,None
+    number=int(reading)
+    for i,((a,b),word) in enumerate(zip(spans,words)):
+        if i!=3 and paired_word(low[:,a:b],high[:,a:b],kind)!=word:
+            return None,number
+    return line,number
 
 
 def _aligned_item_layout(row,kind):
