@@ -500,14 +500,14 @@ def shadow_stack_corroboration(candidate,strict_line,reads):
     line=_leading_stack('adena',candidate)
     if line is None or strict_line!=line:return 'native_unverified'
     if len(reads)!=3:return 'incomplete'
-    match=re.fullmatch(r'You have (earned|obtained) (.+)\\.',line)
+    match=re.fullmatch(r'You have (earned|obtained) (.+)\.',line)
     if match is None:return 'native_unverified'
     verb=match[1]
     expected=candidate[1]
     states=set()
     for raw in reads:
-        text=re.sub(r'\\s+',' ',raw).strip(' .,;:|')
-        if re.search(r'\\bAdena\\b',text,re.I):states.add('currency');continue
+        text=re.sub(r'\s+',' ',raw).strip(' .,;:|')
+        if re.search(r'\bAdena\b',text,re.I):states.add('currency');continue
         text=re.sub(r'^You (?:haye|heave|hase) (?=(?:earned|obtained) )','You have ',text,flags=re.I)
         status,value=claim(text)
         if status=='invalid':states.add('malformed_quantity');continue
