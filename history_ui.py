@@ -28,7 +28,7 @@ def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
                       kind=='Merged reports' and typ=='merged' or
                       kind=='Needs review' and summary.get('pending',0)>0 or
                       kind=='Checkpoints' and typ=='original' and not summary.get('complete',True))
-        haystack=(record['name']+' '+str(summary.get('start',''))).casefold()
+        haystack=(record['name']+' '+str(summary.get('start',''))+' '+' '.join(summary.get('characters',[]))).casefold()
         matches[key]=matches_kind and all(word in haystack for word in words)
         if matches[key]:
             visible.update(tuple(path[:n]) for n in range(1,len(path)+1))
@@ -130,7 +130,8 @@ class HistoryWindow:
             self.records=records;self.summaries=summaries;self.detail_cache=None;self._detail_view=None
             self._history_paths=None
             self.archive_count.set(f'{sum(r["kind"]=="original" for r in records.values()):,} sessions')
-            self.destination.set('New sessions: '+dict(folder_options(self.records)).get(self.archive.default_folder(),'History root'))
+            destination=self.archive.default_folder()
+            self.destination.set('New sessions: '+(dict(folder_options(self.records)).get(destination,'History root') if destination else 'Character section when identified; otherwise History root'))
         except Exception as e:messagebox.showerror('History',str(e),parent=self.win);return
         self.render_tree(select)
     def clear_filters(self):
@@ -303,6 +304,9 @@ class HistoryWindow:
         except Exception as e:
             self.details.set('Could not load session details: '+str(e));return
         summary=f"{s['name']}  |  {len(s['sources'])} original session(s)  |  Active {duration(s['seconds'])}  |  EXP {t['You','XP / SP']:,}  |  SP {t['You','SP']:,}  |  Adena {t['You','Adena']:,}\nPending reviews: {s['pending']}  |  Capture/OCR warnings: {s['gaps']}"+('\nExpand the group above to inspect individual sessions.' if s['kind']=='merged' else '')
+        names=s.get('characters',[])
+        summary+='\nCharacter: '+(', '.join(names) if names else 'Not identified')
+        if s.get('character_changed'):summary+=' — character change detected during a source session'
         summary+=f"\nKills: {s['kills']:,} ({rate(s['kills'],s['seconds'])}/h; XP events)"
         valued={(r['who'],r['item']):r for r in s['loot_report']['rows']}
         for (who,item),q in sorted(t.items()):
