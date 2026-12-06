@@ -84,7 +84,7 @@ class Snapshot1005Tests(unittest.TestCase):
         # The 13:28 bundle independently verifies this lower-threshold 9.
         baseline.setdefault('d:9',set()).add(('9x6',int('32286185d00260',16)))
         self.assertEqual(small.small_xp_library(235),baseline)
-        self.assertNotIn(sig,small.small_xp_library(235).get('d:7',()))
+        self.assertEqual({label for label,values in small.small_xp_library(235).items() if sig in values},{'d:7'})
         self.assertEqual(exact.digits(245)[sig],{'7'})
         self.assertEqual(exact.word_labels(245)[sig],{'d:7'})
 
