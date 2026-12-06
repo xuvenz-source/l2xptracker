@@ -32,6 +32,10 @@ class UpdateWorkerRecoveryTests(unittest.TestCase):
         opened.assert_called_once()
 
     def ui(self):
+        # Never let the real Tk messagebox run against a Mock root: Tk's
+        # temporary-root cleanup may call destroy on that mock.
+        warning=patch('update_ui.messagebox.showwarning')
+        self.warning=warning.start();self.addCleanup(warning.stop)
         u=UpdateUI.__new__(UpdateUI);u.app=Mock()
         u.app.auto_update=False;u.app.update_busy=False
         u.app.save_session.return_value=True
@@ -155,7 +159,25 @@ class UpdateWorkerRecoveryTests(unittest.TestCase):
                     self.assertIsNone(u.available)
                     u.app.root.destroy.assert_not_called()
                     self.assertIn('Update channel changed',u.app.append.call_args.args[0])
+                    self.warning.assert_called_once()
+                    self.assertIn('Update channel changed',self.warning.call_args.args[1])
                 else:
                     launch.assert_called_once_with(Path('installation'),staging,'0.99','experimental')
                     remove.assert_not_called()
                     u.app.root.destroy.assert_called_once()
+
+
+    def test_integrated_sharing_error_is_visible_and_retains_tracker(self):
+        u=self.ui()
+        error=PermissionError('sharing violation')
+        error.winerror=32
+        with patch('update_ui.tk.Toplevel'),patch('update_ui.UpdateView'),patch('update_ui.threading.Thread') as thread,patch('update_ui.stage_update',side_effect=error):
+            u.begin_install(u.available)
+            thread.call_args.kwargs['target']()
+            u.poll()
+        self.warning.assert_called_once()
+        message=self.warning.call_args.args[1]
+        self.assertIn('diagnostics',message)
+        self.assertIn('sharing violation',message)
+        self.assertFalse(u.app.update_busy)
+        u.app.root.destroy.assert_not_called()
