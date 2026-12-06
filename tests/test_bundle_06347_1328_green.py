@@ -39,3 +39,22 @@ class Green1328Tests(unittest.TestCase):
                 else:
                     self.assertIn(kind,('line','template_line'))
                     self.assertEqual(parse(text)[:4],('item',*expected))
+
+
+    def test_profile_specific_gap_audit_preserves_production_indexes(self):
+        from copy import deepcopy
+        from glyph_gap_audit import audit_pair
+        from paired_glyphs import profile_index
+        before={t:deepcopy(profile_index('item',t,12)) for t in (230,250)}
+        audits=[]
+        for source,expected,row,_ in cases():
+            low,high,spans=_aligned_item_layout(row,'item')
+            words=('You have obtained '+expected[1]+'.').split()
+            self.assertEqual(len(words),len(spans))
+            for word,(a,b) in zip(words,spans):
+                report=audit_pair(low[:,a:b],high[:,a:b],'item',word,profile_index)
+                audits.append((source,word,report))
+                self.assertIn(report['status'],('same_review_span','threshold_reports'))
+        self.assertEqual(len(audits),15)
+        for t in before:self.assertEqual(profile_index('item',t,12),before[t])
+        print('1328 GREEN GAP AUDIT:',audits)
