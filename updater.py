@@ -462,7 +462,7 @@ def switch_install(root,staging,new_version,launch=launch_app,channel=BUILD_CHAN
             rename_install(backup,root)
         except Exception as rollback:
             raise RuntimeError(f'Update failed. Restore backup manually: {backup}. Rollback error: {rollback}') from rollback
-        raise RuntimeError(f'Update failed; previous installation restored: {exc}') from exc
+        raise RuntimeError(f'Update failed; previous installation restored: {update_failure_detail(exc)}') from exc
     return backup
 
 def ordinary_tree(path):
@@ -567,7 +567,7 @@ def helper_main():
             except (OSError,ValueError,TypeError):pass
             try:mark_failed_update(version)
             except OSError:pass
-            q.put(('error',str(exc)))
+            q.put(('error',update_failure_detail(exc)))
     def poll():
         try:
             while True:
