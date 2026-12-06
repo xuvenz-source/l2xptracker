@@ -54,6 +54,18 @@ class YellowStack06346Tests(unittest.TestCase):
             if row['gate']=='agree':
                 self.assertIsNotNone(row['strict'])
                 self.assertEqual(row['candidate'],row['expected'])
+        # Shadow gates are explanatory; check the actual recovery function
+        # independently, including the distinction between a hint and an event.
+        from item_quantity import claim
+        self.assertEqual(report['production_recoveries'],1)
+        self.assertEqual(rows['0913/2']['recovered'],'You have obtained 2 Varnish.')
+        for source,row in rows.items():
+            if source!='0913/2':self.assertIsNone(row['recovered'],source)
+            if row['review_hint'] is not None:
+                self.assertEqual(claim(row['review_hint']),('explicit',row['expected']))
+                self.assertIsNone(row['recovered'])
+        for source in ('1005/2','1005/4','1005/5'):
+            self.assertIsNotNone(rows[source]['review_hint'],source)
         self.assertEqual(run_replay(),report)
         print('YELLOW STACK REPLAY:',{k:v for k,v in report.items() if k!='details'})
 
