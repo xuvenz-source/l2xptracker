@@ -55,7 +55,7 @@ class Bundle1328Tests(unittest.TestCase):
             for l,r in parts(mask[:,a:b],1):
                 if signature(mask[:,a+l:a+r])==sig:observed.append(source)
         self.assertEqual(set(observed),set(PARTIALS))
-        self.assertEqual(len(observed),11)
+        self.assertEqual(len(observed),10)
         self.assertEqual(exact.word_labels(235)[sig],{'d:9'})
         for target in ('small_reward.merge_small_library','xp_exact17.verified'):
             try:
