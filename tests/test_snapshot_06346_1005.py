@@ -62,3 +62,22 @@ class Snapshot1005Tests(unittest.TestCase):
         wrong=row.copy();wrong[:,:,1]=wrong[:,:,0];wrong[:,:,2]=0
         self.assertIsNone(small.recognise(wrong,'xp'))
         self.assertIsNone(exact.recognise_padded(wrong))
+
+    def test_experimental_pipeline_recovers_clean_partial_without_ocr(self):
+        from tracker import configured_ocr_rows,parse
+        from chat_style import CUSTOM_COLOURS
+        row=dict(xp_cases())[16]
+        with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('Exact native reward should bypass OCR')) as ocr:
+            outcomes=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+        self.assertEqual(len(outcomes),1)
+        self.assertEqual(outcomes[0][0],'template_line')
+        self.assertEqual(parse(outcomes[0][1]),parse('You have acquired 237 XP and 9 SP.'))
+        ocr.assert_not_called()
+
+    def test_variant_isolated_to_upper_threshold_small_xp(self):
+        sig=('9x6',int('fc108210420040',16))
+        # Both observed threshold shapes of the 7 are identical; no
+        # change to the Adena inventory or existing lower-threshold data.
+        self.assertEqual(small.small_xp_library(235),small.merge_small_library('xp',235,small.XP_SMALL_GLYPHS))
+        self.assertEqual(exact.digits(245)[sig],{'7'})
+        self.assertEqual(exact.word_labels(245)[sig],{'d:7'})
