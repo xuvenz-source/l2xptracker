@@ -25,6 +25,17 @@ class GlyphCoreTests(unittest.TestCase):
                             key=np.packbits(np.pad(mask,((0,height-h),(0,0)))).tobytes()
                             specific.setdefault(width,{}).setdefault(key,set()).add(label)
                             expected.setdefault(width,{}).setdefault(key,set()).add(label)
+                    # Yellow-only additions are intentionally outside the
+                    # pooled corpus; independently reconstruct their keys.
+                    if profile=='adena' and int(threshold) in (180,195):
+                        records=[('V',7,'82851222450a0c10')]
+                        if int(threshold)==195:records.append(('O',8,'3c428181818180423c'))
+                        for label,width,bits in records:
+                            mask=np.unpackbits(np.frombuffer(bytes.fromhex(bits),np.uint8),count=9*width).reshape(9,width)
+                            key=np.packbits(np.pad(mask,((0,height-9),(0,0)))).tobytes()
+                            existing=specific.get(width,{}).get(key,set())
+                            self.assertTrue(not existing or existing=={label},(profile,threshold,label))
+                            specific.setdefault(width,{}).setdefault(key,set()).add(label)
                     self.assertEqual(profile_index(profile,int(threshold),height),specific)
             self.assertEqual(glyph_index(height),expected)
 
