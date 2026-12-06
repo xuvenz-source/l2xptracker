@@ -55,3 +55,51 @@ class Bundle1106Tests(unittest.TestCase):
             for bad in (np.zeros_like(row),row[:,24:],wrong):
                 self.assertIsNone(small.recognise(bad,'xp'))
                 self.assertIsNone(exact.recognise_padded(bad))
+
+
+    def test_repeated_six_is_exact_and_scoped(self):
+        sig=('9x6',int('19002c82185030',16))
+        upper=('9x6',int('19002c82184030',16))
+        baseline=small.merge_small_library('xp',235,small.XP_SMALL_GLYPHS)
+        self.assertFalse(any(sig in v for v in baseline.values()))
+        for data in (exact.verified(235),exact.historical()[235]):
+            self.assertFalse(any(sig in v for v in data.values()))
+        self.assertEqual(exact.word_labels(235).get(sig),{'d:6'})
+        self.assertEqual(exact.digits(235).get(sig),{'6'})
+        self.assertEqual(exact.digits(245).get(upper),{'6'})
+        self.assertNotIn(sig,small.small_xp_library(245).get('d:6',set()))
+        for source,row,_ in xp_cases():
+            if source not in (1,6,7,9):continue
+            for threshold,expected in ((235,sig),(245,upper)):
+                mask=colour_mask(row,'xp',threshold)
+                a,b=parts(mask,5)[3]
+                l,r=parts(mask[:,a:b],1)[-1]
+                self.assertEqual(signature(mask[:,a+l:a+r]),expected)
+
+    def test_six_collision_veto_and_cache_reset(self):
+        from unittest.mock import patch
+        sig=('9x6',int('19002c82185030',16))
+        try:
+            for label in ('d:8','w:SP.'):
+                small.small_xp_library.cache_clear()
+                with patch('small_reward.merge_small_library',return_value={label:{sig}}):
+                    self.assertNotIn(sig,small.small_xp_library(235).get('d:6',set()))
+        finally:
+            small.small_xp_library.cache_clear()
+            exact.digits.cache_clear()
+            exact.word_labels.cache_clear()
+
+    def test_clean_partials_recovered_without_ocr(self):
+        from unittest.mock import patch
+        from tracker import configured_ocr_rows,parse
+        from chat_style import CUSTOM_COLOURS
+        for source,row,_ in xp_cases():
+            if source not in (1,6):continue
+            with self.subTest(source=source):
+                self.assertEqual(exact.recognise_padded(row),(236,9))
+                with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('native reward should bypass OCR')) as ocr:
+                    result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+                self.assertEqual(len(result),1)
+                self.assertEqual(result[0][0],'template_line')
+                self.assertEqual(parse(result[0][1]),parse('You have acquired 236 XP and 9 SP.'))
+                ocr.assert_not_called()
