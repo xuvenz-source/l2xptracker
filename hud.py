@@ -784,10 +784,20 @@ class Hud:
             self.hide()
     def hide(self):
         self.release_paint_buffer()
-        self.release_press();self.drag_context=None;self.set_interactive(False);self.last_mouse_down=None;self.lock_first=None
+        # Input cleanup is independent of hiding the actual native window.
+        # A failed drag callback or style change must not keep an overlay
+        # over another application after focus was lost.
+        first_error=None
+        for cleanup,args in ((self.release_press,()),(self.set_interactive,(False,))):
+            try:cleanup(*args)
+            except Exception as exc:
+                if first_error is None:first_error=exc
+                diagnostic('HUD input cleanup failed during hide',exc_info=True)
+        self.drag_context=None;self.last_mouse_down=None;self.lock_first=None
         if self.hwnd and self.shown:
             self.clear_text_fit()
             self.u.ShowWindow(self.hwnd,0);self.shown=False;self.position=None
+        if first_error is not None:raise first_error
     def close(self):
         """Release owned handles once, retaining any failed release for retry."""
         if getattr(self,'_closing',False):return
