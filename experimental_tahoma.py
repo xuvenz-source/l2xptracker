@@ -211,10 +211,10 @@ def compare_paired_reward(row,kind,expected,*,_mask_for=None):
     """Observe a strict candidate without changing recognition or rewards."""
     if not active() or kind not in ('xp','adena'):return
     prefix='paired_reward_'+kind+'_'
-    from paired_reward_glyphs import reward_geometry_reader
-    geometry_for=reward_geometry_reader(row,kind,_mask_for=_mask_for)
+    geometry_for=None
     try:
-        from paired_reward_glyphs import candidate_details
+        from paired_reward_glyphs import candidate_details,reward_geometry_reader
+        geometry_for=reward_geometry_reader(row,kind,_mask_for=_mask_for)
         from performance_stats import performance
         with performance.timed('recognition_paired_reward_shadow'):
             value,reason=candidate_details(row,kind,_geometry_for=geometry_for)

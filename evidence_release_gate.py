@@ -260,6 +260,52 @@ def run_1538_gate():
     return dict(rows=len(seen),outcomes=dict(counts))
 
 
+def verify_final_chat_outcomes(records):
+    """Check actual pipeline outcomes, not the number of successful OCR calls."""
+    from tracker import parse
+    counts=Counter();seen=set()
+    for source,kind,line,reads,outcome,text,calls in records:
+        require(source not in seen,'1609 duplicate source')
+        seen.add(source)
+        expected=parse(line)
+        require(expected is not None,'1609 reference grammar')
+        if outcome in ('line','template_line'):
+            require(parse(text)==expected,'1609 wrong accepted event')
+            counts[kind+'_accepted']+=1
+        elif kind=='xp' and source in (4,12):
+            require(outcome=='sp_partial' and text.startswith('You have acquired 25 SP; XP unknown.'),
+                    '1609 wrong partial reward')
+            counts['xp_partial']+=1
+        elif kind=='shot' and source==1:
+            require(outcome=='uncertain:consumable','1609 wrong review category')
+            require(all(vote in text for vote in reads),'1609 raw vote lost')
+            counts['shot_review']+=1
+        else:require(False,'1609 known outcome lost')
+        if not reads:
+            require(outcome=='template_line' and calls==0,'1609 native control invoked OCR')
+            counts['native_without_ocr']+=1
+    require(seen==set(range(1,29)),'1609 evidence denominator')
+    require(counts['adena_accepted']==12 and counts['xp_accepted']>=4 and
+            counts['shot_accepted']>=9 and counts['native_without_ocr']==12,'1609 coverage regression')
+    return dict(rows=len(seen),outcomes=dict(counts))
+
+
+def run_1609_gate():
+    from unittest.mock import patch
+    from bundle_06348_1609_chat import cases
+    from tracker import configured_ocr_rows
+    from chat_style import CUSTOM_COLOURS
+    records=[]
+    for source,kind,line,row,reads in cases():
+        with patch('tracker.tahoma_active',return_value=True),patch(
+                'tracker.single_ocr',side_effect=reads or AssertionError('1609 native control invoked OCR')) as ocr:
+            results=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+            require(len(results)==1,'1609 duplicate or missing outcome')
+            outcome,text=results[0]
+            records.append((source,kind,line,reads,outcome,text,ocr.call_count))
+    return verify_final_chat_outcomes(records)
+
+
 def run_gate():
     tests=str(Path(__file__).resolve().parent/'tests')
     if tests not in sys.path:sys.path.insert(0,tests)
@@ -279,7 +325,7 @@ def run_gate():
                 final_loot=verify_loot_report(final_report['loot'],7),
                 final_adena={k:v['outcome'] for k,v in final_report['adena58'].items()},
                 vitals=verify_native_vitals((('1536',earlier),('1633',final)),gray_for,decode,recognise_vital_gray),
-                release_06347=run_06347_gate(),release_06348=run_06348_gate(),release_06349=run_06349_gate(),snapshot_1538=run_1538_gate())
+                release_06347=run_06347_gate(),release_06348=run_06348_gate(),release_06349=run_06349_gate(),snapshot_1538=run_1538_gate(),final_1609=run_1609_gate())
 
 
 if __name__=='__main__':
