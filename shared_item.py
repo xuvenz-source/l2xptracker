@@ -316,7 +316,7 @@ def _leading_stack(kind,candidate):
     return line
 
 
-def paired_personal_stack_details(row,kind):
+def paired_personal_stack_details(row,kind,*,_name_reader=None):
     """Comparison-only complete personal leading-stack recognition.
 
     Unlike the pooled candidate reader this uses exact same-profile paired
@@ -330,10 +330,12 @@ def paired_personal_stack_details(row,kind):
     low,high,spans=layout
     if not 5<=len(spans)<=20:return None,'word_count'
     from paired_glyphs import paired_word_details
-    # Context is mandatory, not inferred from the OCR prefix.
+    # Context and quantity always retain the original strict decoder.
+    # An explicit research reader may compare item-name words only.
     words=[]
     for i,(a,b) in enumerate(spans):
-        value,reason=paired_word_details(low[:,a:b],high[:,a:b],kind)
+        reader=paired_word_details if i<4 or _name_reader is None else _name_reader
+        value,reason=reader(low[:,a:b],high[:,a:b],kind)
         role='prefix' if i<3 else 'number' if i==3 else 'name'
         if value is None:return None,role+'_'+reason
         if i<3 and value not in (('You',),('have',),('earned','obtained'))[i]:
