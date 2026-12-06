@@ -175,3 +175,40 @@ class CharacterMonitorTests(unittest.TestCase):
         self.assertEqual(clean_status(raw)['name_region'],name)
         self.assertNotIn('name_region',clean_status(dict(raw,name_region=dict(name,left=0))))
         self.assertNotIn('name_region',clean_status(dict(raw,vitals=None)))
+
+
+    def test_interruption_discards_pending_vote_and_inflight_result(self):
+        reader=Mock(return_value='AdenKnight')
+        m,a,c,rgb=self.setup_monitor(reader)
+        def step(t):m.observe_frame(a,c,(1,0,1),t,rgb,t)
+        with patch('character_identity.threading.Thread',ImmediateThread):
+            step(0);step(1)
+            self.assertIsNotNone(m.pending)
+            m.invalidate()
+            self.assertIsNone(m.pending)
+            step(2) # first vote after interruption
+            m.invalidate() # result is queued but not delivered
+            step(3) # old queued result is ignored
+            step(4) # new first vote
+            self.assertIsNone(a.session_character)
+            step(5);step(6)
+            self.assertEqual(a.session_character,'AdenKnight')
+            self.assertEqual(reader.call_count,4)
+
+    def test_vital_monitor_invalidates_character_on_lost_frame_and_policy_change(self):
+        from vital_monitor import VitalMonitor
+        from session_pause import PauseGate
+        from leveling import binding_for
+        from test_v06 import TARGET
+        m=VitalMonitor();m.character_invalidator=Mock()
+        a=SimpleNamespace(target=TARGET,running=True,selecting=False,run_id=1,pause_gate=PauseGate())
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid)
+        m.key=key;m.capture_busy=True
+        with patch('vital_monitor.threading.Thread'):
+            m.frames.put((key,10,None))
+            m.tick(a,config,1,10)
+            m.character_invalidator.assert_called_once()
+            a.pause_gate.set_focus_policy(True)
+            m.tick(a,config,1,10.25)
+            self.assertEqual(m.character_invalidator.call_count,2)
