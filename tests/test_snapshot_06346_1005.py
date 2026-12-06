@@ -81,3 +81,17 @@ class Snapshot1005Tests(unittest.TestCase):
         self.assertEqual(small.small_xp_library(235),small.merge_small_library('xp',235,small.XP_SMALL_GLYPHS))
         self.assertEqual(exact.digits(245)[sig],{'7'})
         self.assertEqual(exact.word_labels(245)[sig],{'d:7'})
+
+    def test_earlier_partial_samples_have_same_exact_seven_without_wrong_reward(self):
+        from snapshot_06346_1005_data import earlier_xp_cases
+        sig=('9x6',int('fc108210420040',16))
+        rows=list(earlier_xp_cases())
+        self.assertEqual([n for n,_ in rows],['0833/02','0913/07','0913/08'])
+        for n,row in rows:
+            with self.subTest(source=n):
+                for threshold in (235,245):
+                    mask=colour_mask(row,'xp',threshold)
+                    a,b=parts(mask,5)[3];word=mask[:,a:b];l,r=parts(word,1)[-1]
+                    self.assertEqual(signature(word[:,l:r]),sig)
+                actual=small.recognise(row,'xp') or exact.recognise(row) or exact.recognise_padded(row) or exact.recognise_descender_edge(row)
+                self.assertIn(actual,(None,(237,9)))
