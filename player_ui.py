@@ -7,7 +7,7 @@ from datetime import datetime
 from sp_forecast import parse_balance,reward_stats,project,kills_label
 from PIL import Image,ImageTk
 from vital_monitor import VitalMonitor
-from character_identity import CharacterMonitor,clean_character
+from character_identity import CharacterMonitor,clean_character,read_character
 from status_read_cache import read_status_pair,status_context,STATUS_CACHE_SECONDS
 from performance_stats import performance
 from vitals import display_value
@@ -162,17 +162,25 @@ class PlayerStatus:
         # Read the exact saved crops from the already captured game image,
         # without taking another screenshot or blocking the GUI.
         binding=self.config['binding'];regions=dict(self.config['regions'])
+        if self.config.get('name_region'):regions['name']=dict(self.config['name_region'])
         self.calibration_preview={k:'checking…' for k in regions}
         if hasattr(self,'regions'):self.region_labels()
         def work():
             for kind,r in regions.items():
                 x,y,w,h=(r[k] for k in ('left','top','width','height'))
-                try:value=read_number(shot.crop((x,y,x+w,y+h)),kind)
+                try:
+                    crop=shot.crop((x,y,x+w,y+h))
+                    if kind=='name':
+                        import numpy as np
+                        value=read_character(np.asarray(crop.convert('RGB')))
+                    else:value=read_number(crop,kind)
                 except Exception:value=None
                 self.calibration_results.put((binding,kind,r,value))
         if regions:threading.Thread(target=work,daemon=True).start()
     def region_labels(self):
-        self.regions.set('  |  '.join(k+': '+(self.calibration_preview.get(k,'selected') if k in self.config['regions'] else 'not selected') for k in ('level','percent')))
+        fields=[k+': '+(self.calibration_preview.get(k,'selected') if k in self.config['regions'] else 'not selected') for k in ('level','percent')]
+        if self.config.get('name_region'):fields.append('name: '+self.calibration_preview.get('name','selected'))
+        self.regions.set('  |  '.join(fields))
     def change(self,*_):
         mode=self.mode.get()
         if mode!=self.config['mode']:
@@ -273,8 +281,9 @@ class PlayerStatus:
         try:
             while True:
                 binding,kind,region,value=self.calibration_results.get_nowait()
-                if binding==self.config['binding'] and self.config['regions'].get(kind)==region:
-                    self.calibration_preview[kind]=('unreadable — reselect' if value is None else str(value)+('%' if kind=='percent' else ''))
+                current=self.config.get('name_region') if kind=='name' else self.config['regions'].get(kind)
+                if binding==self.config['binding'] and current==region:
+                    self.calibration_preview[kind]=('unreadable — reselect' if value is None else str(value)+('%' if kind=='percent' else ' (preview only)' if kind=='name' else ''))
                     self.region_labels()
         except queue.Empty:pass
         if self.config['mode']=='manual':
