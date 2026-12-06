@@ -172,7 +172,7 @@ class VitalMonitor:
             def read(token=key,stamp=stamp,k=k,bar=bar,fraction=fraction,signature=signature):
                 result=None
                 try:
-                    with performance.timed('vital_ocr'):result=read_vital_pair(bar,fraction)
+                    with performance.timed('vital_ocr'):result=read_vital_pair(bar,fraction,signature=signature)
                 except Exception:pass
                 finally:self.numbers.put((token,stamp,k,signature,fraction,result))
             try:
