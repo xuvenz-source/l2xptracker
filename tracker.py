@@ -42,7 +42,7 @@ from party_setup_ui import PartySetup
 from update_ui import UpdateUI
 from preferences import load_backup_retention,save_backup_retention,load_numeric_templates,save_numeric_templates,load_update_channel,save_update_channel
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
-from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain, recognise_wisdom_necklace, recognise_blue_diamond_recipe
+from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain, recognise_wisdom_necklace, recognise_blue_diamond_recipe, shot_mask_reader, reward_mask_reader, green_mask_reader
 from small_reward import recognise as recognise_small_reward
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png
@@ -62,7 +62,7 @@ from vital_globes import globe_rectangles
 from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, MAIN_TOTALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
-from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_alignment, aligned_rows, bottom_clipped
+from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_alignment, aligned_rows, bottom_clipped
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
@@ -106,7 +106,7 @@ def parse(line):
     if m:
         item=m[1].strip()
         # Reject damaged grade words rather than creating fictitious consumables.
-        if re.match(r'(?:Blessed\s+)?(?:Soulshot|Spiritshot)\s*:',item,re.I):
+        if re.match(r'(?:Blessed\s+)?(?:Soulshot|Spiritshot)\s*:|Blessed\s+Spiritshot\s*-',item,re.I):
             item=canonical_shot_name(item)
             if item is None:return None
         if item: return ('consumable','You',item,1,0)
@@ -217,10 +217,15 @@ def row_images(rgb):
     yellow=(y>105)&(rgb[:,:,0]>155)&(rgb[:,:,1]>155)
     is_yellow=yellow.sum()>35
     if is_yellow:
-        img=np.where(y>105,0,255).astype(np.uint8)
+        img=ocr_mask_image(y>105)
     else:
-        img=np.where(mask(rgb),0,255).astype(np.uint8)
+        img=ocr_mask_image(mask(rgb))
     return img,is_yellow
+
+
+def ocr_mask_image(mask):
+    """Black text on white, allocating uint8 directly instead of int64."""
+    return np.where(mask,np.uint8(0),np.uint8(255))
 
 
 def padded(im,scale=4,nearest=False):
@@ -276,7 +281,7 @@ def xp_retry(row, first):
     reads=[]
     for threshold in (90,110,130):
         m=(r>threshold)&(g>threshold-15)&(r-b>15)&(g-b>10)
-        reads.append(single_ocr(np.where(m,0,255).astype(np.uint8)))
+        reads.append(single_ocr(ocr_mask_image(m)))
         votes={v for t in [first,*reads] if (v:=xp_numeric_candidate(t)) is not None}
         if len(votes)>1: return None,reads
         if len(reads)>=2:
@@ -317,7 +322,7 @@ def recover_sp_conflict(row, first, reads):
     extra=[]
     for threshold,nearest in ((115,True),(145,False)):
         m=(r>threshold)&(g>threshold-15)&(r-b>15)&(g-b>10)
-        extra.append(single_ocr(np.where(m,0,255).astype(np.uint8),nearest=nearest))
+        extra.append(single_ocr(ocr_mask_image(m),nearest=nearest))
     all_reads=[first,*reads,*extra]
     votes=[v for t in all_reads if (v:=xp_numeric_candidate(t)) is not None]
     if len({v[0] for v in votes})!=1:
@@ -359,7 +364,7 @@ def adena_numeric_retry(raw, event):
     config='--psm 7 -c tessedit_char_whitelist=0123456789'
     reads=[]
     for threshold in (90,120,65,105):
-        crop=np.where(y>threshold,0,255).astype(np.uint8)
+        crop=ocr_mask_image(y>threshold)
         reads.append(single_ocr(crop,config=config))
         valid={int(t) for t in reads if re.fullmatch(r'[0-9]+',t)}
         if len(valid)>1 or (event is not None and valid and (event[0]!='adena' or event[3] not in valid)):
@@ -423,17 +428,17 @@ def legacy_ocr_rows(rows):
                     yield ('line',f'You have earned {amount} Adena.'); continue
                 yield ('uncertain',f"{first} [numeric OCR: {' | '.join(t or '(blank)' for t in reads)}]"); continue
             # When the word boundaries cannot be located, require two readings.
-            alt=single_ocr(np.where(mask(row),0,255).astype(np.uint8)); alt_event=parse(alt)
+            alt=single_ocr(ocr_mask_image(mask(row))); alt_event=parse(alt)
             if event and event==alt_event:
                 yield ('line',first); continue
             yield ('uncertain',f'{first} [alternative: {alt}]'); continue
         if is_yellow and event and event[0]=='item' and re.search(r'\b(?:earned|eamed)\b',first,re.I):
-            alt=single_ocr(np.where(mask(row),0,255).astype(np.uint8))
+            alt=single_ocr(ocr_mask_image(mask(row)))
             if parse(alt)==event:yield ('line',first)
             else:yield ('uncertain',f'{first} [alternative: {alt}]')
             continue
         if is_yellow and not event:
-            alt=single_ocr(np.where(mask(row),0,255).astype(np.uint8)); alt_event=parse(alt)
+            alt=single_ocr(ocr_mask_image(mask(row))); alt_event=parse(alt)
             # Do not assume an unrecognised yellow message is a valid drop.
             yield ('uncertain',f'{first} [alternative: {alt}]'); continue
 
@@ -459,7 +464,7 @@ def colour_ocr_row(row,category):
     reads=[]
     for threshold,contrast,nearest in ((140,75,False),(115,60,True),(165,95,False)):
         m=colour_mask_for(row,category,threshold,contrast)
-        reads.append(single_ocr(np.where(m,0,255).astype(np.uint8),nearest=nearest))
+        reads.append(single_ocr(ocr_mask_image(m),nearest=nearest))
     votes=[parse(s) for s in reads]
     # Yellow was the old loot colour. Preserve verified legacy yellow item drops.
     allowed={category} if category!='adena' else {'adena','item'}
@@ -514,7 +519,7 @@ def configured_xp_resolution(row,reads,read= None):
         if colour_category(row)=='xp':
             for threshold,contrast in ((110,72),(170,110)):
                 m=colour_mask_for(row,'xp',threshold,contrast)
-                reads.append(read(np.where(m,0,255).astype(np.uint8)))
+                reads.append(read(ocr_mask_image(m)))
             x,sp=fields()
     xv,sv=agreed(x),agreed(sp)
     evidence=' | '.join(text or '(blank)' for text in reads)
@@ -526,16 +531,16 @@ def configured_xp_resolution(row,reads,read= None):
         return 'sp_partial',f'You have acquired {sv} SP; XP unknown. [XP conflict or unreadable: {evidence}]'
     return None
 
-def check_xp_pixel_conflict(row,resolved,reads):
+def check_xp_pixel_conflict(row,resolved,reads,*,_mask_for=None):
     """Exact verified pixels may flag an OCR disagreement, never guess a value."""
     if not resolved or resolved[0]!='line':return resolved
     event=parse(resolved[1])
     if not event or event[0]!='xp':return resolved
-    try:verified=strict_reward(row,'xp')
+    try:verified=strict_reward(row,'xp') if _mask_for is None else strict_reward(row,'xp',_mask_for=_mask_for)
     except Exception:
         diagnostic('XP pixel cross-check failed',exc_info=True);return resolved
     if verified is None:
-        try:small=recognise_small_reward(row,'xp')
+        try:small=recognise_small_reward(row,'xp') if _mask_for is None else recognise_small_reward(row,'xp',_mask_for=_mask_for)
         except Exception:
             diagnostic('Small XP pixel cross-check failed',exc_info=True);small=None
         if small is None:return resolved
@@ -548,28 +553,28 @@ def check_xp_pixel_conflict(row,resolved,reads):
     if values[0]==xp:return 'xp_partial',f'You have acquired {xp} XP; SP unknown. [SP conflict: {evidence}]'
     return 'uncertain:xp',f'{resolved[1]} [XP pixel conflict: {evidence}]'
 
-def adena_pixel_conflict(row,value):
+def adena_pixel_conflict(row,value,*,_mask_for=None,_layout_for=None):
     """Comparison only: never authorize a different Adena amount."""
     try:
         from chat_glyphs import reward_candidate
-        candidate=reward_candidate(row,'adena')
+        candidate=reward_candidate(row,'adena') if _mask_for is None else reward_candidate(row,'adena',_mask_for=_mask_for)
         if candidate is not None:
             return candidate[0] if candidate!=(value,) else None
         from shared_item import partial_adena_pattern,partial_amount_conflict
-        pattern=partial_adena_pattern(row)
+        pattern=partial_adena_pattern(row) if _layout_for is None else partial_adena_pattern(row,_layout_for=_layout_for)
         if partial_amount_conflict(pattern,value):return pattern
     except Exception:
         diagnostic('Adena glyph cross-check failed; existing OCR unchanged',exc_info=True)
     return None
 
-def recover_adena_digits(row,reads,read_number):
+def recover_adena_digits(row,reads,read_number,*,_mask_for=None):
     """Conservative second opinion for known 6/8 and 7/slash ambiguities.
 
     Never accept a number from a guessed string. Require the complete
     personal earned-Adena word shapes and a strict match at both thresholds.
     Conflicts beyond 6/8 substitutions stay in review.
     """
-    try:result=strict_adena(row)
+    try:result=strict_adena(row) if _mask_for is None else strict_adena(row,_mask_for=_mask_for)
     except Exception:
         diagnostic('Adena digit verification failed',exc_info=True);return None
     if result is None:return None
@@ -608,12 +613,12 @@ def slash_reward_tokens(text):
     sp=re.search(r'\band\s*([0-9/]+)\s*S[PF]\b',text.strip(),re.I)
     return tuple(m[1] if m and '/' in m[1] else None for m in (xp,sp))
 
-def recover_xp_slash(row,reads,read_number):
+def recover_xp_slash(row,reads,read_number,*,_mask_for=None):
     # A slash is a trigger, not a digit vote. Only the complete verified Large
     # word/glyph shapes at both thresholds can propose an amount.
     damaged=[slash_reward_tokens(text) for text in reads]
     if not any(any(fields) for fields in damaged):return None
-    try:result=strict_reward(row,'xp')
+    try:result=strict_reward(row,'xp') if _mask_for is None else strict_reward(row,'xp',_mask_for=_mask_for)
     except Exception:
         diagnostic('XP slash digit verification failed',exc_info=True);return None
     if result is None:return None
@@ -662,16 +667,16 @@ def recover_no_grade_soulshot(reads):
             return None
     return 'Use Soulshot: No Grade.' if votes>=2 and non_ao>=1 else None
 
-def recover_wisdom_necklace(row,reads):
+def recover_wisdom_necklace(row,reads,*,_mask_for=None):
     """Recognise the complete necklace, never its Chain crafting material."""
     normalized=[re.sub(r'\s+',' ',r).strip(' .,;:|').casefold() for r in reads]
     pattern=r'you (?:have|haye|heave) obtained (?:necklace|hecklace) of wisdom'
     if len(normalized)!=3 or not all(re.fullmatch(pattern,r) for r in normalized):return None
     if not any(re.fullmatch(r'you (?:have|haye|heave) obtained necklace of wisdom',r) for r in normalized):return None
-    if recognise_wisdom_necklace(row):return 'You have obtained Necklace of Wisdom.'
+    if (recognise_wisdom_necklace(row) if _mask_for is None else recognise_wisdom_necklace(row,_mask_for=_mask_for)):return 'You have obtained Necklace of Wisdom.'
     return None
 
-def recover_wisdom_chain(row,reads):
+def recover_wisdom_chain(row,reads,*,_mask_for=None):
     """Require a verified full green pixel line and corroborating text.
 
     Only the observed spelling variations are permitted, and at least
@@ -681,10 +686,10 @@ def recover_wisdom_chain(row,reads):
     pattern=r'you (?:have|haye|heave) obtained (?:necklace of (?:wisdom|yisdom)|hercklace of yisdom) chain'
     if len(normalized)!=3 or not all(re.fullmatch(pattern,r) for r in normalized):return None
     if not any(re.fullmatch(r'you (?:have|haye|heave) obtained necklace of wisdom chain',r) for r in normalized):return None
-    if recognise_wisdom_chain(row):return 'You have obtained Necklace of Wisdom Chain.'
+    if (recognise_wisdom_chain(row) if _mask_for is None else recognise_wisdom_chain(row,_mask_for=_mask_for)):return 'You have obtained Necklace of Wisdom Chain.'
     return None
 
-def recover_blue_diamond_pixels(row,reads):
+def recover_blue_diamond_pixels(row,reads,*,_mask_for=None):
     """Require the exact native recipe line plus three observed full OCR names.
 
     No fuzzy item matching, guessed quantity or non-recipe conversion.
@@ -697,7 +702,7 @@ def recover_blue_diamond_pixels(row,reads):
     }
     normalized=[re.sub(r'\s+',' ',r).strip(' .,;:|').casefold() for r in reads]
     if len(normalized)!=3 or not all(n in names for n in normalized):return None
-    if recognise_blue_diamond_recipe(row):return 'You have obtained Recipe: Blue Diamond Necklace.'
+    if (recognise_blue_diamond_recipe(row) if _mask_for is None else recognise_blue_diamond_recipe(row,_mask_for=_mask_for)):return 'You have obtained Recipe: Blue Diamond Necklace.'
     return None
 
 def recover_blue_diamond_recipe(reads):
@@ -716,13 +721,14 @@ def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
     """Decode an already witnessed adjacent pair, preserving both raw rows."""
     votes=[[],[]];passes=[];locations=[];failed_attempts=[]
     for physical,(row,reads) in enumerate(zip((prefix,continuation),votes),1):
+        palette_for=row_palette_reader(row,colours)
         for attempt,(tolerance,nearest) in enumerate(((40,False),(55,True),(30,False)),1):
             try:
-                mask=pixel_masks(row,colours,tolerance).get(('item',))
+                mask=palette_for(tolerance).get(('item',))
                 if mask is None:
                     failed_attempts.append((physical,attempt,'no_mask'))
                     reads.append('');continue
-                im=np.where(mask,0,255).astype(np.uint8)
+                im=ocr_mask_image(mask)
                 text=single_ocr(im,nearest=nearest)
             except Exception:
                 # One failed pass must not discard this pair or later rewards.
@@ -761,7 +767,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
     for index,row in enumerate(rows):
         if skip_next:
             skip_next=False;continue
-        group=row_group(row,colours)
+        palette_for=row_palette_reader(row,colours)
+        group=row_group(row,colours,_masks_for=palette_for)
         if not group or group==('other',):continue
         passes=[]
         strict_item=None
@@ -776,7 +783,18 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         shared_kind=None
         shared_layout_for=None
         shot_shadow=None
+        shot_mask_for=(shot_mask_reader(row) if group==('consumable',) and colours['consumable'].upper()=='#00AAFF' else None)
+        reward_kind=('xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else
+                     'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
+        reward_mask_for=reward_mask_reader(row,reward_kind) if reward_kind else None
+        green_mask_for=green_mask_reader(row) if group==('item',) and colours['item'].upper()=='#00FF00' else None
         reads=[]
+        # Exact text parsing is deterministic. Keep only a row-local
+        # memo: duplicate OCR strings still count as separate votes.
+        parsed_events={}
+        def parsed_text(text):
+            if text not in parsed_events:parsed_events[text]=parse(text)
+            return parsed_events[text]
         suffix_name=None
         suffix_recipient=None
         suffix_checked=False
@@ -787,7 +805,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if use_templates and tahoma_active() and group==('item',) and colours['item'].upper()=='#00FF00':
                     try:
                         from party_item_suffix import recognise_details
-                        details=recognise_details(row)
+                        details=recognise_details(row) if green_mask_for is None else recognise_details(row,_mask_for=green_mask_for)
                         if details:suffix_name,suffix_recipient=details
                     except Exception:diagnostic('Party item suffix comparison failed',exc_info=True)
             return suffix_name
@@ -834,7 +852,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         def report(kind,text,engine='ocr'):
             # Defence in depth for every recovery path. A matching native
             # candidate cannot authorize a known damaged spelling either.
-            event=parse(text) if kind in ('line','template_line') else None
+            event=parsed_text(text) if kind in ('line','template_line') else None
             reason=item_name_review_reason(event)
             if item_fields_conflict(event):
                 kind='uncertain:item'
@@ -857,7 +875,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     strict=strict_item if strict_item is not None else strict_stack
                     prefix='shared_item_strict_' if strict_item is not None else 'shared_stack_strict_'
                     outcome=('review' if kind.startswith('uncertain') else
-                             'agree' if kind in ('line','template_line') and parse(text)==parse(strict) else 'disagree')
+                             'agree' if kind in ('line','template_line') and parsed_text(text)==parsed_text(strict) else 'disagree')
                     count(prefix+outcome)
                     count(prefix+'ocr_'+shadow_ocr_outcome(shared_item,reads))
                 except Exception:
@@ -865,8 +883,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if shot_shadow is not None:
                 try:
                     from experimental_tahoma import count
-                    expected=parse(shot_shadow[1])
-                    actual=parse(text) if kind in ('line','template_line') else None
+                    expected=parsed_text(shot_shadow[1])
+                    actual=parsed_text(text) if kind in ('line','template_line') else None
                     if kind.startswith('uncertain'):outcome='review'
                     elif expected is None or actual!=expected:outcome='disagree'
                     elif engine in ('native','small','numeric'):outcome='native_agree'
@@ -899,10 +917,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         pattern=r'You have acquired (\d+) XP and (\d+) SP\.' if native_kind=='xp' else r'You have (?:earned|obtained) (\d+) Adena\.'
                         m=re.fullmatch(pattern,text.strip(),re.I)
                         if m:expected=tuple(map(int,m.groups()))
-                    compare_chat(row,native_kind,expected)
+                    compare_chat(row,native_kind,expected,_mask_for=reward_mask_for)
                     if use_templates and evidence is not None and (expected is not None or kind=='uncertain:'+native_kind or native_kind=='xp' and kind in ('xp_partial','sp_partial')):
                         from experimental_tahoma import compare_paired_reward
-                        compare_paired_reward(row,native_kind,expected)
+                        compare_paired_reward(row,native_kind,expected,_mask_for=reward_mask_for)
             if evidence is not None:
                 if kind=='line' and engine=='ocr' and event and event[0]=='item':
                     evidence.record(row,group,passes,kind,text,accepted_item=tuple(event[1:4]),**({'sweeper':True} if sweep_claim(text)==event else {}))
@@ -916,9 +934,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             try:
                 from verified_rewards_06330 import recognise as verified_item
                 with performance.timed('recognition_exact_item'):
-                    witnessed=verified_item(row,'item')
+                    witnessed=verified_item(row,'item') if green_mask_for is None else verified_item(row,'item',_mask_for=green_mask_for)
                 if witnessed is not None:
-                    event=parse(witnessed)
+                    event=parsed_text(witnessed)
                     if event and event[0]=='item' and event[1]=='You' and event[3]==1:
                         from experimental_tahoma import count
                         count('verified_personal_item_native')
@@ -933,10 +951,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if small_kind:
                 try:
                     with performance.timed('recognition_small'):
-                        small=recognise_small_reward(row,small_kind)
+                        small=recognise_small_reward(row,small_kind,_mask_for=reward_mask_for)
                         if small is None and small_kind=='xp' and tahoma_active():
                             from xp_exact17 import recognise_fallback
-                            small,suffix=recognise_fallback(row)
+                            small,suffix=recognise_fallback(row,_mask_for=reward_mask_for)
                             if small is not None:
                                 from experimental_tahoma import count
                                 count('small_xp_'+suffix)
@@ -949,11 +967,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     try:
                         from verified_rewards_06330 import recognise as verified_reward
                         with performance.timed('recognition_small'):
-                            witnessed=verified_reward(row,small_kind)
+                            witnessed=verified_reward(row,small_kind,_mask_for=reward_mask_for)
                     except Exception:
                         diagnostic('Verified reward replay failed; using established OCR',exc_info=True);witnessed=None
                     if witnessed is not None:
-                        event=parse(witnessed)
+                        event=parsed_text(witnessed)
                         if event and event[1]=='You' and event[3]>0 and (event[0]==small_kind or small_kind=='adena' and event[0]=='item'):
                             from experimental_tahoma import count
                             count('verified_reward_06330_'+event[0])
@@ -964,7 +982,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<= {'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
             if kind:
                 try:
-                    with performance.timed('recognition_numeric'):result=recognise_numeric(row,kind)
+                    with performance.timed('recognition_numeric'):result=recognise_numeric(row,kind,_mask_for=reward_mask_for)
                 except Exception:
                     diagnostic('Numeric template recognition failed; using standard OCR',exc_info=True);result=None
                 if result is not None:
@@ -978,7 +996,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 from shared_consumable import candidate_details
                 from experimental_tahoma import count
                 with performance.timed('recognition_shared_consumable'):
-                    shot_shadow=candidate_details(row)
+                    shot_shadow=candidate_details(row,_mask_for=shot_mask_for)
                 count('shared_shot_shadow_candidate' if shot_shadow is not None else 'shared_shot_shadow_abstain')
                 if shot_shadow is not None:
                     count('shared_shot_strict_'+('error' if shot_shadow[2] is None else 'candidate' if shot_shadow[2] else 'abstain'))
@@ -997,9 +1015,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 from verified_rewards_06330 import recognise as verified_reward
                 from experimental_tahoma import count
                 with performance.timed('recognition_exact_consumable'):
-                    witnessed=verified_reward(row,'shot')
+                    witnessed=verified_reward(row,'shot',_mask_for=shot_mask_for)
                 if witnessed is not None:
-                    event=parse(witnessed)
+                    event=parsed_text(witnessed)
                     if event and event[0]=='consumable' and event[1]=='You' and event[3]==1:
                         count('shared_spiritshot_exact_native')
                         yield report('template_line',witnessed,'native');continue
@@ -1013,7 +1031,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                          'shot' if group==('consumable',) and colours['consumable'].upper()=='#00AAFF' else None)
             if native_kind:
                 try:
-                    with performance.timed('recognition_native'):native=recognise_native_chat(row,native_kind)
+                    with performance.timed('recognition_native'):
+                        native=recognise_native_chat(row,native_kind,_mask_for=shot_mask_for if native_kind=='shot' else reward_mask_for)
                 except Exception:
                     diagnostic('Native chat recognition failed; using OCR',exc_info=True);native=None
                 if native is not None:
@@ -1032,7 +1051,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             try:
                 from shared_item import item_candidate_details,item_layout_reader,item_mask_reader
                 from experimental_tahoma import count
-                masks_for=item_mask_reader(row,shared_kind)
+                # Yellow loot and native Adena use exactly the same inclusive
+                # RGB mask; never share the differently calibrated green hue.
+                masks_for=(lambda:(reward_mask_for(v) for v in (180,195))) if shared_kind=='adena' else (lambda:(green_mask_for(v) for v in (230,250))) if green_mask_for is not None else item_mask_reader(row,shared_kind)
                 shared_layout_for=item_layout_reader(row,shared_kind,_masks_for=masks_for)
                 with performance.timed('recognition_shared_item'):
                     shared_item,item_reason=item_candidate_details(row,shared_kind,_masks_for=masks_for)
@@ -1087,9 +1108,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 yield _wrapped_sweeper_rows(row,next_row,colours,evidence)
                 continue
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
-            m=pixel_masks(row,colours,tolerance).get(group)
+            m=palette_for(tolerance).get(group)
             if m is None:break
-            text=read(np.where(m,0,255).astype(np.uint8),nearest=nearest)
+            text=read(ocr_mask_image(m),nearest=nearest)
             reads.append(text)
             if 'item' in allowed and (sweep_pixel or any(sweep_hint(x) for x in reads)):
                 # Source must agree as well as the quantity and recipient.
@@ -1097,14 +1118,14 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if sweep_pixel not in ('by using','continuation') and group==('item',) and sweep_consensus(reads):
                     yield report('line',reads[0]);break
                 continue
-            e=parse(text)
+            e=parsed_text(text)
             # Default beige also includes ordinary skill and status messages.
             # Ignore clean, non-target lines instead of flooding the review queue.
             if len(reads)==1 and 'other' in group and not e and not (
                 xp_like(text) or adena_like(text) or re.search(r'\b(?:obtained|use|used)\b',text,re.I)
                 and not re.match(r'You use\b',text,re.I)):
                 break
-            valid=[x for text in reads if (x:=parse(text)) and x[0] in allowed and x[3]>0]
+            valid=[x for text in reads if (x:=parsed_text(text)) and x[0] in allowed and x[3]>0]
             if len(valid)>=2 and len(set(valid))==1 and valid[0][0]!='xp' and not (valid[0][0]=='item' and any(currency_message(x) for x in reads)):
                 if shared_item is not None:
                     from shared_item import agrees
@@ -1116,7 +1137,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         and colours['adena'].upper()=='#FFFF00'):
                     if not adena_checked:
                         adena_checked=True
-                        adena_conflict=adena_pixel_conflict(row,valid[0][3])
+                        adena_conflict=adena_pixel_conflict(row,valid[0][3],_mask_for=reward_mask_for,_layout_for=shared_layout_for)
                         if adena_conflict is not None:
                             from experimental_tahoma import count
                             count('shared_adena_pixel_conflict')
@@ -1144,7 +1165,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         if not confirmed:continue
                         if shared_item is not None and shared_item[1][0]=='explicit':
                             count('shared_item_stack_pixel_agree')
-                yield report('line',next(text for text in reads if parse(text)==valid[0]))
+                yield report('line',next(text for text in reads if parsed_text(text)==valid[0]))
                 break
         else:
             if 'item' in allowed and (sweep_pixel or any(sweep_hint(x) for x in reads)):
@@ -1163,10 +1184,10 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # and only when the complete two-mask verifier succeeds.
                 conflicting=any(e!=('consumable','You','Soulshot: No Grade',1,0)
                                 and not re.fullmatch(r'Use (?:Seulshot: Wo Grade|Soulshet: (?:Noe?|Wo) Grade)',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
-                                for text in reads if (e:=parse(text)) is not None)
+                                for text in reads if (e:=parsed_text(text)) is not None)
                 if not conflicting:
                     try:
-                        with performance.timed('recognition_fallback'):small_match=recognise_small_shot(row)
+                        with performance.timed('recognition_fallback'):small_match=recognise_small_shot(row,_mask_for=shot_mask_for)
                     except Exception:
                         diagnostic('Small Soulshot verification failed; using OCR',exc_info=True);small_match=False
                     if small_match:
@@ -1195,7 +1216,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if candidate is None:
                     candidate=corroborated_apostrophe(shared_item,reads)
                     apostrophe=candidate is not None
-                if candidate is not None and agrees(shared_item,parse(candidate)):
+                if candidate is not None and agrees(shared_item,parsed_text(candidate)):
                     if shared_item[1][0]=='implicit':
                         count('shared_item_'+shared_kind+'_recovery')
                         if spelling:count('shared_item_spelling_recovery')
@@ -1212,7 +1233,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     with performance.timed('recognition_shared_stack_recovery'):
                         recovered_stack=recover_strict_yellow_stack(row,reads,shared_item,strict_stack,_paired_for=paired_stack_for)
                     if recovered_stack is not None:
-                        event=parse(recovered_stack)
+                        event=parsed_text(recovered_stack)
                         if event and event[0]=='item' and event[1]=='You' and event[3]>=2 and not item_name_review_reason(event) and not item_fields_conflict(event):
                             from experimental_tahoma import count
                             count('shared_stack_strict_recovery')
@@ -1225,24 +1246,26 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     try:
                         from item_words import recover_item_words
                         with performance.timed('recognition_fallback'):
-                            chain=recover_item_words(row,reads) or recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)
+                            chain=(recover_item_words(row,reads) or recover_wisdom_chain(row,reads) or recover_wisdom_necklace(row,reads) or recover_blue_diamond_pixels(row,reads)) if green_mask_for is None else (
+                                recover_item_words(row,reads,_mask_for=green_mask_for) or recover_wisdom_chain(row,reads,_mask_for=green_mask_for) or
+                                recover_wisdom_necklace(row,reads,_mask_for=green_mask_for) or recover_blue_diamond_pixels(row,reads,_mask_for=green_mask_for))
                     except Exception:
                         diagnostic('Item pixel verification failed; using OCR',exc_info=True);chain=None
                     if shared_item is not None:
                         from shared_item import agrees
-                        if chain is not None and not agrees(shared_item,parse(chain)):
+                        if chain is not None and not agrees(shared_item,parsed_text(chain)):
                             chain=None
                     if chain is not None:
                         yield report('template_line',chain,'recovery');continue
                 recipe=recover_blue_diamond_recipe(reads)
                 if recipe is not None:
-                    if shared_item is None or agrees(shared_item,parse(recipe)):
+                    if shared_item is None or agrees(shared_item,parsed_text(recipe)):
                         yield report('line',recipe,'recovery')
                         continue
             def read_number(crop,nearest):
                 # Use the same isolated digits and sixfold scaling as
                 # the screenshot benchmark; no replacement of / with 7.
-                im=np.where(crop,0,255).astype(np.uint8)
+                im=ocr_mask_image(crop)
                 # Match the verified benchmark's compact white margin.
                 im=np.pad(im,((6,6),(8,8)),constant_values=255)
                 image=Image.fromarray(im).resize((im.shape[1]*6,im.shape[0]*6),Image.Resampling.NEAREST if nearest else Image.Resampling.LANCZOS)
@@ -1252,23 +1275,23 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     except Exception:pass
                 return text
             if adena_conflict is None and shared_item is None and 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
-                recovered=recover_adena_digits(row,reads,read_number)
+                recovered=recover_adena_digits(row,reads,read_number,_mask_for=reward_mask_for)
                 if recovered is not None:
                     yield report('template_line',f'You have earned {recovered} Adena.','recovery')
                     continue
             if 'xp' in group and (len(group)==1 or any(xp_like(x) for x in reads)):
                 resolved=configured_xp_resolution(row,reads,read=read if evidence is not None else None)
                 if (not resolved or resolved[0]!='line') and group==('xp',) and colours['xp'].upper()=='#FF00FF':
-                    recovered=recover_xp_slash(row,reads,read_number)
+                    recovered=recover_xp_slash(row,reads,read_number,_mask_for=reward_mask_for)
                     if recovered is not None:
                         yield report('template_line',f'You have acquired {recovered[0]} XP and {recovered[1]} SP.','recovery')
                         continue
-                if group==('xp',) and colours['xp'].upper()=='#FF00FF':resolved=check_xp_pixel_conflict(row,resolved,reads)
+                if group==('xp',) and colours['xp'].upper()=='#FF00FF':resolved=check_xp_pixel_conflict(row,resolved,reads,_mask_for=reward_mask_for)
                 if resolved:yield report(*resolved);continue
             targets=[k for k in group if k!='other']
             if 'adena' in targets and 'item' not in targets:
-                if any((e:=parse(text)) and e[0]=='item' for text in reads):targets.append('item')
-            parsed={e[0] for text in reads if (e:=parse(text)) and e[0] in targets}
+                if any((e:=parsed_text(text)) and e[0]=='item' for text in reads):targets.append('item')
+            parsed={e[0] for text in reads if (e:=parsed_text(text)) and e[0] in targets}
             cash=any(currency_message(x) for x in reads)
             if cash and 'item' in parsed:category=None
             elif cash and set(targets)&{'adena','item'}:category='adena'

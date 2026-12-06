@@ -197,7 +197,12 @@ class DiagnosticActions:
         def complete(value):
             path,counts=value
             self.diagnostic_export_state('Diagnostic export saved.')
-            message='Saved '+str(path) if counts is None else f"Saved {counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples.\n\n{path}\n\n{success_note}"
+            if counts is None:message='Saved '+str(path)
+            else:
+                description=f"{counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples"
+                if 'vital_observations' in counts:
+                    description=f"{counts['ocr_rows']} OCR rows, {counts['resource_samples']} resource samples and {counts['vital_observations']} HP/MP observations"
+                message=f"Saved {description}.\n\n{path}\n\n{success_note}"
             with diagnostic_memory('diagnostic_export_complete_dialog'):
                 messagebox.showinfo(title,message,parent=self.root)
         self.start_diagnostic_task(title,operation,lambda:writer(directory,prepared),complete,'Saving diagnostics…')
@@ -353,13 +358,15 @@ class DiagnosticActions:
         minutes={'5 minutes':5,'15 minutes':15,'30 minutes':30}.get(self.snapshot_window.get(),5)
         with diagnostic_memory('evidence_snapshot_confirm'):
             confirmed=messagebox.askokcancel('Evidence snapshot',
-            f'Save retained OCR samples and resource readings from the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
+            f'Save retained OCR samples, resource readings and opted-in HP/MP masks recorded in the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
         if not confirmed or not self.diagnostic_export_available():return
         try:
             with diagnostic_memory('evidence_snapshot_prepare'):
                 data=getattr(self,'ocr_evidence',None)
                 metadata=self.ocr_evidence_metadata() if data is not None else {}
-                prepared=prepare_snapshot(minutes,data,getattr(self,'resource_monitor',None),metadata)
+                vital=getattr(getattr(self,'player',None),'vital_monitor',None)
+                extra={'vital':vital} if vital is not None else {}
+                prepared=prepare_snapshot(minutes,data,getattr(self,'resource_monitor',None),metadata,**extra)
                 directory=evidence_directory()
             self.start_diagnostic_export('Evidence snapshot','evidence_snapshot',write_snapshot,directory,prepared,'Full diagnostics and session evidence are unchanged.')
         except NoRecentEvidence as exc:

@@ -22,7 +22,7 @@ def recognise(row):
     return details[0] if details else None
 
 
-def recognise_details(row):
+def recognise_details(row,*,_mask_for=None):
     """Return (verified item, independently verified recipient or None).
 
     The recipient is compared only after the entire acquisition suffix
@@ -34,7 +34,7 @@ def recognise_details(row):
     r,g,b=row.transpose(2,0,1)
     bounds=None;pair=[];recipient_masks=[]
     for t in (230,250):
-        mask=(g>=t)&(r<90)&(b<90)
+        mask=(g>=t)&(r<90)&(b<90) if _mask_for is None else _mask_for(t)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
         spans=parts(mask,4)
         if len(spans) not in (4,5) or any(not 4<=c-b<=9 for (_,b),(c,_) in zip(spans,spans[1:])):return None

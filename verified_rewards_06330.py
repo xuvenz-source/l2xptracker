@@ -6,6 +6,7 @@ Yellow earned items are not numeric Adena. Unknown geometry abstains.
 import hashlib
 import numpy as np
 from chat_native import colour_mask
+from glyph_core import ink_bounds
 
 # (colour profile, ink height, ink width, low digest, high digest): result
 PAIRS={
@@ -90,14 +91,7 @@ PAIRS={
 GEOMETRY=frozenset(key[:3] for key in PAIRS)
 LOW_WITNESSES=frozenset(key[:4] for key in PAIRS)
 
-def ink_bounds(mask):
-    """Find the exact extent without allocating coordinates for every pixel."""
-    ys=np.flatnonzero(mask.any(axis=1))
-    if not len(ys):return None
-    xs=np.flatnonzero(mask.any(axis=0))
-    return int(ys[0]),int(ys[-1])+1,int(xs[0]),int(xs[-1])+1
-
-def recognise(row,kind):
+def recognise(row,kind,*,_mask_for=None):
     if kind not in ('xp','adena','shot','item') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
     if not 14<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:return None
@@ -105,8 +99,8 @@ def recognise(row,kind):
     for t in ((235,245) if kind=='xp' else (180,195) if kind=='adena' else (230,250)):
         if kind=='item':
             r,g,b=row.transpose(2,0,1)
-            mask=(g>=t)&(r<90)&(b<90)
-        else:mask=colour_mask(row,kind,t)
+            mask=(g>=t)&(r<90)&(b<90) if _mask_for is None else _mask_for(t)
+        else:mask=colour_mask(row,kind,t) if _mask_for is None else _mask_for(t)
         if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
         current=ink_bounds(mask)
         if current is None:return None

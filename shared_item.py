@@ -8,7 +8,7 @@ import re
 import numpy as np
 
 from chat_glyphs import decode_word
-from chat_native import parts
+from chat_native import parts,green_mask_reader
 from item_quantity import claim
 
 # A deliberately narrow initial grammar. Unrecognised punctuation and
@@ -24,6 +24,10 @@ def _item_masks(row,kind):
     the high-threshold mask. Keep the calibrated hue rules unchanged.
     """
     from paired_glyphs import THRESHOLDS
+    if kind=='item' and row.dtype==np.uint8:
+        read=green_mask_reader(row)
+        for t in THRESHOLDS[kind]:yield read(t)
+        return
     # Yellow masks use comparisons only, so captured uint8 needs no
     # signed full-row conversion. Green contrast still requires it.
     channels=row if kind=='adena' and row.dtype==np.uint8 else row.astype(np.int16)
@@ -473,13 +477,13 @@ def _strict_layout(row,kind,line,*,_layout_for=None):
     return low,high,spans,words
 
 
-def partial_adena_pattern(row):
+def partial_adena_pattern(row,*,_layout_for=None):
     """Compare partial native digits only in a verified personal cash row.
 
     All context words must match at both thresholds with identical layout.
     No partial amount can be recorded, even if its anchors match OCR.
     """
-    layout=_strict_layout(row,'adena','You have earned 1 Adena.')
+    layout=_strict_layout(row,'adena','You have earned 1 Adena.',_layout_for=_layout_for)
     if layout is None:return None
     low,high,spans,_=layout
     context=[]

@@ -337,3 +337,86 @@ class EvidenceSnapshotTests(unittest.TestCase):
         partial=summarize_samples(rows)['vital_activity']
         self.assertEqual(list(partial['classified_intervals'].values()),[0,1,0,0,1,1,1])
         self.assertEqual(list(partial['completed'].values()),[0,1,0,0,0,0,2])
+
+
+    def test_vital_only_snapshot_filters_recording_times_and_freezes_masks(self):
+        from vital_monitor import VitalMonitor
+        from test_vital_digits import sample
+        vital=VitalMonitor()
+        pair,_,rgb=sample(0);gray=rgb[:,:,0].copy()
+        full=np.zeros((10,153,3),np.uint8);full[:]=(180,20,20)
+        with patch('vital_monitor.datetime') as clock:
+            clock.now.return_value=NOW-timedelta(minutes=10)
+            vital.record_fill_control('hp',full,pair,1.,gray.shape,gray.tobytes(),10.)
+            clock.now.return_value=NOW-timedelta(minutes=1)
+            empty=np.zeros_like(full)
+            self.assertIsNone(vital.fraction_for('mp',empty))
+            vital.record_missing_fill('mp',empty,numeric_bar=rgb)
+            vital.record_native_miss('hp',rgb,gray,.2,fill_bar=full)
+        report=vital.native_miss_report()
+        self.assertEqual(report['success_controls']['hp'][0]['recorded_at'],(NOW-timedelta(minutes=10)).isoformat())
+        self.assertEqual(report['history']['hp'][0]['recorded_at'],(NOW-timedelta(minutes=1)).isoformat())
+        prepared=prepare_snapshot(5,None,None,{},now=NOW,vital=vital)
+        self.assertEqual(prepared[4],dict(ocr_rows=0,resource_samples=0,vital_observations=2))
+        vital.clear_native_misses()
+        path,counts=write_snapshot(self.folder,prepared)
+        with zipfile.ZipFile(path) as z:
+            self.assertIsNone(z.testzip())
+            r=json.loads(z.read('l2-vital-evidence.json'))
+            self.assertNotIn('success_controls',r)
+            self.assertNotIn('l2-resource-diagnostics.json',z.namelist())
+            self.assertEqual(r['retained_observations'],2)
+            self.assertEqual(r['native_misses']['hp'],report['history']['hp'])
+            self.assertEqual(r['missing_fill']['mp'],report['missing_fill_history']['mp'])
+            self.assertEqual(json.loads(z.read('manifest.json'))['snapshot']['counts'],counts)
+
+    def test_vital_window_includes_exact_boundaries_only_and_excludes_unknown(self):
+        from evidence_snapshot import recent_vitals
+        from types import SimpleNamespace
+        def row(minutes):return dict(recorded_at=(NOW-timedelta(minutes=minutes)).isoformat(),pair=[1,2])
+        source={'history':{'hp':[row(5),row(5.01),row(0),row(-1),{},dict(recorded_at='invalid')]},
+                'bars':{'hp':row(0)},'success_controls':{'mp':[row(10)]}}
+        vital=SimpleNamespace(native_miss_report=lambda:source)
+        report=recent_vitals(vital,NOW-timedelta(minutes=5),NOW)
+        self.assertEqual(report['native_misses']['hp'],[row(5),row(0)])
+        self.assertEqual(report['retained_observations'],2)
+        self.assertNotIn('success_controls',report)
+        self.assertIsNone(recent_vitals(vital,NOW+timedelta(minutes=2),NOW+timedelta(minutes=3)))
+
+    def test_snapshot_ui_passes_vital_monitor_to_preparation(self):
+        from types import SimpleNamespace
+        a=DiagnosticActions();a.root=Mock();a.snapshot_window=Mock()
+        a.snapshot_window.get.return_value='5 minutes';a.ocr_evidence=None
+        vital=Mock();a.player=SimpleNamespace(vital_monitor=vital)
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('evidence_snapshot.prepare_snapshot',return_value=('prepared',)) as prepare,patch.object(a,'start_diagnostic_export') as start:
+            a.export_evidence_snapshot()
+            prepare.assert_called_once_with(5,None,None,{},vital=vital)
+            start.assert_called_once()
+
+
+    def test_persistent_missing_fill_reobserved_without_rebuilding_masks(self):
+        from vital_monitor import VitalMonitor,MISS_OBSERVATION_REFRESH
+        from vitals import fill_colour_evidence
+        vital=VitalMonitor()
+        bar=np.zeros((10,153,3),np.uint8)
+        numeric=np.zeros((12,100,3),np.uint8)
+        with patch('vital_monitor.datetime') as clock,patch('vital_monitor.fill_colour_evidence',wraps=fill_colour_evidence) as build:
+            clock.now.return_value=NOW-timedelta(minutes=10)
+            vital.fraction_for('mp',bar)
+            vital.record_missing_fill('mp',bar,numeric_bar=numeric,now=10.)
+            clock.now.return_value=NOW-timedelta(seconds=1)
+            vital.record_missing_fill('mp',bar,numeric_bar=numeric,now=10.+MISS_OBSERVATION_REFRESH-.01)
+            build.assert_called_once()
+            with self.assertRaises(NoRecentEvidence):
+                prepare_snapshot(5,None,None,{},now=NOW,vital=vital)
+            vital.record_missing_fill('mp',bar,numeric_bar=numeric,now=10.+MISS_OBSERVATION_REFRESH)
+            build.assert_called_once()
+        path,counts=export_snapshot(self.folder,5,None,None,{},now=NOW,vital=vital)
+        self.assertEqual(counts['vital_observations'],1)
+        with zipfile.ZipFile(path) as z:
+            evidence=json.loads(z.read('l2-vital-evidence.json'))['missing_fill']['mp'][0]
+            self.assertEqual(evidence['recorded_at'],(NOW-timedelta(minutes=10)).isoformat())
+            self.assertEqual(evidence['last_observed_at'],(NOW-timedelta(seconds=1)).isoformat())
+        # No new accepted frame means no fabricated recent timestamp.
+        with self.assertRaises(NoRecentEvidence):
+            prepare_snapshot(5,None,None,{},now=NOW+timedelta(minutes=10),vital=vital)

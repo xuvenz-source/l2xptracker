@@ -109,7 +109,27 @@ def recent_resources(monitor,start,end,*,summarize=True):
     if summarize:report['window_summary']=summarize_samples(samples)
     return report
 
-def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None):
+def recent_vitals(vital,start,end):
+    """Select recorded observations, not latest values or lifetime counters."""
+    if vital is None:return None
+    report=vital.native_miss_report()
+    selected={}
+    for source,target in (('history','native_misses'),('missing_fill_history','missing_fill'),('success_controls','success_controls')):
+        bars={}
+        for kind in ('hp','mp'):
+            rows=[row for row in report.get(source,{}).get(kind,())
+                  if in_window(row.get('last_observed_at',row.get('recorded_at')),start,end)]
+            if rows:bars[kind]=rows
+        if bars:selected[target]=bars
+    if not selected:return None
+    count=sum(len(rows) for bars in selected.values() for rows in bars.values())
+    return dict(schema=1,version=VERSION,window_start=start.isoformat(),
+                window_end=end.isoformat(),retained_observations=count,
+                scope='Only retained opted-in HP/MP masks recorded or actually re-observed within this window. Exact repeat timestamps are rate-limited; unchanged captures may be absent; successful controls are production-compatible, not independent ground truth. No player names or full screenshots.',
+                **selected)
+
+
+def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None,vital=None):
     """Capture the selected time window on the UI thread."""
     if type(minutes) is not int or minutes not in WINDOWS:raise ValueError('Invalid evidence snapshot window')
     end=now if now is not None else datetime.now(timezone.utc)
@@ -121,16 +141,20 @@ def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None):
         entries=[sample for sample in retained if in_window(sample[2].get('recorded_at'),start,end)]
         entries.sort(key=lambda sample:sample[2]['recorded_at'])
     resources=recent_resources(monitor,start,end,summarize=False)
-    if not entries and resources is None:
+    vitals=recent_vitals(vital,start,end)
+    if not entries and resources is None and vitals is None:
         raise NoRecentEvidence('No retained evidence in the selected window. Try a longer window or enable OCR collection before starting a session and resource recording before testing.')
     counts=dict(ocr_rows=len(entries),resource_samples=len(resources['samples']) if resources else 0)
+    if vitals is not None:counts['vital_observations']=vitals['retained_observations']
     scope=dict(kind='recent_evidence_snapshot',channel=BUILD_CHANNEL,window_minutes=minutes,window_start=start.isoformat(),window_end=end.isoformat(),counts=counts,
-               note='Bounded retained evidence only, not complete session history. OCR timestamps are recording times. No full chat frame or lifetime counters. Resource intervals selected by end timestamp. Full exports remain available.')
-    return end,dict(deepcopy(metadata) if entries else {},snapshot=scope),entries,resources,counts
+               note='Bounded retained evidence only, not complete session history. OCR timestamps are recording times. No full chat frame or lifetime counters. Resource intervals selected by end timestamp; HP/MP masks selected by most recent recording or exact repeat observation timestamp if retained. Full exports remain available.')
+    prepared=(end,dict(deepcopy(metadata) if entries else {},snapshot=scope),entries,resources,counts)
+    return prepared if vitals is None else (*prepared,vitals)
 
 def write_snapshot(directory,prepared):
     """Encode and verify only captured evidence and resource records."""
-    end,metadata,entries,resources,counts=prepared
+    end,metadata,entries,resources,counts,*extra=prepared
+    vitals=extra[0] if extra else None
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
     target=directory/f'l2-evidence-snapshot-{end.strftime("%Y%m%dT%H%M%S%fZ")}-{uuid.uuid4().hex[:12]}.zip'
     fd,name=tempfile.mkstemp(prefix='.evidence-snapshot-',suffix='.tmp',dir=directory);os.close(fd)
@@ -143,11 +167,13 @@ def write_snapshot(directory,prepared):
                 # the writer thread. Do not mutate the prepared payload.
                 report=dict(resources,window_summary=summarize_samples(resources['samples']))
                 write_zip_report(archive,'l2-resource-diagnostics.json',report)
+            if vitals is not None:
+                write_zip_report(archive,'l2-vital-evidence.json',vitals)
         with zipfile.ZipFile(temp) as archive:
             if archive.testzip() is not None:raise OSError('Evidence snapshot ZIP failed integrity check.')
         os.replace(temp,target)
         return target,counts
     finally:temp.unlink(missing_ok=True)
 
-def export_snapshot(directory,minutes,evidence,monitor,metadata,*,now=None):
-    return write_snapshot(directory,prepare_snapshot(minutes,evidence,monitor,metadata,now=now))
+def export_snapshot(directory,minutes,evidence,monitor,metadata,*,now=None,vital=None):
+    return write_snapshot(directory,prepare_snapshot(minutes,evidence,monitor,metadata,now=now,vital=vital))

@@ -3,11 +3,13 @@ import numpy as np
 from functools import lru_cache
 
 from font_library import LARGE_DATA as DATA,large_library as library
+from glyph_core import ink_bounds,column_spans
 
 def trim(mask):
-    y,x=np.nonzero(mask)
-    if not len(x):return None
-    return mask[y.min():y.max()+1,x.min():x.max()+1]
+    bounds=ink_bounds(mask)
+    if bounds is None:return None
+    top,bottom,left,right=bounds
+    return mask[top:bottom,left:right]
 
 def decode(value):
     h,w,raw=value.split(',');h,w=int(h),int(w)
@@ -58,9 +60,7 @@ def classify_digit(height,width,packed,strict=False):
     return digit if best>=(.97 if strict else .90) and best-other>=(.17 if strict else .10) else None
 
 def groups(mask,gap):
-    xs=np.flatnonzero(mask.any(0))
-    if not len(xs):return []
-    return [(int(g[0]),int(g[-1])+1) for g in np.split(xs,np.where(np.diff(xs)>gap)[0]+1)]
+    return column_spans(np.flatnonzero(mask.any(0)),gap)
 
 def number(mask,strict=False):
     pieces=groups(mask,1)
@@ -81,11 +81,13 @@ AD_PATTERN=('You','have','earned',None,'Adena.')
 
 def match_mask(mask,kind,strict=False,fields=None):
     if mask.ndim!=2 or not 14<=mask.shape[0]<=40:return None
-    ys,xs=np.nonzero(mask)
-    if not len(xs) or ys.min()==0 or ys.max()==len(mask)-1 or xs.min()==0 or xs.max()==mask.shape[1]-1:return None
+    bounds=ink_bounds(mask)
+    if bounds is None:return None
+    top,bottom,left,right=bounds
+    if top==0 or bottom==len(mask) or left==0 or right==mask.shape[1]:return None
     band=np.flatnonzero(mask.sum(axis=1)>=4)
     if len(band)==0 or band[-1]-band[0]+1!=12:return None
-    if band[0]-ys.min()>2 or ys.max()-band[-1]>3:return None
+    if band[0]-top>2 or bottom-1-band[-1]>3:return None
     mask=mask[band[0]:band[-1]+1]
     words=groups(mask,5);pattern=XP_PATTERN if kind=='xp' else AD_PATTERN
     if len(words)!=len(pattern):return None
@@ -104,13 +106,14 @@ def match_mask(mask,kind,strict=False,fields=None):
     if not values or values[0]<=0:return None
     return tuple(values)
 
-def recognise(row,kind):
+def recognise(row,kind,*,_mask_for=None):
     """Two contrast thresholds must agree; unsupported layouts fall back."""
     if kind not in ('xp','adena') or row.ndim!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
     r,g,b=row.transpose(2,0,1)
     results=[]
     for threshold in (175,180):
-        mask=(r>threshold)&((b>threshold)&(g<100) if kind=='xp' else (g>threshold)&(b<100))
+        mask=(_mask_for(threshold+1) if _mask_for is not None and row.dtype==np.uint8 else
+              (r>threshold)&((b>threshold)&(g<100) if kind=='xp' else (g>threshold)&(b<100)))
         # New padding heights use the existing stricter scoring profile.
         # No resizing or synthetic pixels are introduced.
         result=match_mask(mask,kind,strict=row.shape[0] not in (20,21,22,23))
@@ -119,23 +122,24 @@ def recognise(row,kind):
     return results[0] if results[0]==results[1] else None
 
 
-def strict_reward(row,kind):
+def strict_reward(row,kind,*,_mask_for=None):
     """Verified full-line Large glyphs plus isolated numeric field masks."""
     if kind not in ('xp','adena') or row.ndim!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:return None
     r,g,b=row.transpose(2,0,1)
     results=[];crops=[]
     for threshold in (175,180):
         fields=[]
-        mask=(r>threshold)&((b>threshold)&(g<100) if kind=='xp' else (g>threshold)&(b<100))
+        mask=(_mask_for(threshold+1) if _mask_for is not None and row.dtype==np.uint8 else
+              (r>threshold)&((b>threshold)&(g<100) if kind=='xp' else (g>threshold)&(b<100)))
         v=match_mask(mask,kind,strict=True,fields=fields)
         if v is None or len(fields)!=(2 if kind=='xp' else 1):return None
         results.append(v);crops.append(fields)
     if results[0]!=results[1]:return None
     return results[0],crops[0]
 
-def strict_adena(row):
+def strict_adena(row,*,_mask_for=None):
     """Return the value and isolated field only for a complete verified line."""
-    result=strict_reward(row,'adena')
+    result=strict_reward(row,'adena') if _mask_for is None else strict_reward(row,'adena',_mask_for=_mask_for)
     if result is None:return None
     values,fields=result
     return values[0],fields[0]
