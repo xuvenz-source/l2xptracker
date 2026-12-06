@@ -111,8 +111,6 @@ class NativeVitalTests(unittest.TestCase):
     def test_exact_reader_preserves_fill_authority_and_avoids_duplicate_mask_keys(self):
         from vital_digits import exact_pair_reader,exact_native_pair,recognise_vital_gray
         from bundle_06346_0833_replay import mana_cases
-        from PIL import Image
-        import vital_digits as native
         rows=[(expected,gray) for expected,_,_,gray in mana_cases()]
         rows.append((None,np.zeros((12,100),np.uint8)))
         for expected,gray in rows:
@@ -132,6 +130,7 @@ class NativeVitalTests(unittest.TestCase):
         a.pause_gate.vital_policy.return_value=(0,False)
         config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'mp':dict(left=0,top=1,width=100,height=10)}}}
         key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.ocr_busy={'mp'}
+        m.next_capture=100
         expected,fraction,_,gray=next(mana_cases())
         rgb=np.repeat(gray[:,:,None],3,axis=2)
         with patch('vital_monitor.bar_fraction',return_value=fraction),patch('vital_monitor.tahoma_active',return_value=False),patch('vital_digits.exact_native_pair',wraps=exact_native_pair) as decode:
