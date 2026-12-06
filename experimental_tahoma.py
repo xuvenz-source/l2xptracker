@@ -145,7 +145,7 @@ def _vital_tables(verified,generated):
         for threshold,lookup in verified
     })
 
-def vital_candidate(bar,fraction,*,gray=None):
+def vital_candidate(bar,fraction,*,gray=None,_mask_for=None):
     if not active():return None
     from vital_digits import recognise_vital_pair,LOOKUP
     try:
@@ -153,7 +153,7 @@ def vital_candidate(bar,fraction,*,gray=None):
         # Empty or rejected candidate sets must not suppress existing native matches.
         verified=tuple((t,tuple(sorted(lookup.items()))) for t,lookup in sorted(LOOKUP.items()))
         tables=_vital_tables(verified,tuple(sorted(generated.items())))
-        result=recognise_vital_pair(bar,fraction,tables) if gray is None else recognise_vital_pair(bar,fraction,tables,gray=gray)
+        result=recognise_vital_pair(bar,fraction,tables) if gray is None else (recognise_vital_pair(bar,fraction,tables,gray=gray) if _mask_for is None else recognise_vital_pair(bar,fraction,tables,gray=gray,_mask_for=_mask_for))
         count('vitals_candidate' if result is not None else 'vitals_abstain')
         return result
     except Exception:

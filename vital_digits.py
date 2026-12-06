@@ -43,7 +43,7 @@ def decode(mask,threshold,lookup=None):
     current,maximum=map(int,text.split('/'))
     return (current,maximum) if current<=maximum else None
 
-def recognise_vital_pair(bar,fraction,tables=None,*,gray=None,_exact_for=None):
+def recognise_vital_pair(bar,fraction,tables=None,*,gray=None,_exact_for=None,_mask_for=None):
     """Return exact current/max or abstain; accepts only native-size pixels."""
     if fraction is None or not 0<=fraction<=1:return None
     if bar.ndim!=3 or bar.shape[2]!=3 or not 10<=bar.shape[0]<=16 or bar.shape[1]<40:return None
@@ -52,7 +52,7 @@ def recognise_vital_pair(bar,fraction,tables=None,*,gray=None,_exact_for=None):
         crop=bar[:,max(0,w//2-50):min(w,w//2+50)]
         gray=np.asarray(Image.fromarray(crop).convert('L'))
     elif gray.shape!=(bar.shape[0],min(w,100)):return None
-    return recognise_vital_gray(gray,fraction,tables,_exact_for=_exact_for)
+    return recognise_vital_gray(gray,fraction,tables,_exact_for=_exact_for,_mask_for=_mask_for)
 
 @lru_cache(maxsize=128)
 def _native_mask_pair(h,w,low_bits,high_bits):
@@ -67,7 +67,21 @@ def _native_mask_pair(h,w,low_bits,high_bits):
     high=decode(low_mask if low_bits==high_bits else unpack(high_bits),175)
     return low if high==low else None
 
-def exact_native_pair(gray):
+def luminance_mask_reader(gray):
+    """Exact native luminance masks shared by separate verification tables.
+
+    Never share with OCR's neutral-colour masks: PIL L and OCR's
+    integer luminance are intentionally different preprocessing policies.
+    """
+    cache={}
+    def read(threshold):
+        if threshold not in (140,175):raise ValueError('Unsupported native vital threshold')
+        if threshold not in cache:cache[threshold]=gray>=threshold
+        return cache[threshold]
+    return read
+
+
+def exact_native_pair(gray,*,_mask_for=None):
     """Geometry-checked two-threshold agreement, without fill authority.
 
     For diagnostics and retry scheduling only. Display decisions must still
@@ -75,10 +89,11 @@ def exact_native_pair(gray):
     """
     if gray.ndim!=2 or gray.dtype!=np.uint8 or not 10<=gray.shape[0]<=16 or not 40<=gray.shape[1]<=100:return None
     h,w=gray.shape
-    return _native_mask_pair(h,w,np.packbits(gray>=140).tobytes(),np.packbits(gray>=175).tobytes())
+    mask_for=luminance_mask_reader(gray) if _mask_for is None else _mask_for
+    return _native_mask_pair(h,w,np.packbits(mask_for(140)).tobytes(),np.packbits(mask_for(175)).tobytes())
 
 
-def exact_pair_reader(gray):
+def exact_pair_reader(gray,*,_mask_for=None):
     """One lazy geometry-only decode for a single immutable luminance crop.
 
     Reuse the exact pair or an abstention, never a failed computation.
@@ -89,7 +104,7 @@ def exact_pair_reader(gray):
     def read():
         nonlocal ready,pair
         if not ready:
-            pair=exact_native_pair(gray)
+            pair=exact_native_pair(gray) if _mask_for is None else exact_native_pair(gray,_mask_for=_mask_for)
             ready=True
         return pair
     return read
@@ -99,7 +114,7 @@ def native_cache_summary():
     info=_native_mask_pair.cache_info()
     return dict(entries=info.currsize,capacity=info.maxsize,hits=info.hits,misses=info.misses)
 
-def recognise_vital_gray(gray,fraction,tables=None,*,_exact_for=None):
+def recognise_vital_gray(gray,fraction,tables=None,*,_exact_for=None,_mask_for=None):
     """Decode the exact PIL L centre crop shared by one current capture.
 
     The caller must supply luminance from the current RGB bar, not OCR
@@ -108,12 +123,13 @@ def recognise_vital_gray(gray,fraction,tables=None,*,_exact_for=None):
     if fraction is None or not 0<=fraction<=1:return None
     if gray.ndim!=2 or gray.dtype!=np.uint8 or not 10<=gray.shape[0]<=16 or not 40<=gray.shape[1]<=100:return None
     if tables is None:
-        pair=exact_native_pair(gray) if _exact_for is None else _exact_for()
+        pair=(exact_native_pair(gray) if _mask_for is None else exact_native_pair(gray,_mask_for=_mask_for)) if _exact_for is None else _exact_for()
     else:
         # Generated or explicitly supplied tables must not share the base cache.
-        low=decode(gray>=140,140,tables[140])
+        mask_for=luminance_mask_reader(gray) if _mask_for is None else _mask_for
+        low=decode(mask_for(140),140,tables[140])
         if low is None:return None
-        high=decode(gray>=175,175,tables[175])
+        high=decode(mask_for(175),175,tables[175])
         pair=low if high==low else None
     if pair is None or abs(pair[0]/pair[1]-fraction)>.04:return None
     return pair
