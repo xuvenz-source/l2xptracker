@@ -104,20 +104,20 @@ XP_06330_PAIRS=frozenset((
     ('c8977dcc2e8815b548ab5358faca04b2e77e06df972a0578b7af8f005730edf4','ddd561e5b5184d666dc6c0d8ce8304d6645432937fe544c6b242e4391eed4b31'),
 ))
 
-def recognise_adena16(row):
+def recognise_adena16(row,*,_mask_for=None):
     from chat_native import complete_mask_pair
-    masks=[colour_mask(row,'adena',t) for t in THRESHOLDS['adena']]
+    masks=[colour_mask(row,'adena',t) if _mask_for is None else _mask_for(t) for t in THRESHOLDS['adena']]
     pair=complete_mask_pair(masks,(9,170))
     value=ADENA16_PAIRS.get(pair) or ADENA_06330_PAIRS[(9,170)].get(pair)
     if value is not None:return value
     return ADENA_06330_PAIRS[(9,169)].get(complete_mask_pair(masks,(9,169)))
 
-def recognise_xp16(row):
+def recognise_xp16(row,*,_mask_for=None):
     import hashlib
     import numpy as np
     pair=[];shape=None
     for threshold in THRESHOLDS['xp']:
-        mask=colour_mask(row,'xp',threshold)
+        mask=colour_mask(row,'xp',threshold) if _mask_for is None else _mask_for(threshold)
         if mask[0].any() or mask[:,0].any() or mask[:,-1].any():return None
         ys,xs=np.where(mask)
         if not len(ys):return None
@@ -564,11 +564,11 @@ def paired_word_match(sigs,labels,libraries):
         candidates.append(label)
     return candidates[0] if len(candidates)==1 else None
 
-def paired_small_reward(row,kind):
+def paired_small_reward(row,kind,*,_mask_for=None):
     """Cross-threshold word verification; exact, independent digit reads."""
     import numpy as np
     if not (14 if kind=='xp' else 11)<=row.shape[0]<=40:return None
-    masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
+    masks=[colour_mask(row,kind,t) if _mask_for is None else _mask_for(t) for t in THRESHOLDS[kind]]
     if kind=='adena':
         layouts=[adena_word_layouts(m) for m in masks]
         if any(len(x)!=1 for x in layouts):return None
@@ -614,15 +614,22 @@ def recognise(row,kind,*,allow_paired=True):
     # 16/18-pixel legacy readers; the strict glyph paths validate complete
     # text height, edges, spacing and exact digits independently.
     if not 11<=row.shape[0]<=40:return None
-    exact=recognise_adena16(row) if kind=='adena' else recognise_xp16(row)
+    # These immutable masks belong to this invocation only. Full-mask,
+    # legacy-word, strict and paired readers all see the same threshold
+    # pixels. Preserve lazy high-threshold work in the exact XP reader.
+    masks={}
+    def mask_for(threshold):
+        if threshold not in masks:masks[threshold]=colour_mask(row,kind,threshold)
+        return masks[threshold]
+    exact=recognise_adena16(row,_mask_for=mask_for) if kind=='adena' else recognise_xp16(row,_mask_for=mask_for)
     if exact is not None:return exact
     # Keep the original priority at 16px, but use the exact legacy word
     # library at other complete heights instead of discarding it.
-    results=[] if row.shape[0]==16 else [recognise_mask(colour_mask(row,kind,t),kind,t) for t in THRESHOLDS[kind]]
+    results=[] if row.shape[0]==16 else [recognise_mask(mask_for(t),kind,t) for t in THRESHOLDS[kind]]
     if results and results[0] is not None and results[0]==results[1]:return results[0]
     if len({v for v in results if v is not None})>1:return None
     reader=recognise_small_xp_mask if kind=='xp' else recognise_small_adena_mask
-    strict=[reader(colour_mask(row,kind,t),t) for t in THRESHOLDS[kind]]
+    strict=[reader(mask_for(t),t) for t in THRESHOLDS[kind]]
     known=[v for v in results+strict if v is not None]
     if len(set(known))>1:
         from experimental_tahoma import active,count
@@ -630,7 +637,7 @@ def recognise(row,kind,*,allow_paired=True):
         return None
     if strict[0] is not None and strict[0]==strict[1]:return strict[0]
     if not allow_paired:return None
-    candidate=paired_small_reward(row,kind)
+    candidate=paired_small_reward(row,kind,_mask_for=mask_for)
     if candidate is not None and all(v==candidate for v in known):
         from experimental_tahoma import active,count
         if active():count('small_'+kind+'_paired_word_recovery')
