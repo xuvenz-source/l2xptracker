@@ -1,0 +1,119 @@
+"""Offline single-glyph gap consolidation for green and blue chat.
+
+Only visually audited fixture transcripts are used. Exact common gaps
+must have the same isolated fragment at both thresholds and be repeated
+in distinct full-row masks from separate bundles. Leave-one-bundle-out
+results are reported separately; no production index is mutated.
+"""
+from collections import defaultdict
+from copy import deepcopy
+import hashlib
+import numpy as np
+from glyph_gap_audit import audit_pair
+from paired_glyphs import THRESHOLDS,profile_index,decode_masks_with_index
+from shared_item import _aligned_item_layout
+from shared_consumable import _blue_layout
+
+
+def cases():
+    from bundle_06347_1328_green import cases as green
+    from bundle_06347_1441_loot import cases as final
+    from bundle_06348_1457_chat import cases as accepted
+    from bundle_06348_1538_data import cases as snapshot
+    for source,expected,row,_ in green():
+        yield '1328',source,'item','You have obtained '+expected[1]+'.',row
+    for bundle,records in (('1441',final()),('1538',snapshot())):
+        for source,kind,line,row,_ in records:
+            if kind in ('item','shot'):
+                yield bundle,source,'item' if kind=='item' else 'consumable',line,row
+    for source,kind,line,row in accepted():
+        if kind=='shot':yield '1457',source,'consumable',line,row
+
+
+def layout(row,profile):
+    if profile=='item':return _aligned_item_layout(row,'item')
+    result=_blue_layout(row)
+    if result is None:return None
+    low,high,spans,other=result
+    if spans!=other:return None
+    return low,high,spans
+
+
+def collect(records):
+    groups=defaultdict(list)
+    for bundle,source,profile,line,row in records:
+        geometry=layout(row,profile)
+        if geometry is None:continue
+        lo,hi,spans=geometry;words=line.split()
+        if len(words)!=len(spans):continue
+        digest=hashlib.sha256(np.packbits(lo).tobytes()+np.packbits(hi).tobytes()).hexdigest()
+        for word,(a,b) in zip(words,spans):
+            low,high=lo[:,a:b],hi[:,a:b]
+            report=audit_pair(low,high,profile,word,profile_index)
+            if report['status']!='same_review_span':continue
+            gap=report['low'];label=gap['expected_fragment']
+            if len(label)!=1 or not label.isascii() or not label.isalpha():continue
+            x,y=gap['start'],gap['stop']
+            masks=(low[:,x:y],high[:,x:y])
+            if not all(m[:,0].any() and m[:,-1].any() for m in masks):continue
+            key=(profile,lo.shape[0],y-x,label,*(np.packbits(m).tobytes() for m in masks))
+            groups[key].append((bundle,source,word,digest))
+    return groups
+
+
+def overlay(records):
+    """Only cross-bundle repeats; no ambiguous labels or shape repair."""
+    groups=collect(records)
+    candidates=[]
+    proposed=defaultdict(set)
+    for (profile,h,w,label,low,high),sources in groups.items():
+        if len({s[0] for s in sources})<2 or len({s[3] for s in sources})<2:continue
+        keys=tuple((profile,t,h,w,bits) for t,bits in zip(THRESHOLDS[profile],(low,high)))
+        candidates.append((label,keys,sources))
+        for key in keys:proposed[key].add(label)
+    indexes={};accepted=[]
+    for label,keys,sources in candidates:
+        if any((profile_index(p,t,h).get(w,{}).get(bits,set())|proposed[key])!={label}
+               for key in keys for p,t,h,w,bits in (key,)):continue
+        for p,t,h,w,bits in keys:
+            if (p,t,h) not in indexes:indexes[p,t,h]=deepcopy(profile_index(p,t,h))
+            indexes[p,t,h].setdefault(w,{}).setdefault(bits,set()).add(label)
+        p,t,h,w,bits=keys[0]
+        accepted.append(dict(profile=p,height=h,width=w,label=label,
+                             low=keys[0][-1].hex(),high=keys[1][-1].hex(),
+                             sources=[dict(bundle=b,row=s,word=word,digest=digest) for b,s,word,digest in sources]))
+    def lookup(p,t,h):return indexes.get((p,t,h),profile_index(p,t,h))
+    return lookup,accepted
+
+
+def read(row,profile,lookup):
+    geometry=layout(row,profile)
+    if geometry is None:return None
+    lo,hi,spans=geometry
+    words=[]
+    for a,b in spans:
+        word,reason=decode_masks_with_index(lo[:,a:b],hi[:,a:b],profile,3,lookup)
+        if word is None:return None
+        words.append(word)
+    return ' '.join(words)
+
+
+def run():
+    records=list(cases());lookup,variants=overlay(records)
+    by_bundle={b:overlay([r for r in records if r[0]!=b])[0] for b in {r[0] for r in records}}
+    details=[]
+    for bundle,source,profile,line,row in records:
+        baseline=read(row,profile,profile_index)
+        expanded=read(row,profile,lookup)
+        held=read(row,profile,by_bundle[bundle])
+        edge=row.copy();edge[0,0]=(0,255,0) if profile=='item' else (0,170,255)
+        controls=[read(bad,profile,lookup) for bad in (np.zeros_like(row),row[:,::-1],edge,row[:,:,[1,0,2]])]
+        details.append(dict(bundle=bundle,source=source,profile=profile,expected=line,
+                            baseline=baseline,expanded=expanded,held_out=held,controls=controls))
+    return dict(scope='Offline exact full-line strict comparisons. Expanded mode reuses target evidence; held-out mode excludes target bundle. Overlapping snapshots may share captures. No production glyph promotion.',
+                variants=variants,details=details)
+
+
+if __name__=='__main__':
+    import json
+    print(json.dumps(run(),indent=2))
