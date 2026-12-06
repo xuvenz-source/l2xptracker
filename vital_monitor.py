@@ -1,6 +1,7 @@
 """Independent, bounded passive sampling for live HP/MP widgets."""
 import queue,threading
 from collections import OrderedDict
+from datetime import datetime,timezone
 import numpy as np
 from leveling import binding_for
 from vital_digits import recognise_vital_pair,native_miss_evidence,neutral_vital_evidence,exact_native_pair,exact_pair_reader
@@ -290,7 +291,7 @@ class VitalMonitor:
         gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
         numeric=native_miss_evidence(gray,fraction)
         if numeric is None or any(t['decoded_pair']!=list(pair) for t in numeric['thresholds']):return
-        controls[band]=dict(band=band,pair=list(pair),fraction=fraction,
+        controls[band]=dict(recorded_at=datetime.now(timezone.utc).isoformat(),band=band,pair=list(pair),fraction=fraction,
                             numeric_comparison=numeric,fill_colour_comparison=fill)
 
     def record_missing_fill(self,k,bar,*,numeric_bar=None):
@@ -318,6 +319,7 @@ class VitalMonitor:
                 p['packed_hex'] for p in report['profiles']),
                 None if numeric is None else (numeric['height'],numeric['width'],
                     tuple(t['packed_hex'] for t in numeric['thresholds'])))
+            report['recorded_at']=datetime.now(timezone.utc).isoformat()
             history=self.missing_fill_history[k]
             history[fingerprint]=report;history.move_to_end(fingerprint)
             while len(history)>MISSING_FILL_HISTORY_LIMIT:history.popitem(last=False)
@@ -336,6 +338,7 @@ class VitalMonitor:
                   tuple(t['packed_hex'] for t in evidence['thresholds']),
                   tuple(t['packed_hex'] for t in neutral.get('thresholds',())),
                   tuple(p['packed_hex'] for p in fill['profiles']) if fill is not None else None)
+        evidence['recorded_at']=datetime.now(timezone.utc).isoformat()
         history=self.miss_history[k]
         history[identity]=evidence
         history.move_to_end(identity)
