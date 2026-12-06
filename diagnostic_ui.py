@@ -199,8 +199,10 @@ class DiagnosticActions:
             self.diagnostic_export_state('Diagnostic export saved.')
             if counts is None:message='Saved '+str(path)
             else:
-                vital_note=f", {counts['vital_observations']} HP/MP observations" if 'vital_observations' in counts else ''
-                message=f"Saved {counts['ocr_rows']} OCR rows, {counts['resource_samples']} resource samples{vital_note}.\n\n{path}\n\n{success_note}"
+                description=f"{counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples"
+                if 'vital_observations' in counts:
+                    description=f"{counts['ocr_rows']} OCR rows, {counts['resource_samples']} resource samples and {counts['vital_observations']} HP/MP observations"
+                message=f"Saved {description}.\n\n{path}\n\n{success_note}"
             with diagnostic_memory('diagnostic_export_complete_dialog'):
                 messagebox.showinfo(title,message,parent=self.root)
         self.start_diagnostic_task(title,operation,lambda:writer(directory,prepared),complete,'Saving diagnostics…')
