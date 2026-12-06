@@ -75,3 +75,49 @@ class UpdateTests(unittest.TestCase):
             p=Path(d).resolve()/'current';install(p,VERSION)
             (p/'personal.txt').write_text('preserve me')
             with self.assertRaises(ValueError):validate_install(p,VERSION)
+
+    def test_invalid_hierarchy_is_rejected_before_any_payload_write(self):
+        for names in (
+            ('valid.txt','Folder/one.txt','folder/two.txt'),
+            ('valid.txt','Folder','Folder/child.txt'),
+            ('valid.txt','Folder/child.txt','Folder'),
+            ('valid.txt','Folder/child.txt','folder/'),
+            ('valid.txt','../invalid'),
+        ):
+            with self.subTest(names=names),tempfile.TemporaryDirectory() as d:
+                p=Path(d);archive=p/'update.zip';stage=p/'stage'
+                with zipfile.ZipFile(archive,'w') as z:
+                    for name in names:z.writestr(APP_NAME+'/'+name,b'' if name.endswith('/') else b'file')
+                with self.assertRaises(ValueError):extract_portable(archive,stage)
+                self.assertFalse((stage/APP_NAME).exists())
+
+    def test_explicit_directory_after_implicit_parent_is_supported(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);archive=p/'update.zip'
+            with zipfile.ZipFile(archive,'w') as z:
+                z.writestr(APP_NAME+'/folder/child.txt','ok')
+                z.writestr(APP_NAME+'/folder/',b'')
+                z.writestr(APP_NAME+'/',b'')
+            root=extract_portable(archive,p/'stage')
+            self.assertEqual((root/'folder'/'child.txt').read_text(),'ok')
+
+    def test_portable_extraction_never_writes_into_existing_payload(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);archive=p/'update.zip';stage=p/'stage'
+            root=stage/APP_NAME;root.mkdir(parents=True)
+            (root/'personal.txt').write_text('keep')
+            with zipfile.ZipFile(archive,'w') as z:z.writestr(APP_NAME+'/new.txt','update')
+            with self.assertRaisesRegex(ValueError,'already exists'):extract_portable(archive,stage)
+            self.assertEqual(list(root.iterdir()),[root/'personal.txt'])
+            self.assertEqual((root/'personal.txt').read_text(),'keep')
+
+    def test_mismatched_zip_entry_types_rejected(self):
+        import stat
+        for name,mode,data in (('directory/',stat.S_IFREG,b''),('file',stat.S_IFDIR,b''),('directory/',stat.S_IFDIR,b'payload')):
+            with self.subTest(name=name,mode=mode),tempfile.TemporaryDirectory() as d:
+                p=Path(d);archive=p/'update.zip'
+                entry=zipfile.ZipInfo(APP_NAME+'/'+name)
+                entry.create_system=3;entry.external_attr=(mode|0o755)<<16
+                with zipfile.ZipFile(archive,'w') as z:z.writestr(entry,data)
+                with self.assertRaisesRegex(ValueError,'type mismatch'):extract_portable(archive,p/'stage')
+                self.assertFalse((p/'stage').exists())
