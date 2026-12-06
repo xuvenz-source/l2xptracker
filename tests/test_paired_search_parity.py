@@ -117,8 +117,8 @@ class PairedSearchParityTests(unittest.TestCase):
         word=np.concatenate((glyph,gap,glyph,gap,unknown),axis=1)
         key=np.packbits(glyph).tobytes()
         with patch('paired_glyphs.profile_index',return_value={1:{key:{'a'}}}):
-            self.assertEqual(partial_word_prefix(word,word),'aa')
-            self.assertEqual(partial_word_pattern(word,word),'aa?')
+            self.assertEqual(partial_word_prefix(word,word,'item'),'aa')
+            self.assertEqual(partial_word_pattern(word,word,'item'),'aa?')
         with patch('paired_glyphs.profile_index',side_effect=lambda p,t,h:{1:{key:{'a' if t==230 else 'b'}}}):
-            self.assertIsNone(partial_word_prefix(word,word))
-            self.assertIsNone(partial_word_pattern(word,word))
+            self.assertIsNone(partial_word_prefix(word,word,'item'))
+            self.assertIsNone(partial_word_pattern(word,word,'item'))
