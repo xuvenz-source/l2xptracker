@@ -1,4 +1,4 @@
-"""Cross-bundle replay of the published 0.63.48 XP library."""
+"""Cross-bundle replay: published 0.63.48 baseline and subsequent exact additions."""
 import unittest
 from collections import Counter
 import numpy as np
@@ -22,7 +22,7 @@ class Final06347XPTests(unittest.TestCase):
                 self.assertIn(small,(None,(559,25)))
                 self.assertIn(padded,(None,(559,25)))
                 result=small or padded
-                if source in NATIVE:self.assertEqual(result,(559,25))
+                if source in NATIVE or source in (1,3,7,9,10,12):self.assertEqual(result,(559,25))
                 if source in PARTIALS:
                     mask=colour_mask(row,'xp',235)
                     a,b=parts(mask,5)[3];l,r=parts(mask[:,a:b],1)[-1]
@@ -36,3 +36,28 @@ class Final06347XPTests(unittest.TestCase):
                     self.assertIsNone(recognise_fallback(bad)[0])
         self.assertEqual(sum(recovered.values()),7)
         print('1441 XP PARTIAL RECOVERY:',dict(recovered))
+
+
+    def test_sp_variant_has_cross_bundle_provenance_and_no_competing_label(self):
+        import small_reward as small
+        import xp_exact17 as exact
+        from bundle_06346_1106_data import xp_cases as earlier
+        from unittest.mock import patch
+        sig=('9x14',int('79c20408112044312017005000417104',16))
+        seen=[]
+        for bundle,rows in (('1106',earlier()),('1441',xp_cases())):
+            for source,row,_ in rows:
+                mask=colour_mask(row,'xp',235)
+                a,b=parts(mask,5)[-1]
+                if signature(mask[:,a:b])==sig:seen.append((bundle,source))
+        self.assertEqual(seen,[('1106',9),('1441',9),('1441',12)])
+        self.assertEqual(exact.word_labels(235)[sig],{'w:SP.'})
+        self.assertNotIn(sig,small.small_xp_library(245).get('w:SP.',()))
+        for target in ('small_reward.merge_small_library','xp_exact17.verified'):
+            try:
+                small.small_xp_library.cache_clear()
+                with patch(target,return_value={'w:XP':{sig}}):
+                    self.assertNotIn(sig,small.small_xp_library(235).get('w:SP.',()))
+            finally:
+                small.small_xp_library.cache_clear()
+                exact.digits.cache_clear();exact.word_labels.cache_clear()
