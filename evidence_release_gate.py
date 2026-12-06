@@ -181,6 +181,56 @@ def run_06348_gate():
                 vital_cases=vital_cases,vital_profile_agreement=counts)
 
 
+def run_06349_gate():
+    """Production-only protection for the latest XP and live success cohorts."""
+    import numpy as np
+    from unittest.mock import patch
+    from bundle_06347_1441_data import xp_cases,PARTIALS,NATIVE
+    from bundle_06348_1457_chat import cases as chat_cases
+    from bundle_06348_1457_vitals import cases as vital_cases
+    from small_reward import recognise
+    from xp_exact17 import recognise_fallback
+    from tracker import configured_ocr_rows,parse
+    from chat_style import CUSTOM_COLOURS
+    from vital_digits import exact_native_pair,recognise_vital_gray
+    from vitals import _fill_from_mask
+    recovered=0;direct=0;controls=0;seen=set();sources=set()
+    for source,row,digest in xp_cases():
+        sources.add(source);seen.add(digest)
+        small=recognise(row,'xp');fallback,_=recognise_fallback(row)
+        require(all(v in (None,(559,25)) for v in (small,fallback)),'1441 wrong XP')
+        if source in NATIVE or source in (1,3,7,9,10):
+            require((559,25) in (small,fallback),'1441 XP coverage regression')
+        recovered+=source in PARTIALS and (559,25) in (small,fallback)
+        direct+=small==(559,25)
+        wrong=row.copy();wrong[:,:,1]=wrong[:,:,0];wrong[:,:,2]=0
+        for invalid in (np.zeros_like(row),row[:,24:],wrong,row[:,::-1]):
+            require(recognise(invalid,'xp') is None and recognise_fallback(invalid)[0] is None,'1441 invalid XP control')
+            controls+=1
+    require(sources==set(PARTIALS+NATIVE) and len(seen)==10,'1441 XP denominator')
+    chat_count=0
+    with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('1457 native control invoked OCR')) as ocr:
+        for source,kind,line,row in chat_cases():
+            expected=('consumable','You','Spiritshot: No Grade',1,0) if kind=='shot' else parse(line)
+            outcomes=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+            require(expected is not None and len(outcomes)==1 and outcomes[0][0]=='template_line'
+                    and parse(outcomes[0][1])==expected,'1457 native chat regression')
+            chat_count+=1
+        require(not ocr.called,'1457 native control invoked OCR')
+    require(chat_count==10,'1457 chat denominator')
+    successes=misses=0
+    for cohort,kind,pair,ends,gray,masks in vital_cases():
+        require(exact_native_pair(gray)==pair,'1457 exact vital regression')
+        fraction=_fill_from_mask(masks[0])
+        expected=pair if cohort=='success' else None
+        require(recognise_vital_gray(gray,fraction)==expected,'1457 production fill guard regression')
+        successes+=cohort=='success';misses+=cohort!='success'
+    require(successes==8 and misses==11,'1457 vital denominator')
+    return dict(xp_rows=len(sources),xp_distinct=len(seen),xp_direct=direct,
+                xp_recovered_partials=recovered,xp_controls=controls,
+                native_chat_controls=chat_count,vital_successes=successes,vital_misses=misses)
+
+
 def run_gate():
     tests=str(Path(__file__).resolve().parent/'tests')
     if tests not in sys.path:sys.path.insert(0,tests)
@@ -200,7 +250,7 @@ def run_gate():
                 final_loot=verify_loot_report(final_report['loot'],7),
                 final_adena={k:v['outcome'] for k,v in final_report['adena58'].items()},
                 vitals=verify_native_vitals((('1536',earlier),('1633',final)),gray_for,decode,recognise_vital_gray),
-                release_06347=run_06347_gate(),release_06348=run_06348_gate())
+                release_06347=run_06347_gate(),release_06348=run_06348_gate(),release_06349=run_06349_gate())
 
 
 if __name__=='__main__':
