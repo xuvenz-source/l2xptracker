@@ -381,7 +381,7 @@ class EvidenceSnapshotTests(unittest.TestCase):
         self.assertEqual(report['native_misses']['hp'],[row(5),row(0)])
         self.assertEqual(report['retained_observations'],2)
         self.assertNotIn('success_controls',report)
-        self.assertIsNone(recent_vitals(vital,NOW+timedelta(minutes=1),NOW+timedelta(minutes=2)))
+        self.assertIsNone(recent_vitals(vital,NOW+timedelta(minutes=2),NOW+timedelta(minutes=3)))
 
     def test_snapshot_ui_passes_vital_monitor_to_preparation(self):
         from types import SimpleNamespace
