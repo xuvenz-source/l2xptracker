@@ -37,10 +37,13 @@ class Final06348ChatTests(unittest.TestCase):
         print('1609 CHAT REPLAY:',dict(counts))
 
     def test_final_blue_masks_are_held_out_from_native_research(self):
-        from cross_bundle_glyph_replay import cases as training,overlay
-        lookup,variants=overlay(list(training()))
+        from cross_bundle_glyph_replay import cases as training,overlay,layout,row_fingerprint
+        final=list(cases())
+        excluded={row_fingerprint(layout(row,'consumable')) for _,kind,_,row,_ in final if kind=='shot'}
+        excluded.discard(None)
+        lookup,variants=overlay([r for r in training() if row_fingerprint(layout(r[4],r[2])) not in excluded])
         counts=Counter()
-        for source,kind,line,row,reads in cases():
+        for source,kind,line,row,reads in final:
             if kind!='shot':continue
             for mode,index in (('baseline',profile_index),('held_out',lookup)):
                 actual=read(row,'consumable',index)
