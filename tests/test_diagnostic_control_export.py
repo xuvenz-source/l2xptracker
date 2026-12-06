@@ -19,7 +19,7 @@ class DiagnosticControlExportTests(unittest.TestCase):
         self.assertFalse(m.missing_fill)
         self.assertTrue(m.fill_controls['hp'])
         app=SimpleNamespace(player=SimpleNamespace(vital_monitor=m))
-        with patch('diagnostic_ui.tahoma_report',return_value={}),patch('status_telemetry.working_set',return_value=0):
+        with patch('diagnostic_ui.tahoma_report',side_effect=lambda:{}),patch('status_telemetry.working_set',return_value=0):
             report=DiagnosticActions.build_tahoma_report(app,include_resources=False)
             self.assertEqual(report['vital_native_misses']['success_controls'],m.native_miss_report()['success_controls'])
             self.assertEqual(report['application_resources']['globe_glass_reflection_cache'],glass_reflection_cache_summary())
