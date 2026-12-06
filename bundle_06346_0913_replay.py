@@ -26,3 +26,44 @@ RECORDS=(
 def cases(role):
     for n,p,r,label,h,w,data in RECORDS:
         if r==role:yield n,p,label,*masks(h,w,data)
+
+def run_replay():
+    from snapshot_06345_1621_loot_replay import run_snapshot_loot
+    from bundle_06344_1339_replay import reward_row
+    from contextual_glyph_replay import numeric_reference
+    import paired_glyphs as paired
+    import paired_reward_glyphs as strict
+    import expanded_reward_shadow as shadow
+    from glyph_gap_audit import audit_pair
+    rows=[]
+    paired._paired_packed.cache_clear();shadow._shadow_word.cache_clear()
+    try:
+        for n,p,label,lo,hi in cases('reward'):
+            row=reward_row(p,lo,hi)
+            geometry,why=strict._reward_geometry(row,p)
+            entry=dict(row=n,profile=p,expected=label)
+            for name,reader,numeric,index in (
+                    ('strict',strict.candidate_details,lambda a,b,p:paired.paired_word_details(a,b,p,max_gap=4),paired.profile_index),
+                    ('expanded',shadow.candidate_details,lambda a,b,p:shadow.word_details(a,b,p,numeric=True),shadow.expanded_index)):
+                value,reason=reader(row,p)
+                tokens=[]
+                for i,expected in numeric_reference(p,label).items():
+                    if geometry is None:
+                        tokens.append(dict(expected=expected,candidate=None,reason=why))
+                        continue
+                    a,b,spans=geometry;l,r=spans[i]
+                    candidate,token_reason=numeric(a[:,l:r],b[:,l:r],p)
+                    token=dict(expected=expected,candidate=candidate,reason=token_reason)
+                    if candidate!=expected:
+                        token['audit']=audit_pair(a[:,l:r],b[:,l:r],p,expected,index)
+                    tokens.append(token)
+                entry[name]=dict(candidate=value,reason=reason,tokens=tokens)
+            rows.append(entry)
+    finally:
+        paired._paired_packed.cache_clear();shadow._shadow_word.cache_clear()
+    return dict(scope=__doc__.strip(),rewards=rows,loot=run_snapshot_loot(list(cases('loot_suffix'))))
+
+
+if __name__=='__main__':
+    import json
+    print(json.dumps(run_replay(),indent=2))
