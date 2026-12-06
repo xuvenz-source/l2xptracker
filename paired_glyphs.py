@@ -24,13 +24,19 @@ def profile_index(profile,threshold,height):
         # Identical low/high shape, independently recorded in both exports.
         # Keep this yellow-only; do not introduce it into the pooled index.
         # Retain every existing competing label rather than overriding it.
-        add_yellow_variants(index,height)
+        add_yellow_variants(index,height,threshold)
     return index
 
 
-def add_yellow_variants(index,height):
+def add_yellow_variants(index,height,threshold):
     additions={}
-    add_variants(additions,{'V':((9,7,'82851222450a0c10'),)},height)
+    labels={'V':((9,7,'82851222450a0c10'),)}
+    # Two distinct full captures (10:05 rows 02/05) contain the
+    # same Ore suffix. Its low O already verifies; the new upper
+    # threshold shape differs from the earlier verified 4 Iron Ore.
+    # These are targeted observations, not independent held-out glyphs.
+    if threshold==195:labels['O']=((9,8,'3c428181818180423c'),)
+    add_variants(additions,labels,height)
     for width,shapes in additions.items():
         for bits,labels in shapes.items():
             existing=index.get(width,{}).get(bits,set())
