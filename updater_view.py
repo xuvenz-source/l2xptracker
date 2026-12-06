@@ -56,8 +56,8 @@ class UpdateView(ttk.Frame):
         self.detail.set(label)
     def complete(self,text):
         self.status.set(text);self.detail.set('');self.mode_to('determinate');self.bar.configure(value=100)
-    def error(self,text):
-        self.status.set('Update unavailable');self.detail.set(text);self.mode_to('determinate');self.bar.configure(value=0)
+    def error(self,text,*,title='Update unavailable'):
+        self.status.set(title);self.detail.set(text);self.mode_to('determinate');self.bar.configure(value=0)
     def actions(self,items):
         for child in self.buttons.winfo_children():child.destroy()
         for name,fn in items:ttk.Button(self.buttons,text=name,command=fn).pack(side='right',padx=(6,0))
