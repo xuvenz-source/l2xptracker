@@ -29,3 +29,32 @@ class Bundle1328VitalsTests(unittest.TestCase):
                 self.assertIsNone(recognise_vital_gray(gray,_fill_from_mask(blank)))
                 detached=blank.copy();detached[:,90:100]=True
                 self.assertIsNone(recognise_vital_gray(gray,_fill_from_mask(detached)))
+
+
+    def test_moderate_extension_is_sparse_not_independent_fill_proof(self):
+        """A matching numeric ratio must not promote disconnected colour."""
+        for i,kind,gray,masks in cases():
+            if i>=11:continue
+            strong,moderate,relaxed=masks
+            production=_fill_from_mask(strong)
+            candidate=_fill_from_mask(moderate)
+            if i in (3,4):
+                self.assertEqual(candidate,production)
+                continue
+            end=round(production*strong.shape[1])
+            extended=round(candidate*strong.shape[1])
+            self.assertEqual(extended-end,7)
+            extra=moderate[:,end:extended].sum(0)
+            self.assertEqual(int(extra[-1]),3)
+            self.assertGreaterEqual(int(np.count_nonzero(extra==0)),2)
+            self.assertLess(int(extra.sum()),15)
+            # There is no continuous run of qualifying new columns.
+            self.assertFalse(np.all(extra>=3))
+        # The looser profile overextends two recorded crops. Agreement
+        # on some selected failures cannot establish general accuracy.
+        overshoots=[]
+        for i,_,gray,masks in cases():
+            f=_fill_from_mask(masks[2])
+            if f is not None and not compatible_pair(exact_native_pair(gray),f):
+                overshoots.append(i)
+        self.assertEqual(overshoots,[3,6])
