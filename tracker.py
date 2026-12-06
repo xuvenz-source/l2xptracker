@@ -1293,6 +1293,16 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # Conflicting quantities must remain uncounted until review.
                 review_text=review_text[:-1]+' | native pixel candidate: '+shared_item[0]+']'
                 if not cash and category in (None,'adena','item'):category='item'
+            elif use_templates and tahoma_active() and shared_kind=='adena' and not cash:
+                try:
+                    from shared_item import strict_yellow_review_hint
+                    with performance.timed('recognition_shared_stack_review'):
+                        hint=strict_yellow_review_hint(row,reads)
+                    if hint:
+                        review_text=review_text[:-1]+' | native pixel candidate: '+hint+']'
+                        if category in (None,'adena','item'):category='item'
+                except Exception:
+                    diagnostic('Strict stack review hint failed; retaining raw OCR',exc_info=True)
             yield report('uncertain:'+category if category else 'uncertain',review_text)
 
 
