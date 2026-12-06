@@ -167,9 +167,10 @@ def run_06348_gate():
             controls+=1
     require(sources==set(PARTIALS+NATIVE) and len(seen)==9,'1328 XP denominator')
     counts=[0,0,0];vital_cases=0
+    expected_pairs=[(260,387),(260,387),(259,387)]+[(255,380)]*2+[(195,380)]*6+[(57,380)]*4
     for i,kind,gray,masks in cases():
         pair=exact_native_pair(gray)
-        require(pair is not None,'1328 native digit regression')
+        require(pair==expected_pairs[i],'1328 native digit regression')
         fractions=[_fill_from_mask(mask) for mask in masks]
         require(recognise_vital_gray(gray,fractions[0]) is None,'1328 incompatible fill accepted')
         for j,fraction in enumerate(fractions):counts[j]+=int(compatible_pair(pair,fraction))
