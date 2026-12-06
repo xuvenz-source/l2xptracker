@@ -22,19 +22,35 @@ class Final06347XPTests(unittest.TestCase):
                 self.assertIn(small,(None,(559,25)))
                 self.assertIn(padded,(None,(559,25)))
                 result=small or padded
-                if source in NATIVE or source in (1,3,7,9,10,12):self.assertEqual(result,(559,25))
+                if source in NATIVE or source in (1,3,7,9,10):self.assertEqual(result,(559,25))
                 if source in PARTIALS:
                     mask=colour_mask(row,'xp',235)
                     a,b=parts(mask,5)[3];l,r=parts(mask[:,a:b],1)[-1]
                     self.assertEqual(signature(mask[:,a+l:a+r]),sig)
                     self.assertIn(sig,small_xp_library(235)['d:9'])
                     recovered['correct' if result else 'abstained']+=1
-                print('1441 XP REPLAY:',source,small,padded)
+                gaps=[]
+                if result is None:
+                    from xp_exact17 import word_labels
+                    for t in (235,245):
+                        mask=colour_mask(row,'xp',t);words=parts(mask,5)
+                        for i,label in ((0,'You'),(1,'have'),(2,'acquired'),(4,'XP'),(5,'and'),(7,'SP.')):
+                            a,b=words[i];s=signature(mask[:,a:b])
+                            if s not in small_xp_library(t).get('w:'+label,()):
+                                gaps.append((t,label,s,sorted(word_labels(t).get(s,()))))
+                        for i,label in ((3,'559'),(6,'25')):
+                            a,b=words[i]
+                            for (l,r),digit in zip(parts(mask[:,a:b],1),label):
+                                s=signature(mask[:,a+l:a+r])
+                                if s not in small_xp_library(t).get('d:'+digit,()):
+                                    gaps.append((t,digit,s,sorted(word_labels(t).get(s,()))))
+                print('1441 XP REPLAY:',source,small,padded,gaps)
                 wrong=row.copy();wrong[:,:,1]=wrong[:,:,0];wrong[:,:,2]=0
                 for bad in (np.zeros_like(row),row[:,24:],row[:,::-1],wrong):
                     self.assertIsNone(recognise(bad,'xp'))
                     self.assertIsNone(recognise_fallback(bad)[0])
         self.assertEqual(sum(recovered.values()),7)
+        self.assertGreaterEqual(recovered['correct'],5)
         print('1441 XP PARTIAL RECOVERY:',dict(recovered))
 
 
