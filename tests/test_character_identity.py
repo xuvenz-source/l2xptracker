@@ -63,6 +63,22 @@ class CharacterArchiveTests(unittest.TestCase):
         a.save('b','Session B',payload('AdenKnight',True))
         self.assertEqual(a.organised_records()['b']['folder'],folder)
 
+    def test_explicit_root_and_automatic_modes_are_distinct_and_legacy_compatible(self):
+        from history import AUTO_CHARACTER_DESTINATION
+        a=self.archive
+        self.assertTrue(a.automatic_character_folders())
+        a.set_default_folder('')
+        self.assertFalse(a.automatic_character_folders())
+        a.save('root','Root session',payload())
+        a.set_default_folder(AUTO_CHARACTER_DESTINATION)
+        self.assertTrue(a.automatic_character_folders())
+        a.save('root','Root session',payload('AdenKnight'))
+        self.assertEqual(a.organised_records()['root']['folder'],'')
+        a.save('auto','Auto session',payload('AdenKnight'))
+        self.assertTrue(a.organised_records()['auto']['folder'])
+        with a.db() as db:
+            self.assertIsNone(db.execute("SELECT value FROM history_preferences WHERE key='destination'").fetchone())
+
     def test_ambiguous_sections_do_not_route(self):
         a=self.archive
         a.create_folder('AdenKnight');a.create_folder('adenknight')
@@ -148,3 +164,14 @@ class CharacterMonitorTests(unittest.TestCase):
         rgb[0,10]=255
         with patch('pytesseract.image_to_string') as ocr:
             self.assertIsNone(read_character(rgb));ocr.assert_not_called()
+
+
+    def test_status_calibration_preserves_name_only_for_valid_frame(self):
+        frame=dict(left=10,top=20,width=100,height=60)
+        name=dict(left=30,top=22,width=50,height=10)
+        bars={'hp':dict(left=5,top=30,width=90,height=8),
+              'mp':dict(left=5,top=42,width=90,height=8)}
+        raw=dict(binding=['game','class',300,200],vitals=dict(frame=frame,bars=bars),name_region=name)
+        self.assertEqual(clean_status(raw)['name_region'],name)
+        self.assertNotIn('name_region',clean_status(dict(raw,name_region=dict(name,left=0))))
+        self.assertNotIn('name_region',clean_status(dict(raw,vitals=None)))
