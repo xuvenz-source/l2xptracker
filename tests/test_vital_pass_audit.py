@@ -59,3 +59,55 @@ class VitalPassAuditTests(unittest.TestCase):
                     self.assertEqual(read.call_count,invocations)
                     self.assertEqual(parse.call_count,parses)
                 self.assertEqual(stats.report()['vital_fallback']['input_audit']['ocr_calls'],invocations)
+
+    def test_packed_fallback_inputs_match_original_preprocessing(self):
+        import numpy as np
+        from vitals import vital_masks,vital_signature,ocr_mask_inputs
+        from test_native_vital_1536 import CASES
+        from test_vital_miss_evidence import gray_for
+        cases=[digits(),np.zeros_like(digits())]
+        cases.extend(np.repeat(gray_for(data)[:,:,None],3,axis=2) for _,_,_,_,data in CASES)
+        rng=np.random.default_rng(6346)
+        cases.extend(rng.integers(0,256,(14,w,3),dtype=np.uint8) for w in (31,99,100,101,201))
+        reused=raw=0
+        for bar in cases:
+            for view in (bar,bar[:,::-1],bar[::2,::2]):
+                signature=vital_signature(view)
+                expected=vital_masks(view)
+                with patch('vitals.vital_masks',wraps=vital_masks) as original:
+                    masks,packed=ocr_mask_inputs(view,signature)
+                    if signature[0]=='raw':
+                        raw+=1;original.assert_called_once()
+                    else:
+                        reused+=1;original.assert_not_called()
+                        self.assertEqual(packed,signature[1:])
+                    for actual,reference in zip(masks,expected):
+                        np.testing.assert_array_equal(actual,reference)
+                    self.assertEqual(packed,tuple(np.packbits(m).tobytes() for m in expected))
+        self.assertGreater(reused,0)
+        self.assertGreater(raw,0)
+
+    def test_packed_inputs_preserve_ocr_images_votes_and_audits(self):
+        from vitals import vital_signature
+        bar=digits();signature=vital_signature(bar)
+        self.assertNotEqual(signature[0],'raw')
+        for votes in (['58/187']*3,['58/187','bad','bad','58/187','bad'],['58/187','59/187','bad']):
+            outputs=[]
+            for supplied in (None,signature):
+                stats=PerformanceStats();images=[]
+                responses=iter(votes)
+                def ocr(image,**kwargs):
+                    images.append((image.size,image.tobytes(),kwargs))
+                    return next(responses)
+                with patch('vitals.performance',stats),patch('pytesseract.image_to_string',side_effect=ocr):
+                    answer=read_vital_pair(bar,.31,signature=supplied)
+                outputs.append((answer,images,stats.report()['vital_fallback']))
+            self.assertEqual(*outputs)
+
+    def test_raw_and_invalid_signature_shapes_recompute_masks(self):
+        from vitals import vital_masks,ocr_mask_inputs
+        bar=digits()
+        for signature in (None,('raw',(1,2,3),b'x'),((1,2),)+(b'x',)*5,((bar.shape[0],100),)+(b'x',)*5):
+            with patch('vitals.vital_masks',wraps=vital_masks) as original:
+                ocr_mask_inputs(bar,signature)
+                original.assert_called_once_with(bar)
