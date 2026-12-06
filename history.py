@@ -16,6 +16,8 @@ from monster_library import history_counts
 from performance_stats import performance
 from character_identity import clean_character
 
+AUTO_CHARACTER_DESTINATION='@character'
+
 
 def now(): return datetime.now().isoformat(timespec='seconds')
 def new_id(): return uuid.uuid4().hex
@@ -104,7 +106,8 @@ class Archive:
                 # session. Avoid fetching/decoding the full history at each
                 # ordinary checkpoint. JSON extraction remains inside SQLite.
                 character=clean_character(data.get('character'))
-                route=bool(character and not data.get('character_changed')
+                automatic=self._automatic_character_folders(db) if character or existing is None else False
+                route=bool(automatic and character and not data.get('character_changed')
                            and not db.execute('SELECT 1 FROM folder_placements WHERE id=?',(id,)).fetchone())
                 if route and existing is not None:
                     previous=db.execute("SELECT json_extract(data,'$.character') FROM sessions WHERE id=?",(id,)).fetchone()
@@ -115,7 +118,7 @@ class Archive:
                 db.execute("INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE sessions.kind='original' AND sessions.data<>excluded.data",(id,name,'original',payload))
                 if existing is None:
                     folder=self._default_folder(db)
-                    if folder:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
+                    if folder or not automatic:db.execute('INSERT INTO folder_placements VALUES (?,?)',(id,folder))
                 # Initial checkpoints precede name OCR. Attach a newly
                 # confirmed name only once, never override an explicit
                 # placement (including a manual move to History root).
@@ -192,11 +195,17 @@ class Archive:
         i=new_id()
         db.execute("INSERT INTO folders VALUES (?,?,?)",(i,character,''))
         return i
+    @staticmethod
+    def _automatic_character_folders(db):
+        row=db.execute("SELECT value FROM history_preferences WHERE key='destination'").fetchone()
+        return row is None or row[0]==AUTO_CHARACTER_DESTINATION
+    def automatic_character_folders(self):
+        with self.db() as db:return self._automatic_character_folders(db)
     def default_folder(self):
         with self.db() as db:return self._default_folder(db)
     def set_default_folder(self,folder):
         with self.db() as db:
-            if folder and not db.execute('SELECT 1 FROM folders WHERE id=?',(folder,)).fetchone():raise ValueError('Folder no longer exists.')
+            if folder and folder!=AUTO_CHARACTER_DESTINATION and not db.execute('SELECT 1 FROM folders WHERE id=?',(folder,)).fetchone():raise ValueError('Folder no longer exists.')
             db.execute("INSERT INTO history_preferences VALUES ('destination',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(folder,))
     def create_folder(self,name,parent=''):
         i=new_id()
