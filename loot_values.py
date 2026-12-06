@@ -11,8 +11,10 @@ def load_loot_prices(path=None):
 def save_loot_prices(prices,path=None):
     write_preference('loot_prices',clean_prices(prices),path)
 
-def accumulate_loot(rows,prices,events):
-    lookup=BatchPrices(prices)
+def accumulate_loot(rows,prices,events,*,lookup=None):
+    # A live accumulator may reuse the bounded lookup for its unchanged
+    # price snapshot. Archive reports still get an independent lookup.
+    if lookup is None or lookup.prices is not prices:lookup=BatchPrices(prices)
     for _,typ,who,item,qty,_,raw in events:
         if typ!='item' or qty is None or qty<=0:continue
         row_key=(who,item)

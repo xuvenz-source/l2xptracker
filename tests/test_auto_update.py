@@ -45,3 +45,54 @@ class AutoUpdateTests(unittest.TestCase):
         u=self.ui();u.app.save_session.return_value=False
         UpdateUI.begin_install(u,u.available)
         self.assertFalse(u.app.update_busy);self.assertIn('0.99',u.attempted)
+
+    def test_progress_window_failure_does_not_start_unattended_update(self):
+        u=self.ui();u.app.save_session.return_value=True;u.progress_window=None;u.progress_view=None
+        with patch('update_ui.tk.Toplevel',side_effect=RuntimeError('window failed')),patch('update_ui.threading.Thread') as thread:
+            UpdateUI.begin_install(u,u.available)
+        thread.assert_not_called()
+        self.assertFalse(u.app.update_busy)
+        self.assertIn('0.99',u.attempted)
+        u.app.start_btn.configure.assert_called_with(state='normal')
+
+    def test_reset_releases_busy_even_with_failed_optional_widgets(self):
+        u=self.ui();u.app.update_busy=True
+        u.progress_window=Mock();u.progress_window.destroy.side_effect=RuntimeError('window fault')
+        u.progress_view=Mock()
+        u.button.configure.side_effect=RuntimeError('button fault')
+        u.app.start_btn.configure.side_effect=RuntimeError('control fault')
+        u.reset()
+        self.assertFalse(u.app.update_busy)
+        self.assertIsNone(u.progress_window);self.assertIsNone(u.progress_view)
+
+    def test_failed_progress_displays_cannot_block_terminal_error_processing(self):
+        import queue
+        u=self.ui();u.queue=queue.Queue();u.app.update_busy=True
+        u.progress_window=Mock();u.progress_view=Mock()
+        u.app.status.set.side_effect=RuntimeError('status fault')
+        u.app.append.side_effect=RuntimeError('activity fault')
+        u.progress_view.stage.side_effect=RuntimeError('stage fault')
+        u.progress_view.bytes.side_effect=RuntimeError('bytes fault')
+        u.queue.put(('progress','Download',False))
+        u.queue.put(('bytes',(10,100),False))
+        u.queue.put(('install_error','disk error',True))
+        u.attempted.add('0.99')
+        u.poll()
+        self.assertFalse(u.app.update_busy)
+        self.assertTrue(u.queue.empty())
+        u.app.root.after.assert_called_once_with(200,u.poll)
+
+    def test_failed_install_progress_display_does_not_discard_verified_stage(self):
+        import queue
+        u=self.ui();u.queue=queue.Queue();u.app.update_busy=True
+        u.progress_window=Mock();u.progress_view=Mock()
+        u.progress_view.stage.side_effect=RuntimeError('stage display failed')
+        u.app.save_session.return_value=True
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/'app';stage=Path(d)/'stage';stage.mkdir()
+            u.queue.put(('staged',(root,stage,'0.99','experimental'),True))
+            with patch('update_ui.load_update_channel',return_value='experimental'),patch('update_ui.launch_helper') as launch:
+                u.poll()
+            launch.assert_called_once_with(root,stage,'0.99','experimental')
+            self.assertTrue(stage.exists())
+            u.app.root.destroy.assert_called_once()

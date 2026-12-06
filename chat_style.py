@@ -58,10 +58,18 @@ def pixel_masks(rgb,colours,tolerance=40):
     groups=palette_groups(colours)
     if image.dtype!=np.uint8 or image.ndim!=3 or image.shape[-1]!=3 or not groups or not 0<=tolerance<=255:
         return _reference_masks(rgb,colours,tolerance)
+    # One unique configured colour has no ownership competition. The
+    # exact membership path avoids signed channels and winner arrays.
+    if len(groups)==1:
+        return {next(iter(groups.values())):palette_union(image,colours,tolerance)}
     channels=tuple(np.moveaxis(image.astype(np.int16),-1,0))
     brightest=np.maximum(np.maximum(channels[0],channels[1]),channels[2])
     best=np.full(image.shape[:2],32767,dtype=np.int16)
-    winner=np.full(image.shape[:2],-1,dtype=np.int32)
+    # Configured palettes have five roles. A byte per pixel is enough
+    # for the owner index and an unassigned sentinel. Preserve generic
+    # behaviour for callers with more than 255 distinct colours.
+    compact=len(groups)<=255
+    winner=np.full(image.shape[:2],255 if compact else -1,dtype=np.uint8 if compact else np.int32)
     for i,(target,bright,chroma) in enumerate(_ownership_plan(tuple(groups))):
         distance=np.abs(channels[0]-target[0])
         np.maximum(distance,np.abs(channels[1]-target[1]),out=distance)
@@ -73,7 +81,7 @@ def pixel_masks(rgb,colours,tolerance=40):
             closer &= channels[hi]-channels[lo]>=minimum
         # Strict comparison preserves the first colour on equal distance.
         np.copyto(best,distance,where=closer)
-        np.copyto(winner,i,where=closer)
+        np.copyto(winner,np.uint8(i) if compact else i,where=closer)
     return {kinds:winner==i for i,kinds in enumerate(groups.values())}
 
 
@@ -110,6 +118,15 @@ def _reference_masks(rgb,colours,tolerance=40):
         distances.append(np.where(close,distance,32767));matches.append(close)
     best=np.argmin(np.stack(distances),axis=0)
     return {groups[colour]:matches[i]&(best==i) for i,colour in enumerate(groups)}
+
+def palette_cache_summary():
+    """Bounded static palette-plan counters; no colours or pixels exported."""
+    result={}
+    for name,cache in (('ownership',_ownership_plan),('union',_union_plan)):
+        info=cache.cache_info()
+        result[name]=dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
+    return result
+
 
 def row_group(rgb,colours):
     masks=pixel_masks(rgb,colours)
@@ -211,12 +228,26 @@ def row_alignment(rgb,pitch,colours):
     Ordinary beige messages provide important anchors when XP and loot are
     sparse. A strict palette mask and periodic fit reject most terrain noise.
     """
-    groups=pixel_masks(rgb,colours,tolerance=30)
-    anchors=np.zeros(rgb.shape[:2],dtype=bool)
-    for hexcolour,kinds in palette_groups(colours).items():
+    palette=palette_groups(colours)
+    bright=[]
+    for hexcolour,kinds in palette.items():
         colour=[int(hexcolour[i:i+2],16) for i in (1,3,5)]
-        if max(colour)-min(colour)>=120:anchors|=groups[kinds]
-    centres=line_centres(anchors,pitch)
+        if max(colour)-min(colour)>=120:bright.append(kinds)
+    if not palette:
+        pixel_masks(rgb,colours,tolerance=30)  # preserve invalid-palette failure
+    if bright and len(bright)==len(palette):
+        # Every owner is an anchor; their union has identical membership.
+        centres=line_centres(palette_union(rgb,colours,tolerance=30),pitch)
+    elif bright:
+        # Mixed palettes still require nearest-colour ownership, including
+        # non-anchor competitors. A union of bright colours alone is unsafe.
+        groups=pixel_masks(rgb,colours,tolerance=30)
+        anchors=np.zeros(rgb.shape[:2],dtype=bool)
+        for kinds in bright:anchors |= groups[kinds]
+        centres=line_centres(anchors,pitch)
+    else:
+        # No saturated configured colours: the first fit cannot succeed.
+        centres=np.empty(0,dtype=float)
     result=fit_lattice(centres,pitch)
     if result:return result
     # Only membership matters for this fallback, not nearest-colour ownership.

@@ -125,3 +125,65 @@ class PaintBufferTests(unittest.TestCase):
         self.assertEqual(ops['hud_paint']['calls'],14)
         self.assertEqual(ops['hud_paint']['errors'],1)
         self.assertEqual(ops['hud_buffer_alloc']['calls'],2)
+
+    def test_failed_dc_release_preserves_selected_bitmap_and_blocks_reallocation(self):
+        h=self.panel();h.paint_buffered(1)
+        h.g.DeleteDC.return_value=False
+        self.assertFalse(h.release_paint_buffer())
+        self.assertEqual(h._paint_buffer,(None,20,30))
+        h.g.DeleteObject.assert_not_called()
+        h.paint_buffered(1)
+        h.paint_layout.assert_called_with(1)
+        h.g.CreateCompatibleDC.assert_called_once()
+        h.g.DeleteObject.assert_not_called()
+        h.g.DeleteDC.return_value=True
+        self.assertTrue(h.release_paint_buffer())
+        h.g.DeleteObject.assert_called_once_with(30)
+        self.assertIsNone(h._paint_buffer)
+
+    def test_failed_bitmap_release_retries_only_bitmap(self):
+        h=self.panel();h.paint_buffered(1)
+        h.g.DeleteObject.side_effect=[False,True]
+        self.assertFalse(h.release_paint_buffer())
+        self.assertEqual(h._paint_buffer,(None,None,30))
+        self.assertTrue(h.release_paint_buffer())
+        h.g.DeleteDC.assert_called_once_with(20)
+        self.assertEqual(h.g.DeleteObject.call_args_list,[call(30),call(30)])
+
+    def test_failed_allocation_cleanup_retains_dc_without_allocating_more(self):
+        h=self.panel()
+        h.g.CreateCompatibleBitmap.return_value=None
+        h.g.DeleteDC.return_value=False
+        h.paint_buffered(1)
+        self.assertEqual(h._paint_buffer,(None,20,None))
+        h.paint_buffered(1)
+        h.g.CreateCompatibleDC.assert_called_once()
+        h.g.DeleteDC.return_value=True
+        self.assertTrue(h.release_paint_buffer())
+
+    def test_failed_surface_release_does_not_prevent_window_close(self):
+        h=self.panel();h.hwnd=1;h.name='hud';h.instance=2
+        h.cancel_placement=Mock();h.finish_drag=Mock()
+        h.paint_buffered(1)
+        h.g.DeleteDC.side_effect=[OSError('native fault'),True]
+        with self.assertRaisesRegex(RuntimeError,'paint surface'):h.close()
+        h.u.DestroyWindow.assert_called_once_with(1)
+        self.assertIsNone(h.hwnd)
+        self.assertEqual(h._paint_buffer,(None,20,30))
+        h.g.DeleteObject.assert_not_called()
+        h.close()
+        h.u.DestroyWindow.assert_called_once_with(1)
+        h.g.DeleteObject.assert_called_once_with(30)
+        self.assertIsNone(h._paint_buffer)
+
+    def test_hide_attempts_native_window_even_after_input_cleanup_failures(self):
+        for failing in ('release_press','set_interactive'):
+            h=self.panel();h.hwnd=1;h.shown=True;h.position=(4,5)
+            h.release_press=Mock();h.set_interactive=Mock()
+            getattr(h,failing).side_effect=RuntimeError('input cleanup fault')
+            with self.assertRaisesRegex(RuntimeError,'input cleanup fault'):h.hide()
+            h.release_press.assert_called_once()
+            h.set_interactive.assert_called_once_with(False)
+            h.u.ShowWindow.assert_called_once_with(1,0)
+            self.assertFalse(h.shown)
+            self.assertIsNone(h.position)

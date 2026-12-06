@@ -22,6 +22,29 @@ def profile_index(profile,threshold,height):
     return index
 
 
+def nested_word_masks(low,high):
+    """Shared exact word geometry, without assigning a recognition policy."""
+    low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
+    if low.ndim!=2 or low.shape!=high.shape:return None,'geometry'
+    h,w=low.shape
+    if h not in (9,12) or not 1<=w<=128:return None,'geometry'
+    if low is not high and np.any(high & ~low):return None,'non_nested'
+    return (low,high),None
+
+
+def matching_labels(low,high,start,stop,a,b):
+    """Independent threshold lookups; share packing only for identical arrays.
+
+    A disjoint label pair must remain visible to partial-anchor validation.
+    Full segmentation and anchor search intentionally apply different rules.
+    """
+    key=np.packbits(low[:,start:stop]).tobytes()
+    one=a.get(key)
+    if not one:return None
+    two=b.get(key if low is high else np.packbits(high[:,start:stop]).tobytes())
+    return (one,two) if two else None
+
+
 def paired_word(low,high,profile):
     """One exact common segmentation, or None. Both masks are consumed."""
     return paired_word_details(low,high,profile)[0]
@@ -33,21 +56,17 @@ def paired_word_details(low,high,profile,*,max_gap=3):
     Reasons describe verification conditions, not the identity of a glyph
     or the correctness of a candidate. Never export pixel masks or text.
     """
-    low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
     if profile not in THRESHOLDS:
         return None,'unsupported_profile'
     # Four blank columns are witnessed inside Small numeric fields only.
     # The caller must validate numeric grammar; ordinary words stay at 3.
     if type(max_gap) is not int or max_gap not in (3,4):
         return None,'geometry'
-    if low.ndim!=2 or low.shape!=high.shape:
-        return None,'geometry'
-    h,w=low.shape
-    if h not in (9,12) or not 1<=w<=128:
-        return None,'geometry'
-    if np.any(high & ~low):
-        return None,'non_nested'
-    args=(profile,h,w,np.packbits(low).tobytes(),np.packbits(high).tobytes())
+    masks,reason=nested_word_masks(low,high)
+    if masks is None:return None,reason
+    low,high=masks;h,w=low.shape
+    bits=np.packbits(low).tobytes()
+    args=(profile,h,w,bits,bits if low is high else np.packbits(high).tobytes())
     return _paired_packed(*args) if max_gap==3 else _paired_packed(*args,max_gap)
 
 
@@ -56,20 +75,30 @@ def _paired_packed(profile,h,w,low_bits,high_bits,max_gap=3):
     return _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,profile_index)
 
 
+def unpack_word_pair(h,w,low_bits,high_bits):
+    """Decode packed word masks once, reusing the array for identical input."""
+    low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    high=low if low_bits==high_bits else np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    return low,high
+
+
 def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     """Same strict segmentation, with an explicit immutable index provider."""
-    # Cache exact bounded word masks, not RGB screenshots or item events.
-    # Both thresholds, dimensions and colour profile are part of the key.
-    low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-    identical=low_bits==high_bits
-    high=low if identical else np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    low,high=unpack_word_pair(h,w,low_bits,high_bits)
+    return decode_masks_with_index(low,high,profile,max_gap,lookup)
+
+
+def decode_masks_with_index(low,high,profile,max_gap,lookup):
+    """Strict search on already unpacked, validated exact word masks."""
+    h,w=low.shape
+    identical=low is high
     ink=low.any(0);strong=ink if identical else high.any(0)
     if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
     t1,t2=THRESHOLDS[profile]
     a=lookup(profile,t1,h);b=lookup(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
     def paths(recurse,start):
-        if start==w:return ((),)
+        if start==w:return ('',)
         if not strong[start]:return ()
         found=[]
         for width in widths:
@@ -78,24 +107,25 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
                 break
             if not strong[stop-1] or (stop<w and ink[stop]):
                 continue
-            key=np.packbits(low[:,start:stop]).tobytes()
-            one=a[width].get(key)
-            if not one:continue
-            # Identical pixels do not imply identical labels: the two
-            # threshold indexes must still be consulted independently.
-            two=b[width].get(key if identical else np.packbits(high[:,start:stop]).tobytes())
-            if not two:continue
+            # The same invalid gap rejects every label of this width.
+            # Check it before packing a glyph or consulting either index.
+            nxt=stop
+            while nxt<w and not ink[nxt]:nxt+=1
+            if stop<w and not 1<=nxt-stop<=max_gap:continue
+            labels=matching_labels(low,high,start,stop,a[width],b[width])
+            if labels is None:continue
+            one,two=labels
             common=one & two
             if not common:continue
             # A viable ambiguous alternative must invalidate a competing
             # clean segmentation too, not disappear from the search.
             ambiguous=len(one)!=1 or one!=two
-            nxt=stop
-            while nxt<w and not ink[nxt]:nxt+=1
-            if stop<w and not 1<=nxt-stop<=max_gap:continue
             label=min(common)
             for tail in recurse(recurse,nxt):
-                path=((start,stop,label),)+tail
+                # Keep one entry per segmentation, not per spelling.
+                # Boundary tuples are unnecessary once the valid tail is
+                # found; duplicate spellings still represent ambiguity.
+                path=label+tail
                 if ambiguous:return (path,path)
                 found.append(path)
                 if len(found)>1:return tuple(found)
@@ -103,18 +133,16 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     result=memoized_paths(paths,0)
     if not result:return None,'no_common_segmentation'
     if len(result)!=1:return None,'ambiguous_segmentation'
-    return ''.join(label for _,_,label in result[0]),'verified'
+    return result[0],'verified'
 
 
 def _anchor_context(low,high,profile):
     """Validate shared geometry once for both directions of anchor search."""
-    low=np.asarray(low,dtype=bool);high=np.asarray(high,dtype=bool)
-    if profile not in THRESHOLDS or low.ndim!=2 or low.shape!=high.shape:
-        return None
-    h,w=low.shape
-    if h not in (9,12) or not 1<=w<=128 or np.any(high & ~low):
-        return None
-    ink=low.any(0);strong=high.any(0)
+    if profile not in THRESHOLDS:return None
+    masks,_=nested_word_masks(low,high)
+    if masks is None:return None
+    low,high=masks;h,w=low.shape
+    ink=low.any(0);strong=ink if low is high else high.any(0)
     if not (ink[0] and ink[-1] and strong[0] and strong[-1]):
         return None
     t1,t2=THRESHOLDS[profile]
@@ -151,10 +179,9 @@ def _search_anchor(context,*,reverse=False,terminal=False,digits=False):
                 nxt=stop
                 while nxt<w and not ink[nxt]:nxt+=1
                 if stop<w and not 1<=nxt-stop<=3:continue
-            one=a[width].get(np.packbits(low[:,start:stop]).tobytes())
-            if not one:continue
-            two=b[width].get(np.packbits(high[:,start:stop]).tobytes())
-            if not two:continue
+            labels=matching_labels(low,high,start,stop,a[width],b[width])
+            if labels is None:continue
+            one,two=labels
             # Even disjoint known labels are conflicting evidence, not an
             # unknown width that can be silently bypassed by a short anchor.
             if len(one)!=1 or one!=two:return None

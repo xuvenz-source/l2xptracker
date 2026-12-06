@@ -5,7 +5,7 @@ No fuzzy matching, generated glyphs, or full-line witnesses are consulted.
 """
 import re
 import numpy as np
-from chat_native import colour_mask,parts
+from chat_native import colour_mask,column_spans
 from paired_glyphs import THRESHOLDS,paired_word_details
 
 PATTERNS={
@@ -21,8 +21,9 @@ def word_layouts(mask,kind):
     """
     count=8 if kind=='xp' else 5
     layouts=[]
+    xs=np.flatnonzero(mask.any(0));differences=np.diff(xs)
     for gap in ((5,) if kind=='xp' else (4,5)):
-        spans=parts(mask,gap)
+        spans=column_spans(xs,gap,differences=differences)
         if len(spans)!=count:continue
         if not all(gap<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):continue
         if spans not in layouts:layouts.append(spans)

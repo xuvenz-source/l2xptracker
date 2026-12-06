@@ -8,14 +8,22 @@ from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
 from diagnostics import diagnostic
-from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair
+from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair,fill_colour_evidence
 
 CACHE_LIMIT=96
 MISS_HISTORY_LIMIT=8  # distinct threshold-mask observations per bar
+MISSING_FILL_HISTORY_LIMIT=4  # distinct full-track occupancy summaries per bar
 FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass caching
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
 MAX_RETRY_SECONDS=6.
+FAILURE_HISTORY_LIMIT=16  # per bar, exact OCR signature and fill
+FAILURE_HISTORY_TTL=30.  # forget inactive failures after their retry window
+SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
+                  'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale')
+CAPTURE_COUNTS=('started','start_failed','accepted','unavailable','stale')
+DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','ocr_cache','provisional','fill_only')
+
 
 def numeric_crop(rgb,region):
     """Own only the exact centre pixels consumed by every numeric decoder."""
@@ -32,6 +40,8 @@ class VitalMonitor:
         self.frames=queue.Queue();self.numbers=queue.Queue()
         self.capture_busy=False;self.ocr_busy=set();self.key=None
         self.next_capture=0;self.sample=None;self.readings={};self.invalid_since=0
+        self.scheduler_counts={k:dict.fromkeys(SCHEDULER_COUNTS,0) for k in ('hp','mp')}
+        self.capture_counts=dict.fromkeys(CAPTURE_COUNTS,0)
         self.clear_native_misses()
         self.clear_evidence()
     def tick(self,a,config,generation,now):
@@ -42,7 +52,7 @@ class VitalMonitor:
         active=bool(layout and target and config['binding']==binding_for(target) and a.running and not a.selecting)
         key=(generation,revision,a.run_id,target.hwnd,target.pid) if active else None
         collect=getattr(a,'ocr_evidence',None) is not None
-        if not collect and (self.native_misses or self.miss_attempts):self.clear_native_misses()
+        if not collect and (self.native_misses or self.miss_attempts or self.missing_fill):self.clear_native_misses()
         if key!=self.key:
             if key is not None:self.clear_native_misses()
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
@@ -51,29 +61,41 @@ class VitalMonitor:
             try:token,stamp,rgb=self.frames.get_nowait()
             except queue.Empty:break
             self.capture_busy=False
-            if token!=key or key is None or stamp<self.invalid_since:continue
+            if token!=key or key is None or stamp<self.invalid_since:
+                self.capture_counts['stale']+=1;continue
             if rgb is None:
+                self.capture_counts['unavailable']+=1
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
+            self.capture_counts['accepted']+=1
             with performance.timed('vital_decode'):
                 bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
                 fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
+                for k,fraction in fractions.items():
+                    if fraction is None:self.scheduler_counts[k]['missing_fill_frames']+=1
+                if collect:
+                    for k,b in bars.items():
+                        if fractions[k] is None:
+                            try:self.record_missing_fill(k,b,numeric_bar=numeric_crop(rgb,layout['bars'][k]))
+                            except Exception:pass # diagnostics cannot interrupt the HUD
                 # Fill still uses the entire measured bar. Every numeric
                 # decoder and signature consumes only the centre 100 columns,
                 # including one extra row above/below the fill track.
                 # The worker must not retain the unused full bar or frame.
                 numeric_bars={k:numeric_crop(rgb,r) for k,r in layout['bars'].items() if fractions[k] is not None}
                 self.sample=(stamp,fractions)
-                self.latest={k:(stamp,bar,fractions[k],self.signature_for(k,bar)) for k,bar in numeric_bars.items()}
+                self.latest={}
                 for k in tuple(self.signature_attempts):
-                    if k not in self.latest:self.signature_attempts.pop(k,None)
+                    if k not in numeric_bars:self.signature_attempts.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
                 self.native={};self.provisional={}
-                for k,(_,bar,fraction,_) in self.latest.items():
+                for k,bar in numeric_bars.items():
+                    fraction=fractions[k]
+                    raw=self.crop_identity(bar)
                     # Native decoder thresholds differ from the OCR signature.
                     # Cache only the exact luminance crop and measured fraction;
                     # never reuse a different visible digit or fill measurement.
-                    gray_shape,gray_bytes=self.gray_identity_for(k,bar)
+                    gray_shape,gray_bytes=self.gray_identity_for(k,bar,raw=raw)
                     identity=(bar.shape,gray_shape,gray_bytes,fraction,tahoma_active())
                     previous=self.native_attempts.get(k)
                     if previous is not None and previous[0]==identity:
@@ -85,64 +107,82 @@ class VitalMonitor:
                         native=recognise_vital_pair(bar,fraction,gray=gray)
                         provisional=vital_candidate(bar,fraction,gray=gray) if tahoma_active() and native is None else None
                         self.native_attempts[k]=(identity,native,provisional)
+                    # Only unresolved native reads need the five-mask OCR
+                    # signature. Native successes never consult OCR cache
+                    # or schedule fallback work; None is not a cache key.
+                    signature=None if native is not None else self.signature_for(k,bar,raw=raw)
+                    self.latest[k]=(stamp,bar,fraction,signature)
                     if collect and native is None:
                         # Diagnostic identity includes actual RGB, not merely
                         # luminance. Neutral masks can change at equal gray.
                         # It is independent of the native decision cache so
                         # starting collection on a static frame works too.
-                        diagnostic_identity=(self.signature_attempts[k][0],fraction)
+                        fill_identity=self.fill_attempts.get(k)
+                        diagnostic_identity=(raw,fraction,fill_identity[0] if fill_identity is not None else None)
                         if self.miss_attempts.get(k)!=diagnostic_identity:
                             try:
                                 gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-                                self.record_native_miss(k,bar,gray,fraction)
+                                self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k])
                                 self.miss_attempts[k]=diagnostic_identity
                             except Exception:
                                 pass # diagnostics never interrupt vitals
                     self.native[k]=native
                     self.provisional[k]=provisional
+                    self.scheduler_counts[k]['native_frames' if native is not None else 'unresolved_frames']+=1
         while True:
             try:token,stamp,k,signature,seen_fraction,result=self.numbers.get_nowait()
             except queue.Empty:break
             self.ocr_busy.discard(k)
             if token==key and key is not None and stamp>=self.invalid_since:
                 if compatible_pair(result,seen_fraction):
+                    self.scheduler_counts[k]['ocr_verified']+=1
                     self.remember(k,signature,result)
-                    self.failed_reads.pop(k,None)
+                    self.clear_failure(k,(signature,seen_fraction))
                 else:
-                    # A failed older frame must not delay changed digits.
-                    latest=self.latest.get(k)
-                    identity=(signature,seen_fraction)
-                    if latest is not None and (latest[3],latest[2])==identity:
-                        old,failures,_=self.failed_reads.get(k,(None,0,0))
-                        failures=min(4,failures+1) if old==identity else 1
-                        delay=min(MAX_RETRY_SECONDS,RETRY_SECONDS*2**(failures-1))
-                        self.failed_reads[k]=(identity,failures,now+delay)
+                    # A completed older failure may delay that exact input
+                    # if it returns, but cannot delay different current pixels.
+                    self.scheduler_counts[k]['ocr_failed']+=1
+                    self.record_failure(k,(signature,seen_fraction),now)
+            else:self.scheduler_counts[k]['ocr_stale']+=1
         # Only the newest capture is scheduled. Old results may populate
         # the cache, but cannot overwrite different current pixels.
+        self.scheduler_gates.clear()
         for k,(stamp,bar,fraction,signature) in self.latest.items():
-            if key is None or now-stamp>1.5 or k in self.ocr_busy:continue
+            if key is None or now-stamp>1.5:
+                self.scheduler_gates[k]='stale_capture';continue
+            if k in self.ocr_busy:
+                self.scheduler_gates[k]='worker_busy';continue
             identity=(signature,fraction)
-            failed=self.failed_reads.get(k)
-            if failed is not None and failed[0]!=identity:
-                self.failed_reads.pop(k,None);failed=None
-            if self.native.get(k) is not None or self.cached(k,signature,fraction) is not None:continue
+            if self.native.get(k) is not None:
+                self.scheduler_gates[k]='native_verified';continue
+            if self.cached(k,signature,fraction) is not None:
+                self.scheduler_gates[k]='cached_verified';continue
+            failed=self.retry_state(k,identity,now)
             # A conflicting OCR signature stays quarantined until normal
             # cache eviction or capture/session invalidation. Retrying that
             # exact input cannot improve a permanently rejected cache entry.
-            if self.conflicted(k,signature):continue
-            if failed is not None and now<failed[2]:continue
+            if self.conflicted(k,signature):
+                self.scheduler_gates[k]='signature_conflict';continue
+            if failed is not None and now<failed[1]:
+                self.scheduler_gates[k]='failure_backoff';continue
             previous,last=self.attempts.get(k,(None,-1e9))
-            if now-last<(RETRY_SECONDS if identity==previous else CHANGE_INTERVAL):continue
+            if now-last<(RETRY_SECONDS if identity==previous else CHANGE_INTERVAL):
+                self.scheduler_gates[k]='rate_limit';continue
             self.ocr_busy.add(k);self.attempts[k]=(identity,now)
             def read(token=key,stamp=stamp,k=k,bar=bar,fraction=fraction,signature=signature):
                 result=None
                 try:
-                    with performance.timed('vital_ocr'):result=read_vital_pair(bar,fraction)
+                    with performance.timed('vital_ocr'):result=read_vital_pair(bar,fraction,signature=signature)
                 except Exception:pass
                 finally:self.numbers.put((token,stamp,k,signature,fraction,result))
-            try:threading.Thread(target=read,daemon=True).start()
+            try:
+                threading.Thread(target=read,daemon=True).start()
+                self.scheduler_counts[k]['ocr_started']+=1
+                self.scheduler_gates[k]='submitted'
             except Exception:
                 self.ocr_busy.discard(k)
+                self.scheduler_counts[k]['ocr_start_failed']+=1
+                self.scheduler_gates[k]='start_failed'
                 diagnostic('Vital OCR worker startup failed',exc_info=True)
         if active and not self.capture_busy and now>=self.next_capture:
             self.capture_busy=True;self.next_capture=now+.25
@@ -164,15 +204,19 @@ class VitalMonitor:
                             if not gate.accepts_vital(revision):rgb=None
                 except Exception:rgb=None
                 finally:self.frames.put((token,stamp,rgb))
-            try:threading.Thread(target=capture,daemon=True).start()
+            try:
+                threading.Thread(target=capture,daemon=True).start()
+                self.capture_counts['started']+=1
             except Exception:
                 self.capture_busy=False
+                self.capture_counts['start_failed']+=1
                 diagnostic('Vital capture worker startup failed',exc_info=True)
         values={};self.readings={}
         for k in ('hp','mp'):
             fraction=self.sample[1].get(k) if active and self.sample and now-self.sample[0]<=1.5 else None
             latest=self.latest.get(k)
-            pair=(self.native.get(k) or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
+            native=self.native.get(k) if latest is not None and fraction is not None else None
+            pair=(native or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
             candidate=self.provisional.get(k) if fraction is not None and tahoma_active() and latest is not None and not self.conflicted(k,latest[3]) else None
             if pair is not None and candidate is not None:
                 # OCR/native result always wins; candidate is never cached.
@@ -180,8 +224,13 @@ class VitalMonitor:
                     count('vitals_agree' if pair==candidate else 'vitals_disagree');self.compared[k]=latest[3]
             self.readings[k]=(fraction,pair)
             text=display_value(fraction,pair)
+            source=('inactive' if not active else 'no_capture' if self.sample is None else
+                    'stale_capture' if now-self.sample[0]>1.5 else 'missing_fill' if fraction is None else
+                    'native' if native is not None else 'ocr_cache' if pair is not None else 'fill_only')
             if pair is None and candidate is not None and compatible_pair(candidate,fraction):
                 text=f'~{candidate[0]}/{candidate[1]} - ~{round(fraction*100)}%'
+                source='provisional'
+            self.display_sources[k]=source
             values[k]=(k.upper(),text)
         return values
 
@@ -189,16 +238,53 @@ class VitalMonitor:
         self.native_misses={}
         self.miss_history={k:OrderedDict() for k in ('hp','mp')}
         self.miss_attempts={}
+        self.missing_fill={}
+        self.missing_fill_history={k:OrderedDict() for k in ('hp','mp')}
+        self.missing_fill_attempts={}
 
-    def record_native_miss(self,k,bar,gray,fraction):
+    def record_missing_fill(self,k,bar,*,numeric_bar=None):
+        """Recent distinct bounded colour summaries when production fill abstains."""
+        entry=self.fill_attempts.get(k)
+        if entry is None:return # unbounded crops are not retained
+        identity,fraction=entry
+        if fraction is not None:return
+        # The padded digit crop can change outside the unpadded fill track.
+        # Keep its exact identity local and never export RGB bytes.
+        raw=self.crop_identity(numeric_bar) if numeric_bar is not None else None
+        attempt=(identity,raw)
+        if self.missing_fill_attempts.get(k)==attempt:return
+        report=fill_colour_evidence(bar,k)
+        if report is not None:
+            numeric=None
+            if numeric_bar is not None and numeric_bar.size:
+                gray=np.asarray(Image.fromarray(numeric_bar).convert('L'))
+                numeric=native_miss_evidence(gray,None)
+                if numeric is not None:report['numeric_comparison']=numeric
+            # Keep distinct occupancy profiles rather than raw RGB identities.
+            # Identical aggregate evidence is one entry even if unrelated
+            # pixels changed. Preserve the latest-first replacement policy.
+            fingerprint=(report['height'],report['width'],tuple(
+                (tuple(p['column_counts']),tuple(p['row_counts'])) for p in report['profiles']),
+                None if numeric is None else (numeric['height'],numeric['width'],
+                    tuple(t['packed_hex'] for t in numeric['thresholds'])))
+            history=self.missing_fill_history[k]
+            history[fingerprint]=report;history.move_to_end(fingerprint)
+            while len(history)>MISSING_FILL_HISTORY_LIMIT:history.popitem(last=False)
+            self.missing_fill[k]=report
+            self.missing_fill_attempts[k]=attempt
+
+    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None):
         """Retain a small set of distinct masks, never raw RGB in the report."""
         evidence=native_miss_evidence(gray,fraction)
         if evidence is None:return
         neutral=neutral_vital_evidence(bar,gray,fraction)
         evidence['neutral_comparison']=neutral
+        fill=fill_colour_evidence(fill_bar,k) if fill_bar is not None else None
+        if fill is not None:evidence['fill_colour_comparison']=fill
         identity=(evidence['height'],evidence['width'],evidence['fill_fraction'],
                   tuple(t['packed_hex'] for t in evidence['thresholds']),
-                  tuple(t['packed_hex'] for t in neutral.get('thresholds',())))
+                  tuple(t['packed_hex'] for t in neutral.get('thresholds',())),
+                  tuple(tuple(p['column_counts'])+tuple(p['row_counts']) for p in fill['profiles']) if fill is not None else None)
         history=self.miss_history[k]
         history[identity]=evidence
         history.move_to_end(identity)
@@ -208,8 +294,11 @@ class VitalMonitor:
     def native_miss_report(self):
         """Detached, bounded native-mask evidence from current/last collection."""
         from copy import deepcopy
-        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks only; not screenshots. Most recent sample also available in bars.',
+        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold masks and aggregate colour occupancy only; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar and missing_fill_history retains distinct recent occupancy summaries with optional exact centre threshold comparisons, never verified without fill.',
                     capacity_per_bar=MISS_HISTORY_LIMIT,bars=deepcopy(self.native_misses),
+                    missing_fill=deepcopy(self.missing_fill),
+                    missing_fill_capacity_per_bar=MISSING_FILL_HISTORY_LIMIT,
+                    missing_fill_history={k:deepcopy(list(v.values())) for k,v in self.missing_fill_history.items() if v},
                     history={k:deepcopy(list(v.values())) for k,v in self.miss_history.items() if v})
 
     def fraction_for(self,k,bar):
@@ -224,32 +313,83 @@ class VitalMonitor:
         self.fill_attempts[k]=(identity,fraction)
         return fraction
 
-    def signature_for(self,k,bar):
-        """Reuse only identical raw centre pixels; bounded to one per bar."""
+    @staticmethod
+    def crop_identity(bar):
         width=bar.shape[1]
         crop=bar[:,max(0,width//2-50):min(width,width//2+50)]
-        identity=(crop.shape,crop.dtype.str,crop.tobytes())
+        return (crop.shape,crop.dtype.str,crop.tobytes())
+
+    def crop_state(self,k,bar,raw=None):
+        """One exact raw centre identity per bar, lazily populated."""
+        identity=self.crop_identity(bar) if raw is None else raw
         prior=self.signature_attempts.get(k)
-        if prior is not None and prior[0]==identity:return prior[1]
-        signature=vital_signature(bar)
-        self.signature_attempts[k]=(identity,signature,None)
+        if prior is not None and prior[0]==identity:return prior
+        state=(identity,None,None)
+        self.signature_attempts[k]=state
+        return state
+
+    def signature_for(self,k,bar,*,raw=None):
+        """Build the exact OCR identity only when fallback is needed."""
+        identity,signature,gray=self.crop_state(k,bar,raw)
+        if signature is None:
+            signature=vital_signature(bar)
+            self.signature_attempts[k]=(identity,signature,gray)
         return signature
 
-    def gray_identity_for(self,k,bar):
-        """Share the exact centre-pixel identity; no extra retained image."""
-        # Caller must first obtain signature_for(k, bar) for this frame.
-        raw,signature,gray=self.signature_attempts[k]
+    def gray_identity_for(self,k,bar,*,raw=None):
+        """Share the exact centre identity without computing OCR masks."""
+        identity,signature,gray=self.crop_state(k,bar,raw)
         if gray is None:
             width=bar.shape[1]
             crop=bar[:,max(0,width//2-50):min(width,width//2+50)]
             image=np.asarray(Image.fromarray(crop).convert('L'))
             gray=(image.shape,image.tobytes())
-            self.signature_attempts[k]=(raw,signature,gray)
+            self.signature_attempts[k]=(identity,signature,gray)
         return gray
 
+    def scheduler_report(self):
+        """UI-thread snapshot of fixed-size lifetime counters, no pixels."""
+        return dict(scope='Lifetime per-monitor capture and fallback lifecycle counts. '
+                          'Each accepted frame contributes one native/unresolved/missing-fill count per configured bar. '
+                          'OCR results count at queue drain; verified means compatible with the job fill, not necessarily displayed. '
+                          'Latest gates describe scheduling order; display sources describe the actual last tick. '
+                          'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded.',
+                    bars={k:dict(v) for k,v in self.scheduler_counts.items()},
+                    latest_gates=dict(self.scheduler_gates),
+                    latest_display_sources=dict(self.display_sources),
+                    capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
+                    workers_in_flight=sorted(self.ocr_busy))
+
     def clear_evidence(self):
+        self.scheduler_gates={};self.display_sources={}
         self.cache={k:OrderedDict() for k in ('hp','mp')}
         self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={};self.fill_attempts={}
+
+    def retry_state(self,k,identity,now):
+        history=self.failed_reads.get(k)
+        if history is None:return None
+        # Expire from last retry deadline, even when no new failure arrives.
+        for key,(_,deadline) in tuple(history.items()):
+            if now>=deadline+FAILURE_HISTORY_TTL:history.pop(key)
+        if not history:
+            self.failed_reads.pop(k,None)
+            return None
+        return history.get(identity)
+
+    def record_failure(self,k,identity,now):
+        previous=self.retry_state(k,identity,now)
+        failures=min(4,previous[0]+1) if previous is not None else 1
+        delay=min(MAX_RETRY_SECONDS,RETRY_SECONDS*2**(failures-1))
+        history=self.failed_reads.setdefault(k,OrderedDict())
+        history[identity]=(failures,now+delay)
+        history.move_to_end(identity)
+        while len(history)>FAILURE_HISTORY_LIMIT:history.popitem(last=False)
+
+    def clear_failure(self,k,identity):
+        history=self.failed_reads.get(k)
+        if history is None:return
+        history.pop(identity,None)
+        if not history:self.failed_reads.pop(k,None)
 
     def remember(self,k,signature,pair):
         cache=self.cache[k]

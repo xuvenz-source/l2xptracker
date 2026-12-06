@@ -218,3 +218,78 @@ class LiveStatisticsTests(unittest.TestCase):
             ctx.prec=16
             self.compare()
             self.assertEqual(self.stats.loot['value'],Decimal('15185.58'))
+
+    def test_incremental_batches_reuse_price_resolution_and_reset_on_change(self):
+        from consumable_costs import key
+        self.events=[event('consumable','You','Shot',2),event('item','You','Ore',3)]
+        self.compare()
+        cost_lookup=self.stats.cost_lookup;loot_lookup=self.stats.loot_lookup
+        with patch('consumable_costs.key',wraps=key) as normalize:
+            for _ in range(40):
+                self.events.extend((event('consumable','You','Shot',1),event('item','You','Ore',1)))
+                self.stats.update(self.events,self.costs,self.prices,self.periods)
+            normalize.assert_not_called()
+        self.assertIs(self.stats.cost_lookup,cost_lookup)
+        self.assertIs(self.stats.loot_lookup,loot_lookup)
+        self.compare()
+        self.costs['shot']='2'
+        self.compare()
+        self.assertIsNot(self.stats.cost_lookup,cost_lookup)
+        self.assertIs(self.stats.loot_lookup,loot_lookup)
+        self.stats.invalidate()
+        self.compare()
+        self.assertIsNot(self.stats.loot_lookup,loot_lookup)
+
+    def test_live_lookup_bounds_and_decimal_context_rebuild(self):
+        from decimal import localcontext
+        from consumable_costs import BatchPrices
+        self.events=[event('item','You','Item '+str(i),1) for i in range(300)]
+        with localcontext() as ctx:
+            ctx.prec=16
+            self.compare()
+            lookup=self.stats.loot_lookup
+            self.assertEqual(len(lookup.cache),BatchPrices.LIMIT)
+            self.events.extend(event('item','You','New '+str(i),1) for i in range(300))
+            self.compare()
+            self.assertIs(self.stats.loot_lookup,lookup)
+            self.assertEqual(len(lookup.cache),BatchPrices.LIMIT)
+            ctx.prec=12
+            self.compare()
+            self.assertIsNot(self.stats.loot_lookup,lookup)
+
+    def test_mismatched_lookup_cannot_supply_stale_archive_price(self):
+        from consumable_costs import BatchPrices,accumulate_cost,summarize_cost
+        from loot_values import accumulate_loot,summarize_loot
+        old=BatchPrices({'shot':'1','ore':'1'})
+        old.get('Shot');old.get('Ore')
+        rows={}
+        accumulate_cost(rows,{'shot':'5'},[event('consumable','You','Shot',2)],lookup=old)
+        self.assertEqual(summarize_cost(rows)['cost'],Decimal(10))
+        rows={}
+        accumulate_loot(rows,{'ore':'7'},[event('item','You','Ore',3)],lookup=old)
+        self.assertEqual(summarize_loot(rows)['value'],Decimal(21))
+
+    def test_party_report_normalizes_distinct_rosters_once_across_periods(self):
+        from party import roster,report
+        periods=[dict(at='',seconds=0,members=['Alice','alice','Bob']),
+                 dict(at='2026-01-01T00:02:00',seconds=120,members=['Carol']),
+                 dict(at='2026-01-01T00:04:00',seconds=240,members=['Alice','alice','Bob']),
+                 dict(at='2026-01-01T00:06:00',seconds=360,members=[])]
+        events=[event('adena','You','Adena',100),
+                event('adena','You','Adena',200,ts='2026-01-01T00:03:00'),
+                event('adena','You','Adena',300,ts='2026-01-01T00:05:00'),
+                event('adena','alice','Adena',9),
+                event('item','Other','Ore',2)]
+        part=dict(party_periods=periods,seconds=400,events=events)
+        with patch('party.roster',wraps=roster) as normalize:
+            result=report([part,part])
+        self.assertEqual([c.args[0] for c in normalize.call_args_list],['Alice,alice,Bob','Carol',''])
+        self.assertEqual(result['estimated_party'],3200)
+        self.assertEqual(result['seconds'],720)
+        self.assertEqual(result['configured_count'],2)
+        by_name={r['name']:r for r in result['rows']}
+        self.assertEqual(by_name['Alice']['observed'],18)
+        self.assertEqual(by_name['Alice']['estimate'],800)
+        self.assertEqual(by_name['Alice']['seconds'],480)
+        self.assertEqual(result['observed_recipients'][-1]['name'],'Other')
+        self.assertEqual(result['observed_recipients'][-1]['items'],4)

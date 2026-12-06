@@ -38,14 +38,53 @@ def bar_fraction(bar,kind):
     if bar.ndim!=3 or bar.shape[2]!=3 or bar.shape[0]<5 or bar.shape[1]<65:return None
     r,g,b=bar.astype(np.int16).transpose(2,0,1)
     mask=(r>95)&(r-g>45)&(r-b>50) if kind=='hp' else (b>100)&(b-r>85)&(b-g>45)
-    xs=np.flatnonzero(mask.sum(0)>=max(2,round(bar.shape[0]*.3)))
-    if not len(xs) or xs[0]>max(5,round(bar.shape[0]*.5)):return None
+    return _fill_from_mask(mask)
+
+def _fill_from_mask(mask):
+    """Production geometry policy; diagnostic reasons do not affect it."""
+    return _fill_geometry(mask.sum(0),mask.shape[0])[0]
+
+def _fill_geometry(columns,height):
+    xs=np.flatnonzero(columns>=max(2,round(height*.3)))
+    if not len(xs):return None,'no_qualified_columns'
+    if xs[0]>max(5,round(height*.5)):return None,'left_anchor_missing'
     end=int(xs[-1])+1
     # Text overlays can obscure sections of the fill. A disconnected tail
     # or mostly empty region is not reliable evidence of a filled bar.
-    if len(xs)/end<.5:return None
-    if len(xs)>1 and np.max(np.diff(xs))>75:return None
-    return min(1.,end/bar.shape[1])
+    if len(xs)/end<.5:return None,'sparse_coverage'
+    if len(xs)>1 and np.max(np.diff(xs))>75:return None,'disconnected_coverage'
+    return min(1.,end/len(columns)),'geometry_accepted'
+
+def fill_colour_evidence(bar,kind):
+    """Opt-in comparison of full-track colour coverage, never a fill vote.
+
+    Fixed bounded profiles, aggregate column/row occupancy only. No RGB,
+    glyph pixels, character names or full player-frame images exported.
+    The relaxed masks are hypotheses, not verified bar measurements.
+    """
+    if (kind not in ('hp','mp') or getattr(bar,'ndim',None)!=3 or bar.shape[2]!=3
+            or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
+            or not 65<=bar.shape[1]<=512):
+        return None
+    r,g,b=bar.astype(np.int16).transpose(2,0,1)
+    if kind=='hp':
+        channel=r;first=r-g;second=r-b
+        profiles=((95,45,50),(75,35,40),(55,25,30))
+    else:
+        channel=b;first=b-r;second=b-g
+        profiles=((100,85,45),(80,65,35),(60,45,25))
+    results=[]
+    for label,(minimum,a,c) in zip(('production','moderate','relaxed'),profiles):
+        mask=(channel>minimum)&(first>a)&(second>c)
+        columns=mask.sum(0)
+        fraction,reason=_fill_geometry(columns,mask.shape[0])
+        results.append(dict(profile=label,channel_min_exclusive=minimum,
+                            contrast_min_exclusive=[a,c],
+                            column_counts=columns.tolist(),row_counts=mask.sum(1).tolist(),
+                            candidate_fraction=fraction,geometry_reason=reason))
+    return dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
+                scope='Comparison-only full-bar colour occupancy. Relaxed profiles never authorize a value.')
+
 
 def parse_pair(text):
     m=re.fullmatch(r'\s*([0-9]{1,7})\s*/\s*([0-9]{1,7})\s*',text)
@@ -90,47 +129,92 @@ def vital_signature(bar):
 def compatible_pair(pair,fraction):
     return pair is not None and fraction is not None and abs(pair[0]/pair[1]-fraction)<=.04
 
-def read_vital_pair(bar,fraction):
+def ocr_mask_inputs(bar,signature=None):
+    """Reuse the monitor's exact packed inputs for the same captured bar.
+
+    The signature is an internal, immutable snapshot from vital_signature,
+    not a caller-supplied recognition hint. Raw/sparse keys and unsupported
+    shapes retain the original RGB preprocessing path.
+    """
+    h,w=bar.shape[:2]
+    shape=(h,min(w,100))
+    if (isinstance(signature,tuple) and len(signature)==6 and signature[0]==shape
+            and all(type(bits) is bytes and len(bits)==(shape[0]*shape[1]+7)//8 for bits in signature[1:])):
+        packed=signature[1:]
+        decoded={}
+        masks=[]
+        for bits in packed:
+            if bits not in decoded:
+                decoded[bits]=np.unpackbits(np.frombuffer(bits,np.uint8),count=shape[0]*shape[1]).reshape(shape).astype(bool)
+            masks.append(decoded[bits])
+        return tuple(masks),packed
+    masks=vital_masks(bar)
+    return masks,tuple(np.packbits(mask).tobytes() for mask in masks)
+
+
+def read_vital_pair(bar,fraction,*,signature=None):
     """Use isolated white digits and require two matching, fill-checked reads."""
     if fraction is None:return None
     import pytesseract
-    masks=vital_masks(bar)
-    reads=[]
+    masks,packed=ocr_mask_inputs(bar,signature)
+    counts=Counter()
+    any_parseable=False
     # Audit exact preprocessing identities without skipping any existing
     # OCR call. Different thresholds may produce the very same image.
     input_votes={}
-    calls=0
+    calls=0;pass_outcomes=[]
     def finish(answer):
         supporting=sum(answer is not None and answer in votes for votes in input_votes.values())
         conflict=any(len(votes)>1 for votes in input_votes.values())
         performance.record_vital_input_audit(calls,len(input_votes),supporting,answer is not None,conflict)
+        performance.record_vital_pass_audit(tuple(pass_outcomes))
         return answer
-    previous_mask=None;previous_scale=None;prepared=None
-    def read(mask,psm=7,scale=6):
-        nonlocal previous_mask,previous_scale,prepared,calls
-        # Neighbouring thresholds often produce identical digit masks.
-        # Reuse only the exact same prepared image at the same scale;
-        # each OCR invocation still runs and contributes its own reading.
-        if previous_scale!=scale or previous_mask is None or not np.array_equal(mask,previous_mask):
+    # Compute the exact keys once. Keep a prepared image only if it has
+    # another scheduled use (including non-adjacent identical masks).
+    # The two alternate masks have a different scale/PSM; never reuse
+    # across those configurations. All actual OCR votes still execute.
+    identities=tuple((mask.shape,bits,7 if i<3 else 8,6 if i<3 else 8)
+                     for i,(mask,bits) in enumerate(zip(masks,packed)))
+    remaining=Counter(identities)
+    prepared_images={}
+    def read(index):
+        nonlocal calls,any_parseable
+        mask=masks[index]
+        identity=identities[index]
+        _,_,psm,scale=identity
+        prepared=prepared_images.get(identity)
+        if prepared is None:
             with performance.timed('vital_ocr_prepare'):
                 im=Image.fromarray(np.where(mask,np.uint8(0),np.uint8(255)))
                 prepared=ImageOps.expand(im.resize((im.width*scale,im.height*scale),Image.Resampling.LANCZOS),border=12,fill=255)
-            previous_mask=mask;previous_scale=scale
-        identity=(mask.shape,np.packbits(mask).tobytes(),psm,scale)
+        remaining[identity]-=1
+        if remaining[identity]:
+            prepared_images[identity]=prepared
+        else:
+            prepared_images.pop(identity,None)
         votes=input_votes.setdefault(identity,set())
         calls+=1
         try:
             with performance.timed('vital_ocr_call'):
                 text=pytesseract.image_to_string(prepared,config=f'--psm {psm} -c tessedit_char_whitelist=0123456789/',timeout=2)
-                reads.append(text)
             pair=parse_pair(text)
-            if pair is not None:votes.add(pair)
-        except RuntimeError:pass
+            # Parse once per successful OCR invocation. Update the same
+            # compatible-vote counter incrementally; no raw strings retained.
+            if pair is None:
+                pass_outcomes.append('unparseable')
+            else:
+                any_parseable=True
+                votes.add(pair)
+                if abs(pair[0]/pair[1]-fraction)<=.04:
+                    counts[pair]+=1
+                    pass_outcomes.append('compatible')
+                else:pass_outcomes.append('fill_mismatch')
+        except RuntimeError:
+            pass_outcomes.append('runtime_error')
     # Stop at the original three-mask consensus, or try the two
     # alternate luminance masks if necessary. Do not skip a conflicting
     # third standard read just because the first two matched.
-    for mask in masks[:3]:read(mask)
-    counts=compatible_counts(reads,fraction)
+    for i in range(3):read(i)
     answer=consensus(counts)
     if answer is not None:
         performance.record_vital_outcome('standard_consensus')
@@ -141,16 +225,15 @@ def read_vital_pair(bar,fraction):
     if len(counts)>1:
         performance.record_vital_conflict(2)
         return finish(None)
-    for i,mask in enumerate(masks[3:]):
-        read(mask,psm=8,scale=8)
-        counts=compatible_counts(reads,fraction)
+    for i in range(2):
+        read(i+3)
         if len(counts)>1:
             performance.record_vital_conflict(1-i)
             return finish(None)
     answer=consensus(counts)
     outcome=('alternate_consensus' if answer is not None else
              'single_compatible_vote' if counts else
-             'fill_mismatch' if any(parse_pair(text) is not None for text in reads) else 'no_parseable_pair')
+             'fill_mismatch' if any_parseable else 'no_parseable_pair')
     performance.record_vital_outcome(outcome)
     return finish(answer)
 

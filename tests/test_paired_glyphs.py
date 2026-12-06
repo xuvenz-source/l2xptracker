@@ -121,7 +121,7 @@ class ProfilePairedTests(unittest.TestCase):
         with patch('paired_glyphs.profile_index',return_value=index),patch('paired_glyphs.np.unpackbits',wraps=np.unpackbits) as unpack,patch('paired_glyphs.np.packbits',wraps=np.packbits) as pack:
             self.assertEqual(paired_word_details(word,word,'item'),('ll','verified'))
             self.assertEqual(unpack.call_count,1)
-            self.assertEqual(pack.call_count,4) # two input keys, two glyphs
+            self.assertEqual(pack.call_count,3) # one shared input key, two glyphs
         _paired_packed.cache_clear()
         with patch('paired_glyphs.profile_index',side_effect=[index,{1:{bits:{'I'}}}]):
             self.assertEqual(paired_word_details(word,word,'item'),(None,'no_common_segmentation'))

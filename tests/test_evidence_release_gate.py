@@ -1,0 +1,38 @@
+"""The release gate checks actual retained evidence, not just report totals."""
+import unittest
+from copy import deepcopy
+from evidence_release_gate import run_gate,verify_reward_report,verify_loot_report
+from bundle_06345_1536_replay import run_bundle_1536
+from snapshot_06345_1621_loot_replay import run_snapshot_loot
+
+
+class EvidenceReleaseGateTests(unittest.TestCase):
+    def test_recorded_evidence_release_gate(self):
+        result=run_gate()
+        self.assertGreaterEqual(result['rewards']['expanded']['correct'],17)
+        self.assertEqual(result['rewards']['expanded']['numeric_exact'],23)
+        self.assertEqual(result['snapshot_loot']['expanded']['controls'],20)
+        self.assertEqual(result['final_loot']['expanded']['controls'],28)
+        self.assertEqual(sum(sum(c.values()) for c in result['vitals'].values()),21)
+
+    def test_gate_fails_on_wrong_reward_even_if_report_counters_unchanged(self):
+        report=run_bundle_1536()
+        row=next(r for r in report['expanded']['details'] if r['expected'] is not None)
+        row['candidate']=(999999,)
+        with self.assertRaisesRegex(AssertionError,'wrong reward'):verify_reward_report(report)
+
+    def test_gate_fails_on_lost_expanded_numeric_coverage(self):
+        report=run_bundle_1536()
+        row=next(r for r in report['expanded']['details'] if r['number_tokens'])
+        row['number_tokens'][0]['candidate']=None
+        with self.assertRaisesRegex(AssertionError,'numeric coverage'):verify_reward_report(report)
+
+    def test_gate_fails_on_contextual_quantity_change_and_false_accept(self):
+        report=run_snapshot_loot()
+        changed=deepcopy(report)
+        row=next(r for r in changed['expanded']['details'] if r['amount_token'] is not None)
+        row['amount_token']=None
+        with self.assertRaisesRegex(AssertionError,'changed strict numeric'):verify_loot_report(changed,5)
+        changed=deepcopy(report)
+        changed['expanded']['synthetic_controls']['false_accepts']=[dict(row=1,candidate=(82,'Wooden Arrow.'))]
+        with self.assertRaisesRegex(AssertionError,'suffix false accept'):verify_loot_report(changed,5)

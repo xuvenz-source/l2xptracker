@@ -8,14 +8,18 @@ NAMES=('chat_ocr_call','chat_batch','history_table','history_detail','ui_tick','
 ENGINES=('small','numeric','native','ocr','recovery','review','partial')
 VITAL_OUTCOMES=('standard_consensus','alternate_consensus','conflict','single_compatible_vote','fill_mismatch','no_parseable_pair')
 VITAL_ACTIVITY=VITAL_OUTCOMES+('alternate_calls_skipped',)
+VITAL_PASSES=('neutral_min_115','neutral_min_140','neutral_min_100','luminance_140','luminance_175')
+VITAL_PASS_OUTCOMES=('compatible','fill_mismatch','unparseable','runtime_error','not_run')
 class PerformanceStats:
     def __init__(self):
         self.lock=threading.Lock();self.samples={k:deque(maxlen=LIMIT) for k in NAMES}
         self.counts={k:0 for k in NAMES};self.errors={k:0 for k in NAMES};self.cpu_seconds={k:0.0 for k in NAMES};self.cpu_samples={k:0 for k in NAMES};self.wall_seconds={k:0.0 for k in NAMES};self.queue_peak=0;self.inbox_peak=0;self.dropped_batches=0;self.dropped_rows=0;self.ui_messages=0
         self.recognition={k:0 for k in ENGINES};self.ocr_fallback_rows=0
         self._operation_cache={}
+        self.unread_batches=0;self.unread_rows=0
         self.vital_conflict_attempts=0;self.vital_conflict_skipped_calls=0
         self.vital_outcomes=dict.fromkeys(VITAL_OUTCOMES,0)
+        self.vital_pass_audit={name:dict.fromkeys(VITAL_PASS_OUTCOMES,0) for name in VITAL_PASSES}
         self.vital_input_audit=dict.fromkeys(('attempts','ocr_calls','distinct_inputs','repeated_inputs','accepted_distinct_support','accepted_repeated_only','abstained','same_input_conflicts'),0)
     def record(self,name,elapsed,failed=False,cpu=None):
         if name not in self.samples or not math.isfinite(elapsed) or elapsed<0:return
@@ -57,6 +61,13 @@ class PerformanceStats:
             d['accepted_distinct_support' if accepted and supporting>=2 else
               'accepted_repeated_only' if accepted else 'abstained']+=1
             d['same_input_conflicts']+=conflict
+    def record_vital_pass_audit(self,outcomes):
+        """Only completed attempts; stage order and labels are fixed."""
+        if not isinstance(outcomes,tuple) or not 3<=len(outcomes)<=5:return
+        if any(not isinstance(x,str) or x not in VITAL_PASS_OUTCOMES[:-1] for x in outcomes):return
+        with self.lock:
+            for i,name in enumerate(VITAL_PASSES):
+                self.vital_pass_audit[name][outcomes[i] if i<len(outcomes) else 'not_run']+=1
     def observe_queue(self,depth):
         if type(depth) is int and depth>=0:
             with self.lock:self.queue_peak=max(self.queue_peak,depth)
@@ -66,6 +77,9 @@ class PerformanceStats:
     def record_drop(self,rows):
         if type(rows) is int and rows>0:
             with self.lock:self.dropped_batches+=1;self.dropped_rows+=rows
+    def record_unread_capture(self,batches,rows):
+        if type(batches) is int and type(rows) is int and 0<batches<=rows:
+            with self.lock:self.unread_batches+=batches;self.unread_rows+=rows
     def record_ui_message(self):
         with self.lock:self.ui_messages+=1
     @staticmethod
@@ -116,10 +130,12 @@ class PerformanceStats:
                 else:
                     data[k]=(list(v),count,self.errors[k],self.wall_seconds[k],self.cpu_seconds[k],self.cpu_samples[k])
             peak=self.queue_peak;inbox_peak=self.inbox_peak;dropped_batches=self.dropped_batches;dropped_rows=self.dropped_rows;ui_messages=self.ui_messages
+            unread_batches=self.unread_batches;unread_rows=self.unread_rows
             recognition=dict(self.recognition);fallback=self.ocr_fallback_rows
             vital_conflicts=self.vital_conflict_attempts;vital_skips=self.vital_conflict_skipped_calls
             vital_outcomes=dict(self.vital_outcomes)
             vital_inputs=dict(self.vital_input_audit)
+            vital_passes={k:dict(v) for k,v in self.vital_pass_audit.items()}
         for k,values in data.items():
             out[k]=self._summary(*values)
         # Cache only summaries still current after sorting outside the lock.
@@ -129,6 +145,6 @@ class PerformanceStats:
                     if self.counts[k]==values[1]:
                         self._operation_cache[k]=(values[1],dict(out[k]))
         out={k:out[k] for k in NAMES}
-        return dict(scope='Current process, latest 256 wall-clock latency samples per operation; totals are lifetime. Thread CPU excludes child processes and waiting, and nested timers overlap: do not sum them. Queue depth counts batches, not rows.',operations=out,recognition=dict(scope='Configured chat pipeline: emitted row outcomes, not session rewards; fallback includes ignored rows and recovery.',outcomes=recognition,ocr_fallback_rows=fallback),vital_fallback=dict(scope='Lifetime fallback attempts with two distinct fill-compatible pairs; skipped calls are only unused alternate OCR passes.',conflicting_attempts=vital_conflicts,alternate_calls_skipped=vital_skips,outcomes=vital_outcomes,completed_attempts=sum(vital_outcomes.values()),outcome_scope='Completed fallback decisions with known fill; excludes worker exceptions and calls without fill. No image or text retained.',input_audit=dict(scope='Comparison only: exact mask, dimensions, scale and PSM identity per completed attempt. Repeated inputs are not proven redundant calls; no OCR votes were skipped. Same-input conflicts include fill-incompatible parsed pairs.',**vital_inputs)),chat_queue_peak_batches=peak,ui_inbox_peak_messages=inbox_peak,chat_queue_dropped_batches=dropped_batches,chat_queue_dropped_rows=dropped_rows,ui_messages_processed=ui_messages)
+        return dict(scope='Current process, latest 256 wall-clock latency samples per operation; totals are lifetime. Thread CPU excludes child processes and waiting, and nested timers overlap: do not sum them. Queue depth counts batches, not rows.',operations=out,recognition=dict(scope='Configured chat pipeline: emitted row outcomes, not session rewards; fallback includes ignored rows and recovery.',outcomes=recognition,ocr_fallback_rows=fallback),vital_fallback=dict(scope='Lifetime fallback attempts with two distinct fill-compatible pairs; skipped calls are only unused alternate OCR passes.',conflicting_attempts=vital_conflicts,alternate_calls_skipped=vital_skips,outcomes=vital_outcomes,completed_attempts=sum(vital_outcomes.values()),outcome_scope='Completed fallback decisions with known fill; excludes worker exceptions and calls without fill. No image or text retained.',input_audit=dict(scope='Comparison only: exact mask, dimensions, scale and PSM identity per completed attempt. Repeated inputs are not proven redundant calls; no OCR votes were skipped. Same-input conflicts include fill-incompatible parsed pairs.',**vital_inputs),pass_audit=dict(scope='Per preprocessing pass on completed fallback attempts. Compatible means parseable and fill-compatible, not independently verified. Runtime errors include timeouts. No raw readings or images retained.',passes=vital_passes)),chat_queue_peak_batches=peak,ui_inbox_peak_messages=inbox_peak,chat_queue_dropped_batches=dropped_batches,chat_queue_dropped_rows=dropped_rows,chat_queue_unread_batches=unread_batches,chat_queue_unread_rows=unread_rows,ui_messages_processed=ui_messages)
 
 performance=PerformanceStats()

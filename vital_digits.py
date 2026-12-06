@@ -8,6 +8,7 @@ import re
 from functools import lru_cache
 import numpy as np
 from PIL import Image
+from glyph_core import column_spans
 from font_library import EXTRA,mask_string as signature,vital_lookup
 
 LOOKUP={threshold:vital_lookup(threshold) for threshold in (140,175)}
@@ -16,12 +17,11 @@ def decode(mask,threshold,lookup=None):
     if mask.ndim!=2 or min(mask.shape)<3 or mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     xs=np.flatnonzero(mask.any(0))
     if not len(xs):return None
-    groups=np.split(xs,np.where(np.diff(xs)>1)[0]+1)
+    groups=column_spans(xs,1)
     if not 3<=len(groups)<=15:return None
     if abs((int(xs[0])+int(xs[-1]))/2-(mask.shape[1]-1)/2)>12:return None
     glyphs=[]
-    for group in groups:
-        left,right=int(group[0]),int(group[-1])+1
+    for left,right in groups:
         part=mask[:,left:right];ys=np.flatnonzero(part.any(1))
         if not len(ys):return None
         top,bottom=int(ys[0]),int(ys[-1])+1
@@ -59,9 +59,12 @@ def _native_mask_pair(h,w,low_bits,high_bits):
     """Decode immutable verified masks; fill compatibility is checked by caller."""
     def unpack(bits):
         return np.unpackbits(np.frombuffer(bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-    low=decode(unpack(low_bits),140)
+    low_mask=unpack(low_bits)
+    low=decode(low_mask,140)
     if low is None:return None
-    high=decode(unpack(high_bits),175)
+    # Identical input still needs the separate threshold-specific table
+    # and slash geometry, but no duplicate unpack allocation.
+    high=decode(low_mask if low_bits==high_bits else unpack(high_bits),175)
     return low if high==low else None
 
 def native_cache_summary():
@@ -94,20 +97,20 @@ def native_miss_evidence(gray,fraction):
 
     Exact foreground masks from the same native luminance input. Keep
     each threshold separate, report unknown glyph locations, and never
-    infer a character from its position or the measured fill.
+    infer a character from its position or the measured fill. A missing
+    fill permits geometry-only diagnostic decoding, never verification.
     """
     if (gray.ndim!=2 or gray.dtype!=np.uint8 or not 1<=gray.shape[0]<=28
-            or not 1<=gray.shape[1]<=100 or fraction is None or not 0<=fraction<=1):
+            or not 1<=gray.shape[1]<=100 or (fraction is not None and not 0<=fraction<=1)):
         return None
     h,w=gray.shape
-    thresholds=[]
+    thresholds=[];pairs=[]
     for threshold in (140,175):
         mask=gray>=threshold
         unknown=[];count=0
         if mask.any():
             xs=np.flatnonzero(mask.any(0))
-            for group in np.split(xs,np.where(np.diff(xs)>1)[0]+1):
-                left,right=int(group[0]),int(group[-1])+1
+            for left,right in column_spans(xs,1):
                 part=mask[:,left:right]
                 ys=np.flatnonzero(part.any(1))
                 top,bottom=int(ys[0]),int(ys[-1])+1
@@ -116,13 +119,27 @@ def native_miss_evidence(gray,fraction):
                     unknown.append(dict(left=left,right=right,top=top,bottom=bottom))
         # The complete decoder still checks edges, alignment, slash and
         # digit baselines, spacing, numeric syntax and value bounds.
-        value=decode(mask,threshold) if 10<=h<=16 and w>=40 else None
-        reason=('geometry' if not 10<=h<=16 or w<40 else
-                'edge_pixels' if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any() else
+        valid_geometry=10<=h<=16 and w>=40
+        edge_pixels=mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any()
+        # The preceding exact glyph audit already proves these masks
+        # cannot decode. Avoid re-segmenting them solely to return None.
+        value=decode(mask,threshold) if valid_geometry and not edge_pixels and not unknown else None
+        reason=('geometry' if not valid_geometry else
+                'edge_pixels' if edge_pixels else
                 'unknown_glyph' if unknown else 'verified' if value is not None else 'layout_or_syntax')
+        pairs.append(value)
         thresholds.append(dict(threshold=threshold,packed_hex=np.packbits(mask).tobytes().hex(),
-                               glyph_groups=count,unknown_glyphs=unknown,reason=reason))
-    return dict(height=h,width=w,fill_fraction=float(fraction),thresholds=thresholds)
+                               glyph_groups=count,unknown_glyphs=unknown,reason=reason,
+                               decoded_pair=list(value) if value is not None else None,
+                               fill_compatible=None if fraction is None else value is not None and abs(value[0]/value[1]-fraction)<=.04))
+    low,high=pairs
+    outcome=('both_unverified' if low is None and high is None else
+             'single_threshold' if low is None or high is None else
+             'threshold_conflict' if low!=high else
+             'fill_unavailable' if fraction is None else
+             'fill_mismatch' if abs(low[0]/low[1]-fraction)>.04 else 'verified')
+    return dict(height=h,width=w,fill_fraction=None if fraction is None else float(fraction),thresholds=thresholds,
+                pair_outcome=outcome)
 
 
 def neutral_vital_evidence(bar,gray,fraction):

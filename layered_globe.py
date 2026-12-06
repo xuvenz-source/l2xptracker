@@ -3,6 +3,7 @@ import ctypes as c
 from ctypes import wintypes as w
 from ornate_globe import premultiplied_bgra
 from performance_stats import performance
+from diagnostics import diagnostic
 
 class BitmapInfoHeader(c.Structure):
     _fields_=[('size',w.DWORD),('width',w.LONG),('height',w.LONG),('planes',w.WORD),('bits',w.WORD),('compression',w.DWORD),('image_size',w.DWORD),('xppm',w.LONG),('yppm',w.LONG),('used',w.DWORD),('important',w.DWORD)]
@@ -27,12 +28,20 @@ class LayeredSurface:
     def release(self):
         self.ready=False
         buffer=self.buffer
-        if buffer is None:return
-        self.buffer=None
+        if buffer is None:return True
         _,dc,bitmap,_=buffer
-        # Destroy the selecting DC first, even if selection restore failed.
-        try:self.gdi.DeleteDC(dc)
-        finally:self.gdi.DeleteObject(bitmap)
+        # No further pixel access after retirement, even if release fails.
+        self.buffer=(None,dc,bitmap,None)
+        try:
+            if dc:
+                if not self.gdi.DeleteDC(dc):return False
+                self.buffer=(None,None,bitmap,None)
+            if bitmap and not self.gdi.DeleteObject(bitmap):return False
+        except Exception:
+            diagnostic('Globe alpha surface release failed',exc_info=True)
+            return False
+        self.buffer=None
+        return True
 
     def allocate(self,size):
         if self.buffer is not None and self.buffer[0]==size:return self.buffer
@@ -40,7 +49,7 @@ class LayeredSurface:
             return self._allocate(size)
 
     def _allocate(self,size):
-        self.release()
+        if not self.release():raise RuntimeError('Could not release previous globe surface')
         width,height=size
         g=self.gdi
         dc=g.CreateCompatibleDC(None)
@@ -55,9 +64,8 @@ class LayeredSurface:
             return self.buffer
         finally:
             if self.buffer is None:
-                try:g.DeleteDC(dc)
-                finally:
-                    if bitmap:g.DeleteObject(bitmap)
+                self.buffer=(None,dc,bitmap,None)
+                self.release()
 
     def _show(self,user,hwnd,opacity):
         size,dc,bitmap,_=self.buffer

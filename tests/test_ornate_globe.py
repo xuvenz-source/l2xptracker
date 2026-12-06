@@ -248,3 +248,89 @@ class OrnateGlobeTests(unittest.TestCase):
             # Return to the previously successful opacity: cannot be skipped.
             h.opacity=85;h.present_surface()
             self.assertEqual(show.call_count,7)
+
+    def test_static_move_toolbar_pixel_parity_and_cache_isolation(self):
+        from PIL import ImageDraw
+        from ornate_globe import with_move_bar,_move_bar_layer,MOVE_BAR_HEIGHT,font_at
+        def original(image,kind):
+            w,h=image.size
+            canvas=Image.new('RGBA',(w,h+MOVE_BAR_HEIGHT))
+            canvas.paste(image,(0,MOVE_BAR_HEIGHT))
+            draw=ImageDraw.Draw(canvas)
+            draw.rounded_rectangle((0,0,w-1,MOVE_BAR_HEIGHT-3),radius=4,fill=(25,24,28,255),outline=(154,132,89,255))
+            draw.line((w-26,3,w-26,MOVE_BAR_HEIGHT-6),fill=(105,88,59,255))
+            for y in (7,11,15):
+                draw.line((5,y,10,y),fill=(183,161,119,255),width=1)
+            draw.text((14,12),kind.upper() if w<105 else kind.upper()+' MOVE',font=font_at(9 if w<105 else 11),fill=(237,218,180,255),anchor='lm')
+            x=w-13
+            draw.arc((x-4,4,x+4,14),180,360,fill=(228,197,139,255),width=2)
+            draw.rounded_rectangle((x-6,11,x+6,19),radius=2,fill=(228,197,139,255))
+            draw.line((x,14,x,17),fill=(39,32,23,255),width=2)
+            return canvas
+        _move_bar_layer.cache_clear()
+        self.addCleanup(_move_bar_layer.cache_clear)
+        for kind in ('hp','mp'):
+            for d in (80,104,105,120,240):
+                for colour in ((200,30,10,128),(30,10,200,255)):
+                    im=Image.new('RGBA',(d,d),colour)
+                    expected=original(im,kind)
+                    actual=with_move_bar(im,kind)
+                    self.assertEqual(actual.tobytes(),expected.tobytes())
+                    actual.putpixel((14,12),(0,0,0,0))
+                    self.assertEqual(with_move_bar(im,kind).tobytes(),expected.tobytes())
+                    self.assertEqual(im.getpixel((0,0)),colour)
+        info=_move_bar_layer.cache_info()
+        self.assertEqual(info.misses,10)
+        self.assertEqual(info.hits,30)
+        self.assertEqual(info.currsize,4)
+
+    def test_retired_alpha_dc_blocks_new_allocations_until_released(self):
+        g=Mock();surface=LayeredSurface(g)
+        surface.buffer=((80,80),10,20,c.c_void_p(100));surface.ready=True
+        g.DeleteDC.return_value=False
+        self.assertFalse(surface.release())
+        self.assertEqual(surface.buffer,(None,10,20,None))
+        self.assertFalse(surface.ready)
+        self.assertFalse(surface.present_existing(Mock(),3,80))
+        with self.assertRaisesRegex(RuntimeError,'previous globe surface'):surface.allocate((80,80))
+        g.CreateCompatibleDC.assert_not_called()
+        g.DeleteObject.assert_not_called()
+        g.DeleteDC.return_value=True
+        self.assertTrue(surface.release())
+        g.DeleteObject.assert_called_once_with(20)
+        self.assertIsNone(surface.buffer)
+
+    def test_retired_alpha_bitmap_retries_without_deleting_dc_twice(self):
+        g=Mock();surface=LayeredSurface(g)
+        surface.buffer=((80,80),10,20,c.c_void_p(100))
+        g.DeleteObject.side_effect=[False,True]
+        self.assertFalse(surface.release())
+        self.assertEqual(surface.buffer,(None,None,20,None))
+        self.assertTrue(surface.release())
+        g.DeleteDC.assert_called_once_with(10)
+        self.assertEqual(g.DeleteObject.call_count,2)
+
+    def test_alpha_allocation_failure_preserves_unreleased_dc(self):
+        g=Mock();surface=LayeredSurface(g)
+        g.CreateCompatibleDC.return_value=10
+        g.CreateDIBSection.return_value=0
+        g.DeleteDC.return_value=False
+        with self.assertRaisesRegex(RuntimeError,'alpha bitmap'):surface.allocate((80,80))
+        self.assertEqual(surface.buffer,(None,10,0,None))
+        with self.assertRaisesRegex(RuntimeError,'previous globe surface'):surface.allocate((80,80))
+        g.CreateCompatibleDC.assert_called_once()
+        g.DeleteDC.return_value=True
+        self.assertTrue(surface.release())
+        g.DeleteObject.assert_not_called()
+
+    def test_globe_close_reports_failed_alpha_cleanup_after_base_close(self):
+        h=GlobeHud.__new__(GlobeHud);h.alpha_surface=LayeredSurface(Mock())
+        h.alpha_surface.buffer=((80,80),10,20,c.c_void_p(100))
+        h.alpha_surface.gdi.DeleteDC.side_effect=[False,True]
+        with patch('hud.Hud.close') as close:
+            with self.assertRaisesRegex(RuntimeError,'alpha surface'):h.close()
+            close.assert_called_once()
+            self.assertIsNotNone(h.alpha_surface.buffer)
+            h.close()
+            self.assertEqual(close.call_count,2)
+        self.assertIsNone(h.alpha_surface.buffer)

@@ -95,10 +95,19 @@ def check_release(channel=None):
         if e.code==404:return None
         raise
 
+def read_smoke_report(path):
+    if not path.is_file() or not ordinary_tree(path) or path.stat().st_size>65536:
+        raise ValueError('Invalid update self-test report')
+    data=json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(data,dict) or data.get('ok') is not True:
+        raise ValueError('Update self-test did not succeed')
+    return data
+
+
 def validate_channel_target(root,version,channel):
     # New channel-aware builds record their identity in the frozen self-test.
-    data=json.loads((root/'Build self-test.json').read_text(encoding='utf-8'))
-    if not data.get('ok') or data.get('app_version')!=version or data.get('channel')!=channel:
+    data=read_smoke_report(root/'Build self-test.json')
+    if data.get('app_version')!=version or data.get('channel')!=channel:
         raise ValueError('Update package channel or version does not match')
 
 def validate_transition(version,channel):
@@ -125,6 +134,9 @@ def download(url,dest,digest,progress=None,expected_size=None):
         while chunk:=response.read(256*1024):
             total+=len(chunk)
             if total>MAX_ZIP:raise ValueError('Update archive too large')
+            # The release size or response length, when known, is an
+            # exact upper bound. Stop before writing excess payload bytes.
+            if size is not None and total>size:raise ValueError('Update download exceeds expected size')
             h.update(chunk);out.write(chunk)
             now=time.monotonic()
             if progress and now-last>=.1:progress(total,size);last=now
@@ -137,31 +149,61 @@ def valid_part(p):
     return bool(p and p not in ('.','..') and not re.search(r'[<>:"\\|?*\x00-\x1f]',p)
                 and not p.endswith((' ','.')) and p.split('.')[0].upper() not in reserved)
 
+def register_tree_path(nodes,parts,directory):
+    """Reject Windows case aliases and file/parent collisions."""
+    for i in range(1,len(parts)+1):
+        name='/'.join(parts[:i]);key=name.casefold()
+        entry=(name,i<len(parts) or directory)
+        if nodes.setdefault(key,entry)!=entry:raise ValueError('Conflicting archive path hierarchy')
+
+
+def portable_entries(entries):
+    """Validate the complete Windows path tree before writing any member."""
+    seen=set();nodes={};total=0;plan=[]
+    if len(entries)>20000:raise ValueError('Too many archive entries')
+    for e in entries:
+        raw=e.orig_filename
+        if raw!=e.filename:raise ValueError('Unsafe normalized archive path')
+        parts=raw.rstrip('/').split('/')
+        if parts[0]!=APP_NAME or not all(valid_part(p) for p in parts) or (len(parts)==1 and not e.is_dir()):
+            raise ValueError('Unsafe archive path')
+        mode=(e.external_attr>>16)&0xffff
+        if stat.S_IFMT(mode) not in (0,stat.S_IFREG,stat.S_IFDIR) or e.external_attr&0x400:
+            raise ValueError('Unsupported archive file type')
+        if (e.is_dir() and (e.file_size or stat.S_IFMT(mode)==stat.S_IFREG)) or (not e.is_dir() and stat.S_IFMT(mode)==stat.S_IFDIR):
+            raise ValueError('Archive entry type mismatch')
+        key='/'.join(parts).casefold()
+        if key in seen:raise ValueError('Duplicate archive path')
+        seen.add(key);total+=e.file_size
+        if total>MAX_UNPACKED:raise ValueError('Unpacked update too large')
+        # Implicit parent directories count too. Case aliases and file/
+        # directory collisions must be rejected on every host, not just NTFS.
+        register_tree_path(nodes,parts,e.is_dir())
+        plan.append((e,parts))
+    return plan
+
+
 def extract_portable(archive,directory):
-    seen=set();total=0
+    directory=Path(directory)
+    root=directory/APP_NAME
+    # All callers use a fresh payload tree. Never write into pre-existing
+    # children, including a directory junction or dangling symlink.
+    if root.exists() or root.is_symlink():raise ValueError('Update payload destination already exists')
+    # Windows may expand an ordinary 8.3 temporary path when resolving
+    # it. Inspect existing components rather than compare spellings.
+    for parent in (directory,*directory.absolute().parents):
+        try:st=parent.lstat()
+        except FileNotFoundError:continue
+        if not stat.S_ISDIR(st.st_mode) or getattr(st,'st_file_attributes',0)&0x400:
+            raise ValueError('Unsafe extraction destination')
     with zipfile.ZipFile(archive) as z:
-        entries=z.infolist()
-        if len(entries)>20000:raise ValueError('Too many archive entries')
-        for e in entries:
-            # ZipInfo normalizes native separators and truncates NUL on some
-            # platforms. Validate the original archive name, not the sanitized one.
-            raw=e.orig_filename
-            if raw!=e.filename:raise ValueError('Unsafe normalized archive path')
-            parts=raw.rstrip('/').split('/')
-            if parts[0]!=APP_NAME or not all(valid_part(p) for p in parts) or (len(parts)==1 and not e.is_dir()):
-                raise ValueError('Unsafe archive path')
-            mode=(e.external_attr>>16)&0xffff
-            if stat.S_IFMT(mode) not in (0,stat.S_IFREG,stat.S_IFDIR) or e.external_attr&0x400:
-                raise ValueError('Unsupported archive file type')
-            key='/'.join(parts).casefold()
-            if key in seen:raise ValueError('Duplicate archive path')
-            seen.add(key);total+=e.file_size
-            if total>MAX_UNPACKED:raise ValueError('Unpacked update too large')
+        plan=portable_entries(z.infolist())
+        for e,parts in plan:
             dest=directory.joinpath(*parts)
             if e.is_dir():dest.mkdir(parents=True,exist_ok=True);continue
             dest.parent.mkdir(parents=True,exist_ok=True)
             with z.open(e) as src,dest.open('xb') as out:shutil.copyfileobj(src,out,256*1024)
-    return directory/APP_NAME
+    return root
 
 def install_manifest(root,version):
     return dict(schema=1,version=version,entries=sorted(p.name for p in root.iterdir() if p.name!=MARKER))
@@ -182,7 +224,10 @@ def updater_payload(root):
 def validate_install(root,version):
     if root.is_symlink() or root.resolve()!=root or not root.is_dir():
         raise ValueError('Use a normal local installation folder')
-    if json.loads((root/MARKER).read_text(encoding='utf-8'))!=install_manifest(root,version):
+    marker=root/MARKER
+    if not marker.is_file() or not ordinary_tree(marker) or marker.stat().st_size>65536:
+        raise ValueError('Invalid installation marker')
+    if json.loads(marker.read_text(encoding='utf-8'))!=install_manifest(root,version):
         raise ValueError('Installation folder changed; extract a fresh ZIP to a dedicated folder')
     diagnostics=root/'diagnostics'
     if diagnostics.exists() or diagnostics.is_symlink():
@@ -192,7 +237,8 @@ def validate_install(root,version):
         raise ValueError('Invalid legacy update helper')
     for name in (EXE_NAME,'_internal','ocr'):
         p=root/name
-        if p.is_symlink() or not p.exists():raise ValueError('Incomplete installation')
+        if not p.exists() or p.is_symlink() or getattr(p.lstat(),'st_file_attributes',0)&0x400:
+            raise ValueError('Incomplete or linked installation payload')
     if not (root/EXE_NAME).is_file() or not (root/'_internal').is_dir() or not (root/'ocr').is_dir():
         raise ValueError('Incomplete installation')
     updater_payload(root)
@@ -207,10 +253,20 @@ def clean_env():
         env['PATH']=str(windows/'System32')+';'+str(windows)
     return env
 
-def smoke_test(root,report):
+def smoke_test(root,report,*,version=None,channel=None,require_identity=False):
+    # The report must originate from this invocation, not a stale file.
+    if report.exists() or report.is_symlink():raise ValueError('Update self-test report already exists')
     proc=subprocess.run([str(root/EXE_NAME),'--self-test',str(report)],cwd=root,env=clean_env(),timeout=100)
-    if proc.returncode or not report.is_file() or not json.loads(report.read_text(encoding='utf-8')).get('ok'):
-        raise RuntimeError('New application failed its self-test; current version unchanged')
+    try:
+        if proc.returncode:raise ValueError('Self-test process exited unsuccessfully')
+        data=read_smoke_report(report)
+        # Older stable builds may lack identity fields. Never ignore a
+        # declared mismatch, and require both for experimental/switching.
+        for key,expected in (('app_version',version),('channel',channel)):
+            if expected is not None and (require_identity or key in data) and data.get(key)!=expected:
+                raise ValueError('Running update self-test identity does not match')
+    except (OSError,ValueError,TypeError) as exc:
+        raise RuntimeError('New application failed its self-test; current version unchanged') from exc
 
 STAGE_OWNER='.l2tracker-stage-owner.json'
 
@@ -274,7 +330,7 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
                 new=reconstruct(archive,root,staging,VERSION,info['version'])
                 if channel=='experimental':validate_channel_target(new,info['version'],channel)
                 progress('Testing the updated application…')
-                smoke_test(new,staging/'smoke.json');archive.unlink();return staging
+                smoke_test(new,staging/'smoke.json',version=info['version'],channel=channel,require_identity=channel=='experimental');archive.unlink();return staging
             except Exception as exc:
                 progress(f'Incremental patch unavailable: {exc}. Using full package.')
                 shutil.rmtree(staging)
@@ -287,7 +343,7 @@ def stage_update(info,root,progress=lambda text:None,byte_progress=None):
         new=extract_portable(archive,staging)
         validate_install(new,info['version'])
         if channel!=BUILD_CHANNEL or channel=='experimental':validate_channel_target(new,info['version'],channel)
-        progress('Testing the updated application…');smoke_test(new,staging/'smoke.json')
+        progress('Testing the updated application…');smoke_test(new,staging/'smoke.json',version=info['version'],channel=channel,require_identity=channel!=BUILD_CHANNEL or channel=='experimental')
         archive.unlink();return staging
     except Exception:
         abandon_stage(root,staging)

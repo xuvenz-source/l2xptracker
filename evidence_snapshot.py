@@ -5,7 +5,7 @@ from pathlib import Path
 from copy import deepcopy
 from ocr_evidence import OcrEvidence
 from diagnostic_json import write_zip_report
-from resource_monitor import INTERVAL,SPIKE_CPU,STATES,OCR_ACTIVITY,MemoryEndpoints,VITAL_ACTIVITY
+from resource_monitor import INTERVAL,SPIKE_CPU,STATES,OCR_ACTIVITY,MemoryEndpoints,VITAL_ACTIVITY,GuiResourceEndpoints,GUI_RESOURCE_COLUMNS
 from version import VERSION,BUILD_CHANNEL
 
 WINDOWS=(5,15,30)
@@ -25,6 +25,7 @@ def summarize_samples(samples):
     total_wall=total_cpu=0.
     peak_cpu=peak_ram=None
     memory_endpoints=MemoryEndpoints()
+    gui_endpoints=GuiResourceEndpoints()
     longest_ms=None;delayed=spikes=0
     exact_spikes=exact_delays=exact_jumps=0;spike_classified=delay_classified=jump_classified=0;valid_intervals=0
     ocr_totals=dict.fromkeys(OCR_ACTIVITY,0);ocr_coverage=dict.fromkeys(OCR_ACTIVITY,0)
@@ -34,6 +35,7 @@ def summarize_samples(samples):
         if type(ms) not in (int,float) or type(cpu) not in (int,float) or not math.isfinite(ms) or not math.isfinite(cpu) or ms<=0 or cpu<0:continue
         valid_intervals+=1
         memory_endpoints.observe(ram,row.get('at'))
+        gui_endpoints.observe(row.get('gui_objects'),row.get('at'))
         # Use only explicit boolean flags from the recorder. Older rows
         # or malformed flags cannot establish an exact threshold crossing.
         spike=row.get('cpu_spike');delay=row.get('sampling_delayed');jump=row.get('ram_jump')
@@ -75,7 +77,7 @@ def summarize_samples(samples):
     return dict(observed_interval_seconds=round(total_wall,3),
                 average_cpu_core_pct=round(100*total_cpu/total_wall,2) if total_wall else None,
                 peak_cpu_core_pct=peak_cpu,peak_ram_bytes=peak_ram,
-                working_set_summary=memory_endpoints.report(),
+                working_set_summary=memory_endpoints.report(),gui_resource_summary=gui_endpoints.report(),
                 longest_interval_ms=longest_ms,rounded_delayed_intervals=delayed,rounded_spike_intervals=spikes,
                 exact_threshold_counts=dict(cpu_spikes=exact_spikes,sampling_delays=exact_delays,ram_jumps=exact_jumps,
                     spike_classified_intervals=spike_classified,delay_classified_intervals=delay_classified,ram_jump_classified_intervals=jump_classified,
@@ -101,7 +103,7 @@ def recent_resources(monitor,start,end,*,summarize=True):
     report=dict(schema=1,version=VERSION,scope='Retained resource records with interval endpoints inside the snapshot window; intervals may begin earlier. Tracker process only; OCR subprocesses excluded. Operation timings may overlap.',
                 window_start=start.isoformat(),window_end=end.isoformat(),logical_cpus=monitor.logical_cpus,
                 recording_enabled=monitor.enabled,interval_target_ms=500,ocr_activity_columns=list(OCR_ACTIVITY),
-                vital_activity_columns=list(VITAL_ACTIVITY),samples=samples,recent_spikes=spikes,recent_delays=delays,recent_ram_jumps=jumps,
+                vital_activity_columns=list(VITAL_ACTIVITY),gui_resource_columns=list(GUI_RESOURCE_COLUMNS),samples=samples,recent_spikes=spikes,recent_delays=delays,recent_ram_jumps=jumps,
                 retained_samples=len(samples),
                 retained_event_counts=dict(spikes=len(spikes),delays=len(delays),ram_jumps=len(jumps)))
     if summarize:report['window_summary']=summarize_samples(samples)

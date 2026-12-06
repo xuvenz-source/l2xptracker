@@ -38,7 +38,7 @@ def save_prices(prices,path=None):
     write_preference('consumable_prices',clean_prices(prices),path)
 
 class BatchPrices:
-    """Bound exact name/price lookups to this accumulation call and price map."""
+    """Bound exact name/price lookups to one unchanged canonical price map."""
     LIMIT=256
 
     def __init__(self,prices):
@@ -54,8 +54,10 @@ class BatchPrices:
         return result
 
 
-def accumulate_cost(rows,prices,events):
-    lookup=BatchPrices(prices)
+def accumulate_cost(rows,prices,events,*,lookup=None):
+    # A live accumulator may reuse the bounded lookup for its unchanged
+    # price snapshot. Archive reports still get an independent lookup.
+    if lookup is None or lookup.prices is not prices:lookup=BatchPrices(prices)
     for _,typ,_,item,qty,_,_ in events:
         if typ!='consumable' or qty is None or qty<=0:continue
         k,unit=lookup.get(item)

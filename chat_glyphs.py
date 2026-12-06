@@ -84,7 +84,7 @@ def decode_word_pair(low, high, *, exclude_profile=None):
 def reward_candidate(row, kind):
     """Comparison-only XP/Adena candidate. Never records a reward."""
     import re
-    from chat_native import colour_mask, parts
+    from chat_native import colour_mask, column_spans
 
     if kind not in ('xp', 'adena') or getattr(row, 'ndim', None) != 3:
         return None
@@ -104,8 +104,9 @@ def reward_candidate(row, kind):
             return None
         mask = mask[ys[0]:ys[-1]+1]
         layouts = []
+        xs=np.flatnonzero(mask.any(0));differences=np.diff(xs)
         for gap in (4, 5):
-            spans = parts(mask, gap)
+            spans = column_spans(xs, gap, differences=differences)
             if len(spans) == (8 if kind == 'xp' else 5) and spans not in layouts:
                 if all(4 <= b-c <= 9 for (_, c), (b, _) in zip(spans, spans[1:])):
                     layouts.append(spans)

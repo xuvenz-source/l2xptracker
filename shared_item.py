@@ -24,7 +24,10 @@ def _item_masks(row,kind):
     the high-threshold mask. Keep the calibrated hue rules unchanged.
     """
     from paired_glyphs import THRESHOLDS
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
+    # Yellow masks use comparisons only, so captured uint8 needs no
+    # signed full-row conversion. Green contrast still requires it.
+    channels=row if kind=='adena' and row.dtype==np.uint8 else row.astype(np.int16)
+    r,g,b=channels.transpose(2,0,1)
     if kind=='item':
         hue=(r<90)&(b<90)&(g-r>=120)&(g-b>=120)
         for t in THRESHOLDS[kind]:
@@ -92,26 +95,10 @@ def partial_item_fields(row,kind):
     No partial evidence authorizes an event. A leading number additionally
     needs same-profile paired verification.
     """
-    if kind not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
-        return None
-    if not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
-        return None
-    bodies=[]
-    for mask in _item_masks(row,kind):
-        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
-            return None
-        ys=np.flatnonzero(mask.any(1))
-        if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):
-            return None
-        bodies.append((int(ys[0]),mask[ys[0]:ys[-1]+1]))
-    (y1,low),(y2,high)=bodies
-    if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):
-        return None
-    spans=parts(low,4)
-    if not 4<=len(spans)<=20 or spans!=parts(high,4):
-        return None
-    if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):
-        return None
+    layout=_aligned_item_layout(row,kind)
+    if layout is None:return None
+    low,high,spans=layout
+    if not 4<=len(spans)<=20:return None
     prefix=[]
     for a,b in spans[:3]:
         word=decode_word(low[:,a:b])
@@ -150,7 +137,8 @@ def partial_item_fields(row,kind):
         name_spans=[]
     words=[]
     for i,(a,b) in enumerate(name_spans):
-        word=exact_word(a,b)
+        # The leading token has already been read, including abstentions.
+        word=first if (a,b)==spans[3] else exact_word(a,b)
         if word is not None:
             pattern=r"[A-Za-z]+(?:'s)?\." if i==len(name_spans)-1 else r"[A-Za-z]+(?:'s)?"
             word=word.rstrip('.') if re.fullmatch(pattern,word) else None
@@ -370,8 +358,9 @@ def strict_stack_checks(row,kind,candidate):
     return full,number
 
 
-def _strict_layout(row,kind,line):
-    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
+def _aligned_item_layout(row,kind):
+    """Shared strict geometry only, never a grammar or quantity vote."""
+    if kind not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None
     masks=[]
     for mask in _item_masks(row,kind):
@@ -382,9 +371,17 @@ def _strict_layout(row,kind,line):
     (y1,low),(y2,high)=masks
     if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):return None
     spans=parts(low,4)
-    words=line.split()
-    if spans!=parts(high,4) or len(spans)!=len(words):return None
+    if spans!=parts(high,4):return None
     if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None
+    return low,high,spans
+
+
+def _strict_layout(row,kind,line):
+    layout=_aligned_item_layout(row,kind)
+    if layout is None:return None
+    low,high,spans=layout
+    words=line.split()
+    if len(spans)!=len(words):return None
     return low,high,spans,words
 
 

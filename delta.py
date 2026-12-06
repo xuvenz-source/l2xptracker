@@ -2,7 +2,7 @@
 import hashlib,json,os,re,shutil,stat,tempfile,zipfile
 from pathlib import Path
 from version import APP_NAME
-from updater import valid_part,extract_portable,validate_install,MAX_UNPACKED
+from updater import valid_part,extract_portable,validate_install,register_tree_path,MAX_UNPACKED
 
 MANIFEST='L2Tracker.delta.json'
 def delta_name(base,target):return f'L2_Legacy_Tracker_v{base}_to_v{target}_Windows_x64_Delta.zip'
@@ -23,13 +23,23 @@ def safe_path(root,name):
 
 def inventory(root):
     result={}
-    for path in root.rglob('*'):
-        name=path.relative_to(root).as_posix()
-        if name.split('/')[0].casefold()=='diagnostics':continue
-        safe_path(root,name)
-        if path.is_dir():continue
-        if not path.is_file() or name==MANIFEST:raise ValueError('Invalid installation file')
-        result[name]={'size':path.stat().st_size,'sha256':digest(path)}
+    # Prune local diagnostics before descending, rather than enumerating
+    # the entire evidence archive only to discard every entry.
+    nodes={}
+    for folder,dirs,files in os.walk(root,followlinks=False,onerror=lambda e:(_ for _ in ()).throw(e)):
+        parent=Path(folder)
+        if parent==root:
+            dirs[:]=[d for d in dirs if d.casefold()!='diagnostics']
+            files=[f for f in files if f.casefold()!='diagnostics']
+        for entry in dirs+files:
+            path=parent/entry
+            name=path.relative_to(root).as_posix()
+            safe_path(root,name)
+            directory=entry in dirs
+            register_tree_path(nodes,name.split('/'),directory)
+            if directory:continue
+            if not path.is_file() or name.casefold()==MANIFEST.casefold():raise ValueError('Invalid installation file')
+            result[name]={'size':path.stat().st_size,'sha256':digest(path)}
     return result
 
 def build_delta(old,new,base,target,out):
@@ -51,14 +61,15 @@ def reconstruct(archive,old,staging,base,target):
     if data.get('schema')!=1 or data.get('base')!=base or data.get('target')!=target:raise ValueError('Wrong delta version')
     files=data['files'];changed=data['changed']
     if not isinstance(files,dict) or not isinstance(changed,list) or len(files)>20000 or len(set(changed))!=len(changed) or not set(changed)<=set(files):raise ValueError('Invalid delta manifest')
-    if len({n.casefold() for n in files})!=len(files) or MANIFEST in files:raise ValueError('Duplicate delta path')
+    if len({n.casefold() for n in files})!=len(files) or any(n.casefold()==MANIFEST.casefold() for n in files):raise ValueError('Duplicate delta path')
     if (new/'diagnostics').exists() or any(n.split('/')[0].casefold()=='diagnostics' for n in files):raise ValueError('Delta must not contain local diagnostics')
     changed=set(changed)
     # Preflight every path and byte count before touching any reusable local
     # payload. Check downloaded files once, using the actual staged inventory.
-    total=0;plan=[]
+    total=0;plan=[];nodes={}
     for name,info in files.items():
         dst=safe_path(new,name)
+        register_tree_path(nodes,name.split('/'),False)
         if not isinstance(info,dict) or type(info.get('size')) is not int or info['size']<0 or not isinstance(info.get('sha256'),str) or not re.fullmatch(r'[0-9a-f]{64}',info['sha256']):
             raise ValueError('Invalid delta file metadata')
         total+=info['size']

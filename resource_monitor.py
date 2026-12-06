@@ -3,7 +3,7 @@ from collections import deque
 from datetime import datetime,timezone
 import math,os,time
 from diagnostic_json import save_report
-from status_telemetry import working_set
+from status_telemetry import working_set,gui_resources
 from version import VERSION
 from performance_stats import VITAL_ACTIVITY
 
@@ -17,6 +17,7 @@ RAM_JUMP_BYTES=16*1024**2
 STATES=('tracking','paused','idle','draining','mixed','unknown')
 # Completed timers, not successful recognition or subprocess CPU.
 OCR_ACTIVITY=('chat_ocr_call','vital_ocr_call','vital_ocr','player_status_worker')
+GUI_RESOURCE_COLUMNS=('gdi_objects','user_objects')
 
 def operation_delta(totals,prior,name):
     current=totals.get(name,(0.,0))[1];previous=prior.get(name,(0.,0))[1]
@@ -44,6 +45,27 @@ class MemoryEndpoints:
                     scope='Working-set endpoint observations in recording order; missing samples excluded. Net change can span gaps and is not an allocation rate or evidence of a memory leak.')
 
 
+class GuiResourceEndpoints:
+    """Fixed-size observed handle counts; absence is not a zero count."""
+    def __init__(self):
+        self.columns={k:MemoryEndpoints() for k in GUI_RESOURCE_COLUMNS}
+    def observe(self,values,stamp):
+        if not isinstance(values,(tuple,list)) or len(values)!=len(GUI_RESOURCE_COLUMNS):
+            values=(None,)*len(GUI_RESOURCE_COLUMNS)
+        clean=[v if type(v) is int and v>=0 else None for v in values]
+        for name,v in zip(GUI_RESOURCE_COLUMNS,clean):
+            self.columns[name].observe(v,stamp)
+        return clean
+    def report(self):
+        result={}
+        for name,endpoints in self.columns.items():
+            result[name]=dict(valid_readings=endpoints.valid,missing_readings=endpoints.missing,
+                first_count=endpoints.first,last_count=endpoints.last,min_count=endpoints.minimum,
+                max_count=endpoints.maximum,first_valid_at=endpoints.first_at,last_valid_at=endpoints.last_at,
+                net_change_count=endpoints.last-endpoints.first if endpoints.valid>=2 else None)
+        return dict(scope='Observed current-process GDI/USER object counts, not bytes or proof of a resource leak. Missing readings excluded.',**result)
+
+
 class ResourceMonitor:
     def __init__(self,enabled=False):
         self.enabled=bool(enabled)
@@ -59,6 +81,7 @@ class ResourceMonitor:
         self.count=0;self.spike_count=0;self.total_cpu=0.;self.total_wall=0.;self._peak_cpu=-1.
         self.started=None
         self.memory_endpoints=MemoryEndpoints()
+        self.gui_endpoints=GuiResourceEndpoints()
         self.state_totals={}
         self.delayed_samples=0;self.longest_interval=0.
 
@@ -70,7 +93,7 @@ class ResourceMonitor:
         """Allow callers to skip building context on non-sampling UI ticks."""
         return self.enabled and (self.previous is None or not 0<=wall-self.previous[0]<INTERVAL)
 
-    def poll(self,stats,context,wall=None,cpu=None,memory=working_set,stamp=None):
+    def poll(self,stats,context,wall=None,cpu=None,memory=working_set,stamp=None,gui=gui_resources):
         if not self.enabled:return None
         wall=time.monotonic() if wall is None else wall
         if not self.due(wall):return None
@@ -98,6 +121,9 @@ class ResourceMonitor:
         except (OSError,AttributeError):ram=None
         if type(ram) is not int or ram<0:ram=None
         self.memory_endpoints.observe(ram,timestamp)
+        try:handles=gui()
+        except (OSError,AttributeError):handles=None
+        handles=self.gui_endpoints.observe(handles,timestamp)
         ram_delta=ram-self.previous_ram if ram is not None and self.previous_ram is not None else None
         self.previous_ram=ram
         bucket=state if state==prior[3] else 'mixed'
@@ -111,6 +137,7 @@ class ResourceMonitor:
         row=dict(context,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
                  cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,state=state,interval_state=bucket,
                  cpu_spike=spike,sampling_delayed=delayed,ram_jump=ram_jump,
+                 gui_objects=handles,
                  ocr_completed=[operation_delta(totals,prior[2],name) for name in OCR_ACTIVITY],
                  vital_activity=[n-old if n>=old else None for n,old in zip(vital,prior[4])])
         self.samples.append(row);self.count+=1;self.total_cpu+=used;self.total_wall+=elapsed
@@ -158,6 +185,7 @@ class ResourceMonitor:
                     interval_target_ms=500,spike_threshold_core_pct=SPIKE_CPU,started=self.started,
                     ocr_activity_columns=list(OCR_ACTIVITY),ocr_activity_scope='Completed timer counts since the preceding valid sample; may include failed calls and overlapping work. Not subprocess CPU. Null means counters decreased.',
                     vital_activity_columns=list(VITAL_ACTIVITY),vital_activity_scope='Fallback decisions and avoided alternate calls between valid sampled endpoints; null means a decreased counter. No image or text retained.',
+                    gui_resource_columns=list(GUI_RESOURCE_COLUMNS),gui_resource_summary=self.gui_endpoints.report(),
                     samples_total=self.count,retained_samples=len(self.samples),
                     dropped_old_samples=self.count-len(self.samples),spikes_total=self.spike_count,
                     average_cpu_core_pct=round(100*self.total_cpu/self.total_wall,2) if self.total_wall else None,

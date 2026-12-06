@@ -1,6 +1,8 @@
 """Conservative native reward recognition. No runtime font synthesis or learning."""
 import hashlib
+from functools import lru_cache
 import numpy as np
+from glyph_core import column_spans
 from font_library import CHAT_DATA as DATA,CHAT_HEIGHT as HEIGHT,chat_library as library
 THRESHOLDS={'xp':(235,245),'shot':(235,245),'adena':(180,195)}
 PATTERNS={'xp':('You','have','acquired',None,'XP','and',None,'SP.'),
@@ -17,8 +19,7 @@ def colour_mask(row,kind,threshold):
     return (r<90)&(g>=120)&(b>=threshold)&(b-r>=120)
 
 def parts(mask,gap):
-    xs=np.flatnonzero(mask.any(0))
-    return [(int(g[0]),int(g[-1])+1) for g in np.split(xs,np.where(np.diff(xs)>gap)[0]+1) if len(g)]
+    return column_spans(np.flatnonzero(mask.any(0)),gap)
 
 def signature(mask):
     ys=np.flatnonzero(mask.any(1))
@@ -29,6 +30,27 @@ def signature(mask):
 def matches(sig,variants,tolerance=0):
     return sig is not None and any(sig[0]==shape and (sig[1]^bits).bit_count()<=tolerance for shape,bits in variants)
 
+@lru_cache(maxsize=32)
+def _digit_index(variants):
+    """Exact per-profile reverse index; keep every conflicting label."""
+    index={}
+    for char,shapes in zip('0123456789',variants):
+        for sig in shapes:
+            index.setdefault(sig,set()).add(char)
+    return {sig:tuple(sorted(chars)) for sig,chars in index.items()}
+
+
+def digit_choices(lib):
+    # Content is the key: a replaced calibration table cannot reuse a
+    # stale index. Duplicate observations of one digit are not ambiguity.
+    return _digit_index(tuple(tuple(lib.get('d:'+d,())) for d in '0123456789'))
+
+
+def digit_cache_summary():
+    info=_digit_index.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
+
+
 def recognise_mask(mask,size,kind,threshold,generated=None):
     if mask.ndim!=2 or min(mask.shape)<3 or mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     ys=np.flatnonzero(mask.any(1))
@@ -36,7 +58,7 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
     mask=mask[ys[0]:ys[-1]+1]
     words=parts(mask,4 if size=='Small' else 5);pattern=PATTERNS[kind]
     if len(words)!=len(pattern) or any(not 4<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):return None
-    lib=library().get(f'{size}:{kind}:{threshold}',{});values=[]
+    lib=library().get(f'{size}:{kind}:{threshold}',{});values=[];index=None
     for label,(a,b) in zip(pattern,words):
         word=mask[:,a:b]
         if label is not None:
@@ -44,9 +66,10 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
         else:
             digits=parts(word,1)
             if not 1<=len(digits)<=7 or any(not 1<=b-c<=4 for (_,c),(b,_) in zip(digits,digits[1:])):return None
+            if index is None:index=digit_choices(lib)
             text=''
             for left,right in digits:
-                sig=signature(word[:,left:right]);choices=[d for d in '0123456789' if matches(sig,lib.get('d:'+d,()))]
+                sig=signature(word[:,left:right]);choices=index.get(sig,())
                 if not choices and generated:
                     from font_library import mask_string
                     ys=np.flatnonzero(word[:,left:right].any(1))
@@ -62,12 +85,21 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
 
 def recognise(row,kind,generated=None):
     if kind not in THRESHOLDS or row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return None
-    masks=[colour_mask(row,kind,t) for t in THRESHOLDS[kind]]
+    low_t,high_t=THRESHOLDS[kind]
+    low=colour_mask(row,kind,low_t);high=None
     results=[]
     for size in HEIGHT:
-        reads=[recognise_mask(m,size,kind,t) if generated is None else recognise_mask(m,size,kind,t,generated.get(size)) for m,t in zip(masks,THRESHOLDS[kind])]
-        if reads[0] is not None and reads[0]==reads[1]:results.append(reads[0])
-    return results[0] if len(results)==1 else None
+        def read(mask,threshold):
+            return recognise_mask(mask,size,kind,threshold) if generated is None else recognise_mask(mask,size,kind,threshold,generated.get(size))
+        first=read(low,low_t)
+        # A failed first threshold cannot produce a verified result for
+        # this size. Build the second mask only when a size needs it.
+        if first is None:continue
+        if high is None:high=colour_mask(row,kind,high_t)
+        if first==read(high,high_t):results.append(first)
+        # A second verified size is already ambiguous, even if identical.
+        if len(results)>1:return None
+    return results[0] if results else None
 
 
 # Full Small No Grade Soulshot masks, from four rows in one supplied native

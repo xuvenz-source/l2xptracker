@@ -103,9 +103,16 @@ def summarize_rewards(parts):
     observed=Counter(); estimates=Counter(); coverage=Counter(); names={}
     total_estimate=0; configured_seconds=0; configured_count=0
     recipients={};item_units=Counter();configured_names=set()
+    # Both passes need the exact normalized roster. Reuse it only within
+    # this report, retaining spelling and order for each distinct input.
+    normalized={}
+    def members_for(period):
+        key=','.join(period['members'])
+        if key not in normalized:normalized[key]=roster(key)
+        return normalized[key]
     for periods,seconds,rewards in parts:
         for period in periods:
-            for name in roster(','.join(period['members'])):
+            for name in members_for(period):
                 names.setdefault(name.casefold(),name);configured_names.add(name.casefold())
     for periods,seconds,rewards in parts:
         seconds=max(0,seconds);configured=False
@@ -114,7 +121,7 @@ def summarize_rewards(parts):
         for key,name in rewards.recipient_names.items():recipients.setdefault(key,names[key] if key in configured_names else name)
         item_units.update(rewards.item_units)
         for i,period in enumerate(periods):
-            members=roster(','.join(period['members']))
+            members=members_for(period)
             if not members:continue
             start=max(0,min(seconds,period['seconds']))
             end=max(start,min(seconds,periods[i+1]['seconds'])) if i+1<len(periods) else seconds

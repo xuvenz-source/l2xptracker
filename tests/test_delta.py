@@ -64,3 +64,42 @@ class DeltaTests(unittest.TestCase):
         with patch('updater.load_update_channel',return_value='stable'),patch('updater.small',side_effect=small),patch('updater.download',side_effect=download),patch('updater.smoke_test'):
             stage=stage_update(info,self.old)
         self.assertEqual(inventory(stage/APP_NAME),inventory(self.new))
+
+    def test_delta_manifest_parent_conflicts_rejected_before_reusing_files(self):
+        from delta import MANIFEST
+        for names in (('Folder/one','folder/two'),('Folder','Folder/child')):
+            with self.subTest(names=names),tempfile.TemporaryDirectory() as d:
+                p=Path(d);archive=p/'malformed.zip'
+                data=dict(schema=1,base=VERSION,target=NEXT_VERSION,
+                          files={name:dict(size=0,sha256='0'*64) for name in names},changed=list(names))
+                with zipfile.ZipFile(archive,'w') as z:
+                    z.writestr(APP_NAME+'/'+MANIFEST,json.dumps(data))
+                with patch('delta.shutil.copyfile') as copy:
+                    with self.assertRaisesRegex(ValueError,'hierarchy'):reconstruct(archive,self.old,p/'stage',VERSION,NEXT_VERSION)
+                copy.assert_not_called()
+
+    def test_inventory_prunes_diagnostics_before_descending(self):
+        from delta import safe_path
+        import os
+        local=self.old/'diagnostics';local.mkdir()
+        (local/'nested').mkdir();(local/'nested'/'personal.zip').write_bytes(b'private')
+        before=inventory(self.old)
+        visited=[]
+        real_walk=os.walk
+        def observe(*args,**kwargs):
+            for row in real_walk(*args,**kwargs):
+                visited.append(Path(row[0]))
+                yield row
+        with patch('delta.os.walk',side_effect=observe),patch('delta.safe_path',wraps=safe_path) as validate:
+            actual=inventory(self.old)
+        self.assertEqual(actual,before)
+        self.assertTrue(all(not p.is_relative_to(local) for p in visited))
+        self.assertTrue(all(not c.args[1].startswith('diagnostics') for c in validate.call_args_list))
+
+    def test_delta_rejects_reserved_manifest_case_alias(self):
+        from delta import MANIFEST
+        archive=self.p/'malformed.zip';name=MANIFEST.lower()
+        data=dict(schema=1,base=VERSION,target=NEXT_VERSION,
+                  files={name:dict(size=0,sha256='0'*64)},changed=[name])
+        with zipfile.ZipFile(archive,'w') as z:z.writestr(APP_NAME+'/'+MANIFEST,json.dumps(data))
+        with self.assertRaisesRegex(ValueError,'Duplicate delta path'):reconstruct(archive,self.old,self.p/'stage',VERSION,NEXT_VERSION)
