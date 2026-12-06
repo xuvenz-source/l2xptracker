@@ -77,6 +77,71 @@ def verify_native_vitals(cohorts,gray_for,decode,recognise):
     return summary
 
 
+def run_06347_gate():
+    """Freeze the verified 0.63.47 production subset, without research overlays."""
+    from bundle_06346_1106_data import xp_cases
+    from snapshot_06346_1005_data import xp_cases as snapshot_xp
+    from bundle_06346_0833_replay import mana_cases
+    from small_reward import recognise
+    from xp_exact17 import recognise_padded
+    from vital_digits import exact_native_pair,recognise_vital_gray
+    from yellow_stack_06346_replay import run_replay
+    from yellow_stack_06346_1106_data import cases
+    from shared_item import (item_candidate_details,paired_personal_stack_details,
+                             recover_strict_yellow_stack,strict_yellow_review_hint)
+    from item_quantity import claim
+
+    xp={}
+    for source,row,_ in xp_cases():
+        small=recognise(row,'xp');padded=recognise_padded(row)
+        require(small in (None,(236,9)) and padded in (None,(236,9)),'1106 wrong XP')
+        if source in (1,6,15,16):
+            require(small==(236,9),'1106 direct XP coverage regression')
+        xp[source]=small
+    require(set(xp)=={1,6,7,9,15,16},'1106 XP denominator')
+    snapshot=dict(snapshot_xp())
+    require(recognise(snapshot[16],'xp')==(237,9),'1005 direct XP coverage regression')
+
+    report=run_replay()
+    require(report['cases']==15,'earlier yellow denominator')
+    for row in report['details']:
+        for key in ('candidate','paired'):
+            require(row[key] in (None,row['expected']),'earlier wrong yellow '+key)
+        if row['recovered'] is not None:
+            require(row['source']=='0913/2' and claim(row['recovered'])==('explicit',row['expected']),
+                    'earlier yellow unexpected recovery')
+        if row['review_hint'] is not None:
+            require(claim(row['review_hint'])==('explicit',row['expected']),'earlier wrong review hint')
+    require(report['production_recoveries']==1 and report['manual_hints']>=3,'earlier yellow coverage regression')
+    new_sources=set();new_paired=0
+    for source,expected,row,reads,_ in cases():
+        new_sources.add(source)
+        pooled,_=item_candidate_details(row,'adena')
+        paired,_=paired_personal_stack_details(row,'adena')
+        hint=strict_yellow_review_hint(row,reads)
+        for candidate in (pooled,paired):
+            if candidate is not None:
+                require(candidate[1]==('explicit',expected) and expected[1]!='Adena','1106 wrong yellow candidate')
+        new_paired+=paired is not None
+        require(recover_strict_yellow_stack(row,reads,pooled) is None,'1106 conflicting yellow accepted')
+        if hint is not None:
+            require(claim(hint)==('explicit',expected) and expected[1]!='Adena','1106 wrong review hint')
+    require(new_sources=={2,3,4,5,8,10,11,12},'1106 yellow denominator')
+    require(new_paired>=1,'1106 native review coverage regression')
+
+    vital_pairs=0;vital_observations=0
+    for expected,fraction,count,gray in mana_cases():
+        require(exact_native_pair(gray)==expected,'0833 exact native vital pair')
+        require(recognise_vital_gray(gray,fraction) is None,'0833 incompatible fill accepted')
+        require(recognise_vital_gray(gray,expected[0]/expected[1])==expected,'0833 compatible vital regression')
+        vital_pairs+=1;vital_observations+=count
+    require(vital_pairs==3 and vital_observations==12,'0833 vital denominator')
+    return dict(xp_rows=len(xp),xp_direct=sum(value is not None for value in xp.values()),
+                earlier_yellow_rows=report['cases'],earlier_yellow_recoveries=report['production_recoveries'],
+                new_yellow_rows=len(new_sources),new_yellow_paired=new_paired,
+                new_yellow_recoveries=0,vital_pairs=vital_pairs,vital_observations=vital_observations)
+
+
 def run_gate():
     tests=str(Path(__file__).resolve().parent/'tests')
     if tests not in sys.path:sys.path.insert(0,tests)
@@ -95,7 +160,8 @@ def run_gate():
                 snapshot_loot=verify_loot_report(run_snapshot_loot(),5),
                 final_loot=verify_loot_report(final_report['loot'],7),
                 final_adena={k:v['outcome'] for k,v in final_report['adena58'].items()},
-                vitals=verify_native_vitals((('1536',earlier),('1633',final)),gray_for,decode,recognise_vital_gray))
+                vitals=verify_native_vitals((('1536',earlier),('1633',final)),gray_for,decode,recognise_vital_gray),
+                release_06347=run_06347_gate())
 
 
 if __name__=='__main__':
