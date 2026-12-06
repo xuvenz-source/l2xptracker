@@ -175,3 +175,15 @@ class PaintBufferTests(unittest.TestCase):
         h.u.DestroyWindow.assert_called_once_with(1)
         h.g.DeleteObject.assert_called_once_with(30)
         self.assertIsNone(h._paint_buffer)
+
+    def test_hide_attempts_native_window_even_after_input_cleanup_failures(self):
+        for failing in ('release_press','set_interactive'):
+            h=self.panel();h.hwnd=1;h.shown=True;h.position=(4,5)
+            h.release_press=Mock();h.set_interactive=Mock()
+            getattr(h,failing).side_effect=RuntimeError('input cleanup fault')
+            with self.assertRaisesRegex(RuntimeError,'input cleanup fault'):h.hide()
+            h.release_press.assert_called_once()
+            h.set_interactive.assert_called_once_with(False)
+            h.u.ShowWindow.assert_called_once_with(1,0)
+            self.assertFalse(h.shown)
+            self.assertIsNone(h.position)
