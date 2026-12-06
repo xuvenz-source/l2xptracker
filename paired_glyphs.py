@@ -183,6 +183,7 @@ def _partial_word_anchor(low,high,profile,*,reverse=False,terminal=False,digits=
 def _search_anchor(context,*,reverse=False,terminal=False,digits=False):
     low,high,ink,strong,a,b,widths=context
     w=low.shape[1]
+    following=next_ink_columns(ink[::-1] if reverse else ink)
     cursor=w if reverse else 0
     letters='';first=True
     while (cursor>0 if reverse else cursor<w):
@@ -193,13 +194,11 @@ def _search_anchor(context,*,reverse=False,terminal=False,digits=False):
             if not strong[start] or not strong[stop-1]:continue
             if reverse:
                 if start and ink[start-1]:continue
-                nxt=start
-                while nxt>0 and not ink[nxt-1]:nxt-=1
+                nxt=w-following[w-start]
                 if start and not 1<=start-nxt<=3:continue
             else:
                 if stop<w and ink[stop]:continue
-                nxt=stop
-                while nxt<w and not ink[nxt]:nxt+=1
+                nxt=following[stop]
                 if stop<w and not 1<=nxt-stop<=3:continue
             labels=matching_labels(low,high,start,stop,a[width],b[width])
             if labels is None:continue
