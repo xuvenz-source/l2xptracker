@@ -95,6 +95,46 @@ class GlyphCoreTests(unittest.TestCase):
         self.assertEqual(evaluate(),baseline)
         self.assertGreater(len(words),100)
 
+    def test_reverse_boundary_lookup_matches_original_backward_walk(self):
+        from itertools import product
+        from glyph_core import next_ink_columns
+        for n in range(9):
+            for columns in product((False,True),repeat=n):
+                reverse=next_ink_columns(columns[::-1])
+                for start in range(n+1):
+                    expected=start
+                    while expected>0 and not columns[expected-1]:expected-=1
+                    self.assertEqual(n-reverse[n-start],expected)
+
+    def test_partial_anchor_boundary_parity_on_recorded_words(self):
+        from paired_glyphs import partial_word_prefix,partial_word_suffix,partial_word_pattern
+        from shared_item import _aligned_item_layout
+        from yellow_stack_06346_data import cases as old
+        from yellow_stack_06346_1106_data import cases as new
+        def original(ink):
+            result=[]
+            for start in range(len(ink)+1):
+                pos=start
+                while pos<len(ink) and not ink[pos]:pos+=1
+                result.append(pos)
+            return result
+        words=[]
+        for _,_,row,*_ in (*old(),*new()):
+            layout=_aligned_item_layout(row,'adena')
+            if layout is None:continue
+            lo,hi,spans=layout
+            for a,b in spans:words.append((lo[:,a:b],hi[:,a:b]))
+        def evaluate():
+            return [(partial_word_prefix(lo,hi,'adena'),
+                     partial_word_suffix(lo,hi,'adena',terminal=True),
+                     partial_word_pattern(lo,hi,'adena'),
+                     partial_word_pattern(lo,hi,'adena',terminal=True),
+                     partial_word_pattern(lo,hi,'adena',digits=True)) for lo,hi in words]
+        with patch('paired_glyphs.next_ink_columns',original):
+            baseline=evaluate()
+        self.assertEqual(evaluate(),baseline)
+        self.assertGreater(len(words),100)
+
     def test_segmentation_releases_word_mask_without_cyclic_gc(self):
         import gc,weakref
         from glyph_core import memoized_paths
