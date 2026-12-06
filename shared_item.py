@@ -316,6 +316,40 @@ def _leading_stack(kind,candidate):
     return line
 
 
+def paired_personal_stack_details(row,kind):
+    """Comparison-only complete personal leading-stack recognition.
+
+    Unlike the pooled candidate reader this uses exact same-profile paired
+    segmentation throughout. It is intentionally restricted to yellow
+    personal acquisitions and cannot authorize an event. Require identical
+    intact layout, the full acquisition grammar and every word.
+    """
+    if kind!='adena':return None,'profile'
+    layout=_aligned_item_layout(row,kind)
+    if layout is None:return None,'layout'
+    low,high,spans=layout
+    if not 5<=len(spans)<=20:return None,'word_count'
+    from paired_glyphs import paired_word_details
+    # Context is mandatory, not inferred from the OCR prefix.
+    words=[]
+    for i,(a,b) in enumerate(spans):
+        value,reason=paired_word_details(low[:,a:b],high[:,a:b],kind)
+        role='prefix' if i<3 else 'number' if i==3 else 'name'
+        if value is None:return None,role+'_'+reason
+        if i<3 and value not in (('You',),('have',),('earned','obtained'))[i]:
+            return None,'prefix_grammar'
+        if i==3 and not re.fullmatch(r'[1-9][0-9]{0,8}',value):
+            return None,'number_grammar'
+        if i>=4 and not re.fullmatch(r'[A-Za-z]+\\.' if i==len(spans)-1 else r'[A-Za-z]+',value):
+            return None,'name_grammar'
+        words.append(value)
+    line=' '.join(words)
+    candidate=(line,claim(line))
+    if candidate[1][0]!='explicit' or candidate[1][1] is None:return None,'claim'
+    if _leading_stack(kind,candidate)!=line:return None,'claim'
+    return candidate,'candidate'
+
+
 def strict_stack_candidate(row,kind,candidate):
     """Comparison-only complete leading-quantity stack verification."""
     line=_leading_stack(kind,candidate)
