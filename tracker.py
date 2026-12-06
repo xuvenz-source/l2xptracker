@@ -777,6 +777,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         shared_layout_for=None
         shot_shadow=None
         reads=[]
+        # Exact text parsing is deterministic. Keep only a row-local
+        # memo: duplicate OCR strings still count as separate votes.
+        parsed_events={}
+        def parsed_text(text):
+            if text not in parsed_events:parsed_events[text]=parse(text)
+            return parsed_events[text]
         suffix_name=None
         suffix_recipient=None
         suffix_checked=False
@@ -834,7 +840,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         def report(kind,text,engine='ocr'):
             # Defence in depth for every recovery path. A matching native
             # candidate cannot authorize a known damaged spelling either.
-            event=parse(text) if kind in ('line','template_line') else None
+            event=parsed_text(text) if kind in ('line','template_line') else None
             reason=item_name_review_reason(event)
             if item_fields_conflict(event):
                 kind='uncertain:item'
@@ -857,7 +863,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     strict=strict_item if strict_item is not None else strict_stack
                     prefix='shared_item_strict_' if strict_item is not None else 'shared_stack_strict_'
                     outcome=('review' if kind.startswith('uncertain') else
-                             'agree' if kind in ('line','template_line') and parse(text)==parse(strict) else 'disagree')
+                             'agree' if kind in ('line','template_line') and parsed_text(text)==parsed_text(strict) else 'disagree')
                     count(prefix+outcome)
                     count(prefix+'ocr_'+shadow_ocr_outcome(shared_item,reads))
                 except Exception:
@@ -865,8 +871,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if shot_shadow is not None:
                 try:
                     from experimental_tahoma import count
-                    expected=parse(shot_shadow[1])
-                    actual=parse(text) if kind in ('line','template_line') else None
+                    expected=parsed_text(shot_shadow[1])
+                    actual=parsed_text(text) if kind in ('line','template_line') else None
                     if kind.startswith('uncertain'):outcome='review'
                     elif expected is None or actual!=expected:outcome='disagree'
                     elif engine in ('native','small','numeric'):outcome='native_agree'
@@ -918,7 +924,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 with performance.timed('recognition_exact_item'):
                     witnessed=verified_item(row,'item')
                 if witnessed is not None:
-                    event=parse(witnessed)
+                    event=parsed_text(witnessed)
                     if event and event[0]=='item' and event[1]=='You' and event[3]==1:
                         from experimental_tahoma import count
                         count('verified_personal_item_native')
@@ -953,7 +959,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     except Exception:
                         diagnostic('Verified reward replay failed; using established OCR',exc_info=True);witnessed=None
                     if witnessed is not None:
-                        event=parse(witnessed)
+                        event=parsed_text(witnessed)
                         if event and event[1]=='You' and event[3]>0 and (event[0]==small_kind or small_kind=='adena' and event[0]=='item'):
                             from experimental_tahoma import count
                             count('verified_reward_06330_'+event[0])
@@ -999,7 +1005,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 with performance.timed('recognition_exact_consumable'):
                     witnessed=verified_reward(row,'shot')
                 if witnessed is not None:
-                    event=parse(witnessed)
+                    event=parsed_text(witnessed)
                     if event and event[0]=='consumable' and event[1]=='You' and event[3]==1:
                         count('shared_spiritshot_exact_native')
                         yield report('template_line',witnessed,'native');continue
@@ -1097,14 +1103,14 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if sweep_pixel not in ('by using','continuation') and group==('item',) and sweep_consensus(reads):
                     yield report('line',reads[0]);break
                 continue
-            e=parse(text)
+            e=parsed_text(text)
             # Default beige also includes ordinary skill and status messages.
             # Ignore clean, non-target lines instead of flooding the review queue.
             if len(reads)==1 and 'other' in group and not e and not (
                 xp_like(text) or adena_like(text) or re.search(r'\b(?:obtained|use|used)\b',text,re.I)
                 and not re.match(r'You use\b',text,re.I)):
                 break
-            valid=[x for text in reads if (x:=parse(text)) and x[0] in allowed and x[3]>0]
+            valid=[x for text in reads if (x:=parsed_text(text)) and x[0] in allowed and x[3]>0]
             if len(valid)>=2 and len(set(valid))==1 and valid[0][0]!='xp' and not (valid[0][0]=='item' and any(currency_message(x) for x in reads)):
                 if shared_item is not None:
                     from shared_item import agrees
@@ -1144,7 +1150,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         if not confirmed:continue
                         if shared_item is not None and shared_item[1][0]=='explicit':
                             count('shared_item_stack_pixel_agree')
-                yield report('line',next(text for text in reads if parse(text)==valid[0]))
+                yield report('line',next(text for text in reads if parsed_text(text)==valid[0]))
                 break
         else:
             if 'item' in allowed and (sweep_pixel or any(sweep_hint(x) for x in reads)):
@@ -1163,7 +1169,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # and only when the complete two-mask verifier succeeds.
                 conflicting=any(e!=('consumable','You','Soulshot: No Grade',1,0)
                                 and not re.fullmatch(r'Use (?:Seulshot: Wo Grade|Soulshet: (?:Noe?|Wo) Grade)',re.sub(r'\s+',' ',text).strip(' .,;:|'),re.I)
-                                for text in reads if (e:=parse(text)) is not None)
+                                for text in reads if (e:=parsed_text(text)) is not None)
                 if not conflicting:
                     try:
                         with performance.timed('recognition_fallback'):small_match=recognise_small_shot(row)
@@ -1195,7 +1201,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if candidate is None:
                     candidate=corroborated_apostrophe(shared_item,reads)
                     apostrophe=candidate is not None
-                if candidate is not None and agrees(shared_item,parse(candidate)):
+                if candidate is not None and agrees(shared_item,parsed_text(candidate)):
                     if shared_item[1][0]=='implicit':
                         count('shared_item_'+shared_kind+'_recovery')
                         if spelling:count('shared_item_spelling_recovery')
@@ -1212,7 +1218,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     with performance.timed('recognition_shared_stack_recovery'):
                         recovered_stack=recover_strict_yellow_stack(row,reads,shared_item,strict_stack,_paired_for=paired_stack_for)
                     if recovered_stack is not None:
-                        event=parse(recovered_stack)
+                        event=parsed_text(recovered_stack)
                         if event and event[0]=='item' and event[1]=='You' and event[3]>=2 and not item_name_review_reason(event) and not item_fields_conflict(event):
                             from experimental_tahoma import count
                             count('shared_stack_strict_recovery')
@@ -1230,13 +1236,13 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         diagnostic('Item pixel verification failed; using OCR',exc_info=True);chain=None
                     if shared_item is not None:
                         from shared_item import agrees
-                        if chain is not None and not agrees(shared_item,parse(chain)):
+                        if chain is not None and not agrees(shared_item,parsed_text(chain)):
                             chain=None
                     if chain is not None:
                         yield report('template_line',chain,'recovery');continue
                 recipe=recover_blue_diamond_recipe(reads)
                 if recipe is not None:
-                    if shared_item is None or agrees(shared_item,parse(recipe)):
+                    if shared_item is None or agrees(shared_item,parsed_text(recipe)):
                         yield report('line',recipe,'recovery')
                         continue
             def read_number(crop,nearest):
@@ -1267,8 +1273,8 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 if resolved:yield report(*resolved);continue
             targets=[k for k in group if k!='other']
             if 'adena' in targets and 'item' not in targets:
-                if any((e:=parse(text)) and e[0]=='item' for text in reads):targets.append('item')
-            parsed={e[0] for text in reads if (e:=parse(text)) and e[0] in targets}
+                if any((e:=parsed_text(text)) and e[0]=='item' for text in reads):targets.append('item')
+            parsed={e[0] for text in reads if (e:=parsed_text(text)) and e[0] in targets}
             cash=any(currency_message(x) for x in reads)
             if cash and 'item' in parsed:category=None
             elif cash and set(targets)&{'adena','item'}:category='adena'
