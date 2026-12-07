@@ -91,6 +91,9 @@ class VitalMonitor:
         self.capture_counts=dict.fromkeys(CAPTURE_COUNTS,0)
         self.capture_unavailable_reasons=dict.fromkeys(CAPTURE_UNAVAILABLE_REASONS,0)
         self.capture_preflight_skips=0
+        self.first_display_counts={k:dict.fromkeys(DISPLAY_SOURCES,0) for k in ('hp','mp')}
+        self.last_first_display_capture=0
+        self.first_displayed_captures=0
         self.clear_native_misses()
         self.clear_evidence()
     def invalidate_character_capture(self):
@@ -322,6 +325,9 @@ class VitalMonitor:
                 self.capture_counts['start_failed']+=1
                 diagnostic('Vital capture worker startup failed',exc_info=True)
         values={};self.readings={}
+        capture_index=self.capture_counts['accepted']
+        first_display=bool(active and self.sample and now-self.sample[0]<=1.5 and
+                           capture_index!=self.last_first_display_capture)
         for k in ('hp','mp'):
             fraction=self.sample[1].get(k) if active and self.sample and now-self.sample[0]<=1.5 else None
             latest=self.latest.get(k)
@@ -346,7 +352,12 @@ class VitalMonitor:
                 text=f'~{candidate[0]}/{candidate[1]} - ~{round(fraction*100)}%'
                 source='provisional'
             self.display_sources[k]=source
+            if first_display and k in layout['bars']:
+                self.first_display_counts[k][source]+=1
             values[k]=(k.upper(),text)
+        if first_display:
+            self.last_first_display_capture=capture_index
+            self.first_displayed_captures+=1
         return values
 
     def clear_native_misses(self):
@@ -601,6 +612,7 @@ class VitalMonitor:
                           'Each accepted frame contributes one native/unresolved/missing-fill count per configured bar. '
                           'OCR results count at queue drain; verified means compatible with the job fill, not necessarily displayed. '
                           'Latest gates describe scheduling order; display sources describe the actual last tick. '
+                          'First display counts classify the first returned reading of each fresh accepted capture; superseded frames and later OCR updates are not counted again. These are monitor outputs, not proof of HUD visibility. '
                           'Endpoint recovered frames count compatible native rescue candidates (not necessarily displayed), a subset of original unresolved/missing-fill frames. '
                           'Native fill conflict backoff ticks count scheduler evaluations, not avoided OCR calls. '
                           'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded. '
@@ -608,6 +620,8 @@ class VitalMonitor:
                     bars={k:dict(v) for k,v in self.scheduler_counts.items()},
                     latest_gates=dict(self.scheduler_gates),
                     latest_display_sources=dict(self.display_sources),
+                    first_displayed_captures=self.first_displayed_captures,
+                    first_display_sources={k:dict(v) for k,v in self.first_display_counts.items()},
                     latest_native_fill_conflicts=dict(self.native_fill_conflicts),
                     latest_endpoint_recovered=sorted(self.endpoint_recovery),
                     capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
