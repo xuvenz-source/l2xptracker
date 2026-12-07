@@ -45,3 +45,39 @@ class VitalMaskReuseTests(unittest.TestCase):
         self.assertEqual(second(140).tolist(),[[True,True,True,True]])
         self.assertEqual(first(175).tolist(),[[False,False,False,True]])
         self.assertEqual(second(175).tolist(),[[False,False,True,True]])
+
+    def test_diagnostic_mask_reuse_preserves_exact_reports_and_neutral_policy(self):
+        from vitals import _fill_from_mask
+        count=0
+        for cohort,kind,pair,ends,gray,masks in cases():
+            fraction=_fill_from_mask(masks[0])
+            rgb=np.repeat(gray[:,:,None],3,axis=2)
+            # Change colour independently of the native luminance input.
+            rgb[0,0]=(255,0,0)
+            reader=digits.luminance_mask_reader(gray)
+            expected_native=digits.native_miss_evidence(gray,fraction)
+            expected_neutral=digits.neutral_vital_evidence(rgb,gray,fraction)
+            with patch('vital_digits.luminance_mask_reader',side_effect=AssertionError('duplicate reader')):
+                self.assertEqual(digits.native_miss_evidence(gray,fraction,_mask_for=reader),expected_native)
+                self.assertEqual(digits.neutral_vital_evidence(rgb,gray,fraction,_mask_for=reader),expected_neutral)
+            for t in (140,175):
+                np.testing.assert_array_equal(reader(t),gray>=t)
+            count+=1
+        self.assertEqual(count,19)
+
+    def test_native_miss_diagnostics_share_current_reader_after_decode(self):
+        from vital_monitor import VitalMonitor
+        from vitals import _fill_from_mask
+        m=VitalMonitor()
+        for cohort,kind,pair,ends,gray,masks in cases():
+            if cohort=='success':continue
+            fraction=_fill_from_mask(masks[0])
+            if fraction is None:continue
+            rgb=np.repeat(gray[:,:,None],3,axis=2)
+            current,reader,exact=m.native_geometry_for(kind,gray.shape,gray.tobytes())
+            exact()
+            with patch('vital_digits.luminance_mask_reader',side_effect=AssertionError('duplicate reader')),patch(
+                    'vital_monitor.luminance_mask_reader',side_effect=AssertionError('duplicate geometry')):
+                self.assertTrue(m.record_native_miss(kind,rgb,current,fraction,_mask_for=reader))
+                self.assertIs(m.native_geometry_for(kind,gray.shape,gray.tobytes())[1],reader)
+            self.assertEqual(m.native_misses[kind]['thresholds'],digits.native_miss_evidence(gray,fraction)['thresholds'])
