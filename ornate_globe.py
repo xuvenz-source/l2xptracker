@@ -114,6 +114,19 @@ def glass_reflection(d):
     return rows,cols,patch
 
 
+@lru_cache(maxsize=3)
+def liquid_scanlines(d):
+    """Small immutable fill-independent shading terms for each diameter."""
+    x,y,*_=art_layers(d)
+    depth=np.clip((y[:,0]+.784)/1.568,0,1)**1.4
+    horizontal=((x[0]+.28)/.40)**2
+    # Only scanlines (not an extra supersampled frame) are retained.
+    hp=np.array((173,24,31))+(np.array((65,8,16))-np.array((173,24,31)))*depth[:,None]
+    mp=np.array((25,88,179))+(np.array((5,19,68))-np.array((25,88,179)))*depth[:,None]
+    for array in (horizontal,hp,mp):array.flags.writeable=False
+    return horizontal,hp,mp
+
+
 @lru_cache(maxsize=8)
 def liquid_layer(kind,d,steps):
     # Cached supersampled background, independent of numerical text.
@@ -152,18 +165,15 @@ def liquid_layer(kind,d,steps):
         # arithmetic on scanlines, then gather only the filled pixels.
         # Keep exp of the summed terms (not a product of exponentials).
         # This preserves the rounding order of the previous shader.
-        depth=np.clip((y[:,0]+.784)/1.568,0,1)**1.4
-        horizontal=((x[0]+.28)/.40)**2
+        horizontal,hp_gradient,mp_gradient=liquid_scanlines(d)
         vertical=((y[:,0]-surface-.13)/.35)**2
         hotspot=np.exp(-(np.broadcast_to(horizontal[None,:],liquid.shape)[liquid]
                          +np.broadcast_to(vertical[:,None],liquid.shape)[liquid]))
         lr=r[liquid]
-        if kind=='hp':top=np.array((173,24,31));bottom=np.array((65,8,16));highlight=np.array((95,66,51))
-        else:top=np.array((25,88,179));bottom=np.array((5,19,68));highlight=np.array((81,146,120))
-        # The vertical RGB gradient is the same at every x coordinate.
-        # Evaluate it once per row in the original precision, gather only
-        # liquid pixels, then add the original per-pixel hotspot term.
-        gradient=top+(bottom-top)*depth[:,None]
+        if kind=='hp':gradient=hp_gradient;highlight=np.array((95,66,51))
+        else:gradient=mp_gradient;highlight=np.array((81,146,120))
+        # Gather only the liquid pixels from the cached exact gradient;
+        # the per-fill hotspot and original precision remain unchanged.
         colour=np.broadcast_to(gradient[:,None,:],(*liquid.shape,3))[liquid]
         colour+=hotspot[...,None]*highlight
         colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
