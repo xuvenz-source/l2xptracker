@@ -430,6 +430,7 @@ class VitalMonitor:
             # pixels changed. Preserve the latest-first replacement policy.
             fingerprint=(report['height'],report['width'],tuple(
                 p['packed_hex'] for p in report['profiles']),
+                tuple(p['packed_hex'] for p in report.get('dark_colour_comparison',{}).get('profiles',())),
                 None if numeric is None else (numeric['height'],numeric['width'],
                     tuple(t['packed_hex'] for t in numeric['thresholds'])))
             history=self.missing_fill_history[k]
