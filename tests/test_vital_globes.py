@@ -81,3 +81,36 @@ class GlobeTests(unittest.TestCase):
             for i in range(101):globe_paint_rectangles('hp',d,i/100)
         self.assertEqual(_paint_rectangles.cache_info().currsize,128)
         self.assertEqual(_rectangles.cache_info().currsize,0)
+
+    def test_circle_geometry_exact_legacy_scanlines_and_bounded_reuse(self):
+        from math import sqrt
+        from vital_globes import _circle_geometry,_scanlines,RIM,SURFACE
+        def original(kind,d,steps):
+            if d<12:return ()
+            out=[];center=d/2;radius=center-1;inner=radius-3
+            level=d-4 if steps==0 else 4 if steps==100 else d-4-round((d-8)*(steps or 0)/100)
+            for y in range(d):
+                dy=y+.5-center
+                if abs(dy)>=radius:continue
+                extent=sqrt(radius*radius-dy*dy)
+                left=max(0,round(center-extent));right=min(d,round(center+extent))
+                out.append((left,y,right,y+1,RIM))
+                if abs(dy)>=inner:continue
+                extent=sqrt(inner*inner-dy*dy)
+                l=round(center-extent);r=round(center+extent)
+                if steps is None:colour=UNKNOWN
+                elif steps==0 or y<level:colour=EMPTY
+                elif y==level and steps<100:colour=SURFACE[kind]
+                else:colour=PALETTE[kind][max(0,min(3,3-int(4*y/d)))]
+                if r>l:out.append((l,y,r,y+1,colour))
+            return tuple(out)
+        _circle_geometry.cache_clear()
+        self.addCleanup(_circle_geometry.cache_clear)
+        for d in (11,12,63,84,120,240):
+            for kind in ('hp','mp'):
+                for steps in (None,*range(101)):
+                    self.assertEqual(_scanlines(kind,d,steps),original(kind,d,steps))
+        info=_circle_geometry.cache_info()
+        self.assertEqual(info.misses,5)
+        self.assertEqual(info.hits,5*203)
+        self.assertEqual(info.currsize,3)
