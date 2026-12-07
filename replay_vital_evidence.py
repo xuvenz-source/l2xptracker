@@ -1,7 +1,7 @@
 """Developer-only replay of retained vital masks; no capture or OCR.
 
 Recorded digit claims are not independent ground truth. Dark masks are
-validated as research evidence only, never used to authorize a reading.
+evaluated as research evidence only, never used to authorize a reading.
 """
 import argparse,json,re,zipfile
 from collections import Counter
@@ -110,8 +110,24 @@ def observations(report,*,recent):
                 if not isinstance(row,dict):raise ValueError('Invalid vital observation')
                 yield category,kind,row
 
+def dark_geometry_comparison(masks,pair):
+    """Offline comparison only: expose false-full background hypotheses.
+
+    Use the unchanged production geometry on each darker research mask
+    separately. This is not the live estimator or a recovery candidate.
+    """
+    result=[]
+    for i,mask in enumerate(masks,1):
+        fraction=_fill_from_mask(mask)
+        status=('numeric_unavailable' if pair is None else 'abstained' if fraction is None else
+                'compatible' if compatible_pair(pair,fraction) else 'incompatible')
+        result.append(dict(profile=i,estimate=fraction,status=status,
+                           near_full_incompatible=status=='incompatible' and fraction>=.99))
+    return result
+
+
 def replay_report(report,*,recent=False):
-    results=[];seen=set();claims={};counts=Counter()
+    results=[];seen=set();claims={};counts=Counter();dark_counts=Counter()
     for category,kind,row in observations(report,recent=recent):
         result=dict(index=len(results)+1,cohort=category,kind=kind,duplicate=False)
         try:
@@ -143,12 +159,18 @@ def replay_report(report,*,recent=False):
                                   'compatible' if compatible_pair(pair,endpoint) else 'incompatible')
                 if category=='control' and not result['production_compatible']:
                     raise ValueError('Production control mismatch')
+                if len(masks)==5:
+                    result['dark_geometry_comparison']=dark_geometry_comparison(masks[3:],pair)
+                    for item in result['dark_geometry_comparison']:
+                        dark_counts[category,kind,item['profile'],item['status'],item['near_full_incompatible']]+=1
                 result['duplicate']=key in seen;seen.add(key)
                 claims.setdefault(identity,set()).add(pair)
         except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
             result=dict(index=result['index'],cohort=category,kind=kind,duplicate=False,status='invalid_observation')
         results.append(result);counts[result['status']]+=1
-    return dict(schema=1,scope='Retained masks and recorded native digit claims, not independent truth. Current exact threshold decoding is compared separately; compatibility status uses recorded claims. Dark masks validated only. No capture, OCR or live authority.',
+    return dict(schema=1,scope='Retained masks and recorded native digit claims, not independent truth. Current exact threshold decoding is compared separately; compatibility status uses recorded claims. Dark geometry comparisons are research-only observation counts, not deduplicated paired-mask claims or live recovery candidates. No capture, OCR or live authority.',
+                dark_comparison_counts=[dict(cohort=c,kind=k,profile=p,status=s,near_full_incompatible=f,count=n)
+                                        for (c,k,p,s,f),n in sorted(dark_counts.items())],
                 numeric_replay_counts=dict(Counter(r['numeric_replay'] for r in results if 'numeric_replay' in r)),
                 observations=len(results),counts=dict(counts),distinct_paired_mask_claims=len(seen),
                 distinct_paired_masks=len(claims),multiple_numeric_claim_masks=sum(len(v-{None})>1 for v in claims.values()),
