@@ -33,12 +33,32 @@ def crop_bar(rgb,r):
     x,y,w,h=(r[k] for k in ('left','top','width','height'))
     return rgb[y:y+h,x:x+w]
 
+FILL_PROFILES={
+    'hp':((95,45,50),(75,35,40),(55,25,30)),
+    'mp':((100,85,45),(80,65,35),(60,45,25)),
+}
+
+def _fill_colour_channels(bar,kind):
+    """Exact signed contrasts, without widening an entire uint8 RGB crop."""
+    if bar.dtype==np.uint8:
+        r,g,b=bar.transpose(2,0,1)
+        channel,a,c=(r,g,b) if kind=='hp' else (b,r,g)
+        # Explicit signed subtraction prevents uint8 wraparound.
+        return channel,np.subtract(channel,a,dtype=np.int16),np.subtract(channel,c,dtype=np.int16)
+    # Preserve the original signed conversion for unusual callers.
+    r,g,b=bar.astype(np.int16).transpose(2,0,1)
+    return (r,r-g,r-b) if kind=='hp' else (b,b-r,b-g)
+
+def _fill_profile_mask(channels,profile):
+    channel,first,second=channels
+    minimum,a,c=profile
+    return (channel>minimum)&(first>a)&(second>c)
+
 def bar_fraction(bar,kind):
     """Estimate the coloured fill; abstain on blank or irregular pixels."""
     if bar.ndim!=3 or bar.shape[2]!=3 or bar.shape[0]<5 or bar.shape[1]<65:return None
-    r,g,b=bar.astype(np.int16).transpose(2,0,1)
-    mask=(r>95)&(r-g>45)&(r-b>50) if kind=='hp' else (b>100)&(b-r>85)&(b-g>45)
-    return _fill_from_mask(mask)
+    profile=FILL_PROFILES['hp' if kind=='hp' else 'mp'][0]
+    return _fill_from_mask(_fill_profile_mask(_fill_colour_channels(bar,kind),profile))
 
 def _fill_from_mask(mask):
     """Production geometry policy; diagnostic reasons do not affect it."""
@@ -89,16 +109,11 @@ def fill_colour_evidence(bar,kind):
             or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
             or not 65<=bar.shape[1]<=512):
         return None
-    r,g,b=bar.astype(np.int16).transpose(2,0,1)
-    if kind=='hp':
-        channel=r;first=r-g;second=r-b
-        profiles=((95,45,50),(75,35,40),(55,25,30))
-    else:
-        channel=b;first=b-r;second=b-g
-        profiles=((100,85,45),(80,65,35),(60,45,25))
+    channels=_fill_colour_channels(bar,kind)
     results=[];anchored=None
-    for label,(minimum,a,c) in zip(('production','moderate','relaxed'),profiles):
-        mask=(channel>minimum)&(first>a)&(second>c)
+    for label,profile in zip(('production','moderate','relaxed'),FILL_PROFILES[kind]):
+        minimum,a,c=profile
+        mask=_fill_profile_mask(channels,profile)
         columns=mask.sum(0)
         fraction,reason=_fill_geometry(columns,mask.shape[0])
         if label=='production':
