@@ -119,3 +119,17 @@ The release also includes exact recognition witnesses for observed XP/SP,
 Blessed Spiritshot, Antidote, Adena and arrow-stack messages, and offline
 preprocessing/cache improvements. These do not guarantee recognition of
 unseen variants or live CPU savings.
+
+### Vital capture efficiency diagnostics (next experimental build)
+
+The HP/MP monitor checks whether the calibrated game client is usable before
+opening the desktop capture context. A usable client still goes through the
+existing full checks before and after a screen grab. The capture interval and
+manual-pause behaviour are unchanged. The full diagnostic report distinguishes
+minimised/unavailable windows, focus-policy rejection, changed client size,
+geometry failure, covered or off-desktop regions, capture errors and policy
+changes. Counts apply to current-generation unavailable results only; stale
+results remain separate. Preflight skips count failures that avoided opening
+a screen context, not measured CPU savings. No window title, coordinates or
+exception message is included in these counters. The display-source field also
+distinguishes an actual native endpoint recovery from ordinary native readings.
