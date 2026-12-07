@@ -12,7 +12,7 @@ from PIL import Image
 import tracker
 import experimental_tahoma
 from chat_style import CUSTOM_COLOURS
-from ocr_evidence import OcrEvidence
+from ocr_evidence import OcrEvidence,LINE_PROFILE,NUMERIC_PROFILE
 from bundle_06348_1457_chat import cases as accepted_cases
 from bundle_06348_1609_chat import cases as final_cases
 from replay_diagnostic_zip import replay_archive,strict_ok,compare_outcome
@@ -56,6 +56,8 @@ class DiagnosticZipReplayTests(unittest.TestCase):
         for row in report['details']:
             self.assertEqual(row['requested_ocr'],row['matched_votes'])
             self.assertEqual(row['unused_votes'],0)
+            self.assertEqual(row['matched_profile_votes'],row['matched_votes'])
+            self.assertEqual(row['matched_legacy_votes'],0)
             self.assertIn(row['status'],('same_event','same_review','same_partial'))
             self.assertNotIn('text',row)
         self.assertGreater(sum(r['matched_votes'] for r in report['details']),0)
@@ -157,6 +159,8 @@ class DiagnosticZipReplayTests(unittest.TestCase):
         with zipfile.ZipFile(self.path) as archive:
             sample=json.loads(archive.read('manifest.json'))['samples'][0]
         self.assertEqual(len(sample['passes']),5)
+        self.assertEqual(sample['ocr_pass_schema'],1)
+        self.assertEqual([p['profile'] for p in sample['passes']],[LINE_PROFILE]*3+[NUMERIC_PROFILE]*2)
         with patch('tracker.strict_adena',return_value=(66,crop)),patch(
                 'tracker.pytesseract.image_to_string',side_effect=AssertionError('live OCR')):
             report=replay_archive(self.path,tahoma=False)
@@ -200,3 +204,35 @@ class DiagnosticZipReplayTests(unittest.TestCase):
         self.assertEqual(compare_outcome('xp_recovered',recovered[0][1],complete,tracker.parse),'same_event')
         for status in ('partial_changed','partial_withheld','invalid_recorded_sample'):
             self.assertFalse(strict_ok(dict(rows=1,details=[dict(status=status)])))
+
+    def test_profile_mismatch_missing_declaration_and_legacy_replay(self):
+        for variant,expected in (('changed','ocr_profile_changed'),
+                                 ('missing','invalid_recorded_sample'),
+                                 ('unknown','invalid_recorded_sample'),
+                                 ('schema','invalid_recorded_sample'),
+                                 ('legacy','same_event')):
+            def change(name,data):
+                if name!='manifest.json':return data
+                manifest=json.loads(data)
+                sample=next(s for s in manifest['samples'] if s['folder']==self.ocr_sample['folder'])
+                if variant=='changed':sample['passes'][0]['profile']=NUMERIC_PROFILE
+                elif variant=='missing':sample['passes'][0].pop('profile')
+                elif variant=='unknown':sample['passes'][0]['profile']='unrecognised private config'
+                elif variant=='schema':sample['ocr_pass_schema']=True
+                else:
+                    sample.pop('ocr_pass_schema')
+                    for p in sample['passes']:p.pop('profile')
+                return json.dumps(manifest).encode()
+            with self.subTest(variant=variant):
+                result=replay_archive(self.rewrite(variant+'.zip',change),tahoma=True)
+                row=next(r for r in result['details'] if r['row']==self.ocr_sample['folder'])
+                if variant=='legacy':
+                    self.assertIn(row['status'],('same_event','same_review','same_partial'))
+                    self.assertGreater(row['matched_legacy_votes'],0)
+                    self.assertEqual(row['matched_profile_votes'],0)
+                    self.assertTrue(strict_ok(result))
+                else:
+                    self.assertEqual(row['status'],expected)
+                    self.assertEqual(row['matched_votes'],0)
+                    self.assertFalse(strict_ok(result))
+                    self.assertNotIn('unrecognised private config',json.dumps(result))
