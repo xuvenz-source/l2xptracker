@@ -47,6 +47,25 @@ def _rectangles(kind,d,steps):
     return _scanlines(kind,d,steps)
 
 
+@lru_cache(maxsize=3)
+def _circle_geometry(d):
+    """Immutable rim/interior spans and tonal band, independent of fill."""
+    if d<12:return ()
+    out=[];center=d/2;radius=center-1;inner=radius-3
+    for y in range(d):
+        dy=y+.5-center
+        if abs(dy)>=radius:continue
+        extent=sqrt(radius*radius-dy*dy)
+        left=max(0,round(center-extent));right=min(d,round(center+extent))
+        inside=None
+        if abs(dy)<inner:
+            extent=sqrt(inner*inner-dy*dy)
+            l=round(center-extent);r=round(center+extent)
+            if r>l:inside=(l,y,r,y+1,max(0,min(3,3-int(4*y/d))))
+        out.append(((left,y,right,y+1,RIM),inside))
+    return tuple(out)
+
+
 def _scanlines(kind,d,steps):
     """Circle scanlines with a fixed metal rim, liquid surface and tonal bands.
 
@@ -54,22 +73,17 @@ def _scanlines(kind,d,steps):
     None is deliberately distinguished from a verified zero fill.
     """
     if kind not in PALETTE or d<12:return ()
-    out=[];center=d/2;radius=center-1;inner=radius-3
+    out=[]
     level=d-4 if steps==0 else 4 if steps==100 else d-4-round((d-8)*(steps or 0)/100)
-    for y in range(d):
-        dy=y+.5-center
-        if abs(dy)>=radius:continue
-        extent=sqrt(radius*radius-dy*dy)
-        left=max(0,round(center-extent));right=min(d,round(center+extent))
-        out.append((left,y,right,y+1,RIM))
-        if abs(dy)>=inner:continue
-        extent=sqrt(inner*inner-dy*dy)
-        l=round(center-extent);r=round(center+extent)
+    for rim,inside in _circle_geometry(d):
+        out.append(rim)
+        if inside is None:continue
+        l,y,r,b,band=inside
         if steps is None:colour=UNKNOWN
         elif steps==0 or y<level:colour=EMPTY
         elif y==level and steps<100:colour=SURFACE[kind]
-        else:colour=PALETTE[kind][max(0,min(3,3-int(4*y/d)))]
-        if r>l:out.append((l,y,r,y+1,colour))
+        else:colour=PALETTE[kind][band]
+        out.append((l,y,r,b,colour))
     return tuple(out)
 
 
