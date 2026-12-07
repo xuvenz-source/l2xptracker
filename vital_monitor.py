@@ -34,6 +34,7 @@ CAPTURE_UNAVAILABLE_REASONS=('minimised','covered','window_unavailable','not_foc
                              'geometry_unavailable','size_changed','region_outside_client',
                              'region_outside_desktop','geometry_changed_during_capture',
                              'policy_changed','capture_error','other','unspecified')
+CAPTURE_COST_CATEGORIES=frozenset(('accepted','stale',*(prefix+reason for prefix in ('preflight_','unavailable_') for reason in CAPTURE_UNAVAILABLE_REASONS)))
 DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','native_endpoint','ocr_cache','provisional','fill_only')
 
 
@@ -631,7 +632,7 @@ class VitalMonitor:
         capture counters. Older queue records have no duration; exclude
         them rather than treating them as zero-cost work.
         """
-        if len(details)<4:return
+        if category not in CAPTURE_COST_CATEGORIES or len(details)<4:return
         wall,cpu=details[2:4]
         if any(type(v) not in (int,float) or not math.isfinite(v) or v<0 for v in (wall,cpu)):return
         row=self.capture_costs.setdefault(category,dict(samples=0,wall=0.,cpu=0.,max_wall=0.))
