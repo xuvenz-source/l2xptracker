@@ -39,5 +39,6 @@ class Bundle1131ChatTests(unittest.TestCase):
         self.assertIsNone(recognise(changed,'item'))
         extra=row.copy();extra[0,20]=(0,255,0)
         self.assertIsNone(recognise(extra,'item'))
-        self.assertIsNone(recognise(row[:,:,::-1].copy()[:,:20],'item'))
+        blue=row[:,:,[0,2,1]].copy()
+        self.assertIsNone(recognise(blue,'item'))
         self.assertIsNone(recognise(row[:,:250],'item'))
