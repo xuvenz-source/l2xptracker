@@ -110,3 +110,33 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
         self.assertIsNone(m.endpoint_pair_for('mp',bar,.31,.31))
         self.assertEqual(m.endpoint_pair_for('mp',bar,.31,.2),(58,187))
         self.assertIsNone(m.endpoint_pair_for('mp',np.zeros_like(bar),.31,.2))
+
+    def test_missing_fill_reuses_only_exact_current_geometry(self):
+        from vital_digits import luminance_mask_reader
+        m=self.monitor
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.bar_fraction',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker,patch(
+                'vital_monitor.luminance_mask_reader',wraps=luminance_mask_reader) as reader:
+            for stamp in (10,10.25,10.5):
+                self.assertEqual(self.tick(stamp,self.frame.copy())['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(reader.call_count,1)
+            self.assertNotIn('mp',m.latest)
+            self.assertNotIn('mp',m.native_attempts)
+            self.assertIsNone(m.signature_attempts['mp'][1])
+            # Changed centre digits must be decoded again, even if the
+            # full-track colour endpoint remains unchanged.
+            blank=self.frame.copy()
+            blank[:,73:173][blank[:,73:173,0]>=140]=0
+            self.assertEqual(self.tick(10.75,blank)['mp'],('MP','— - —'))
+            self.assertEqual(reader.call_count,2)
+            self.assertEqual(self.tick(11,blank.copy())['mp'],('MP','— - —'))
+            self.assertEqual(reader.call_count,2)
+            # An endpoint abstention retires the geometry; no missing-fill
+            # OCR work or previous display state can survive the transition.
+            self.assertEqual(self.tick(11.25,np.zeros_like(blank))['mp'],('MP','— - —'))
+            self.assertNotIn('mp',m.native_geometry_attempts)
+            self.assertNotIn('mp',m.signature_attempts)
+            self.assertEqual(self.tick(11.5)['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(reader.call_count,3)
+            worker.assert_not_called()
