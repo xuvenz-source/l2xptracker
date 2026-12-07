@@ -89,8 +89,10 @@ packed-mask dimensions, padding, declared colour thresholds, nesting and
 occupancy counts, then reproduces the frozen production and paired endpoint
 estimates. It re-runs both exact native threshold decoders, reports any
 change from the recorded numeric claims separately, and counts exact paired-mask/claim duplicates. The recorded claims are not independent labels.
-Darker research masks are validated but never used as candidate fill
-measurements. Missing evidence is distinct from malformed observations.
+Darker research masks are validated and separately evaluated by the unchanged
+production geometry, with compatibility and near-full false-positive counts
+by resource, profile and cohort. These are observation counts, not deduplicated
+paired-mask claims, and never enter live candidate fill measurements. Missing evidence is distinct from malformed observations.
 The output omits raw masks, numeric pairs and chat text; empty or invalid
 observations or changed native digit claims produce a nonzero exit status. This is a developer comparison
 tool, not a live recognition path or automatic truth validator.
