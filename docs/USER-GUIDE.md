@@ -191,3 +191,21 @@ to OCR workers. Dark comparison masks remain diagnostic-only. Neither
 the thresholds, fill geometry, numeric verification nor capture cadence
 changes. Operation-count tests verify reuse; actual CPU benefit requires
 a comparable live recording.
+
+### Capture cost attribution (next experimental build)
+
+Vital scheduler diagnostics now include bounded worker wall-clock and
+thread CPU totals, mean durations and maximum wall time by result
+category. Successful captures, stale results, covered preflight
+rejections and other unavailable results are distinguished. Timings
+are collected within the worker and classified when the UI drains its
+result; thread creation, queue waiting, UI decoding and OCR are excluded.
+The totals overlap the existing vital_capture timer and must not be
+added to it. Missing timing records are excluded. These metrics allow
+comparison of covered-window preflight cost against successful capture
+cost without retaining a new timeline or collecting raw window data.
+
+The capture-local fill reader also reuses each standard profile's
+column occupancy and geometry decision when production fill and
+diagnostics consume the same mask. Recognition geometry, thresholds,
+capture frequency and diagnostic retention are unchanged.
