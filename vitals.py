@@ -135,6 +135,21 @@ def paired_endpoint_fraction(production,moderate):
     return min(endpoints)/w,'candidate'
 
 
+def endpoint_fraction_for_bar(bar,kind):
+    """Fixed paired colour estimate from the current full-track RGB crop.
+
+    The experimental native rescue is its only prospective consumer.
+    Neither the digit ratio nor OCR alternatives select this estimate.
+    """
+    if (kind not in FILL_PROFILES or getattr(bar,'ndim',None)!=3 or bar.shape[2]!=3
+            or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
+            or not 65<=bar.shape[1]<=512):
+        return None
+    channels=_fill_colour_channels(bar,kind)
+    masks=[_fill_profile_mask(channels,p) for p in FILL_PROFILES[kind][:2]]
+    return paired_endpoint_fraction(*masks)[0]
+
+
 def fill_colour_evidence(bar,kind):
     """Opt-in comparison of full-track colour coverage, never a fill vote.
 
