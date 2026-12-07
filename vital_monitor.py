@@ -379,7 +379,7 @@ class VitalMonitor:
         identity=(evidence['height'],evidence['width'],evidence['fill_fraction'],
                   tuple(t['packed_hex'] for t in evidence['thresholds']),
                   tuple(t['packed_hex'] for t in neutral.get('thresholds',())),
-                  tuple(p['packed_hex'] for p in fill['profiles']) if fill is not None else None)
+                  (fill['height'],fill['width'],tuple(p['packed_hex'] for p in fill['profiles'])) if fill is not None else None)
         history=self.miss_history[k]
         previous=history.get(identity)
         if previous is not None:
@@ -396,6 +396,27 @@ class VitalMonitor:
         self.native_misses[k]=evidence
         return True
 
+    def native_observation_history(self,*,predicate=None):
+        """Detach selected bounded history, without copying latest aliases.
+
+        Called on the UI thread, which also records these observations.
+        Filter before copying so recent snapshots do not detach old masks.
+        """
+        from copy import deepcopy
+        sources=(
+            ('history',self.miss_history,lambda values:values.values()),
+            ('missing_fill_history',self.missing_fill_history,lambda values:values.values()),
+            ('success_controls',self.fill_controls,lambda values:(values[b] for b in sorted(values))),
+        )
+        result={}
+        for name,source,rows_for in sources:
+            bars={}
+            for kind,values in source.items():
+                rows=[row for row in rows_for(values) if predicate is None or predicate(row)]
+                if rows:bars[kind]=deepcopy(rows)
+            result[name]=bars
+        return result
+
     def native_miss_report(self):
         """Detached, bounded native-mask evidence from current/last collection."""
         from copy import deepcopy
@@ -403,11 +424,9 @@ class VitalMonitor:
                     capacity_per_bar=MISS_HISTORY_LIMIT,bars=deepcopy(self.native_misses),
                     missing_fill=deepcopy(self.missing_fill),
                     missing_fill_capacity_per_bar=MISSING_FILL_HISTORY_LIMIT,
-                    missing_fill_history={k:deepcopy(list(v.values())) for k,v in self.missing_fill_history.items() if v},
-                    history={k:deepcopy(list(v.values())) for k,v in self.miss_history.items() if v},
                     success_controls_scope='Most recent retained production-native compatible sample per fill band, refreshed no more than every four minutes per band; not independent ground truth. Diagnostic only.',
                     success_controls_capacity_per_bar=FILL_CONTROL_BANDS,
-                    success_controls={k:deepcopy([v[b] for b in sorted(v)]) for k,v in self.fill_controls.items() if v})
+                    **self.native_observation_history())
 
     def fraction_for(self,k,bar):
         """Skip repeated fill decoding only for byte-identical full bar crops."""
