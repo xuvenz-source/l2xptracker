@@ -137,9 +137,10 @@ def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None,vital=None):
     end=end.astimezone(timezone.utc);start=end-timedelta(minutes=minutes)
     entries=[]
     if evidence is not None:
-        retained,_=evidence.retained_entries()
-        entries=[sample for sample in retained if in_window(sample[2].get('recorded_at'),start,end)]
-        entries.sort(key=lambda sample:sample[2]['recorded_at'])
+        entries,_=evidence.retained_entries(
+            predicate=lambda sample:in_window(sample[2].get('recorded_at'),start,end),
+            include_context=False)
+        entries.sort(key=lambda sample:datetime.fromisoformat(sample[2]['recorded_at']))
     resources=recent_resources(monitor,start,end,summarize=False)
     vitals=recent_vitals(vital,start,end)
     if not entries and resources is None and vitals is None:
