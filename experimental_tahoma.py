@@ -42,13 +42,28 @@ def set_active(value):
     write_preference('experimental_tahoma_enabled',value)
     _active=value
 
+@lru_cache(maxsize=1)
+def _static_corpus_report():
+    """The shipped glyph corpus is fixed for this process.
+
+    Cache only coverage aggregates, not images, dynamic counters, or
+    generated candidates. No caller receives the mutable cached object.
+    """
+    from chat_glyphs import inventory_summary,normalized_ambiguity_summary
+    from paired_glyphs import geometry_coverage_summary
+    return dict(shared_glyph_inventory=inventory_summary(),
+                normalized_glyph_ambiguity=normalized_ambiguity_summary(),
+                paired_glyph_geometry=geometry_coverage_summary())
+
+
 def report():
-    from chat_glyphs import _decode_packed,inventory_summary,normalized_ambiguity_summary
-    from paired_glyphs import _paired_packed,geometry_coverage_summary
+    from copy import deepcopy
+    from chat_glyphs import _decode_packed
+    from paired_glyphs import _paired_packed
     from expanded_reward_shadow import cache_summary as expanded_cache_summary
     cache=_decode_packed.cache_info()
     paired=_paired_packed.cache_info()
-    return dict(expanded_reward_shadow_cache=expanded_cache_summary(),shared_glyph_inventory=inventory_summary(),normalized_glyph_ambiguity=normalized_ambiguity_summary(),paired_glyph_geometry=geometry_coverage_summary(),paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
+    return dict(expanded_reward_shadow_cache=expanded_cache_summary(),**deepcopy(_static_corpus_report()),paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
 
 def count(label):
     # Snapshot the milestone under the lock, but never make recognition
