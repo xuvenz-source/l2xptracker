@@ -47,6 +47,7 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             self.assertEqual(m.latest['mp'][2],65/246)
             self.assertEqual(m.readings['mp'],(76/246,(58,187)))
             self.assertEqual(m.scheduler_gates['mp'],'native_endpoint_verified')
+            self.assertEqual(m.scheduler_report()['latest_display_sources']['mp'],'native_endpoint')
             self.assertEqual(m.scheduler_counts['mp']['unresolved_frames'],2)
             self.assertEqual(m.scheduler_counts['mp']['endpoint_recovered_frames'],2)
             self.assertEqual(m.scheduler_counts['mp']['ocr_started'],0)
@@ -100,6 +101,7 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             values=m.tick(self.app,self.config,1,10.3)
             self.assertEqual(values['mp'],('MP','49/187 - 26%'))
             self.assertEqual(m.scheduler_gates['mp'],'cached_verified')
+            self.assertEqual(m.scheduler_report()['latest_display_sources']['mp'],'ocr_cache')
 
     def test_endpoint_estimate_never_accepts_mismatched_digits(self):
         m=self.monitor
