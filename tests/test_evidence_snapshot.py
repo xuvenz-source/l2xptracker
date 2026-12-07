@@ -376,7 +376,11 @@ class EvidenceSnapshotTests(unittest.TestCase):
         def row(minutes):return dict(recorded_at=(NOW-timedelta(minutes=minutes)).isoformat(),pair=[1,2])
         source={'history':{'hp':[row(5),row(5.01),row(0),row(-1),{},dict(recorded_at='invalid')]},
                 'bars':{'hp':row(0)},'success_controls':{'mp':[row(10)]}}
-        vital=SimpleNamespace(native_miss_report=lambda:source)
+        def selected(*,predicate):
+            return {name:{kind:[r for r in rows if predicate(r)] for kind,rows in bars.items()
+                          if any(predicate(r) for r in rows)}
+                    for name,bars in source.items() if name!='bars'}
+        vital=SimpleNamespace(native_observation_history=selected)
         report=recent_vitals(vital,NOW-timedelta(minutes=5),NOW)
         self.assertEqual(report['native_misses']['hp'],[row(5),row(0)])
         self.assertEqual(report['retained_observations'],2)
@@ -465,3 +469,24 @@ class EvidenceSnapshotTests(unittest.TestCase):
         prepared=prepare_snapshot(5,self.evidence,None,{},now=NOW)
         self.assertEqual([sample[2]['text'] for sample in prepared[2]],
                          ['earlier','later','latest'])
+
+    def test_vital_snapshot_detaches_only_in_window_history_and_not_latest_aliases(self):
+        from vital_monitor import VitalMonitor
+        from copy import deepcopy
+        vital=VitalMonitor()
+        old=dict(recorded_at=(NOW-timedelta(minutes=10)).isoformat(),thresholds=[{'packed_hex':'00'}])
+        recent=dict(recorded_at=(NOW-timedelta(minutes=1)).isoformat(),thresholds=[{'packed_hex':'01'}])
+        vital.miss_history['hp']['old']=old
+        vital.miss_history['hp']['new']=recent
+        vital.native_misses['hp']=recent
+        vital.missing_fill_history['mp']['old']=old
+        with patch.object(vital,'native_miss_report',side_effect=AssertionError('full report copied')),patch(
+                'copy.deepcopy',wraps=deepcopy) as detach:
+            prepared=prepare_snapshot(5,None,None,{},now=NOW,vital=vital)
+            detach.assert_called_once_with([recent])
+        report=prepared[5]
+        self.assertEqual(report['retained_observations'],1)
+        self.assertNotIn('missing_fill',report)
+        report['native_misses']['hp'][0]['thresholds'][0]['packed_hex']='changed'
+        self.assertEqual(recent['thresholds'][0]['packed_hex'],'01')
+        self.assertEqual(vital.native_miss_report()['history']['hp'],[old,recent])
