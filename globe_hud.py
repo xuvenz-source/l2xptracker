@@ -115,11 +115,13 @@ class GlobeHud(Hud):
         editing=getattr(self,'editing',False)
         key=(kind,d,fill_steps(fraction),value,self.opacity,editing)
         previous=self.surface_key
-        if key==previous:return
+        surface=getattr(self,'alpha_surface',None)
+        # A native display/DPI notification can retire the DIB while a
+        # presentation is in flight. Never skip a retry for an unready DIB.
+        if key==previous and (surface is None or surface.ready is not False):return
         # Invalidate before any native call: a failed update must not make
         # a return to the old opacity look like an already presented frame.
         self.surface_key=None
-        surface=getattr(self,'alpha_surface',None)
         if previous is not None and previous[:4]==key[:4] and previous[5]==editing and surface is not None:
             # Only global opacity changed; DIB pixels, labels, dimensions
             # and edit toolbar are identical to the last successful upload.
@@ -132,5 +134,5 @@ class GlobeHud(Hud):
             image=render_globe(kind,d,fraction,value)
             if editing:image=with_move_bar(image,kind)
         with performance.timed('hud_globe_present'):
-            present(self.u,self.g,self.hwnd,image,self.opacity,surface=getattr(self,'alpha_surface',None))
-        self.surface_key=key
+            present(self.u,self.g,self.hwnd,image,self.opacity,surface=surface)
+        if surface is None or surface.ready is not False:self.surface_key=key
