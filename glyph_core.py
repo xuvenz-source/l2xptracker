@@ -96,12 +96,15 @@ def distinct_spellings(mask,index,*,ordered_widths=False):
                 if ordered_widths:break
                 continue
             if not ends[stop-1]:continue
-            labels=index[width].get(np.packbits(mask[:,start:stop]).tobytes(),())
-            if not labels:continue
+            # Impossible gaps reject every label at this width. Avoid
+            # packing them; memoized suffixes are shared across labels.
             nxt=following[stop]
             if stop<end and not 1<=nxt-stop<=3:continue
+            labels=index[width].get(np.packbits(mask[:,start:stop]).tobytes(),())
+            if not labels:continue
+            tails=recurse(recurse,nxt)
             for label in labels:
-                for tail in recurse(recurse,nxt):
+                for tail in tails:
                     candidate=label+tail
                     if candidate in found:continue
                     found.append(candidate)
