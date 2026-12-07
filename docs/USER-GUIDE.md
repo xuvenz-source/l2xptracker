@@ -154,3 +154,15 @@ fill-only and missing-fill readings. Captures superseded within a single
 tick are not counted, and later OCR updates or repeated ticks do not
 double count a capture. This measures monitor output, not actual HUD
 visibility or independent accuracy.
+
+### Resource report preparation (next experimental build)
+
+Manual resource exports and diagnostic bundles still capture detached,
+point-in-time reports before starting a writer thread. Resource timeline
+copies avoid redundant copying of immutable JSON scalars while retaining
+independent nested lists and dictionaries. Automatic resource checkpoints
+remain synchronous and atomically replace the same local report; they
+serialize the UI-owned recorder rows directly without a redundant detached
+copy. The recording cadence, retained history and exported JSON schema
+are unchanged. Disk encoding and writing can still cause UI delays;
+this change does not imply a measured live CPU reduction.
