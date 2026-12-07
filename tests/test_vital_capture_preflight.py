@@ -133,3 +133,55 @@ class VitalCapturePreflightTests(unittest.TestCase):
             self.assertIsNone(reason)
             self.assertFalse(skipped)
             self.api.region_clear.assert_not_called()
+
+    def test_capture_worker_cost_attribution_is_bounded_detached_and_excludes_missing_timings(self):
+        m=VitalMonitor();app=Mock();app.target=TARGET;app.running=True;app.selecting=False
+        app.run_id=1;app.ocr_evidence=None
+        app.pause_gate.vital_policy.return_value=(0,False)
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid)
+        m.key=key;m.next_capture=100
+        rows=[
+            (key,10,None,'covered',True,.004,.001),
+            (key,11,None,'covered',True,.006,.003),
+            (key,12,None,'covered',False,.020,.005),
+            (key,13,None,'private title',False,.010,.002),
+            (key,14,None,'covered',True,float('nan'),.002),
+            (key,15,None,'covered',True,.010,-.001),
+            (key,16,None,'covered',True),
+            (key,17,np.zeros((1,1,3),np.uint8),None,False,.008,.004),
+            ((0,*key[1:]),18,None,'covered',True,.030,.010),
+        ]
+        for row in rows:m.frames.put(row)
+        m.tick(app,config,1,18)
+        report=m.scheduler_report()
+        costs=report['capture_worker_cost']['categories']
+        self.assertEqual(set(costs),{'preflight_covered','unavailable_covered','unavailable_other','accepted','stale'})
+        self.assertEqual(costs['preflight_covered'],dict(samples=2,total_wall_ms=10.,total_thread_cpu_ms=4.,
+                                                      mean_wall_ms=5.,mean_thread_cpu_ms=2.,max_wall_ms=6.))
+        self.assertEqual(costs['unavailable_covered']['total_wall_ms'],20.)
+        self.assertEqual(costs['accepted']['samples'],1)
+        self.assertEqual(costs['stale']['total_thread_cpu_ms'],10.)
+        self.assertEqual(report['capture_preflight_skips'],5)
+        self.assertEqual(report['capture']['unavailable'],7)
+        self.assertEqual(report['capture']['stale'],1)
+        costs['preflight_covered']['samples']=99
+        self.assertEqual(m.capture_cost_report()['categories']['preflight_covered']['samples'],2)
+
+    def test_capture_worker_measures_result_before_ui_queue_drain(self):
+        m=VitalMonitor();app=Mock();app.target=TARGET;app.running=True;app.selecting=False
+        app.run_id=1;app.ocr_evidence=None
+        app.pause_gate.vital_policy.return_value=(0,False)
+        config={'binding':binding_for(TARGET),'vitals':{'frame':REG,'bars':{}}}
+        with patch('vital_monitor.threading.Thread') as worker,patch(
+                'vital_monitor.capture_vital_frame',return_value=(None,'covered',True)),patch(
+                'vital_monitor.time.perf_counter',side_effect=[1.,1.006]),patch(
+                'vital_monitor.time.thread_time',side_effect=[2.,2.002]):
+            m.tick(app,config,1,10)
+            worker.call_args.kwargs['target']()
+        self.assertEqual(m.capture_cost_report()['categories'],{})
+        m.next_capture=100
+        m.tick(app,config,1,11)
+        self.assertEqual(m.capture_cost_report()['categories']['preflight_covered'],
+                         dict(samples=1,total_wall_ms=6.,total_thread_cpu_ms=2.,
+                              mean_wall_ms=6.,mean_thread_cpu_ms=2.,max_wall_ms=6.))
