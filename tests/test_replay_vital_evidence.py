@@ -28,6 +28,7 @@ class VitalArchiveReplayTests(unittest.TestCase):
         self.assertEqual(full['observations'],2)
         self.assertEqual(full['counts'],{'compatible':1,'endpoint_abstained':1})
         self.assertEqual(full['distinct_paired_mask_claims'],2)
+        self.assertEqual(full['numeric_replay_counts'],{'same':2})
         self.assertTrue(all(r['dark_profiles'] for r in full['details']))
         recent={'missing_fill':self.report['missing_fill_history'],
                 'success_controls':self.report['success_controls']}
@@ -77,3 +78,15 @@ class VitalArchiveReplayTests(unittest.TestCase):
         self.assertEqual(result['observations'],2)
         self.assertEqual(result['counts'],{'compatible':1,'endpoint_abstained':1})
         self.assertFalse(result['details'][0]['dark_profiles'])
+
+    def test_recorded_digit_claim_drift_is_separate_from_fill_compatibility(self):
+        report=deepcopy(self.report)
+        row=report['success_controls']['hp'][0]
+        # Same compatible ratio but a different exact numeric value.
+        row['pair']=[450,505]
+        for p in row['numeric_comparison']['thresholds']:p['decoded_pair']=[450,505]
+        result=replay_report(report)
+        self.assertEqual(result['counts'],{'compatible':1,'endpoint_abstained':1})
+        self.assertEqual(result['numeric_replay_counts'],{'same':1,'changed':1})
+        self.assertTrue(result['details'][1]['current_native_endpoint_compatible'])
+        self.assertEqual(result['details'][1]['numeric_replay'],'changed')
