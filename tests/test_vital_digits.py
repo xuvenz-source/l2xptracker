@@ -92,9 +92,12 @@ class NativeVitalTests(unittest.TestCase):
         def native(bar,fraction,*,gray,_exact_for=None):
             observed.append(gray)
             return None
-        def provisional(bar,fraction,*,gray):
+        def provisional(bar,fraction,*,gray,_mask_for):
             self.assertIs(gray,observed[-1])
             self.assertFalse(gray.flags.writeable)
+            for threshold in (140,175):
+                np.testing.assert_array_equal(_mask_for(threshold),gray>=threshold)
+                self.assertIs(_mask_for(threshold),_mask_for(threshold))
             return None
         with patch('vital_monitor.bar_fraction',return_value=.89),patch('vital_monitor.tahoma_active',return_value=True),patch('vital_monitor.recognise_vital_pair',side_effect=native),patch('vital_monitor.vital_candidate',side_effect=provisional),patch('vital_monitor.Image.fromarray',wraps=Image.fromarray) as convert:
             for stamp in (10,10.25):
