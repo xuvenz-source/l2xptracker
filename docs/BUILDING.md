@@ -41,9 +41,11 @@ player names and pixels.
 
 Each ordered OCR vote is supplied only if its recorded padded PNG matches
 the currently requested OCR input exactly, including resampling mode. The
-fixed isolated numeric retry path is also supported; older exports do not
-independently record the PSM, so the stage follows the current fixed call
-path and recorded pass order.
+fixed isolated numeric retry path is also supported. Newly recorded passes
+include the preparation profile (line PSM 7 or isolated digits PSM 8,
+including fixed margins and scaling). A declared profile must match before
+reusing a vote. Older exports rely on the current fixed call path and
+recorded order; matched legacy votes are counted separately.
 Changed input, missing votes and incomplete wrapped-row evidence are
 reported as incomplete replay, not simulated successful reads. Fewer OCR
 requests may legitimately leave unused recorded votes. A strict run fails
@@ -73,3 +75,22 @@ and incompatible estimates. Different claims for the same mask are flagged,
 not assumed to be errors. The candidate never receives the numeric ratio
 when choosing an endpoint. The resulting compatibility is not independent
 ground truth or permission to change live verification.
+
+## Replay vital diagnostic archives
+
+```sh
+python replay_vital_evidence.py "path/to/l2-diagnostic-bundle.zip"
+python replay_vital_evidence.py "path/to/l2-evidence-snapshot.zip"
+```
+
+The bounded audit accepts full vital histories or recent observations,
+without double counting the full report's latest-sample aliases. It checks
+packed-mask dimensions, padding, declared colour thresholds, nesting and
+occupancy counts, then reproduces the frozen production and paired endpoint
+estimates. It compares with recorded agreeing native digit claims, not
+independent labels, and counts exact paired-mask/claim duplicates separately.
+Darker research masks are validated but never used as candidate fill
+measurements. Missing evidence is distinct from malformed observations.
+The output omits raw masks, numeric pairs and chat text; empty or invalid
+observations produce a nonzero exit status. This is a developer comparison
+tool, not a live recognition path or automatic truth validator.
