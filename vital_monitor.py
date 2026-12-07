@@ -148,9 +148,12 @@ class VitalMonitor:
                 numeric_bars={k:numeric_crop(rgb,r) for k,r in layout['bars'].items() if fractions[k] is not None}
                 self.sample=(stamp,fractions)
                 self.latest={}
-                for cache in (self.signature_attempts,self.native_geometry_attempts,self.native_attempts):
-                    for k in tuple(cache):
-                        if k not in numeric_bars:cache.pop(k,None)
+                # A missing production fill still may use exact native digit
+                # geometry for the endpoint rescue below. Keep the one current
+                # immutable geometry until that decision, not an old output.
+                geometry_used=set(numeric_bars)
+                for k in tuple(self.native_attempts):
+                    if k not in numeric_bars:self.native_attempts.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
                 self.native={};self.provisional={};self.native_fill_conflicts={};self.endpoint_recovery={}
@@ -220,12 +223,16 @@ class VitalMonitor:
                             if candidate is None or candidate==fraction:continue
                             bar=numeric_bars.get(k)
                             if bar is None:bar=numeric_crop(rgb,layout['bars'][k])
+                            geometry_used.add(k)
                             recovered=self.endpoint_pair_for(k,bar,candidate,fraction)
                             if recovered is not None:
                                 self.endpoint_recovery[k]=(candidate,recovered)
                                 self.scheduler_counts[k]['endpoint_recovered_frames']+=1
                         except Exception:
                             diagnostic('Experimental native endpoint recovery failed; preserving established reading',exc_info=True)
+                for cache in (self.signature_attempts,self.native_geometry_attempts):
+                    for k in tuple(cache):
+                        if k not in geometry_used:cache.pop(k,None)
         while True:
             try:token,stamp,k,signature,seen_fraction,result=self.numbers.get_nowait()
             except queue.Empty:break
