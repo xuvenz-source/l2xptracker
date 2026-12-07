@@ -209,7 +209,8 @@ class ResourceMonitor:
                 self.spikes.append(detail);self.spike_count+=1
         return row
 
-    def report(self):
+    def _report_view(self):
+        """UI-thread-only report assembly; rows remain recorder-owned."""
         by_state={name:dict(samples=v['samples'],observed_seconds=round(v['wall'],3),
                             average_cpu_core_pct=round(100*v['cpu']/v['wall'],2),
                             peak_cpu_core_pct=round(v['peak_cpu'],2),peak_ram_bytes=v['peak_ram'],
@@ -233,8 +234,17 @@ class ResourceMonitor:
                     state_summary=by_state,state_summary_scope='Lifetime intervals classified by endpoint state; changed endpoints are mixed. Changes between samples may be missed. Not exact session durations.',
                     peak=self.peak,peak_ram_bytes=self.peak_ram,
                     recent_spikes=list(self.spikes),samples=list(self.samples))
-        return detach_resource_data(report)
+        return report
+
+    def report(self):
+        """Detached snapshot for callers and diagnostic worker threads."""
+        return detach_resource_data(self._report_view())
 
     def save(self,path):
-        """Atomic replace: one latest report, no unbounded file accumulation."""
-        save_report(self.report(),path)
+        """Synchronous UI-thread checkpoint; no detached timeline needed.
+
+        The recorder is UI-owned and the atomic JSON writer only reads the
+        report while this call is active. Manual worker exports must still
+        use report() to capture detached data before starting the worker.
+        """
+        save_report(self._report_view(),path)
