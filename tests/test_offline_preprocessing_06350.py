@@ -131,3 +131,25 @@ class OfflinePreprocessingTests(unittest.TestCase):
         index={1:{np.packbits(mask[:,:1]).tobytes():{'a'}},
                3:{np.packbits(mask).tobytes():{'aa'}}}
         self.assertEqual(glyph_core.distinct_spellings(mask,index),('aa',))
+
+    def test_unpack_mask_matches_original_count_padding_and_ownership(self):
+        rng=np.random.default_rng(6350)
+        for h,w in ((1,1),(9,7),(12,12),(14,100),(26,512)):
+            count=h*w
+            packed=rng.integers(0,256,(count+7)//8+1,dtype=np.uint8).tobytes()
+            for source in (packed,packed[:-2],packed[:1]):
+                expected=np.unpackbits(np.frombuffer(source,np.uint8),count=count).reshape(h,w).astype(bool)
+                raw=np.unpackbits(np.frombuffer(source,np.uint8),count=count)
+                with patch('glyph_core.np.unpackbits',return_value=raw) as unpack:
+                    actual=glyph_core.unpack_mask(source,h,w)
+                    unpack.assert_called_once()
+                self.assertEqual(actual.dtype,np.bool_)
+                np.testing.assert_array_equal(actual,expected)
+                self.assertTrue(np.shares_memory(actual,raw))
+                self.assertTrue(actual.flags.c_contiguous)
+            # Mutating a caller-owned unpacked mask cannot mutate packed
+            # immutable bytes or any subsequent independent decode.
+            changed=glyph_core.unpack_mask(packed,h,w)
+            expected=changed.copy()
+            changed[:]=False
+            np.testing.assert_array_equal(glyph_core.unpack_mask(packed,h,w),expected)
