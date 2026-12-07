@@ -133,14 +133,18 @@ class OcrEvidence:
         OcrEvidence._atomic_export(path,write)
         return Path(path),None
 
-    def retained_entries(self):
+    def retained_entries(self,*,predicate=None,include_context=True):
         # Capture the bounded published entries under the lock, then
         # detach mutable metadata outside it. Immutable PNG and frame
         # bytes are shared by deepcopy, not re-encoded or duplicated.
         from copy import deepcopy
         with self.lock:
             entries=list(self.failures)+list(self.sweeper_reviews)+list(self.successes)+list(self.accepted_items.values())+list(self.sweeper_items.values())+list(self.accepted_adena.values())+list(self.native_adena.values())
-            context=self.context
+            context=self.context if include_context else None
+        # Published entries are not mutated by the collector. Filter before
+        # detaching to avoid copying out-of-window metadata or the queued
+        # frame context that recent snapshots deliberately never export.
+        if predicate is not None:entries=[sample for sample in entries if predicate(sample)]
         return deepcopy(entries),deepcopy(context)
 
     def _export(self,path,metadata):
