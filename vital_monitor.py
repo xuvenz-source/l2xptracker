@@ -207,10 +207,10 @@ class VitalMonitor:
             identity=(signature,fraction)
             if self.native.get(k) is not None:
                 self.scheduler_gates[k]='native_verified';continue
-            if k in self.endpoint_recovery and tahoma_active():
-                self.scheduler_gates[k]='native_endpoint_verified';continue
             if self.cached(k,signature,fraction) is not None:
                 self.scheduler_gates[k]='cached_verified';continue
+            if k in self.endpoint_recovery and tahoma_active():
+                self.scheduler_gates[k]='native_endpoint_verified';continue
             failed=self.retry_state(k,identity,now)
             # A conflicting OCR signature stays quarantined until normal
             # cache eviction or capture/session invalidation. Retrying that
@@ -283,7 +283,7 @@ class VitalMonitor:
             native=self.native.get(k) if latest is not None and fraction is not None else None
             pair=(native or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
             rescue=self.endpoint_recovery.get(k) if active and self.sample and now-self.sample[0]<=1.5 and tahoma_active() else None
-            if rescue is not None:
+            if rescue is not None and pair is None:
                 fraction,native=rescue
                 pair=native
             candidate=self.provisional.get(k) if fraction is not None and tahoma_active() and latest is not None and not self.conflicted(k,latest[3]) else None
@@ -547,7 +547,7 @@ class VitalMonitor:
                           'Each accepted frame contributes one native/unresolved/missing-fill count per configured bar. '
                           'OCR results count at queue drain; verified means compatible with the job fill, not necessarily displayed. '
                           'Latest gates describe scheduling order; display sources describe the actual last tick. '
-                          'Endpoint recovered frames are a subset of original unresolved/missing-fill frames; only exact native pairs may use the alternative. '
+                          'Endpoint recovered frames count compatible native rescue candidates (not necessarily displayed), a subset of original unresolved/missing-fill frames. '
                           'Native fill conflict backoff ticks count scheduler evaluations, not avoided OCR calls. '
                           'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded.',
                     bars={k:dict(v) for k,v in self.scheduler_counts.items()},
