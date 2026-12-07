@@ -226,3 +226,49 @@ class FillSpatialEvidenceTests(unittest.TestCase):
         self.assertEqual(report['paired_endpoint_comparison'],
                          dict(candidate_fraction=25/155,geometry_reason='candidate',
                               profiles=['production','moderate']))
+
+    def test_dark_colour_profiles_are_diagnostic_only_and_exact(self):
+        from vitals import DARK_DIAGNOSTIC_PROFILES,endpoint_fraction_for_bar,_dark_colour_evidence
+        from unittest.mock import patch
+        for kind,rgb in (('hp',(42,0,0)),('mp',(0,0,42))):
+            bar=np.zeros((12,155,3),np.uint8)
+            bar[2:10,:20]=rgb
+            with patch('vitals._dark_colour_evidence',wraps=_dark_colour_evidence) as compare:
+                self.assertIsNone(bar_fraction(bar,kind))
+                self.assertIsNone(endpoint_fraction_for_bar(bar,kind))
+                compare.assert_not_called()
+                report=fill_colour_evidence(bar,kind)
+                compare.assert_called_once()
+                dark=report['dark_colour_comparison']
+                self.assertEqual(len(dark['profiles']),2)
+                for profile,thresholds in zip(dark['profiles'],DARK_DIAGNOSTIC_PROFILES[kind]):
+                    minimum,a,b=thresholds
+                    r,g,blue=bar.astype(np.int16).transpose(2,0,1)
+                    expected=(r>minimum)&(r-g>a)&(r-blue>b) if kind=='hp' else (blue>minimum)&(blue-r>a)&(blue-g>b)
+                    decoded=np.unpackbits(np.frombuffer(bytes.fromhex(profile['packed_hex']),np.uint8),count=12*155).reshape(12,155)
+                    np.testing.assert_array_equal(decoded,expected)
+                    self.assertEqual(profile['row_counts'],expected.sum(1).tolist())
+                    self.assertEqual(profile['column_counts'],expected.sum(0).tolist())
+                    self.assertNotIn('candidate_fraction',profile)
+                self.assertIsNone(report['profiles'][0]['candidate_fraction'])
+                self.assertIsNone(report['paired_endpoint_comparison']['candidate_fraction'])
+                # Successful controls do not pay for extra dark evidence.
+                bright=bar.copy();bright[2:10,:20]=(180,0,0) if kind=='hp' else (0,0,180)
+                self.assertNotIn('dark_colour_comparison',fill_colour_evidence(bright,kind))
+                compare.assert_called_once()
+
+    def test_dark_mask_identity_preserves_distinct_missing_fill_samples(self):
+        m=VitalMonitor()
+        for end in (10,15,10):
+            bar=np.zeros((12,155,3),np.uint8);bar[2:10,:end]=(42,0,0)
+            self.assertIsNone(m.fraction_for('hp',bar))
+            m.record_missing_fill('hp',bar)
+        history=m.native_miss_report()['missing_fill_history']['hp']
+        self.assertEqual(len(history),2)
+        self.assertEqual(history[0]['profiles'],history[1]['profiles'])
+        self.assertNotEqual(history[0]['dark_colour_comparison'],history[1]['dark_colour_comparison'])
+        self.assertEqual(history[-1]['dark_colour_comparison']['profiles'][0]['column_counts'][:10],[8]*10)
+        for end in range(20,20+MISSING_FILL_HISTORY_LIMIT+1):
+            bar=np.zeros((12,155,3),np.uint8);bar[2:10,:end]=(42,0,0)
+            m.fraction_for('hp',bar);m.record_missing_fill('hp',bar)
+        self.assertEqual(len(m.native_miss_report()['missing_fill_history']['hp']),MISSING_FILL_HISTORY_LIMIT)
