@@ -136,10 +136,14 @@ class VitalMonitor:
                 fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
                 for k,fraction in fractions.items():
                     if fraction is None:self.scheduler_counts[k]['missing_fill_frames']+=1
+                missing_bars={}
                 if collect:
                     for k,b in bars.items():
                         if fractions[k] is None:
-                            try:self.record_missing_fill(k,b,numeric_bar=numeric_crop(rgb,layout['bars'][k]),now=now)
+                            try:
+                                numeric=numeric_crop(rgb,layout['bars'][k])
+                                missing_bars[k]=numeric
+                                self.record_missing_fill(k,b,numeric_bar=numeric,now=now,_share_geometry=True)
                             except Exception:pass # diagnostics cannot interrupt the HUD
                 # Fill still uses the entire measured bar. Every numeric
                 # decoder and signature consumes only the centre 100 columns,
@@ -222,6 +226,7 @@ class VitalMonitor:
                             candidate=self.endpoint_fraction_for(k,fill_bar)
                             if candidate is None or candidate==fraction:continue
                             bar=numeric_bars.get(k)
+                            if bar is None:bar=missing_bars.get(k)
                             if bar is None:bar=numeric_crop(rgb,layout['bars'][k])
                             geometry_used.add(k)
                             recovered=self.endpoint_pair_for(k,bar,candidate,fraction)
@@ -393,7 +398,7 @@ class VitalMonitor:
         report['last_observed_at']=datetime.now(timezone.utc).isoformat()
         self.miss_observation_due[key]=now+MISS_OBSERVATION_REFRESH
 
-    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None):
+    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None,_share_geometry=False):
         """Recent distinct bounded colour summaries when production fill abstains."""
         entry=self.fill_attempts.get(k)
         if entry is None:return # unbounded crops are not retained
@@ -410,8 +415,15 @@ class VitalMonitor:
         if report is not None:
             numeric=None
             if numeric_bar is not None and numeric_bar.size:
-                gray=np.asarray(Image.fromarray(numeric_bar).convert('L'))
-                numeric=native_miss_evidence(gray,None)
+                if _share_geometry:
+                    # Only the tick's owned centre crop can share the current
+                    # immutable luminance geometry with native endpoint rescue.
+                    shape,data=self.gray_identity_for(k,numeric_bar,raw=raw)
+                    gray,mask_for,_=self.native_geometry_for(k,shape,data)
+                    numeric=native_miss_evidence(gray,None,_mask_for=mask_for)
+                else:
+                    gray=np.asarray(Image.fromarray(numeric_bar).convert('L'))
+                    numeric=native_miss_evidence(gray,None)
                 if numeric is not None:report['numeric_comparison']=numeric
             # Keep distinct spatial colour masks rather than raw RGB identities.
             # Identical mask evidence is one entry even if unrelated
