@@ -15,8 +15,8 @@ def cases():
     for n,kind,lo,hi in json.loads(zlib.decompress(base64.b64decode(DATA))):
         masks=[np.unpackbits(np.frombuffer(bytes.fromhex(x),np.uint8),count=19*345).reshape(19,345).astype(bool) for x in (lo,hi)]
         row=np.zeros((19,345,3),np.uint8)
-        row[masks[0]]=(0,170,230) if kind=='shot' else (180,180,0)
-        row[masks[1]]=(0,170,250) if kind=='shot' else (195,195,0)
+        row[masks[0]]=(0,170,230) if kind=='shot' else (194,194,0)
+        row[masks[1]]=(0,170,250) if kind=='shot' else (255,255,0)
         yield n,kind,LINES[n],row,masks
 
 class Bundle0755ChatTests(unittest.TestCase):
