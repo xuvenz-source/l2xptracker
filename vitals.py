@@ -99,6 +99,42 @@ def anchored_band_fraction(mask):
     return _fill_geometry(columns,len(active))
 
 
+def paired_endpoint_fraction(production,moderate):
+    """Research-only endpoint estimate for dark, textured HP/MP tracks.
+
+    A visible edge may occupy only a few rows, unlike the normal column
+    coverage rule. Require nested masks, continuous left anchors, bounded
+    gaps, and agreeing endpoints at the two fixed colour thresholds.
+    No numeric ratio is consulted. The masks are correlated observations;
+    even agreement is not an independent fill measurement or authority.
+    """
+    if (not isinstance(production,np.ndarray) or not isinstance(moderate,np.ndarray)
+            or production.ndim!=2 or production.dtype!=bool or moderate.dtype!=bool
+            or production.shape!=moderate.shape):
+        return None,'geometry'
+    h,w=production.shape
+    if not 5<=h<=26 or not 65<=w<=512:return None,'geometry'
+    if np.any(production & ~moderate):return None,'non_nested'
+    bands=[]
+    for mask in (production,moderate):
+        active=np.flatnonzero(mask[:,:8].sum(1)>=4)
+        if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
+        if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
+        bands.append(active)
+    endpoints=[]
+    for mask,active,quorum in ((production,bands[0],1),(moderate,bands[1],2)):
+        xs=np.flatnonzero(mask[active].sum(0)>=quorum)
+        if not len(xs) or xs[0]>max(5,round(h*.5)):return None,'left_anchor_missing'
+        end=int(xs[-1])+1
+        # Comparison-only hypotheses, selected on the 0.63.49 cohort.
+        # Do not bridge a disconnected distant tail or sparse line of noise.
+        if len(xs)/end<.35:return None,'sparse_endpoint'
+        if len(xs)>1 and np.max(np.diff(xs))>h:return None,'detached_tail'
+        endpoints.append(end)
+    if abs(endpoints[0]-endpoints[1])>1:return None,'endpoint_disagreement'
+    return min(endpoints)/w,'candidate'
+
+
 def fill_colour_evidence(bar,kind):
     """Opt-in comparison of full-track colour coverage, never a fill vote.
 
@@ -111,15 +147,20 @@ def fill_colour_evidence(bar,kind):
             or not 65<=bar.shape[1]<=512):
         return None
     channels=_fill_colour_channels(bar,kind)
-    results=[];anchored=None
+    results=[];anchored=None;endpoint=None;production_mask=None
     for label,profile in zip(('production','moderate','relaxed'),FILL_PROFILES[kind]):
         minimum,a,c=profile
         mask=_fill_profile_mask(channels,profile)
         columns=mask.sum(0)
         fraction,reason=_fill_geometry(columns,mask.shape[0])
         if label=='production':
+            production_mask=mask
             candidate,anchor_reason=anchored_band_fraction(mask)
             anchored=dict(candidate_fraction=candidate,geometry_reason=anchor_reason,profile='production')
+        elif label=='moderate':
+            candidate,endpoint_reason=paired_endpoint_fraction(production_mask,mask)
+            endpoint=dict(candidate_fraction=candidate,geometry_reason=endpoint_reason,profiles=['production','moderate'])
+            production_mask=None
         results.append(dict(profile=label,channel_min_exclusive=minimum,
                             contrast_min_exclusive=[a,c],
                             column_counts=columns.tolist(),row_counts=mask.sum(1).tolist(),
@@ -127,6 +168,7 @@ def fill_colour_evidence(bar,kind):
                             candidate_fraction=fraction,geometry_reason=reason))
     return dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
                 anchored_band_comparison=anchored,
+                paired_endpoint_comparison=endpoint,
                 scope='Comparison-only full-bar colour masks and occupancy. Row-major packed bits, zero padding. Relaxed profiles never authorize a value.')
 
 
