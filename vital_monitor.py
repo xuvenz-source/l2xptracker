@@ -30,7 +30,7 @@ SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
                   'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale',
                   'native_fill_conflict_backoff_ticks','endpoint_recovered_frames')
 CAPTURE_COUNTS=('started','start_failed','accepted','unavailable','stale')
-DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','ocr_cache','provisional','fill_only')
+DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','native_endpoint','ocr_cache','provisional','fill_only')
 
 
 def numeric_crop(rgb,region):
@@ -283,7 +283,8 @@ class VitalMonitor:
             native=self.native.get(k) if latest is not None and fraction is not None else None
             pair=(native or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
             rescue=self.endpoint_recovery.get(k) if active and self.sample and now-self.sample[0]<=1.5 and tahoma_active() else None
-            if rescue is not None and pair is None:
+            endpoint_displayed=rescue is not None and pair is None
+            if endpoint_displayed:
                 fraction,native=rescue
                 pair=native
             candidate=self.provisional.get(k) if fraction is not None and tahoma_active() and latest is not None and not self.conflicted(k,latest[3]) else None
@@ -295,7 +296,7 @@ class VitalMonitor:
             text=display_value(fraction,pair)
             source=('inactive' if not active else 'no_capture' if self.sample is None else
                     'stale_capture' if now-self.sample[0]>1.5 else 'missing_fill' if fraction is None else
-                    'native' if native is not None else 'ocr_cache' if pair is not None else 'fill_only')
+                    'native_endpoint' if endpoint_displayed else 'native' if native is not None else 'ocr_cache' if pair is not None else 'fill_only')
             if pair is None and candidate is not None and compatible_pair(candidate,fraction):
                 text=f'~{candidate[0]}/{candidate[1]} - ~{round(fraction*100)}%'
                 source='provisional'
