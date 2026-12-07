@@ -177,3 +177,17 @@ include cache reuse counts, not estimated memory or measured CPU savings.
 If a native alpha surface is retired during presentation, the globe
 does not mark that content as successfully presented and will retry
 the same reading on a subsequent visible update.
+
+### Vital colour preparation reuse (next experimental build)
+
+The current HP/MP capture shares lazy signed colour contrasts, standard
+threshold masks and paired endpoint comparison between production fill,
+opted-in diagnostics and experimental endpoint recovery. A changed bar
+needing all three paths prepares its contrasts once, each standard mask
+once and the paired endpoint once. Existing exact full-bar caches still
+handle repeated captures. The temporary reader is confined to the
+current UI-thread decode; it is not stored in persistent caches or passed
+to OCR workers. Dark comparison masks remain diagnostic-only. Neither
+the thresholds, fill geometry, numeric verification nor capture cadence
+changes. Operation-count tests verify reuse; actual CPU benefit requires
+a comparable live recording.
