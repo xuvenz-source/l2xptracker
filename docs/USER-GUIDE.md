@@ -155,7 +155,7 @@ tick are not counted, and later OCR updates or repeated ticks do not
 double count a capture. This measures monitor output, not actual HUD
 visibility or independent accuracy.
 
-### Resource report preparation (next experimental build)
+### Resource report preparation (experimental 0.63.52)
 
 Manual resource exports and diagnostic bundles still capture detached,
 point-in-time reports before starting a writer thread. Resource timeline
@@ -167,7 +167,7 @@ copy. The recording cadence, retained history and exported JSON schema
 are unchanged. Disk encoding and writing can still cause UI delays;
 this change does not imply a measured live CPU reduction.
 
-### Globe rendering refinements (next experimental build)
+### Globe rendering refinements (experimental 0.63.52)
 
 Classic HP/MP circles reuse a bounded cache of their fixed rim and
 interior scanline geometry across resource values. Ornate globes
@@ -178,7 +178,7 @@ If a native alpha surface is retired during presentation, the globe
 does not mark that content as successfully presented and will retry
 the same reading on a subsequent visible update.
 
-### Vital colour preparation reuse (next experimental build)
+### Vital colour preparation reuse (experimental 0.63.52)
 
 The current HP/MP capture shares lazy signed colour contrasts, standard
 threshold masks and paired endpoint comparison between production fill,
@@ -192,7 +192,7 @@ the thresholds, fill geometry, numeric verification nor capture cadence
 changes. Operation-count tests verify reuse; actual CPU benefit requires
 a comparable live recording.
 
-### Capture cost attribution (next experimental build)
+### Capture cost attribution (experimental 0.63.52)
 
 Vital scheduler diagnostics now include bounded worker wall-clock and
 thread CPU totals, mean durations and maximum wall time by result
