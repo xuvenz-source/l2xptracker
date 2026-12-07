@@ -24,7 +24,7 @@ MAX_MANIFEST=2*1024*1024
 MAX_PNG=16*1024*1024
 MAX_RAW_PIXELS=180000
 MAX_OCR_PIXELS=16_000_000
-ACCEPTED=('line','template_line')
+ACCEPTED=('line','template_line','xp_recovered')
 PARTIAL=('xp_partial','sp_partial')
 REVIEWS=('uncertain:xp','uncertain:adena','uncertain:item','uncertain:consumable')
 
@@ -93,19 +93,38 @@ def sample_inputs(archive,sample):
 
 
 def compare_outcome(old_kind,old_text,results,parse):
+    from tracker import parse_xp_resolution
+    def event(kind,text):
+        if kind in PARTIAL or kind=='xp_recovered':
+            return parse_xp_resolution(kind,text)
+        return parse(text) if kind in ACCEPTED else None
     if len(results)!=1:
-        return 'accepted_withheld' if not results and old_kind in ACCEPTED else 'outcome_count_changed'
+        if not results and old_kind in ACCEPTED:return 'accepted_withheld'
+        if not results and old_kind in PARTIAL:return 'partial_withheld'
+        return 'outcome_count_changed'
     kind,text=results[0]
     if old_kind in ACCEPTED:
         if kind not in ACCEPTED:return 'accepted_withheld'
-        previous=parse(old_text);actual=parse(text)
+        previous=event(old_kind,old_text);actual=event(kind,text)
         return 'same_event' if previous is not None and previous==actual else 'accepted_changed'
+    if old_kind in PARTIAL:
+        previous=event(old_kind,old_text)
+        actual=event(kind,text)
+        if previous is None:return 'invalid_recorded_sample'
+        if actual is None:return 'partial_withheld'
+        if actual[:3]!=previous[:3]:return 'partial_changed'
+        # A partially credited reward is already a counted event. Preserve
+        # every known field before calling a completed reading a recovery.
+        for old,new in zip(previous[3:],actual[3:]):
+            if old is not None:
+                if new is None:return 'partial_withheld'
+                if old!=new:return 'partial_changed'
+        if kind in ACCEPTED:return 'candidate_recovery'
+        return 'same_partial' if kind==old_kind and text==old_text else 'partial_preserved'
     if kind in ACCEPTED:
-        return 'candidate_recovery' if parse(text) is not None else 'unparseable_accept'
-    if kind==old_kind and text==old_text:
-        return 'same_partial' if kind in PARTIAL else 'same_review'
+        return 'candidate_recovery' if event(kind,text) is not None else 'unparseable_accept'
+    if kind==old_kind and text==old_text:return 'same_review'
     return 'partial_or_review_changed'
-
 
 def replay_sample(archive,sample,colours,templates,tahoma):
     import tracker
@@ -198,8 +217,8 @@ def replay_archive(path,*,tahoma):
 def strict_ok(report):
     # Newly accepted review/partial candidates are observations, not
     # proof of correctness. A strict run checks replay completeness and
-    # prevents changes/losses of previously accepted events.
-    allowed={'same_event','same_review','same_partial','candidate_recovery','partial_or_review_changed'}
+    # prevents changes/losses of previously accepted events or credited fields.
+    allowed={'same_event','same_review','same_partial','partial_preserved','candidate_recovery','partial_or_review_changed'}
     return report['rows']>0 and all(r['status'] in allowed for r in report['details'])
 
 
