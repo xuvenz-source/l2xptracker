@@ -31,6 +31,24 @@ class EvidenceReleaseGateTests(unittest.TestCase):
         self.assertEqual(current['xp_controls'],40)
         self.assertEqual(current['vital_cases'],15)
         self.assertEqual(current['vital_profile_agreement'],[0,9,9])
+        latest=result['release_06349']
+        self.assertEqual(latest['xp_rows'],11)
+        self.assertEqual(latest['xp_distinct'],10)
+        self.assertGreaterEqual(latest['xp_direct'],9)
+        self.assertGreaterEqual(latest['xp_recovered_partials'],5)
+        self.assertEqual(latest['xp_controls'],44)
+        self.assertEqual(latest['native_chat_controls'],10)
+        self.assertEqual(latest['vital_successes'],8)
+        self.assertEqual(latest['vital_misses'],11)
+        snapshot=result['snapshot_1538']
+        self.assertEqual(snapshot['rows'],11)
+        self.assertGreaterEqual(snapshot['outcomes']['shot_accepted'],5)
+        self.assertEqual(sum(snapshot['outcomes'].values()),11)
+        final=result['final_1609']
+        self.assertEqual(final['rows'],28)
+        self.assertEqual(final['outcomes']['adena_accepted'],12)
+        self.assertGreaterEqual(final['outcomes']['shot_accepted'],9)
+        self.assertEqual(final['outcomes']['native_without_ocr'],12)
 
     def test_gate_fails_on_wrong_reward_even_if_report_counters_unchanged(self):
         report=run_bundle_1536()
@@ -53,3 +71,22 @@ class EvidenceReleaseGateTests(unittest.TestCase):
         changed=deepcopy(report)
         changed['expanded']['synthetic_controls']['false_accepts']=[dict(row=1,candidate=(82,'Wooden Arrow.'))]
         with self.assertRaisesRegex(AssertionError,'suffix false accept'):verify_loot_report(changed,5)
+
+    def test_final_chat_gate_rejects_wrong_events_and_lost_native_controls(self):
+        from evidence_release_gate import verify_final_chat_outcomes
+        from bundle_06348_1609_chat import cases
+        # Construct a valid report from reference transcripts, then inject
+        # failures without changing the cohort size or accepted outcome.
+        records=[(source,kind,line,reads,'line' if reads else 'template_line',line,2 if reads else 0)
+                 for source,kind,line,row,reads in cases()]
+        self.assertEqual(verify_final_chat_outcomes(records)['rows'],28)
+        wrong=list(records)
+        first=wrong[0]
+        wrong[0]=(*first[:5],'Use Soulshot: No Grade.',first[6])
+        with self.assertRaisesRegex(AssertionError,'wrong accepted event'):
+            verify_final_chat_outcomes(wrong)
+        wrong=list(records)
+        i=next(i for i,r in enumerate(wrong) if not r[3])
+        wrong[i]=(*wrong[i][:6],1)
+        with self.assertRaisesRegex(AssertionError,'native control invoked OCR'):
+            verify_final_chat_outcomes(wrong)

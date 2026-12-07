@@ -42,13 +42,28 @@ def set_active(value):
     write_preference('experimental_tahoma_enabled',value)
     _active=value
 
+@lru_cache(maxsize=1)
+def _static_corpus_report():
+    """The shipped glyph corpus is fixed for this process.
+
+    Cache only coverage aggregates, not images, dynamic counters, or
+    generated candidates. No caller receives the mutable cached object.
+    """
+    from chat_glyphs import inventory_summary,normalized_ambiguity_summary
+    from paired_glyphs import geometry_coverage_summary
+    return dict(shared_glyph_inventory=inventory_summary(),
+                normalized_glyph_ambiguity=normalized_ambiguity_summary(),
+                paired_glyph_geometry=geometry_coverage_summary())
+
+
 def report():
-    from chat_glyphs import _decode_packed,inventory_summary,normalized_ambiguity_summary
-    from paired_glyphs import _paired_packed,geometry_coverage_summary
+    from copy import deepcopy
+    from chat_glyphs import _decode_packed
+    from paired_glyphs import _paired_packed
     from expanded_reward_shadow import cache_summary as expanded_cache_summary
     cache=_decode_packed.cache_info()
     paired=_paired_packed.cache_info()
-    return dict(expanded_reward_shadow_cache=expanded_cache_summary(),shared_glyph_inventory=inventory_summary(),normalized_glyph_ambiguity=normalized_ambiguity_summary(),paired_glyph_geometry=geometry_coverage_summary(),paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
+    return dict(expanded_reward_shadow_cache=expanded_cache_summary(),**deepcopy(_static_corpus_report()),paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
 
 def count(label):
     # Snapshot the milestone under the lock, but never make recognition
@@ -145,7 +160,7 @@ def _vital_tables(verified,generated):
         for threshold,lookup in verified
     })
 
-def vital_candidate(bar,fraction,*,gray=None):
+def vital_candidate(bar,fraction,*,gray=None,_mask_for=None):
     if not active():return None
     from vital_digits import recognise_vital_pair,LOOKUP
     try:
@@ -153,24 +168,25 @@ def vital_candidate(bar,fraction,*,gray=None):
         # Empty or rejected candidate sets must not suppress existing native matches.
         verified=tuple((t,tuple(sorted(lookup.items()))) for t,lookup in sorted(LOOKUP.items()))
         tables=_vital_tables(verified,tuple(sorted(generated.items())))
-        result=recognise_vital_pair(bar,fraction,tables) if gray is None else recognise_vital_pair(bar,fraction,tables,gray=gray)
+        result=recognise_vital_pair(bar,fraction,tables) if gray is None else (recognise_vital_pair(bar,fraction,tables,gray=gray) if _mask_for is None else recognise_vital_pair(bar,fraction,tables,gray=gray,_mask_for=_mask_for))
         count('vitals_candidate' if result is not None else 'vitals_abstain')
         return result
     except Exception:
         count('vitals_error');return None
 
-def chat_candidate(row,kind):
+def chat_candidate(row,kind,*,_mask_for=None):
     """Require existing verified words and both colour thresholds."""
     if not active() or kind not in ('xp','adena'):return None
     from chat_native import recognise
     try:
-        result=recognise(row,kind,generated={size:safe_candidates(size) for size in ('Large','Medium','Small')})
+        generated={size:safe_candidates(size) for size in ('Large','Medium','Small')}
+        result=recognise(row,kind,generated=generated) if _mask_for is None else recognise(row,kind,generated=generated,_mask_for=_mask_for)
         count('chat_candidate' if result is not None else 'chat_abstain')
         return result
     except Exception:
         count('chat_error');return None
 
-def compare_chat(row,kind,expected):
+def compare_chat(row,kind,expected,*,_mask_for=None):
     if not active():return
     # Shared native glyphs run alongside the established accepted amounts.
     # They cannot change the event, even on disagreement or exception.
@@ -179,18 +195,18 @@ def compare_chat(row,kind,expected):
             from chat_glyphs import reward_candidate
             from performance_stats import performance
             with performance.timed('recognition_shared_shadow'):
-                shared=reward_candidate(row,kind)
+                shared=reward_candidate(row,kind) if _mask_for is None else reward_candidate(row,kind,_mask_for=_mask_for)
             outcome=('abstain' if shared is None else 'unconfirmed' if expected is None
                      else 'agree' if shared==expected else 'disagree')
             count('shared_glyph_'+kind+'_'+outcome)
         except Exception:
             count('shared_glyph_'+kind+'_error')
-    value=chat_candidate(row,kind)
+    value=chat_candidate(row,kind) if _mask_for is None else chat_candidate(row,kind,_mask_for=_mask_for)
     if value is not None:
         # The baseline is only needed to classify a generated candidate.
         # Most observations abstain; avoid a redundant full native scan.
         from chat_native import recognise
-        try:baseline=recognise(row,kind)
+        try:baseline=recognise(row,kind) if _mask_for is None else recognise(row,kind,_mask_for=_mask_for)
         except Exception:baseline=None
         prefix='chat_existing_' if baseline is not None else 'chat_new_'
         count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
@@ -206,15 +222,17 @@ _PAIRED_REWARD_REASONS=frozenset(('unsupported_profile','geometry','edge_pixels'
 _EXPANDED_REASONS=_PAIRED_REWARD_REASONS | frozenset('context_'+r for r in (
     'independent_ambiguous','independent_missing','independent_conflict','not_contextual'))
 
-def compare_paired_reward(row,kind,expected):
+def compare_paired_reward(row,kind,expected,*,_mask_for=None):
     """Observe a strict candidate without changing recognition or rewards."""
     if not active() or kind not in ('xp','adena'):return
     prefix='paired_reward_'+kind+'_'
+    geometry_for=None
     try:
-        from paired_reward_glyphs import candidate_details
+        from paired_reward_glyphs import candidate_details,reward_geometry_reader
+        geometry_for=reward_geometry_reader(row,kind,_mask_for=_mask_for)
         from performance_stats import performance
         with performance.timed('recognition_paired_reward_shadow'):
-            value,reason=candidate_details(row,kind)
+            value,reason=candidate_details(row,kind,_geometry_for=geometry_for)
         if value is None:
             count(prefix+'abstain')
             count(prefix+'reason_'+(reason if reason in _PAIRED_REWARD_REASONS else 'unknown'))
@@ -232,7 +250,7 @@ def compare_paired_reward(row,kind,expected):
         from expanded_reward_shadow import candidate_details as expanded_candidate
         from performance_stats import performance
         with performance.timed('recognition_expanded_reward_shadow'):
-            candidate,reason=expanded_candidate(row,kind)
+            candidate,reason=expanded_candidate(row,kind,_geometry_for=geometry_for)
         if candidate is None:
             count(expanded_prefix+'abstain')
             count(expanded_prefix+'reason_'+(reason if reason in _EXPANDED_REASONS else 'unknown'))

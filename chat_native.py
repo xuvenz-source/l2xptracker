@@ -2,7 +2,7 @@
 import hashlib
 from functools import lru_cache
 import numpy as np
-from glyph_core import column_spans
+from glyph_core import column_spans,ink_bounds
 from font_library import CHAT_DATA as DATA,CHAT_HEIGHT as HEIGHT,chat_library as library
 THRESHOLDS={'xp':(235,245),'shot':(235,245),'adena':(180,195)}
 PATTERNS={'xp':('You','have','acquired',None,'XP','and',None,'SP.'),
@@ -10,13 +10,61 @@ PATTERNS={'xp':('You','have','acquired',None,'XP','and',None,'SP.'),
           'shot':('Use','Soulshot:','No','Grade.')}
 
 def colour_mask(row,kind,threshold):
-    # Red/yellow comparisons need no signed arithmetic on captured bytes.
-    # Retain signed conversion for other dtypes and blue subtraction.
+    # At calibrated blue thresholds, r<=89 and b>=209 already imply
+    # b-r>=120. Avoid a signed RGB copy and subtraction on uint8 rows.
+    # Other dtypes and lower thresholds retain the original arithmetic.
+    if row.dtype==np.uint8 and kind=='shot' and threshold>=209:
+        r,g,b=row.transpose(2,0,1)
+        return (r<90)&(g>=120)&(b>=threshold)
+    # Red/yellow comparisons also need no signed arithmetic on bytes.
     channels=row if row.dtype==np.uint8 and kind in ('xp','adena') else row.astype(np.int16)
     r,g,b=channels.transpose(2,0,1)
     if kind=='xp':return (r>=threshold)&(b>=threshold)&(g<100)
     if kind=='adena':return (r>=threshold)&(g>=threshold)&(b<100)
     return (r<90)&(g>=120)&(b>=threshold)&(b-r>=120)
+
+def reward_mask_reader(row,kind,*,_make=None):
+    """Lazy inclusive native masks, scoped to one immutable captured row.
+
+    Large numeric >175/>180 becomes >=176/>=181 only for uint8.
+    Callers retain their unusual-dtype path. No OCR result is cached.
+    """
+    allowed={'shot':(230,235,245,250,255),'xp':(176,181,235,245),
+             'adena':(176,180,181,195)}
+    if kind not in allowed:raise ValueError('Unsupported reward mask profile')
+    cache={}
+    def read(threshold):
+        if threshold not in allowed[kind]:raise ValueError('Unsupported reward threshold')
+        if threshold not in cache:
+            cache[threshold]=(colour_mask(row,kind,threshold) if _make is None
+                              else _make(row,kind,threshold))
+        return cache[threshold]
+    return read
+
+
+def green_mask_reader(row):
+    """Shared green witnesses for ordinary captured uint8 RGB rows only.
+
+    At g>=230, r,b<=89 implies both green contrasts are >=141.
+    All existing strict and simple green witness masks are equivalent.
+    Sweeper's wider hue is deliberately excluded. Unusual input dtypes
+    retain their historical caller-specific policies.
+    """
+    if row.dtype!=np.uint8:return None
+    cache={}
+    def read(threshold):
+        if threshold not in (230,250):raise ValueError('Unsupported green threshold')
+        if threshold not in cache:
+            r,g,b=row.transpose(2,0,1)
+            cache[threshold]=(g>=threshold)&(r<90)&(b<90)
+        return cache[threshold]
+    return read
+
+
+def shot_mask_reader(row):
+    """Compatibility entry point for the five calibrated blue masks."""
+    return reward_mask_reader(row,'shot')
+
 
 def parts(mask,gap):
     return column_spans(np.flatnonzero(mask.any(0)),gap)
@@ -83,10 +131,11 @@ def recognise_mask(mask,size,kind,threshold,generated=None):
     if values and values[0]<=0:return None
     return tuple(values)
 
-def recognise(row,kind,generated=None):
+def recognise(row,kind,generated=None,*,_mask_for=None):
     if kind not in THRESHOLDS or row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return None
     low_t,high_t=THRESHOLDS[kind]
-    low=colour_mask(row,kind,low_t);high=None
+    mask_for=(lambda t:colour_mask(row,kind,t)) if _mask_for is None else _mask_for
+    low=mask_for(low_t);high=None
     results=[]
     for size in HEIGHT:
         def read(mask,threshold):
@@ -95,7 +144,7 @@ def recognise(row,kind,generated=None):
         # A failed first threshold cannot produce a verified result for
         # this size. Build the second mask only when a size needs it.
         if first is None:continue
-        if high is None:high=colour_mask(row,kind,high_t)
+        if high is None:high=mask_for(high_t)
         if first==read(high,high_t):results.append(first)
         # A second verified size is already ambiguous, even if identical.
         if len(results)>1:return None
@@ -161,10 +210,9 @@ def complete_mask_pair(masks,shape):
     bounds=None
     for mask in masks:
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
-        ys,xs=np.where(mask)
-        if not len(ys):return None
-        top,bottom=int(ys.min()),int(ys.max())+1
-        left,right=int(xs.min()),int(xs.max())+1
+        current=ink_bounds(mask)
+        if current is None:return None
+        top,bottom,left,right=current
         if (bottom-top,right-left)!=shape:return None
         current=(top,bottom,left,right)
         if bounds is not None and current!=bounds:return None
@@ -180,25 +228,34 @@ BLUE_DIAMOND_RECIPE_PAIRS=frozenset((
     ('7bdab36e9a1628653617ce4465650793650a6663beb28bb817e45a6345e8f853','5284044c9a720062bc0534e8a20b9e60a920ee468b5db80643c8d98deedfcaf2'),
 ))
 
-def recognise_blue_diamond_recipe(row):
+def recognise_blue_diamond_recipe(row,*,_mask_for=None):
     """Exact complete green one-recipe line, including its Recipe prefix."""
     if getattr(row,'ndim',None)!=3 or not 14<=row.shape[0]<=40 or row.shape[2]!=3:return False
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
-    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    mask_for=green_mask_reader(row) if _mask_for is None else _mask_for
+    if mask_for is None:
+        r,g,b=row.astype(np.int16).transpose(2,0,1)
+        masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    else:masks=[mask_for(t) for t in (230,250)]
     return complete_mask_pair(masks,(12,286)) in BLUE_DIAMOND_RECIPE_PAIRS
 
-def recognise_wisdom_necklace(row):
+def recognise_wisdom_necklace(row,*,_mask_for=None):
     """Verify the necklace itself, not its crafting material."""
     if getattr(row,'ndim',None)!=3 or not 11<=row.shape[0]<=40 or row.shape[2]!=3:return False
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
-    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    mask_for=green_mask_reader(row) if _mask_for is None else _mask_for
+    if mask_for is None:
+        r,g,b=row.astype(np.int16).transpose(2,0,1)
+        masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    else:masks=[mask_for(t) for t in (230,250)]
     return complete_mask_pair(masks,(9,224)) in WISDOM_NECKLACE_PAIRS
 
-def recognise_wisdom_chain(row):
+def recognise_wisdom_chain(row,*,_mask_for=None):
     """Verify the complete one-item green message; no fuzzy item matching."""
     if getattr(row,'ndim',None)!=3 or not 11<=row.shape[0]<=40 or row.shape[2]!=3:return False
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
-    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    mask_for=green_mask_reader(row) if _mask_for is None else _mask_for
+    if mask_for is None:
+        r,g,b=row.astype(np.int16).transpose(2,0,1)
+        masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    else:masks=[mask_for(t) for t in (230,250)]
     return complete_mask_pair(masks,(9,260)) in WISDOM_CHAIN_PAIRS
 
 # Paired exact word masks from five verified v0.63.12 No Grade lines.
@@ -231,9 +288,10 @@ for _label,_pairs in json.loads(zlib.decompress(base64.b64decode(_SHOT_06315))).
     SHOT_WORD_PAIRS[_label].extend(_pairs)
 SHOT_WORD_LIBRARY={k:frozenset(tuple(shot_signature(v) for v in pair) for pair in pairs) for k,pairs in SHOT_WORD_PAIRS.items()}
 
-def recognise_shot_words(row):
+def recognise_shot_words(row,*,_mask_for=None):
     if row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return False
-    masks=[colour_mask(row,'shot',t) for t in (230,255)]
+    mask_for=shot_mask_reader(row) if _mask_for is None else _mask_for
+    masks=[mask_for(t) for t in (230,255)]
     groups=[parts(mask,5) for mask in masks]
     if groups[0]!=groups[1] or len(groups[0])!=4:return False
     words=groups[0]
@@ -245,21 +303,21 @@ def recognise_shot_words(row):
     return all(tuple(signature(m[:,a:b]) for m in masks) in SHOT_WORD_LIBRARY[label]
                for label,(a,b) in zip(PATTERNS['shot'],words))
 
-def recognise_small_shot(row):
+def recognise_small_shot(row,*,_mask_for=None):
     """Exact complete-line match; no fuzzy word or grade substitution."""
     if row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:return False
+    mask_for=shot_mask_reader(row) if _mask_for is None else _mask_for
     packed=[];legacy=True
     for threshold,known in SMALL_SHOT_MASKS.items():
-        mask=colour_mask(row,'shot',threshold)
+        mask=mask_for(threshold)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return False
-        ys,xs=np.where(mask)
-        if not len(ys) or ys[-1]-ys[0]<0:return False
-        top,bottom=int(ys.min()),int(ys.max())+1
-        left,right=int(xs.min()),int(xs.max())+1
+        bounds=ink_bounds(mask)
+        if bounds is None:return False
+        top,bottom,left,right=bounds
         # Full-line width belongs to the legacy mask verifier only.
         # The independent exact-word path validates its own spacing.
-        if (bottom-top,right-left)!=(9,135):return recognise_shot_words(row)
+        if (bottom-top,right-left)!=(9,135):return recognise_shot_words(row,_mask_for=mask_for)
         bits=np.packbits(mask[top:bottom,left:right]).tobytes()
         packed.append(bits)
         if bits not in known:legacy=False
-    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (11<=row.shape[0]<=40 and complete_mask_pair([colour_mask(row,'shot',t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS) or recognise_shot_words(row)
+    return legacy or tuple(hashlib.sha256(bits).hexdigest() for bits in packed) in SMALL_SHOT_EVIDENCE_PAIRS or (11<=row.shape[0]<=40 and complete_mask_pair([mask_for(t) for t in (230,255)],(9,135)) in SHOT_SATURATED_PAIRS) or recognise_shot_words(row,_mask_for=mask_for)

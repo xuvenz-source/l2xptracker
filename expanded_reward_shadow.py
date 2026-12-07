@@ -59,8 +59,8 @@ def word_details(low,high,profile,*,numeric=False):
     if np.any(high & ~low):return None,'non_nested'
     return _shadow_word(profile,h,w,np.packbits(low).tobytes(),np.packbits(high).tobytes(),numeric)
 
-def candidate_details(row,profile):
-    geometry,reason=_reward_geometry(row,profile)
+def candidate_details(row,profile,*,_geometry_for=None):
+    geometry,reason=_reward_geometry(row,profile) if _geometry_for is None else _geometry_for()
     if geometry is None:return None,reason
     low,high,spans=geometry
     words=[]

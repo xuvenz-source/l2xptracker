@@ -81,7 +81,7 @@ def decode_word_pair(low, high, *, exclude_profile=None):
     return a if a == b else None
 
 
-def reward_candidate(row, kind):
+def reward_candidate(row, kind, *, _mask_for=None):
     """Comparison-only XP/Adena candidate. Never records a reward."""
     import re
     from chat_native import colour_mask, column_spans
@@ -96,7 +96,7 @@ def reward_candidate(row, kind):
                r'You have (?:earned|obtained) ([1-9][0-9]{0,6}) Adena\.')
     reads = []
     for threshold in thresholds:
-        mask = colour_mask(row, kind, threshold)
+        mask = colour_mask(row, kind, threshold) if _mask_for is None else _mask_for(threshold)
         if mask[0].any() or mask[-1].any() or mask[:, 0].any() or mask[:, -1].any():
             return None
         ys = np.flatnonzero(mask.any(1))

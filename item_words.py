@@ -59,7 +59,7 @@ def character_word_pair(low,high,lookup,*,allow_shared=False):
         if alternatives and alternatives!={label}:return None
     return label
 
-def recognise_item_words(row):
+def recognise_item_words(row,*,_mask_for=None):
     """Decode complete exact words, then validate the entire item sequence.
 
     A singular message has no quantity token. Explicit stack quantities,
@@ -67,8 +67,12 @@ def recognise_item_words(row):
     """
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40:
         return reject('geometry')
-    r,g,b=row.astype(np.int16).transpose(2,0,1)
-    masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    from chat_native import green_mask_reader
+    mask_for=green_mask_reader(row) if _mask_for is None else _mask_for
+    if mask_for is None:
+        r,g,b=row.astype(np.int16).transpose(2,0,1)
+        masks=[(g>=t)&(r<90)&(b<90)&(g-r>=120)&(g-b>=120) for t in (230,250)]
+    else:masks=[mask_for(t) for t in (230,250)]
     for mask in masks:
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
             return reject('edge')
@@ -118,10 +122,10 @@ OCR_NAMES={
         'recipe: blue ciamiond necklace')),
 }
 
-def recover_item_words(row,reads):
+def recover_item_words(row,reads,*,_mask_for=None):
     import re
     if len(reads)!=3:return None
-    name=recognise_item_words(row)
+    name=recognise_item_words(row) if _mask_for is None else recognise_item_words(row,_mask_for=_mask_for)
     if name is None:return None
     canonical=name.casefold();names=OCR_NAMES[name]
     observed=[]

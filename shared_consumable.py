@@ -11,14 +11,14 @@ from chat_glyphs import decode_word
 from consumable_costs import canonical_shot_name
 
 
-def _blue_layout(row):
+def _blue_layout(row,*,_mask_for=None):
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
     if not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None
     layouts=[]
     for threshold in (230,250):
-        mask=colour_mask(row,'shot',threshold)
+        mask=colour_mask(row,'shot',threshold) if _mask_for is None else _mask_for(threshold)
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
             return None
         ys=np.flatnonzero(mask.any(1))
@@ -83,9 +83,9 @@ def _verified_d_grade_pair(low,high,lo,hi):
     ) in (_D_GRADE_06328_PAIR,_D_GRADE_06330_PAIR,*_D_GRADE_06337_PAIRS)
 
 
-def candidate_details(row):
+def candidate_details(row,*,_mask_for=None):
     """Return raw, canonical, strict-paired and ink-height evidence, or None."""
-    layout=_blue_layout(row)
+    layout=_blue_layout(row) if _mask_for is None else _blue_layout(row,_mask_for=_mask_for)
     if layout is None:return None
     low,high,lo,hi=layout
     a=[decode_word(low[:,x:y]) for x,y in lo]

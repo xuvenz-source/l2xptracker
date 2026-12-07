@@ -1,9 +1,10 @@
 """Independent, bounded passive sampling for live HP/MP widgets."""
 import queue,threading
 from collections import OrderedDict
+from datetime import datetime,timezone
 import numpy as np
 from leveling import binding_for
-from vital_digits import recognise_vital_pair,native_miss_evidence,neutral_vital_evidence,exact_native_pair,exact_pair_reader
+from vital_digits import recognise_vital_pair,native_miss_evidence,neutral_vital_evidence,exact_native_pair,exact_pair_reader,luminance_mask_reader
 from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
@@ -15,15 +16,19 @@ MISS_HISTORY_LIMIT=8  # distinct threshold-mask observations per bar
 MISSING_FILL_HISTORY_LIMIT=4  # distinct full-track occupancy summaries per bar
 FILL_CONTROL_BANDS=6  # five 20% bands below full, plus full
 FILL_CONTROL_INTERVAL=5.  # at most one expensive control sample per bar per interval
+FILL_CONTROL_REFRESH=240.  # revisit a band's success control at most every four minutes
+MISS_OBSERVATION_REFRESH=60.  # refresh timestamps of exact repeated failures, not masks
 FILL_CACHE_MAX_BYTES=32*1024  # per HP/MP bar; unusually large crops bypass caching
 RETRY_SECONDS=.75
 CHANGE_INTERVAL=.35
 MAX_RETRY_SECONDS=6.
-FILL_CONFLICT_RETRY_SECONDS=6.  # only after a failed OCR read for this exact input
+FILL_CONFLICT_RETRY_SECONDS=6.  # preserve first independent retry
+FILL_CONFLICT_MAX_RETRY_SECONDS=24.  # repeated exact-input failures only
 FAILURE_HISTORY_LIMIT=16  # per bar, exact OCR signature and fill
 FAILURE_HISTORY_TTL=30.  # forget inactive failures after their retry window
 SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
-                  'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale')
+                  'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale',
+                  'native_fill_conflict_backoff_ticks')
 CAPTURE_COUNTS=('started','start_failed','accepted','unavailable','stale')
 DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','ocr_cache','provisional','fill_only')
 
@@ -89,7 +94,7 @@ class VitalMonitor:
                 if collect:
                     for k,b in bars.items():
                         if fractions[k] is None:
-                            try:self.record_missing_fill(k,b,numeric_bar=numeric_crop(rgb,layout['bars'][k]))
+                            try:self.record_missing_fill(k,b,numeric_bar=numeric_crop(rgb,layout['bars'][k]),now=now)
                             except Exception:pass # diagnostics cannot interrupt the HUD
                 # Fill still uses the entire measured bar. Every numeric
                 # decoder and signature consumes only the centre 100 columns,
@@ -98,8 +103,9 @@ class VitalMonitor:
                 numeric_bars={k:numeric_crop(rgb,r) for k,r in layout['bars'].items() if fractions[k] is not None}
                 self.sample=(stamp,fractions)
                 self.latest={}
-                for k in tuple(self.signature_attempts):
-                    if k not in numeric_bars:self.signature_attempts.pop(k,None)
+                for cache in (self.signature_attempts,self.native_geometry_attempts,self.native_attempts):
+                    for k in tuple(cache):
+                        if k not in numeric_bars:cache.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
                 self.native={};self.provisional={};self.native_fill_conflicts={}
@@ -117,10 +123,9 @@ class VitalMonitor:
                     else:
                         # Decode the same luminance bytes already used by the
                         # exact cache identity. Both paths share a read-only view.
-                        gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-                        exact_for=exact_pair_reader(gray)
+                        gray,mask_for,exact_for=self.native_geometry_for(k,gray_shape,gray_bytes)
                         native=recognise_vital_pair(bar,fraction,gray=gray,_exact_for=exact_for)
-                        provisional=vital_candidate(bar,fraction,gray=gray) if tahoma_active() and native is None else None
+                        provisional=vital_candidate(bar,fraction,gray=gray,_mask_for=mask_for) if tahoma_active() and native is None else None
                         exact=exact_for() if native is None and provisional is None else None
                         fill_conflict=exact is not None and not compatible_pair(exact,fraction)
                         self.native_attempts[k]=(identity,native,provisional,fill_conflict)
@@ -139,11 +144,14 @@ class VitalMonitor:
                         diagnostic_identity=(raw,fraction,fill_identity[0] if fill_identity is not None else None)
                         if self.miss_attempts.get(k)!=diagnostic_identity:
                             try:
-                                gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-                                self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k])
-                                self.miss_attempts[k]=diagnostic_identity
+                                gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
+                                if self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k],now=now,_mask_for=mask_for):
+                                    self.miss_attempts[k]=diagnostic_identity
                             except Exception:
                                 pass # diagnostics never interrupt vitals
+                        elif fill_identity is not None:
+                            try:self.refresh_miss_observation('native',k,self.native_misses.get(k),now)
+                            except Exception:pass
                     if collect and native is not None:
                         try:
                             self.record_fill_control(k,bars[k],native,fraction,gray_shape,gray_bytes,now)
@@ -186,11 +194,15 @@ class VitalMonitor:
             if self.conflicted(k,signature):
                 self.scheduler_gates[k]='signature_conflict';continue
             if failed is not None and self.native_fill_conflicts.get(k,False):
-                # Keep the first independent OCR attempt and retry eventually.
-                # Only prolong backoff after an exact signature/fill failure;
-                # different current digits or fill retain ordinary scheduling.
+                # Keep the first independent OCR attempt and the original
+                # six-second first retry. Progressively defer repeated
+                # failures for this exact signature/fill, not changed
+                # digits or changed fill. Never disable eventual retry.
                 ordinary_delay=min(MAX_RETRY_SECONDS,RETRY_SECONDS*2**(failed[0]-1))
-                if now<failed[1]-ordinary_delay+FILL_CONFLICT_RETRY_SECONDS:
+                extended_delay=min(FILL_CONFLICT_MAX_RETRY_SECONDS,
+                                   FILL_CONFLICT_RETRY_SECONDS*2**(failed[0]-1))
+                if now<failed[1]-ordinary_delay+extended_delay:
+                    self.scheduler_counts[k]['native_fill_conflict_backoff_ticks']+=1
                     self.scheduler_gates[k]='native_fill_conflict_backoff';continue
             if failed is not None and now<failed[1]:
                 self.scheduler_gates[k]='failure_backoff';continue
@@ -270,30 +282,49 @@ class VitalMonitor:
         self.missing_fill={}
         self.missing_fill_history={k:OrderedDict() for k in ('hp','mp')}
         self.missing_fill_attempts={}
+        self.miss_observation_due={}
         self.fill_controls={k:{} for k in ('hp','mp')}
         self.fill_control_due={}
+        self.fill_control_recorded={k:{} for k in ('hp','mp')}
 
     def record_fill_control(self,k,bar,pair,fraction,gray_shape,gray_bytes,now):
         """Sample production-native successes, stratified by fill band.
 
-        First usable sample in each band only; no raw RGB or name capture.
+        First usable sample in each band, refreshed at bounded intervals;
+        no raw RGB or name capture. Keep the last successful sample if a
+        refresh is unavailable.
         These are production-compatible controls, not independent truth.
         Limit expensive mask generation even when a band is unavailable.
         """
         if k not in self.fill_controls or not compatible_pair(pair,fraction):return
         band=min(FILL_CONTROL_BANDS-1,int(fraction*5))
         controls=self.fill_controls[k]
-        if band in controls or now<self.fill_control_due.get(k,0):return
+        recorded=self.fill_control_recorded[k]
+        if band in controls and now-recorded.get(band,now)<FILL_CONTROL_REFRESH:return
+        if now<self.fill_control_due.get(k,0):return
         self.fill_control_due[k]=now+FILL_CONTROL_INTERVAL
         fill=fill_colour_evidence(bar,k)
         if fill is None or fill['profiles'][0]['candidate_fraction']!=fraction:return
-        gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-        numeric=native_miss_evidence(gray,fraction)
+        gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
+        numeric=native_miss_evidence(gray,fraction,_mask_for=mask_for)
         if numeric is None or any(t['decoded_pair']!=list(pair) for t in numeric['thresholds']):return
-        controls[band]=dict(band=band,pair=list(pair),fraction=fraction,
+        controls[band]=dict(recorded_at=datetime.now(timezone.utc).isoformat(),band=band,pair=list(pair),fraction=fraction,
                             numeric_comparison=numeric,fill_colour_comparison=fill)
+        recorded[band]=now
 
-    def record_missing_fill(self,k,bar,*,numeric_bar=None):
+    def refresh_miss_observation(self,category,k,report,now):
+        """Record a real exact repeat without recreating its existing masks.
+
+        The caller has already matched the current captured RGB identity
+        (and fill, where applicable). A repeat is not new glyph evidence.
+        """
+        if report is None or now is None:return
+        key=(category,k)
+        if now<self.miss_observation_due.get(key,0):return
+        report['last_observed_at']=datetime.now(timezone.utc).isoformat()
+        self.miss_observation_due[key]=now+MISS_OBSERVATION_REFRESH
+
+    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None):
         """Recent distinct bounded colour summaries when production fill abstains."""
         entry=self.fill_attempts.get(k)
         if entry is None:return # unbounded crops are not retained
@@ -303,7 +334,9 @@ class VitalMonitor:
         # Keep its exact identity local and never export RGB bytes.
         raw=self.crop_identity(numeric_bar) if numeric_bar is not None else None
         attempt=(identity,raw)
-        if self.missing_fill_attempts.get(k)==attempt:return
+        if self.missing_fill_attempts.get(k)==attempt:
+            self.refresh_miss_observation('missing',k,self.missing_fill.get(k),now)
+            return
         report=fill_colour_evidence(bar,k)
         if report is not None:
             numeric=None
@@ -319,16 +352,27 @@ class VitalMonitor:
                 None if numeric is None else (numeric['height'],numeric['width'],
                     tuple(t['packed_hex'] for t in numeric['thresholds'])))
             history=self.missing_fill_history[k]
+            previous=history.get(fingerprint)
+            if previous is not None:
+                # Non-foreground RGB changes do not make a distinct mask.
+                # Keep its original capture timestamp and refresh only
+                # when an actual timed observation is supplied.
+                report=previous
+                self.refresh_miss_observation('missing',k,report,now)
+            else:
+                report['recorded_at']=datetime.now(timezone.utc).isoformat()
             history[fingerprint]=report;history.move_to_end(fingerprint)
             while len(history)>MISSING_FILL_HISTORY_LIMIT:history.popitem(last=False)
             self.missing_fill[k]=report
             self.missing_fill_attempts[k]=attempt
+            if now is not None and previous is None:self.miss_observation_due['missing',k]=now+MISS_OBSERVATION_REFRESH
 
-    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None):
+    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None,now=None,_mask_for=None):
         """Retain a small set of distinct masks, never raw RGB in the report."""
-        evidence=native_miss_evidence(gray,fraction)
+        mask_for=luminance_mask_reader(gray) if _mask_for is None else _mask_for
+        evidence=native_miss_evidence(gray,fraction,_mask_for=mask_for)
         if evidence is None:return
-        neutral=neutral_vital_evidence(bar,gray,fraction)
+        neutral=neutral_vital_evidence(bar,gray,fraction,_mask_for=mask_for)
         evidence['neutral_comparison']=neutral
         fill=fill_colour_evidence(fill_bar,k) if fill_bar is not None else None
         if fill is not None:evidence['fill_colour_comparison']=fill
@@ -337,21 +381,31 @@ class VitalMonitor:
                   tuple(t['packed_hex'] for t in neutral.get('thresholds',())),
                   tuple(p['packed_hex'] for p in fill['profiles']) if fill is not None else None)
         history=self.miss_history[k]
+        previous=history.get(identity)
+        if previous is not None:
+            # Changed RGB does not imply new threshold evidence. Keep the
+            # first observation and rate-limit timestamp updates on repeats.
+            evidence=previous
+            self.refresh_miss_observation('native',k,evidence,now)
+        else:
+            evidence['recorded_at']=datetime.now(timezone.utc).isoformat()
+            if now is not None:self.miss_observation_due['native',k]=now+MISS_OBSERVATION_REFRESH
         history[identity]=evidence
         history.move_to_end(identity)
         while len(history)>MISS_HISTORY_LIMIT:history.popitem(last=False)
         self.native_misses[k]=evidence
+        return True
 
     def native_miss_report(self):
         """Detached, bounded native-mask evidence from current/last collection."""
         from copy import deepcopy
-        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. OCR fallback may subsequently succeed. Exact threshold and full-track colour masks, with aggregate occupancy; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar and missing_fill_history retains distinct recent occupancy summaries with optional exact centre threshold comparisons, never verified without fill.',
+        return dict(scope='Recent distinct native recognition misses during opted-in OCR evidence collection. Exact repeated failures may refresh last_observed_at without adding another mask observation. OCR fallback may subsequently succeed. Exact threshold and full-track colour masks, with aggregate occupancy; not screenshots. Most recent sample also available in bars; missing_fill retains the latest fill abstention per bar and missing_fill_history retains distinct recent occupancy summaries with optional exact centre threshold comparisons, never verified without fill.',
                     capacity_per_bar=MISS_HISTORY_LIMIT,bars=deepcopy(self.native_misses),
                     missing_fill=deepcopy(self.missing_fill),
                     missing_fill_capacity_per_bar=MISSING_FILL_HISTORY_LIMIT,
                     missing_fill_history={k:deepcopy(list(v.values())) for k,v in self.missing_fill_history.items() if v},
                     history={k:deepcopy(list(v.values())) for k,v in self.miss_history.items() if v},
-                    success_controls_scope='First production-native compatible sample per fill band per capture context; not independent ground truth. Diagnostic only.',
+                    success_controls_scope='Most recent retained production-native compatible sample per fill band, refreshed no more than every four minutes per band; not independent ground truth. Diagnostic only.',
                     success_controls_capacity_per_bar=FILL_CONTROL_BANDS,
                     success_controls={k:deepcopy([v[b] for b in sorted(v)]) for k,v in self.fill_controls.items() if v})
 
@@ -401,12 +455,30 @@ class VitalMonitor:
             self.signature_attempts[k]=(identity,signature,gray)
         return gray
 
+    def native_geometry_for(self,k,shape,data):
+        """One exact current luminance crop per bar, independent of fill.
+
+        Different fill measurements must be verified again, but the exact
+        geometry cannot change while the immutable luminance bytes agree.
+        No generated-table decisions or OCR votes are retained here.
+        """
+        identity=(shape,data)
+        prior=self.native_geometry_attempts.get(k)
+        if prior is None or prior[0]!=identity:
+            gray=np.frombuffer(data,dtype=np.uint8).reshape(shape)
+            mask_for=luminance_mask_reader(gray)
+            exact_for=exact_pair_reader(gray,_mask_for=mask_for)
+            prior=(identity,gray,mask_for,exact_for)
+            self.native_geometry_attempts[k]=prior
+        return prior[1:]
+
     def scheduler_report(self):
         """UI-thread snapshot of fixed-size lifetime counters, no pixels."""
         return dict(scope='Lifetime per-monitor capture and fallback lifecycle counts. '
                           'Each accepted frame contributes one native/unresolved/missing-fill count per configured bar. '
                           'OCR results count at queue drain; verified means compatible with the job fill, not necessarily displayed. '
                           'Latest gates describe scheduling order; display sources describe the actual last tick. '
+                          'Native fill conflict backoff ticks count scheduler evaluations, not avoided OCR calls. '
                           'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded.',
                     bars={k:dict(v) for k,v in self.scheduler_counts.items()},
                     latest_gates=dict(self.scheduler_gates),
@@ -418,7 +490,7 @@ class VitalMonitor:
     def clear_evidence(self):
         self.scheduler_gates={};self.display_sources={}
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={};self.fill_attempts={};self.native_fill_conflicts={}
+        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.native_geometry_attempts={};self.signature_attempts={};self.fill_attempts={};self.native_fill_conflicts={}
 
     def retry_state(self,k,identity,now):
         history=self.failed_reads.get(k)

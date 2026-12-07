@@ -92,9 +92,12 @@ class NativeVitalTests(unittest.TestCase):
         def native(bar,fraction,*,gray,_exact_for=None):
             observed.append(gray)
             return None
-        def provisional(bar,fraction,*,gray):
+        def provisional(bar,fraction,*,gray,_mask_for):
             self.assertIs(gray,observed[-1])
             self.assertFalse(gray.flags.writeable)
+            for threshold in (140,175):
+                np.testing.assert_array_equal(_mask_for(threshold),gray>=threshold)
+                self.assertIs(_mask_for(threshold),_mask_for(threshold))
             return None
         with patch('vital_monitor.bar_fraction',return_value=.89),patch('vital_monitor.tahoma_active',return_value=True),patch('vital_monitor.recognise_vital_pair',side_effect=native),patch('vital_monitor.vital_candidate',side_effect=provisional),patch('vital_monitor.Image.fromarray',wraps=Image.fromarray) as convert:
             for stamp in (10,10.25):
@@ -143,3 +146,79 @@ class NativeVitalTests(unittest.TestCase):
             m.frames.put((key,10.25,rgb.copy()))
             m.tick(a,config,1,10.25)
             self.assertEqual(decode.call_count,1)
+
+
+    def test_exact_native_miss_refresh_requires_accepted_capture(self):
+        from bundle_06346_0833_replay import mana_cases
+        from datetime import datetime,timezone,timedelta
+        from vital_monitor import MISS_OBSERVATION_REFRESH
+        from vitals import fill_colour_evidence
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.pause_gate.vital_policy.return_value=(0,False);a.ocr_evidence=object()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'mp':dict(left=0,top=1,width=100,height=10)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.ocr_busy={'mp'}
+        m.next_capture=1000
+        expected,fraction,_,gray=next(mana_cases())
+        rgb=np.repeat(gray[:,:,None],3,axis=2)
+        start=datetime(2026,12,6,14,0,tzinfo=timezone.utc)
+        with patch('vital_monitor.bar_fraction',return_value=fraction),patch('vital_monitor.tahoma_active',return_value=False),patch('vital_monitor.fill_colour_evidence',wraps=fill_colour_evidence) as build,patch('vital_monitor.datetime') as clock:
+            clock.now.return_value=start
+            m.frames.put((key,10.,rgb))
+            m.tick(a,config,1,10.)
+            original=m.native_miss_report()['history']['mp'][0]
+            build.assert_called_once()
+            clock.now.return_value=start+timedelta(seconds=MISS_OBSERVATION_REFRESH)
+            # Ticking without an accepted frame cannot renew evidence.
+            now=10.+MISS_OBSERVATION_REFRESH
+            m.tick(a,config,1,now)
+            self.assertEqual(m.native_miss_report()['history']['mp'][0],original)
+            # Neither can a stale capture from a different generation.
+            m.frames.put(((0,*key[1:]),now,rgb.copy()))
+            m.tick(a,config,1,now)
+            self.assertEqual(m.native_miss_report()['history']['mp'][0],original)
+            m.frames.put((key,now,rgb.copy()))
+            m.tick(a,config,1,now)
+            build.assert_called_once()
+            history=m.native_miss_report()['history']['mp']
+            self.assertEqual(len(history),1)
+            self.assertEqual(history[0]['last_observed_at'],clock.now.return_value.isoformat())
+            self.assertEqual({k:v for k,v in history[0].items() if k!='last_observed_at'},original)
+
+    def test_same_luminance_new_fill_rechecks_authority_without_repacking(self):
+        from vital_digits import exact_native_pair
+        expected,fraction,rgb=sample(2)
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.ocr_evidence=None;a.pause_gate.vital_policy.return_value=(0,False)
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=rgb.shape[1],height=rgb.shape[0]-2)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.ocr_busy={'hp'}
+        m.next_capture=100
+        wrong=0. if fraction>.1 else 1.
+        with patch.object(m,'fraction_for',side_effect=[fraction,wrong,fraction,None,fraction]),patch(
+                'vital_monitor.tahoma_active',return_value=False),patch(
+                'vital_digits.exact_native_pair',wraps=exact_native_pair) as decode:
+            for i,(fill,wanted) in enumerate(((fraction,expected),(wrong,None),(fraction,expected),(None,None),(fraction,expected))):
+                stamp=10+i*.25
+                m.frames.put((key,stamp,rgb.copy()))
+                m.tick(a,config,1,stamp)
+                self.assertEqual(m.native.get('hp'),wanted)
+                if fill==wrong:self.assertTrue(m.native_fill_conflicts['hp'])
+                if fill is None:self.assertNotIn('hp',m.native_geometry_attempts)
+                self.assertEqual(decode.call_count,2 if i==4 else 1)
+        m.clear_evidence()
+        self.assertEqual(m.native_geometry_attempts,{})
+
+    def test_native_geometry_cache_replaces_changed_crop_and_separates_bars(self):
+        m=VitalMonitor()
+        gray=np.zeros((12,100),np.uint8)
+        one=m.native_geometry_for('hp',gray.shape,gray.tobytes())
+        again=m.native_geometry_for('hp',gray.shape,gray.copy().tobytes())
+        self.assertIs(one[1],again[1])
+        self.assertIs(one[2],again[2])
+        other=m.native_geometry_for('mp',gray.shape,gray.tobytes())
+        self.assertIsNot(one[1],other[1])
+        gray[5,50]=255
+        changed=m.native_geometry_for('hp',gray.shape,gray.tobytes())
+        self.assertIsNot(one[1],changed[1])
+        self.assertFalse(one[1](140)[5,50])
+        self.assertTrue(changed[1](140)[5,50])
+        self.assertEqual(set(m.native_geometry_attempts),{'hp','mp'})

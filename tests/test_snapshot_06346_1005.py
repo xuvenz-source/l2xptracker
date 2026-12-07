@@ -83,6 +83,26 @@ class Snapshot1005Tests(unittest.TestCase):
         baseline.setdefault('d:6',set()).update(('9x6',int(bits,16)) for bits in ('19002c82185030','19002c82184030'))
         # The 13:28 bundle independently verifies this lower-threshold 9.
         baseline.setdefault('d:9',set()).add(('9x6',int('32286185d00260',16)))
+        # Final 14:41 evidence: one cross-bundle SP variant and five
+        # already-known historical context masks consolidated into Small.
+        for label,encoded in (
+            ('w:SP.','9x14:79c20408112044312017005000417104'),
+            ('w:have','9x25:8000004000002c3908d102401881248c44907e24442112230088d00380'),
+            ('w:acquired','12x46:000000100004000000000017063c8928c3c2011224809109044892224524112248f9189044892204624112248011686346920e340001000000000004000000000010000000'),
+            ('w:acquired','12x46:000000100004000000000017063c8928c3c2011224808109044892224524112248f9189044892204624112248011686346920e340001000000000004000000000010000000'),
+            ('w:XP','9x12:81c89051171121271c5108900100'),
+            ('w:and','9x19:0000200005c5878489109122922462448c48916911a0'),
+        ):
+            shape,bits=encoded.split(':');variant=(shape,int(bits,16))
+            historical={key for data in (exact.verified(235),exact.historical()[235])
+                        for key,values in data.items() if variant in values}
+            competing={key for key,values in baseline.items() if variant in values}|historical
+            # The new SP word is supported by separate cross-bundle evidence;
+            # other additions must already be uniquely verified historically.
+            if competing<={label} and (label=='w:SP.' or historical=={label}):
+                baseline.setdefault(label,set()).add(variant)
+            else:
+                self.assertNotIn(variant,small.small_xp_library(235).get(label,set())-baseline.get(label,set()))
         self.assertEqual(small.small_xp_library(235),baseline)
         self.assertEqual({label for label,values in small.small_xp_library(235).items() if sig in values},{'d:7'})
         self.assertEqual(exact.digits(245)[sig],{'7'})

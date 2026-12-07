@@ -82,3 +82,31 @@ class ExperimentalTahomaTests(unittest.TestCase):
             self.assertEqual(snapshots,[{'vitals_abstain':100}])
             self.assertEqual(experiment.counters(),{'vitals_abstain':100,'other':1})
             logger.assert_called_once()
+
+    def test_report_reuses_only_static_corpus_and_detaches_nested_data(self):
+        import experimental_tahoma as experiment
+        from collections import Counter
+        from unittest.mock import Mock
+        experiment._static_corpus_report.cache_clear()
+        self.addCleanup(experiment._static_corpus_report.cache_clear)
+        with patch('chat_glyphs.inventory_summary',return_value={'profiles':{'xp':[1]}}) as inventory,patch(
+                'chat_glyphs.normalized_ambiguity_summary',return_value={'pooled':{'9':2}}) as ambiguity,patch(
+                'paired_glyphs.geometry_coverage_summary',return_value={'profiles':{'xp':3}}) as geometry,patch(
+                'experimental_tahoma.candidates',return_value={}),patch('experimental_tahoma.known_shapes',return_value={}),patch(
+                'experimental_tahoma._counts',Counter({'vitals_abstain':4})),patch('experimental_tahoma.ENABLED',True):
+            first=experiment.report()
+            first['shared_glyph_inventory']['profiles']['xp'].append(99)
+            first['normalized_glyph_ambiguity']['pooled']['9']=99
+            first['paired_glyph_geometry']['profiles']['xp']=99
+            first['counts']['vitals_abstain']=99
+            experiment.count('vitals_abstain')
+            with patch('experimental_tahoma._active',False):
+                second=experiment.report()
+            self.assertEqual(second['shared_glyph_inventory'],{'profiles':{'xp':[1]}})
+            self.assertEqual(second['normalized_glyph_ambiguity'],{'pooled':{'9':2}})
+            self.assertEqual(second['paired_glyph_geometry'],{'profiles':{'xp':3}})
+            self.assertEqual(second['counts'],{'vitals_abstain':5})
+            self.assertFalse(second['active'])
+            inventory.assert_called_once()
+            ambiguity.assert_called_once()
+            geometry.assert_called_once()

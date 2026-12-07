@@ -62,6 +62,12 @@ def pixel_masks(rgb,colours,tolerance=40):
     # exact membership path avoids signed channels and winner arrays.
     if len(groups)==1:
         return {next(iter(groups.values())):palette_union(image,colours,tolerance)}
+    winner,_=_pixel_ownership(image,groups,tolerance)
+    return {kinds:winner==i for i,kinds in enumerate(groups.values())}
+
+
+def _pixel_ownership(image,groups,tolerance):
+    """Nearest eligible owner and its distance; tie order is unchanged."""
     channels=tuple(np.moveaxis(image.astype(np.int16),-1,0))
     brightest=np.maximum(np.maximum(channels[0],channels[1]),channels[2])
     best=np.full(image.shape[:2],32767,dtype=np.int16)
@@ -82,7 +88,34 @@ def pixel_masks(rgb,colours,tolerance=40):
         # Strict comparison preserves the first colour on equal distance.
         np.copyto(best,distance,where=closer)
         np.copyto(winner,np.uint8(i) if compact else i,where=closer)
-    return {kinds:winner==i for i,kinds in enumerate(groups.values())}
+    return winner,best
+
+
+def row_palette_reader(rgb,colours):
+    """Share one nearest eligible owner calculation for one chat row.
+
+    All three configured OCR tolerances use identical brightness and
+    chroma predicates. The closest eligible owner at 55 is therefore
+    also the closest at 40 or 30 if its distance is within that limit.
+    Ties keep original palette order. Other inputs use the old matcher.
+    No OCR calls or independent votes are cached.
+    """
+    image=np.asarray(rgb)
+    # Freeze palette order for the duration of this row.
+    colours=dict(colours)
+    groups=palette_groups(colours)
+    supported=(image.dtype==np.uint8 and image.ndim==3 and
+               image.shape[-1]==3 and 1<len(groups)<=255)
+    owned=None
+    def read(tolerance=40):
+        nonlocal owned
+        if not supported or tolerance not in (30,40,55):
+            return pixel_masks(image,colours,tolerance)
+        if owned is None:owned=_pixel_ownership(image,groups,55)
+        winner,best=owned
+        within=best<=tolerance
+        return {kinds:(winner==i)&within for i,kinds in enumerate(groups.values())}
+    return read
 
 
 @lru_cache(maxsize=32)
@@ -128,8 +161,8 @@ def palette_cache_summary():
     return result
 
 
-def row_group(rgb,colours):
-    masks=pixel_masks(rgb,colours)
+def row_group(rgb,colours,*,_masks_for=None):
+    masks=pixel_masks(rgb,colours) if _masks_for is None else _masks_for(40)
     counts=sorted(((int(m.sum()),k) for k,m in masks.items()),reverse=True)
     if not counts or counts[0][0]<20 or (len(counts)>1 and counts[0][0]<2*counts[1][0]):return ()
     return counts[0][1]

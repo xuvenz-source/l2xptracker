@@ -6,6 +6,14 @@ grammar, colour thresholds, or authority to emit a tracked reward.
 import numpy as np
 
 
+def ink_bounds(mask):
+    """Find the exact extent without allocating coordinates for every pixel."""
+    ys=np.flatnonzero(mask.any(axis=1))
+    if not len(ys):return None
+    xs=np.flatnonzero(mask.any(axis=0))
+    return int(ys[0]),int(ys[-1])+1,int(xs[0]),int(xs[-1])+1
+
+
 def column_spans(xs,gap,*,differences=None):
     """Exact occupied-column spans without allocating an array per group."""
     if not len(xs):return []

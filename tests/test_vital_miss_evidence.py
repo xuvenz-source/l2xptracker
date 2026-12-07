@@ -150,3 +150,31 @@ class VitalMissEvidenceTests(unittest.TestCase):
                                  [list(p) if p is not None else None for p in expected])
                 viable=sum(t['reason'] not in ('geometry','edge_pixels','unknown_glyph') for t in report['thresholds'])
                 self.assertEqual(read.call_count,viable)
+
+    def test_native_repeat_preserves_first_timestamp_when_nonink_rgb_changes(self):
+        from datetime import datetime,timezone,timedelta
+        from vital_monitor import MISS_OBSERVATION_REFRESH
+        m=VitalMonitor()
+        gray=gray_for(CASES[0][2])
+        rgb=np.repeat(gray[:,:,None],3,axis=2)
+        changed=gray.copy()
+        y,x=map(int,np.argwhere(gray==0)[0])
+        changed[y,x]=1
+        changed_rgb=np.repeat(changed[:,:,None],3,axis=2)
+        start=datetime(2026,12,6,14,0,tzinfo=timezone.utc)
+        with patch('vital_monitor.datetime') as clock:
+            clock.now.return_value=start
+            m.record_native_miss('hp',rgb,gray,1.,now=10.)
+            original=m.native_miss_report()['history']['hp'][0]
+            clock.now.return_value=start+timedelta(seconds=1)
+            m.record_native_miss('hp',changed_rgb,changed,1.,now=11.)
+            self.assertEqual(m.native_miss_report()['history']['hp'],[original])
+            clock.now.return_value=start+timedelta(seconds=MISS_OBSERVATION_REFRESH)
+            m.record_native_miss('hp',changed_rgb,changed,1.,now=10.+MISS_OBSERVATION_REFRESH)
+            updated=m.native_miss_report()['history']['hp']
+            self.assertEqual(len(updated),1)
+            self.assertEqual(updated[0]['last_observed_at'],clock.now.return_value.isoformat())
+            self.assertEqual({k:v for k,v in updated[0].items() if k!='last_observed_at'},original)
+            clock.now.return_value=start+timedelta(seconds=2*MISS_OBSERVATION_REFRESH)
+            m.record_native_miss('hp',rgb,gray,1.)
+            self.assertEqual(m.native_miss_report()['history']['hp'],updated)
