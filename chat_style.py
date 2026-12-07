@@ -107,15 +107,41 @@ def row_palette_reader(rgb,colours):
     supported=(image.dtype==np.uint8 and image.ndim==3 and
                image.shape[-1]==3 and 1<len(groups)<=255)
     owned=None
-    def read(tolerance=40):
+    indices={kinds:i for i,kinds in enumerate(groups.values())}
+    def ownership():
         nonlocal owned
+        if owned is None:owned=_pixel_ownership(image,groups,55)
+        return owned
+    def read(tolerance=40):
         if not supported or tolerance not in (30,40,55):
             return pixel_masks(image,colours,tolerance)
-        if owned is None:owned=_pixel_ownership(image,groups,55)
-        winner,best=owned
+        winner,best=ownership()
         within=best<=tolerance
-        return {kinds:(winner==i)&within for i,kinds in enumerate(groups.values())}
+        return {kinds:(winner==i)&within for kinds,i in indices.items()}
+    def selected(tolerance,group):
+        if not supported or tolerance not in (30,40,55):
+            return read(tolerance).get(group)
+        i=indices.get(group)
+        if i is None:return None
+        winner,best=ownership()
+        return (winner==i)&(best<=tolerance)
+    def counts():
+        if not supported:
+            return [(int(m.sum()),k) for k,m in read(40).items()]
+        winner,best=ownership()
+        # Count ownership directly; no need to allocate every group mask
+        # simply to select one group. Unassigned pixels never qualify.
+        totals=np.bincount(winner[best<=40],minlength=len(indices))
+        return [(int(totals[i]),k) for k,i in indices.items()]
+    read.selected=selected
+    read.counts=counts
     return read
+
+
+def row_palette_mask(reader,tolerance,group):
+    """One requested OCR mask, preserving legacy callable-reader parity."""
+    selected=getattr(reader,'selected',None)
+    return selected(tolerance,group) if selected is not None else reader(tolerance).get(group)
 
 
 @lru_cache(maxsize=32)
@@ -162,8 +188,12 @@ def palette_cache_summary():
 
 
 def row_group(rgb,colours,*,_masks_for=None):
-    masks=pixel_masks(rgb,colours) if _masks_for is None else _masks_for(40)
-    counts=sorted(((int(m.sum()),k) for k,m in masks.items()),reverse=True)
+    direct=getattr(_masks_for,'counts',None)
+    if direct is not None:
+        counts=sorted(direct(),reverse=True)
+    else:
+        masks=pixel_masks(rgb,colours) if _masks_for is None else _masks_for(40)
+        counts=sorted(((int(m.sum()),k) for k,m in masks.items()),reverse=True)
     if not counts or counts[0][0]<20 or (len(counts)>1 and counts[0][0]<2*counts[1][0]):return ()
     return counts[0][1]
 
