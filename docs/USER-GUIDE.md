@@ -103,3 +103,19 @@ When OCR evidence collection is enabled, the vital diagnostics also retain a sma
 
 
 The active-band colour comparison in HP/MP diagnostics uses the left-hand coloured track to estimate usable bar height. It runs only when preparing opted-in diagnostic evidence and does not change the production fill measurement or displayed numbers. Repeated OCR failures for the exact same signature and fill, with a current native digit/fill conflict, retain the six-second first retry but subsequent retries are deferred to twelve and then at most twenty-four seconds. Changed inputs retain ordinary scheduling. This reduces futile repeated work at the cost of potentially delaying recovery on an unchanged failed input; native recognition and fill display continue on fresh frames. The scheduler reports backoff ticks, not a measured number of avoided OCR calls.
+
+### Experimental 0.63.50 native HP/MP recovery
+
+With experimental Tahoma recognition enabled, an exact native current/maximum
+reading may recover from an unavailable or incompatible original fill using a
+second colour endpoint comparison. Existing verified native and OCR readings
+take priority. Uncertain digits, weak colour anchors and incompatible values
+still abstain; the alternative does not authorize OCR or generated glyphs.
+The optional diagnostic report preserves the original fill and counts native
+endpoint recovery candidates separately. Check both values against the game,
+particularly at low health or mana, and collect evidence if they disagree.
+
+The release also includes exact recognition witnesses for observed XP/SP,
+Blessed Spiritshot, Antidote, Adena and arrow-stack messages, and offline
+preprocessing/cache improvements. These do not guarantee recognition of
+unseen variants or live CPU savings.
