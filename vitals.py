@@ -4,6 +4,7 @@ from collections import Counter
 import numpy as np
 from PIL import Image,ImageOps
 from performance_stats import performance
+from glyph_core import unpack_mask
 
 def inside(r,w,h):
     return isinstance(r,dict) and all(type(r.get(k)) is int for k in ('left','top','width','height')) and min(r['left'],r['top'])>=0 and min(r['width'],r['height'])>=3 and r['left']+r['width']<=w and r['top']+r['height']<=h
@@ -202,7 +203,7 @@ def ocr_mask_inputs(bar,signature=None):
         masks=[]
         for bits in packed:
             if bits not in decoded:
-                decoded[bits]=np.unpackbits(np.frombuffer(bits,np.uint8),count=shape[0]*shape[1]).reshape(shape).astype(bool)
+                decoded[bits]=unpack_mask(bits,*shape)
             masks.append(decoded[bits])
         return tuple(masks),packed
     masks=vital_masks(bar)
