@@ -157,3 +157,58 @@ The exact 24-commit functional head 07d91f18 passed Windows CI
 authorized the next experimental release. Require independent release
 push tests, frozen executable/updater checks, verified full package
 and successful experimental publication. Stable remains unchanged.
+
+## 0.63.52 experimental verification
+
+This candidate incorporates the final 0.63.50 evidence and two successive
+0.63.51 bundles (14:13 and 14:57 UTC). Eighteen additional exact paired
+chat foreground witnesses cover nineteen disputed or partial observations
+(one Charcoal pattern repeats). These are verified complete foregrounds,
+not universal spelling, digit or quantity corrections. The later 0.63.51
+bundle contains eight new accepted chat images, all visually consistent
+with their credited events, and no new retained review pattern.
+
+The later 0.63.51 bundle has 12288 first monitor outputs: HP 12118 and
+MP 12194 exact native outputs, including 1989 endpoint recoveries across
+both bars. These are selected monitor outputs, not independently verified
+accuracy or proof of HUD visibility. The frozen endpoint agrees with all
+16 retained original fill conflicts and three missing MP observations.
+Production-native readings take precedence, including HP293/582 where
+the endpoint abstains. New maxima 622 HP and 239 MP and unknown digit
+captures are preserved in exact regression fixtures. Weaker colour masks
+remain diagnostic-only; observed near-full background false positives
+veto promotion. No threshold, acceptance or sampling cadence change.
+
+Covered background regions can now be rejected before opening MSS; clear
+regions still require the full pre/post capture and revision guards. The
+extra occlusion test on clear background captures has a cost. Bounded
+capture-worker duration counters distinguish accepted, stale, preflight
+and other unavailable outcomes. These overlap vital_capture timing;
+do not add them. Capture-local colour masks, geometry, occupancy and
+centre RGB identities are shared without persistent reader retention.
+Resource report preparation and synchronous atomic checkpoints avoid
+redundant copies; disk writes can still delay the UI. Classic and ornate
+globes reuse bounded geometry/wave caches and retry a retired surface.
+Offline archive replay verifies explicit OCR preparation profiles, exact
+digit masks and dark-colour negative controls, without live authority.
+
+First live checks:
+- Preserve a backup of history and settings. Verify update, save/reopen,
+  manual pause/resume and focus changes.
+- Compare exact HP/MP current/maximum and percentage against the game,
+  including low resource values, changed maxima and unknown readings.
+- Exercise covered, minimised, visible background and focused captures.
+  Compare preflight skips and capture-worker costs over comparable runs.
+- Check 148/168/128/178/181/219 Adena, 761 XP/37 SP, Charcoal,
+  Blue Diamond Necklace Gem, Antidote and D-grade Soulshot.
+- Verify classic and ornate HUD appearance and recovery after moving,
+  resizing or changing display configuration; export full and recent
+  diagnostics with both evidence collection and resource monitoring enabled.
+- Compare resource usage and GDI/USER endpoints, including pause
+  transitions; working-set changes do not prove a leak.
+
+The exact 51-commit functional head 4d65dde passed Windows CI 47848657938
+(1843 tests run, two skipped, zero failures). The owner authorized
+experimental publication. Independently require Windows tests, frozen
+application/updater verification, portable package checksum and successful
+publication. No measured live CPU reduction is claimed. Stable unchanged.
