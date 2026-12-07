@@ -166,3 +166,14 @@ serialize the UI-owned recorder rows directly without a redundant detached
 copy. The recording cadence, retained history and exported JSON schema
 are unchanged. Disk encoding and writing can still cause UI delays;
 this change does not imply a measured live CPU reduction.
+
+### Globe rendering refinements (next experimental build)
+
+Classic HP/MP circles reuse a bounded cache of their fixed rim and
+interior scanline geometry across resource values. Ornate globes
+reuse their unscaled surface-wave scanline. Neither changes the fill
+steps, font, colours, opacity, or recognition. Resource diagnostics
+include cache reuse counts, not estimated memory or measured CPU savings.
+If a native alpha surface is retired during presentation, the globe
+does not mark that content as successfully presented and will retry
+the same reading on a subsequent visible update.
