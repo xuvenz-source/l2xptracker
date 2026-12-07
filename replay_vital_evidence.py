@@ -10,6 +10,7 @@ import numpy as np
 from vitals import (FILL_PROFILES,DARK_DIAGNOSTIC_PROFILES,_fill_from_mask,
                     paired_endpoint_fraction,compatible_pair)
 from replay_diagnostic_zip import read_member,MAX_ARCHIVE,MAX_MEMBERS
+from vital_digits import decode
 
 MAX_REPORT=8*1024*1024
 MAX_OBSERVATIONS=64
@@ -61,12 +62,12 @@ def fill_masks(record,kind):
 def valid_pair(value):
     if value is None:return None
     if (not isinstance(value,list) or len(value)!=2 or any(type(v) is not int for v in value)
-            or not 0<=value[0]<=value[1]<=999999 or value[1]==0):
+            or not 0<=value[0]<=value[1]<=9999999 or value[1]==0):
         raise ValueError('Invalid native pair')
     return tuple(value)
 
 def numeric_claim(record):
-    if record is None:return None
+    if record is None:return None,None,'unavailable'
     if not isinstance(record,dict):raise ValueError('Invalid numeric observation')
     shape=shape_of(record,1,28,1,100)
     entries=record.get('thresholds')
@@ -77,7 +78,14 @@ def numeric_claim(record):
         masks.append(unpack_profile(entry,shape))
         pairs.append(valid_pair(entry.get('decoded_pair')))
     if np.any(masks[1]&~masks[0]):raise ValueError('Non-nested digit thresholds')
-    return pairs[0] if pairs[0]==pairs[1] else None
+    # Re-run the current exact threshold decoders without consulting fill.
+    # Preserve the previous claims separately so a changed glyph library
+    # cannot silently change the denominator of a historical comparison.
+    decoded=[decode(mask,t) if 10<=shape[0]<=16 and shape[1]>=40 else None
+             for mask,t in zip(masks,(140,175))]
+    recorded=pairs[0] if pairs[0]==pairs[1] else None
+    current=decoded[0] if decoded[0]==decoded[1] else None
+    return recorded,current,'same' if pairs==decoded else 'changed'
 
 def observations(report,*,recent):
     if not isinstance(report,dict):raise ValueError('Invalid vital report')
@@ -109,7 +117,8 @@ def replay_report(report,*,recent=False):
         try:
             fill=row if category=='missing' else row.get('fill_colour_comparison')
             numeric=row if category=='native' else row.get('numeric_comparison')
-            pair=numeric_claim(numeric)
+            pair,current,numeric_replay=numeric_claim(numeric)
+            result['numeric_replay']=numeric_replay
             if category=='control' and valid_pair(row.get('pair'))!=pair:
                 raise ValueError('Control claim mismatch')
             if fill is None:
@@ -128,7 +137,8 @@ def replay_report(report,*,recent=False):
                         comparison.get('candidate_fraction')!=endpoint or comparison.get('geometry_reason')!=reason):
                     raise ValueError('Paired endpoint mismatch')
                 result.update(production=production,endpoint=endpoint,endpoint_reason=reason,
-                              production_compatible=compatible_pair(pair,production),dark_profiles=len(masks)==5)
+                              production_compatible=compatible_pair(pair,production),dark_profiles=len(masks)==5,
+                              current_native_endpoint_compatible=compatible_pair(current,endpoint))
                 result['status']=('numeric_unavailable' if pair is None else 'endpoint_abstained' if endpoint is None else
                                   'compatible' if compatible_pair(pair,endpoint) else 'incompatible')
                 if category=='control' and not result['production_compatible']:
@@ -138,7 +148,8 @@ def replay_report(report,*,recent=False):
         except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
             result=dict(index=result['index'],cohort=category,kind=kind,duplicate=False,status='invalid_observation')
         results.append(result);counts[result['status']]+=1
-    return dict(schema=1,scope='Retained masks and recorded native digit claims, not independent truth. Dark masks validated only. No capture, OCR or live authority.',
+    return dict(schema=1,scope='Retained masks and recorded native digit claims, not independent truth. Current exact threshold decoding is compared separately; compatibility status uses recorded claims. Dark masks validated only. No capture, OCR or live authority.',
+                numeric_replay_counts=dict(Counter(r['numeric_replay'] for r in results if 'numeric_replay' in r)),
                 observations=len(results),counts=dict(counts),distinct_paired_mask_claims=len(seen),
                 distinct_paired_masks=len(claims),multiple_numeric_claim_masks=sum(len(v-{None})>1 for v in claims.values()),
                 details=results)
@@ -166,6 +177,7 @@ def main(argv=None):
     except (ValueError,OSError,KeyError,zipfile.BadZipFile,TypeError):
         parser.exit(2,'Invalid or unsupported vital evidence archive.\n')
     print(json.dumps(report,indent=2))
-    return int(not report['observations'] or bool(report['counts'].get('invalid_observation')))
+    return int(not report['observations'] or bool(report['counts'].get('invalid_observation')) or
+               bool(report['numeric_replay_counts'].get('changed')))
 
 if __name__=='__main__':raise SystemExit(main())
