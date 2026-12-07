@@ -112,14 +112,11 @@ def recent_resources(monitor,start,end,*,summarize=True):
 def recent_vitals(vital,start,end):
     """Select recorded observations, not latest values or lifetime counters."""
     if vital is None:return None
-    report=vital.native_miss_report()
+    report=vital.native_observation_history(predicate=lambda row:in_window(
+        row.get('last_observed_at',row.get('recorded_at')),start,end))
     selected={}
     for source,target in (('history','native_misses'),('missing_fill_history','missing_fill'),('success_controls','success_controls')):
-        bars={}
-        for kind in ('hp','mp'):
-            rows=[row for row in report.get(source,{}).get(kind,())
-                  if in_window(row.get('last_observed_at',row.get('recorded_at')),start,end)]
-            if rows:bars[kind]=rows
+        bars=report.get(source,{})
         if bars:selected[target]=bars
     if not selected:return None
     count=sum(len(rows) for bars in selected.values() for rows in bars.values())
