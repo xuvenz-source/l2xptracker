@@ -238,3 +238,25 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             self.assertEqual(m.native_miss_report()['bars']['mp']['fill_colour_comparison'],expected_changed)
             self.assertEqual(m.readings['mp'],(77/246,(58,187)))
             worker.assert_not_called()
+
+    def test_endpoint_shares_one_current_raw_identity_with_native_and_missing_diagnostics(self):
+        for missing in (False,True):
+            self.setUp()
+            m=self.monitor;self.app.ocr_evidence=Mock()
+            production=None if missing else 65/246
+            with self.subTest(missing=missing),patch('vital_monitor.tahoma_active',return_value=True),patch(
+                    'vital_monitor.vital_candidate',return_value=None),patch(
+                    'vital_monitor.bar_fraction',return_value=production),patch(
+                    'vital_monitor.threading.Thread') as worker,patch.object(
+                    m,'crop_identity',wraps=m.crop_identity) as identity:
+                for i,stamp in enumerate((10,10.25),1):
+                    self.assertEqual(self.tick(stamp,self.frame.copy())['mp'],('MP','58/187 - 31%'))
+                    self.assertEqual(identity.call_count,i)
+                changed=self.frame.copy()
+                changed[:,73:173][changed[:,73:173,0]>=140]=0
+                self.tick(10.5,changed)
+                self.assertEqual(identity.call_count,3)
+                self.assertFalse(m.endpoint_recovery)
+                self.assertEqual(self.tick(10.75)['mp'],('MP','58/187 - 31%'))
+                self.assertEqual(identity.call_count,4)
+                if missing:worker.assert_not_called()
