@@ -6,7 +6,6 @@ Keep repeated observations visible but count each exact paired-mask and
 numeric-pair identity once in the combined denominator.
 """
 from collections import Counter
-import hashlib
 import numpy as np
 from fill_anchor_replay import cohorts
 from vitals import _fill_from_mask,anchored_band_fraction,paired_endpoint_fraction,compatible_pair
@@ -47,10 +46,10 @@ def evaluate(records):
     for row in unique.values():
         group='production_compatible' if row['production_compatible'] else 'production_unverified'
         distinct[group,row['endpoint_status']]+=1
-    contradictions=sum(len({p for p in values if p is not None})>1 for values in claims.values())
+    multiple_claims=sum(len({p for p in values if p is not None})>1 for values in claims.values())
     return dict(scope='Historical selected masks, not independently verified truth. Exact duplicates share a denominator; differing numeric claims for the same paired masks are separately flagged. No live recognition authority.',
                 observations=len(rows),distinct_mask_claims=len(unique),distinct_paired_masks=len(claims),
-                conflicting_numeric_claim_masks=contradictions,
+                multiple_numeric_claim_masks=multiple_claims,
                 counts=[dict(bundle=b,cohort=c,status=s,count=n) for (b,c,s),n in sorted(counts.items())],
                 distinct_counts=[dict(group=g,status=s,count=n) for (g,s),n in sorted(distinct.items())],
                 rows=rows)
