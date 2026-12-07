@@ -119,3 +119,38 @@ The release also includes exact recognition witnesses for observed XP/SP,
 Blessed Spiritshot, Antidote, Adena and arrow-stack messages, and offline
 preprocessing/cache improvements. These do not guarantee recognition of
 unseen variants or live CPU savings.
+
+### Experimental 0.63.51 capture efficiency and diagnostics
+
+The HP/MP monitor checks whether the calibrated game client is usable before
+opening the desktop capture context. A usable client still goes through the
+existing full checks before and after a screen grab. The capture interval and
+manual-pause behaviour are unchanged. The full diagnostic report distinguishes
+minimised/unavailable windows, focus-policy rejection, changed client size,
+geometry failure, covered or off-desktop regions, capture errors and policy
+changes. Counts apply to current-generation unavailable results only; stale
+results remain separate. Preflight skips count failures that avoided opening
+a screen context, not measured CPU savings. No window title, coordinates or
+exception message is included in these counters. The display-source field also
+distinguishes an actual native endpoint recovery from ordinary native readings.
+
+When the existing fill and paired endpoint both lack a reliable colour anchor,
+opted-in diagnostic evidence also includes two darker chromatic threshold
+masks and their row/column counts. These are research samples: dark background
+pixels can be indistinguishable from a nearly empty resource bar. They do not
+authorize any displayed reading or alternative fill estimate. The existing
+four-observation missing-fill capacity per bar is unchanged; distinct weaker
+masks can be retained even when the original threshold masks are identical.
+
+The bounded production-native success sampler also records the same two
+dark masks, at its existing refresh cadence, so that weaker colour noise
+can be compared against known-compatible readings. Ordinary live
+recognition does not compute the additional masks.
+
+The scheduler's first-display counts classify the first monitor output
+for each fresh accepted capture that reaches the output loop. They
+separate original native, native endpoint, cached OCR, provisional,
+fill-only and missing-fill readings. Captures superseded within a single
+tick are not counted, and later OCR updates or repeated ticks do not
+double count a capture. This measures monitor output, not actual HUD
+visibility or independent accuracy.

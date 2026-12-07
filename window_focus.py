@@ -122,35 +122,46 @@ def intersects(region,bounds):
 
 BACKGROUND_WAIT='Tracking time — game chat temporarily unreadable'
 
-def capture_region(api, target, local, desktop, pause_on_blur=True):
-    """Capture the calibrated focused client, or unobstructed background chat."""
+def capture_client_region(api,target,local,pause_on_blur=True):
+    """Cheap client checks without opening a desktop capture context."""
     h = target.hwnd
     if not api.usable(h) or api.pid(h) != target.pid:
         if not pause_on_blur and api.minimized(h) is True and api.pid(h)==target.pid:
-            return None, BACKGROUND_WAIT+' (minimised). Restore the game to read rewards.'
-        return None, 'Waiting — game window unavailable or minimised. Restore the game; rebind if it has restarted.'
+            return None, BACKGROUND_WAIT+' (minimised). Restore the game to read rewards.', False
+        return None, 'Waiting — game window unavailable or minimised. Restore the game; rebind if it has restarted.', False
     focused=api.foreground()==h
     if pause_on_blur and not focused:
-        return None, 'Paused — Lineage 2 is not focused. Return to the game to resume.'
+        return None, 'Paused — Lineage 2 is not focused. Return to the game to resume.', False
     geo = api.geometry(h)
-    if not geo: return None, 'Paused — game window geometry unavailable.'
+    if not geo: return None, 'Paused — game window geometry unavailable.', False
     x, y, w, height = geo
     if (w, height) != (target.width, target.height):
-        return None, 'Paused — game size changed. Restore its size or pause and edit bound areas.'
+        return None, 'Paused — game size changed. Restore its size or pause and edit bound areas.', False
     l,t,r,b = local['left'],local['top'],local['width'],local['height']
     if min(l,t)<0 or min(r,b)<=0 or l+r>w or t+b>height:
-        return None, 'Paused — selected chat is outside the game client.'
+        return None, 'Paused — selected chat is outside the game client.', False
     region = dict(left=x+l, top=y+t, width=r, height=b)
+    return region,None,focused
+
+def visible_capture_region(api,target,region,desktop,focused):
+    """Remaining desktop and background occlusion checks, unchanged."""
     if (region['left']<desktop['left'] or region['top']<desktop['top'] or
-        region['left']+r>desktop['left']+desktop['width'] or region['top']+b>desktop['top']+desktop['height']):
+        region['left']+region['width']>desktop['left']+desktop['width'] or region['top']+region['height']>desktop['top']+desktop['height']):
         return None, 'Paused — chat is outside the visible desktop.'
     # The previous foreground-only tracker relied on the focused game and
     # calibrated client geometry. Full Z-order rectangle scans can mistake
     # transparent overlays for covering windows, even in a focused game.
     # Keep that conservative scan for actual background capture only.
-    if not focused and not api.region_clear(h,region):
+    if not focused and not api.region_clear(target.hwnd,region):
         return None, BACKGROUND_WAIT+' (covered). Time continues; rewards resume when chat is visible.'
     return region, None
+
+def capture_region(api, target, local, desktop, pause_on_blur=True):
+    """Capture the calibrated focused client, or unobstructed background chat."""
+    region,reason,focused=capture_client_region(api,target,local,pause_on_blur)
+    if region is None:return None,reason
+    return visible_capture_region(api,target,region,desktop,focused)
+
 
 def capture_interruption(reason):
     """Fixed diagnostic labels; do not retain game/window titles or geometry."""

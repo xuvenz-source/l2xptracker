@@ -39,6 +39,25 @@ FILL_PROFILES={
     'mp':((100,85,45),(80,65,35),(60,45,25)),
 }
 
+# Research-only darker thresholds. They are deliberately outside FILL_PROFILES:
+# no live estimator or OCR acceptance path consumes these masks.
+DARK_DIAGNOSTIC_PROFILES={
+    'hp':((35,15,20),(20,10,12)),
+    'mp':((35,25,12),(20,12,8)),
+}
+
+def _dark_colour_evidence(channels,kind):
+    profiles=[]
+    for minimum,a,b in DARK_DIAGNOSTIC_PROFILES[kind]:
+        mask=_fill_profile_mask(channels,(minimum,a,b))
+        profiles.append(dict(channel_min_exclusive=minimum,
+                             contrast_min_exclusive=[a,b],
+                             packed_hex=np.packbits(mask).tobytes().hex(),
+                             row_counts=mask.sum(1).tolist(),
+                             column_counts=mask.sum(0).tolist()))
+    return dict(scope='Research only: weaker chromatic masks may include background noise. No endpoint or fill authority.',profiles=profiles)
+
+
 def _fill_colour_channels(bar,kind):
     """Exact signed contrasts, without widening an entire uint8 RGB crop."""
     if bar.dtype==np.uint8:
@@ -150,12 +169,13 @@ def endpoint_fraction_for_bar(bar,kind):
     return paired_endpoint_fraction(*masks)[0]
 
 
-def fill_colour_evidence(bar,kind):
+def fill_colour_evidence(bar,kind,*,include_dark_control=False):
     """Opt-in comparison of full-track colour coverage, never a fill vote.
 
     Fixed bounded profiles, exact packed colour masks and column/row occupancy. No RGB,
     glyph pixels, character names or full player-frame images exported.
     The relaxed masks are hypotheses, not verified bar measurements.
+    Sampled native successes may explicitly request darker control masks.
     """
     if (kind not in ('hp','mp') or getattr(bar,'ndim',None)!=3 or bar.shape[2]!=3
             or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
@@ -181,10 +201,17 @@ def fill_colour_evidence(bar,kind):
                             column_counts=columns.tolist(),row_counts=mask.sum(1).tolist(),
                             packed_hex=np.packbits(mask).tobytes().hex(),
                             candidate_fraction=fraction,geometry_reason=reason))
-    return dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
+    report=dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
                 anchored_band_comparison=anchored,
                 paired_endpoint_comparison=endpoint,
                 scope='Comparison-only full-bar colour masks and occupancy. Row-major packed bits, zero padding. Relaxed profiles never authorize a value.')
+    # Missing-fill research needs successful reference masks too, so that
+    # dark background noise is not mistaken for a recovered endpoint.
+    # Only the bounded, opted-in success sampler requests this extra work.
+    if (include_dark_control or (results[0]['candidate_fraction'] is None and
+            endpoint['geometry_reason']=='weak_anchor')):
+        report['dark_colour_comparison']=_dark_colour_evidence(channels,kind)
+    return report
 
 
 def parse_pair(text):

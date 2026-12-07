@@ -115,3 +115,45 @@ The owner explicitly authorized publication for further gameplay testing;
 the experimental push must independently pass the Windows test, frozen
 application, updater and verified package publication gates. The stable
 channel is unchanged.
+
+## 0.63.51 experimental verification
+
+This release follows the first 0.63.50 live diagnostic bundle (11:31 UTC).
+It retained 7688 accepted vital captures, 868 compatible native endpoint
+recovery candidates and zero vital OCR calls. The candidate counts are
+not independently verified accuracy or necessarily displayed readings.
+Thirteen accepted chat images matched their visible events; the reviewed
+Blue Diamond Necklace Gem receives an exact paired foreground witness,
+not a generalized name or quantity correction.
+
+Capture preflight rejects known unavailable clients before opening MSS.
+Viable clients retain the full before/after grab validation and policy
+revision guard; their metadata checks are slightly more numerous.
+Polling cadence and manual-pause HP/MP behavior are unchanged. Covered
+background windows still require the established desktop/occlusion
+checks. New bounded failure reason counters and skipped-context counts
+allow real efficiency measurement, not a presumed CPU reduction.
+
+Consecutive missing-fill recovery reuses exact current digit geometry,
+and opted-in diagnostics share the owned centre crop and luminance
+threshold masks. New darker comparison masks are collected only for
+weak-anchor missing-fill research and the existing bounded native
+success sampler. They do not authorize any live fill or numeric value.
+The first-display source counters distinguish monitor outputs from
+recovery candidates; superseded captures and later updates do not add
+another first display. Monitor output does not prove HUD visibility.
+
+First live checks: compare low HP/MP and current/maximum values against
+the game, confirm visible HP/MP updates during manual pause, minimize
+and restore the game and test covered/background capture, verify
+Blue Diamond Necklace Gem and ordinary loot, and exercise recent/full
+diagnostics. Back up history/settings, check pause/resume and save/reopen.
+Compare capture reason counts, preflight skips and CPU over comparable
+tracking/paused intervals. Dark masks require fresh evidence and
+successful comparison controls before any recognition policy change.
+
+The exact 24-commit functional head 07d91f18 passed Windows CI
+47817383524 (1813 tests run, two skipped, no failures). The owner
+authorized the next experimental release. Require independent release
+push tests, frozen executable/updater checks, verified full package
+and successful experimental publication. Stable remains unchanged.

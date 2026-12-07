@@ -30,7 +30,11 @@ SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
                   'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale',
                   'native_fill_conflict_backoff_ticks','endpoint_recovered_frames')
 CAPTURE_COUNTS=('started','start_failed','accepted','unavailable','stale')
-DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','ocr_cache','provisional','fill_only')
+CAPTURE_UNAVAILABLE_REASONS=('minimised','covered','window_unavailable','not_focused',
+                             'geometry_unavailable','size_changed','region_outside_client',
+                             'region_outside_desktop','geometry_changed_during_capture',
+                             'policy_changed','capture_error','other','unspecified')
+DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','native_endpoint','ocr_cache','provisional','fill_only')
 
 
 def numeric_crop(rgb,region):
@@ -43,6 +47,41 @@ def numeric_crop(rgb,region):
     return bar[:,max(0,w//2-50):min(w,w//2+50)].copy()
 
 
+def capture_vital_frame(target,region,gate,revision,focus_only):
+    """Capture a current frame or a fixed diagnostic reason, never raw errors.
+
+    Reject known unavailable clients before creating a screen context.
+    On success repeat the full established capture check inside that
+    context and retain the post-grab check and revision guard.
+    """
+    from window_focus import Windows,capture_client_region,capture_region,capture_interruption
+    rgb=None;reason='capture_error';skipped=False
+    try:
+        with performance.timed('vital_capture'):
+            api=Windows()
+            local,blocked,_=capture_client_region(api,target,region,pause_on_blur=focus_only)
+            if local is None:
+                reason=capture_interruption(blocked);skipped=True
+            else:
+                import mss
+                with mss.mss() as screen:
+                    rect,blocked=capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)
+                    if rect is None:reason=capture_interruption(blocked)
+                    else:
+                        shot=screen.grab(rect)
+                        after,blocked=capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)
+                        if after==rect:
+                            rgb=np.asarray(shot)[:,:,:3][:,:,::-1].copy()
+                            reason=None
+                        else:reason=capture_interruption(blocked)
+            with gate.lock:
+                if not gate.accepts_vital(revision):
+                    rgb=None;reason='policy_changed'
+    except Exception:
+        rgb=None;reason='capture_error'
+    return rgb,reason,skipped
+
+
 class VitalMonitor:
     def __init__(self):
         self.frames=queue.Queue();self.numbers=queue.Queue()
@@ -50,6 +89,11 @@ class VitalMonitor:
         self.next_capture=0;self.sample=None;self.readings={};self.invalid_since=0
         self.scheduler_counts={k:dict.fromkeys(SCHEDULER_COUNTS,0) for k in ('hp','mp')}
         self.capture_counts=dict.fromkeys(CAPTURE_COUNTS,0)
+        self.capture_unavailable_reasons=dict.fromkeys(CAPTURE_UNAVAILABLE_REASONS,0)
+        self.capture_preflight_skips=0
+        self.first_display_counts={k:dict.fromkeys(DISPLAY_SOURCES,0) for k in ('hp','mp')}
+        self.last_first_display_capture=0
+        self.first_displayed_captures=0
         self.clear_native_misses()
         self.clear_evidence()
     def invalidate_character_capture(self):
@@ -72,7 +116,7 @@ class VitalMonitor:
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
             self.clear_evidence()
         while True:
-            try:token,stamp,rgb=self.frames.get_nowait()
+            try:token,stamp,rgb,*details=self.frames.get_nowait()
             except queue.Empty:break
             self.capture_busy=False
             if token!=key or key is None or stamp<self.invalid_since:
@@ -80,6 +124,10 @@ class VitalMonitor:
             if rgb is None:
                 self.invalidate_character_capture()
                 self.capture_counts['unavailable']+=1
+                reason=details[0] if details else 'unspecified'
+                if reason not in self.capture_unavailable_reasons:reason='other'
+                self.capture_unavailable_reasons[reason]+=1
+                if len(details)>1 and details[1] is True:self.capture_preflight_skips+=1
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
             self.capture_counts['accepted']+=1
             observer=getattr(self,'character_observer',None)
@@ -91,10 +139,14 @@ class VitalMonitor:
                 fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
                 for k,fraction in fractions.items():
                     if fraction is None:self.scheduler_counts[k]['missing_fill_frames']+=1
+                missing_bars={}
                 if collect:
                     for k,b in bars.items():
                         if fractions[k] is None:
-                            try:self.record_missing_fill(k,b,numeric_bar=numeric_crop(rgb,layout['bars'][k]),now=now)
+                            try:
+                                numeric=numeric_crop(rgb,layout['bars'][k])
+                                missing_bars[k]=numeric
+                                self.record_missing_fill(k,b,numeric_bar=numeric,now=now,_share_geometry=True)
                             except Exception:pass # diagnostics cannot interrupt the HUD
                 # Fill still uses the entire measured bar. Every numeric
                 # decoder and signature consumes only the centre 100 columns,
@@ -103,9 +155,12 @@ class VitalMonitor:
                 numeric_bars={k:numeric_crop(rgb,r) for k,r in layout['bars'].items() if fractions[k] is not None}
                 self.sample=(stamp,fractions)
                 self.latest={}
-                for cache in (self.signature_attempts,self.native_geometry_attempts,self.native_attempts):
-                    for k in tuple(cache):
-                        if k not in numeric_bars:cache.pop(k,None)
+                # A missing production fill still may use exact native digit
+                # geometry for the endpoint rescue below. Keep the one current
+                # immutable geometry until that decision, not an old output.
+                geometry_used=set(numeric_bars)
+                for k in tuple(self.native_attempts):
+                    if k not in numeric_bars:self.native_attempts.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
                 self.native={};self.provisional={};self.native_fill_conflicts={};self.endpoint_recovery={}
@@ -174,13 +229,18 @@ class VitalMonitor:
                             candidate=self.endpoint_fraction_for(k,fill_bar)
                             if candidate is None or candidate==fraction:continue
                             bar=numeric_bars.get(k)
+                            if bar is None:bar=missing_bars.get(k)
                             if bar is None:bar=numeric_crop(rgb,layout['bars'][k])
+                            geometry_used.add(k)
                             recovered=self.endpoint_pair_for(k,bar,candidate,fraction)
                             if recovered is not None:
                                 self.endpoint_recovery[k]=(candidate,recovered)
                                 self.scheduler_counts[k]['endpoint_recovered_frames']+=1
                         except Exception:
                             diagnostic('Experimental native endpoint recovery failed; preserving established reading',exc_info=True)
+                for cache in (self.signature_attempts,self.native_geometry_attempts):
+                    for k in tuple(cache):
+                        if k not in geometry_used:cache.pop(k,None)
         while True:
             try:token,stamp,k,signature,seen_fraction,result=self.numbers.get_nowait()
             except queue.Empty:break
@@ -253,22 +313,10 @@ class VitalMonitor:
             self.capture_busy=True;self.next_capture=now+.25
             region=dict(layout['frame'])
             def capture(token=key,stamp=now,target=target,region=region,revision=revision,focus_only=focus_only):
-                rgb=None
-                try:
-                    with performance.timed('vital_capture'):
-                        import mss
-                        from window_focus import Windows,capture_region
-                        api=Windows()
-                        with mss.mss() as screen:
-                            rect,_=capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)
-                            if rect:
-                                shot=screen.grab(rect)
-                                if capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)[0]==rect:
-                                    rgb=np.asarray(shot)[:,:,:3][:,:,::-1].copy()
-                        with gate.lock:
-                            if not gate.accepts_vital(revision):rgb=None
-                except Exception:rgb=None
-                finally:self.frames.put((token,stamp,rgb))
+                rgb=None;reason='capture_error';skipped=False
+                try:rgb,reason,skipped=capture_vital_frame(target,region,gate,revision,focus_only)
+                except Exception:pass
+                finally:self.frames.put((token,stamp,rgb,reason,skipped))
             try:
                 threading.Thread(target=capture,daemon=True).start()
                 self.capture_counts['started']+=1
@@ -277,13 +325,17 @@ class VitalMonitor:
                 self.capture_counts['start_failed']+=1
                 diagnostic('Vital capture worker startup failed',exc_info=True)
         values={};self.readings={}
+        capture_index=self.capture_counts['accepted']
+        first_display=bool(active and self.sample and now-self.sample[0]<=1.5 and
+                           capture_index!=self.last_first_display_capture)
         for k in ('hp','mp'):
             fraction=self.sample[1].get(k) if active and self.sample and now-self.sample[0]<=1.5 else None
             latest=self.latest.get(k)
             native=self.native.get(k) if latest is not None and fraction is not None else None
             pair=(native or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
             rescue=self.endpoint_recovery.get(k) if active and self.sample and now-self.sample[0]<=1.5 and tahoma_active() else None
-            if rescue is not None and pair is None:
+            endpoint_displayed=rescue is not None and pair is None
+            if endpoint_displayed:
                 fraction,native=rescue
                 pair=native
             candidate=self.provisional.get(k) if fraction is not None and tahoma_active() and latest is not None and not self.conflicted(k,latest[3]) else None
@@ -295,12 +347,17 @@ class VitalMonitor:
             text=display_value(fraction,pair)
             source=('inactive' if not active else 'no_capture' if self.sample is None else
                     'stale_capture' if now-self.sample[0]>1.5 else 'missing_fill' if fraction is None else
-                    'native' if native is not None else 'ocr_cache' if pair is not None else 'fill_only')
+                    'native_endpoint' if endpoint_displayed else 'native' if native is not None else 'ocr_cache' if pair is not None else 'fill_only')
             if pair is None and candidate is not None and compatible_pair(candidate,fraction):
                 text=f'~{candidate[0]}/{candidate[1]} - ~{round(fraction*100)}%'
                 source='provisional'
             self.display_sources[k]=source
+            if first_display and k in layout['bars']:
+                self.first_display_counts[k][source]+=1
             values[k]=(k.upper(),text)
+        if first_display:
+            self.last_first_display_capture=capture_index
+            self.first_displayed_captures+=1
         return values
 
     def clear_native_misses(self):
@@ -331,7 +388,7 @@ class VitalMonitor:
         if band in controls and now-recorded.get(band,now)<FILL_CONTROL_REFRESH:return
         if now<self.fill_control_due.get(k,0):return
         self.fill_control_due[k]=now+FILL_CONTROL_INTERVAL
-        fill=fill_colour_evidence(bar,k)
+        fill=fill_colour_evidence(bar,k,include_dark_control=True)
         if fill is None or fill['profiles'][0]['candidate_fraction']!=fraction:return
         gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
         numeric=native_miss_evidence(gray,fraction,_mask_for=mask_for)
@@ -352,7 +409,7 @@ class VitalMonitor:
         report['last_observed_at']=datetime.now(timezone.utc).isoformat()
         self.miss_observation_due[key]=now+MISS_OBSERVATION_REFRESH
 
-    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None):
+    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None,_share_geometry=False):
         """Recent distinct bounded colour summaries when production fill abstains."""
         entry=self.fill_attempts.get(k)
         if entry is None:return # unbounded crops are not retained
@@ -369,14 +426,22 @@ class VitalMonitor:
         if report is not None:
             numeric=None
             if numeric_bar is not None and numeric_bar.size:
-                gray=np.asarray(Image.fromarray(numeric_bar).convert('L'))
-                numeric=native_miss_evidence(gray,None)
+                if _share_geometry:
+                    # Only the tick's owned centre crop can share the current
+                    # immutable luminance geometry with native endpoint rescue.
+                    shape,data=self.gray_identity_for(k,numeric_bar,raw=raw)
+                    gray,mask_for,_=self.native_geometry_for(k,shape,data)
+                    numeric=native_miss_evidence(gray,None,_mask_for=mask_for)
+                else:
+                    gray=np.asarray(Image.fromarray(numeric_bar).convert('L'))
+                    numeric=native_miss_evidence(gray,None)
                 if numeric is not None:report['numeric_comparison']=numeric
             # Keep distinct spatial colour masks rather than raw RGB identities.
             # Identical mask evidence is one entry even if unrelated
             # pixels changed. Preserve the latest-first replacement policy.
             fingerprint=(report['height'],report['width'],tuple(
                 p['packed_hex'] for p in report['profiles']),
+                tuple(p['packed_hex'] for p in report.get('dark_colour_comparison',{}).get('profiles',())),
                 None if numeric is None else (numeric['height'],numeric['width'],
                     tuple(t['packed_hex'] for t in numeric['thresholds'])))
             history=self.missing_fill_history[k]
@@ -547,15 +612,21 @@ class VitalMonitor:
                           'Each accepted frame contributes one native/unresolved/missing-fill count per configured bar. '
                           'OCR results count at queue drain; verified means compatible with the job fill, not necessarily displayed. '
                           'Latest gates describe scheduling order; display sources describe the actual last tick. '
+                          'First display counts classify the first returned reading of each fresh accepted capture; superseded frames and later OCR updates are not counted again. These are monitor outputs, not proof of HUD visibility. '
                           'Endpoint recovered frames count compatible native rescue candidates (not necessarily displayed), a subset of original unresolved/missing-fill frames. '
                           'Native fill conflict backoff ticks count scheduler evaluations, not avoided OCR calls. '
-                          'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded.',
+                          'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded. '
+                          'Unavailable reasons are fixed labels for current-generation failures only; preflight skips count those rejected before opening the screen context.',
                     bars={k:dict(v) for k,v in self.scheduler_counts.items()},
                     latest_gates=dict(self.scheduler_gates),
                     latest_display_sources=dict(self.display_sources),
+                    first_displayed_captures=self.first_displayed_captures,
+                    first_display_sources={k:dict(v) for k,v in self.first_display_counts.items()},
                     latest_native_fill_conflicts=dict(self.native_fill_conflicts),
                     latest_endpoint_recovered=sorted(self.endpoint_recovery),
                     capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
+                    capture_unavailable_reasons=dict(self.capture_unavailable_reasons),
+                    capture_preflight_skips=self.capture_preflight_skips,
                     workers_in_flight=sorted(self.ocr_busy))
 
     def clear_evidence(self):

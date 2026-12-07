@@ -47,6 +47,7 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             self.assertEqual(m.latest['mp'][2],65/246)
             self.assertEqual(m.readings['mp'],(76/246,(58,187)))
             self.assertEqual(m.scheduler_gates['mp'],'native_endpoint_verified')
+            self.assertEqual(m.scheduler_report()['latest_display_sources']['mp'],'native_endpoint')
             self.assertEqual(m.scheduler_counts['mp']['unresolved_frames'],2)
             self.assertEqual(m.scheduler_counts['mp']['endpoint_recovered_frames'],2)
             self.assertEqual(m.scheduler_counts['mp']['ocr_started'],0)
@@ -100,6 +101,7 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             values=m.tick(self.app,self.config,1,10.3)
             self.assertEqual(values['mp'],('MP','49/187 - 26%'))
             self.assertEqual(m.scheduler_gates['mp'],'cached_verified')
+            self.assertEqual(m.scheduler_report()['latest_display_sources']['mp'],'ocr_cache')
 
     def test_endpoint_estimate_never_accepts_mismatched_digits(self):
         m=self.monitor
@@ -108,3 +110,97 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
         self.assertIsNone(m.endpoint_pair_for('mp',bar,.31,.31))
         self.assertEqual(m.endpoint_pair_for('mp',bar,.31,.2),(58,187))
         self.assertIsNone(m.endpoint_pair_for('mp',np.zeros_like(bar),.31,.2))
+
+    def test_missing_fill_reuses_only_exact_current_geometry(self):
+        from vital_digits import luminance_mask_reader
+        m=self.monitor
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.bar_fraction',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker,patch(
+                'vital_monitor.luminance_mask_reader',wraps=luminance_mask_reader) as reader:
+            for stamp in (10,10.25,10.5):
+                self.assertEqual(self.tick(stamp,self.frame.copy())['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(reader.call_count,1)
+            self.assertNotIn('mp',m.latest)
+            self.assertNotIn('mp',m.native_attempts)
+            self.assertIsNone(m.signature_attempts['mp'][1])
+            # Changed centre digits must be decoded again, even if the
+            # full-track colour endpoint remains unchanged.
+            blank=self.frame.copy()
+            blank[:,73:173][blank[:,73:173,0]>=140]=0
+            self.assertEqual(self.tick(10.75,blank)['mp'],('MP','— - —'))
+            self.assertEqual(reader.call_count,2)
+            self.assertEqual(self.tick(11,blank.copy())['mp'],('MP','— - —'))
+            self.assertEqual(reader.call_count,2)
+            # An endpoint abstention retires the geometry; no missing-fill
+            # OCR work or previous display state can survive the transition.
+            self.assertEqual(self.tick(11.25,np.zeros_like(blank))['mp'],('MP','— - —'))
+            self.assertNotIn('mp',m.native_geometry_attempts)
+            self.assertNotIn('mp',m.signature_attempts)
+            self.assertEqual(self.tick(11.5)['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(reader.call_count,3)
+            worker.assert_not_called()
+
+    def test_missing_fill_diagnostics_share_current_crop_and_threshold_reader(self):
+        from vital_digits import luminance_mask_reader,native_miss_evidence
+        from vital_monitor import numeric_crop
+        from PIL import Image
+        m=self.monitor;self.app.ocr_evidence=Mock()
+        # A blank production fill is simulated to isolate the missing-fill
+        # path; actual native digit and paired endpoint geometry are used.
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.bar_fraction',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker,patch(
+                'vital_monitor.numeric_crop',wraps=numeric_crop) as crop,patch(
+                'vital_monitor.luminance_mask_reader',wraps=luminance_mask_reader) as reader:
+            for stamp in (10,10.25):
+                self.assertEqual(self.tick(stamp,self.frame.copy())['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(crop.call_count,2)
+            self.assertEqual(reader.call_count,1)
+            self.assertEqual(m.scheduler_counts['mp']['endpoint_recovered_frames'],2)
+            report=m.native_miss_report()['missing_fill']['mp']['numeric_comparison']
+            expected=native_miss_evidence(np.asarray(Image.fromarray(numeric_crop(
+                self.frame,self.config['vitals']['bars']['mp'])).convert('L')),None)
+            self.assertEqual(report,expected)
+            # A changed owned centre must not share old threshold geometry.
+            blank=self.frame.copy()
+            blank[:,73:173][blank[:,73:173,0]>=140]=0
+            self.assertEqual(self.tick(10.5,blank)['mp'],('MP','— - —'))
+            self.assertEqual(reader.call_count,2)
+            report=m.native_miss_report()['missing_fill']['mp']['numeric_comparison']
+            self.assertNotEqual(report,expected)
+            self.assertEqual(crop.call_count,3)
+            worker.assert_not_called()
+
+    def test_first_display_counts_exclude_superseded_frames_and_repeated_ticks(self):
+        m=self.monitor
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.vital_candidate',return_value=None),patch(
+                'vital_monitor.threading.Thread'):
+            # Two accepted captures are drained in one tick; only the
+            # newest reaches the monitor's output.
+            m.frames.put((self.key,10,self.frame.copy()))
+            self.assertEqual(self.tick(10.25)['mp'],('MP','58/187 - 31%'))
+            m.tick(self.app,self.config,1,10.3)
+            report=m.scheduler_report()
+            self.assertEqual(report['capture']['accepted'],2)
+            self.assertEqual(report['bars']['mp']['endpoint_recovered_frames'],2)
+            self.assertEqual(report['first_displayed_captures'],1)
+            self.assertEqual(report['first_display_sources']['mp']['native_endpoint'],1)
+            self.assertEqual(sum(report['first_display_sources']['hp'].values()),0)
+            # Later original-fill OCR wins but must not count a second
+            # first display for an already returned capture.
+            stamp,_,fraction,signature=m.latest['mp']
+            m.numbers.put((self.key,stamp,'mp',signature,fraction,(49,187)))
+            self.assertEqual(m.tick(self.app,self.config,1,10.4)['mp'],('MP','49/187 - 26%'))
+            self.assertEqual(m.scheduler_report()['first_display_sources']['mp']['ocr_cache'],0)
+            self.assertEqual(self.tick(10.5)['mp'],('MP','49/187 - 26%'))
+            self.assertEqual(m.scheduler_report()['first_display_sources']['mp']['ocr_cache'],1)
+            m.tick(self.app,self.config,1,12.5)
+            m.frames.put((self.key,12.6,None))
+            m.tick(self.app,self.config,1,12.6)
+            report=m.scheduler_report()
+            self.assertEqual(report['first_displayed_captures'],2)
+            self.assertEqual(sum(report['first_display_sources']['mp'].values()),2)
+            report['first_display_sources']['mp']['native_endpoint']=999
+            self.assertEqual(m.scheduler_report()['first_display_sources']['mp']['native_endpoint'],1)
