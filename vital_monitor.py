@@ -145,14 +145,16 @@ class VitalMonitor:
                 fractions={k:self.fraction_for(k,b,_reader=fill_readers[k]) for k,b in bars.items()}
                 for k,fraction in fractions.items():
                     if fraction is None:self.scheduler_counts[k]['missing_fill_frames']+=1
-                missing_bars={}
+                missing_bars={};numeric_identities={}
                 if collect:
                     for k,b in bars.items():
                         if fractions[k] is None:
                             try:
                                 numeric=numeric_crop(rgb,layout['bars'][k])
                                 missing_bars[k]=numeric
-                                self.record_missing_fill(k,b,numeric_bar=numeric,now=now,_share_geometry=True,_reader=fill_readers[k])
+                                raw=self.crop_identity(numeric)
+                                numeric_identities[k]=raw
+                                self.record_missing_fill(k,b,numeric_bar=numeric,now=now,_share_geometry=True,_reader=fill_readers[k],_raw=raw)
                             except Exception:pass # diagnostics cannot interrupt the HUD
                 # Fill still uses the entire measured bar. Every numeric
                 # decoder and signature consumes only the centre 100 columns,
@@ -173,6 +175,7 @@ class VitalMonitor:
                 for k,bar in numeric_bars.items():
                     fraction=fractions[k]
                     raw=self.crop_identity(bar)
+                    numeric_identities[k]=raw
                     # Native decoder thresholds differ from the OCR signature.
                     # Cache only the exact luminance crop and measured fraction;
                     # never reuse a different visible digit or fill measurement.
@@ -238,7 +241,7 @@ class VitalMonitor:
                             if bar is None:bar=missing_bars.get(k)
                             if bar is None:bar=numeric_crop(rgb,layout['bars'][k])
                             geometry_used.add(k)
-                            recovered=self.endpoint_pair_for(k,bar,candidate,fraction)
+                            recovered=self.endpoint_pair_for(k,bar,candidate,fraction,_raw=numeric_identities.get(k))
                             if recovered is not None:
                                 self.endpoint_recovery[k]=(candidate,recovered)
                                 self.scheduler_counts[k]['endpoint_recovered_frames']+=1
@@ -415,7 +418,7 @@ class VitalMonitor:
         report['last_observed_at']=datetime.now(timezone.utc).isoformat()
         self.miss_observation_due[key]=now+MISS_OBSERVATION_REFRESH
 
-    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None,_share_geometry=False,_reader=None):
+    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None,_share_geometry=False,_reader=None,_raw=None):
         """Recent distinct bounded colour summaries when production fill abstains."""
         entry=self.fill_attempts.get(k)
         if entry is None:return # unbounded crops are not retained
@@ -423,7 +426,7 @@ class VitalMonitor:
         if fraction is not None:return
         # The padded digit crop can change outside the unpadded fill track.
         # Keep its exact identity local and never export RGB bytes.
-        raw=self.crop_identity(numeric_bar) if numeric_bar is not None else None
+        raw=(self.crop_identity(numeric_bar) if _raw is None else _raw) if numeric_bar is not None else None
         attempt=(identity,raw)
         if self.missing_fill_attempts.get(k)==attempt:
             self.refresh_miss_observation('missing',k,self.missing_fill.get(k),now)
@@ -552,10 +555,10 @@ class VitalMonitor:
         self.endpoint_attempts[k]=(identity,fraction)
         return fraction
 
-    def endpoint_pair_for(self,k,bar,candidate,production):
+    def endpoint_pair_for(self,k,bar,candidate,production,*,_raw=None):
         """Exact native tables only; no generated glyph or OCR votes."""
         if candidate is None:return None
-        shape,data=self.gray_identity_for(k,bar)
+        shape,data=self.gray_identity_for(k,bar,raw=_raw)
         gray,_,exact_for=self.native_geometry_for(k,shape,data)
         pair=recognise_vital_pair(bar,candidate,gray=gray,_exact_for=exact_for)
         if not compatible_pair(pair,candidate) or compatible_pair(pair,production):return None
