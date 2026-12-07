@@ -147,3 +147,36 @@ class FillSpatialEvidenceTests(unittest.TestCase):
             self.assertEqual(report['anchored_band_comparison'],dict(
                 candidate_fraction=fraction,geometry_reason=reason,profile='production'))
             self.assertEqual(report['profiles'][0]['candidate_fraction'],original)
+
+    def test_shared_fill_profiles_match_original_signed_masks_at_byte_boundaries(self):
+        from vitals import _fill_colour_channels,_fill_profile_mask,FILL_PROFILES
+        # Exhaustively vary the two contrast channels at each important
+        # foreground boundary, including values that would wrap in uint8.
+        values=np.arange(256,dtype=np.uint8)
+        a,b=np.meshgrid(values,values,indexing='ij')
+        for kind,profiles in (('hp',((95,45,50),(75,35,40),(55,25,30))),
+                              ('mp',((100,85,45),(80,65,35),(60,45,25)))):
+            self.assertEqual(FILL_PROFILES[kind],profiles)
+            for value in sorted({0,255,*[t+d for t,_,_ in profiles for d in (-1,0,1)]}):
+                channel=np.full_like(a,value)
+                rgb=np.stack((channel,a,b) if kind=='hp' else (a,b,channel),axis=-1)
+                r,g,blue=rgb.astype(np.int16).transpose(2,0,1)
+                original=(r,r-g,r-blue) if kind=='hp' else (blue,blue-r,blue-g)
+                actual=_fill_colour_channels(rgb,kind)
+                self.assertTrue(np.shares_memory(actual[0],rgb))
+                for minimum,x,y in profiles:
+                    expected=(original[0]>minimum)&(original[1]>x)&(original[2]>y)
+                    np.testing.assert_array_equal(_fill_profile_mask(actual,(minimum,x,y)),expected)
+
+    def test_fill_profiles_preserve_strided_capture_and_unusual_dtype_policy(self):
+        from vitals import _fill_colour_channels,_fill_profile_mask,FILL_PROFILES,_fill_from_mask
+        rng=np.random.default_rng(6350)
+        raw=rng.integers(0,256,size=(12,310,3),dtype=np.uint8)
+        for bar in (raw[:,::2],raw[:,::-2],raw[:,::2].astype(np.int32)-100,
+                    raw[:,::2].astype(np.float32)+.75):
+            for kind in ('hp','mp'):
+                r,g,b=bar.astype(np.int16).transpose(2,0,1)
+                expected=(r>95)&(r-g>45)&(r-b>50) if kind=='hp' else (b>100)&(b-r>85)&(b-g>45)
+                actual=_fill_profile_mask(_fill_colour_channels(bar,kind),FILL_PROFILES[kind][0])
+                np.testing.assert_array_equal(actual,expected)
+                self.assertEqual(bar_fraction(bar,kind),_fill_from_mask(expected))
