@@ -94,7 +94,7 @@ def sample_inputs(archive,sample):
 
 def compare_outcome(old_kind,old_text,results,parse):
     if len(results)!=1:
-        return 'accepted_withheld' if old_kind in ACCEPTED else 'outcome_count_changed'
+        return 'accepted_withheld' if not results and old_kind in ACCEPTED else 'outcome_count_changed'
     kind,text=results[0]
     if old_kind in ACCEPTED:
         if kind not in ACCEPTED:return 'accepted_withheld'
@@ -191,7 +191,7 @@ def strict_ok(report):
     # Newly accepted review/partial candidates are observations, not
     # proof of correctness. A strict run checks replay completeness and
     # prevents changes/losses of previously accepted events.
-    allowed={'same_event','same_review','same_partial','candidate_recovery','partial_or_review_changed','outcome_count_changed'}
+    allowed={'same_event','same_review','same_partial','candidate_recovery','partial_or_review_changed'}
     return report['rows']>0 and all(r['status'] in allowed for r in report['details'])
 
 
