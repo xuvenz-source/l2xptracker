@@ -238,6 +238,15 @@ def single_ocr(im,config='--psm 7',nearest=False):
         return pytesseract.image_to_string(padded(im,nearest=nearest),config=config,timeout=5).strip()
 
 
+def single_numeric_ocr(image,*,nearest=False):
+    """Fixed numeric retry OCR on an already padded/scaled image.
+
+    nearest describes the preparation mode for exact evidence replay.
+    The runtime call still uses the original whitelist, PSM and timeout.
+    """
+    return pytesseract.image_to_string(image,config='--psm 8 -c tessedit_char_whitelist=0123456789',timeout=5).strip()
+
+
 def adena_like(line):
     return bool(re.search(r'\b(?:earned|eamed|ear[nm]ed)\b|\badena\b',line,re.I))
 
@@ -1269,7 +1278,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # Match the verified benchmark's compact white margin.
                 im=np.pad(im,((6,6),(8,8)),constant_values=255)
                 image=Image.fromarray(im).resize((im.shape[1]*6,im.shape[0]*6),Image.Resampling.NEAREST if nearest else Image.Resampling.LANCZOS)
-                text=pytesseract.image_to_string(image,config='--psm 8 -c tessedit_char_whitelist=0123456789',timeout=5).strip()
+                text=single_numeric_ocr(image,nearest=nearest)
                 if evidence is not None:
                     try:passes.append((evidence_png(image),text,nearest))
                     except Exception:pass
