@@ -141,3 +141,16 @@ pixels can be indistinguishable from a nearly empty resource bar. They do not
 authorize any displayed reading or alternative fill estimate. The existing
 four-observation missing-fill capacity per bar is unchanged; distinct weaker
 masks can be retained even when the original threshold masks are identical.
+
+The bounded production-native success sampler also records the same two
+dark masks, at its existing refresh cadence, so that weaker colour noise
+can be compared against known-compatible readings. Ordinary live
+recognition does not compute the additional masks.
+
+The scheduler's first-display counts classify the first monitor output
+for each fresh accepted capture that reaches the output loop. They
+separate original native, native endpoint, cached OCR, provisional,
+fill-only and missing-fill readings. Captures superseded within a single
+tick are not counted, and later OCR updates or repeated ticks do not
+double count a capture. This measures monitor output, not actual HUD
+visibility or independent accuracy.
