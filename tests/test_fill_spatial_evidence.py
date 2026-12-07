@@ -180,3 +180,49 @@ class FillSpatialEvidenceTests(unittest.TestCase):
                 actual=_fill_profile_mask(_fill_colour_channels(bar,kind),FILL_PROFILES[kind][0])
                 np.testing.assert_array_equal(actual,expected)
                 self.assertEqual(bar_fraction(bar,kind),_fill_from_mask(expected))
+
+    def test_paired_endpoint_rejects_unreliable_geometry(self):
+        from vitals import paired_endpoint_fraction
+        p=np.zeros((12,155),bool);p[3:11,1:9]=True
+        m=p.copy();m[1:3,1:9]=True
+        for mask in (p,m):
+            mask[8:11,17:25]=True
+        self.assertEqual(paired_endpoint_fraction(p,m),(25/155,'candidate'))
+        cases=[]
+        wrong=m.copy();wrong[8,24]=False
+        # Explicit violation of nestedness.
+        cases.append((p,wrong,'non_nested'))
+        split=p.copy();split[6]=False
+        cases.append((split,m,'weak_anchor'))
+        empty=np.zeros_like(p)
+        cases.append((empty,m,'weak_anchor'))
+        tail=p.copy();tail[9:11,100:102]=True
+        weak=m.copy();weak[9:11,100:102]=True
+        cases.append((tail,weak,'sparse_endpoint'))
+        distant=p.copy();distant[9:11,40:44]=True
+        moderate=m.copy();moderate[9:11,40:44]=True
+        cases.append((distant,moderate,'detached_tail'))
+        disagreement=m.copy();disagreement[8:11,25:30]=True
+        cases.append((p,disagreement,'endpoint_disagreement'))
+        for low,high,reason in cases:
+            with self.subTest(reason=reason):
+                self.assertEqual(paired_endpoint_fraction(low,high),(None,reason))
+        self.assertEqual(paired_endpoint_fraction(p,p[:,:154]),(None,'geometry'))
+
+    def test_paired_endpoint_is_opt_in_diagnostic_only(self):
+        from vitals import paired_endpoint_fraction
+        from unittest.mock import patch
+        bar=np.zeros((12,155,3),np.uint8)
+        bar[3:11,1:9]=(0,20,180)
+        bar[1:3,1:9]=(0,20,95)
+        bar[8:11,17:25]=(0,20,180)
+        original=bar_fraction(bar,'mp')
+        with patch('vitals.paired_endpoint_fraction',wraps=paired_endpoint_fraction) as compare:
+            self.assertEqual(bar_fraction(bar,'mp'),original)
+            compare.assert_not_called()
+            report=fill_colour_evidence(bar,'mp')
+            compare.assert_called_once()
+        self.assertEqual(report['profiles'][0]['candidate_fraction'],original)
+        self.assertEqual(report['paired_endpoint_comparison'],
+                         dict(candidate_fraction=25/155,geometry_reason='candidate',
+                              profiles=['production','moderate']))
