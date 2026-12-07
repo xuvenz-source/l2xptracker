@@ -74,3 +74,44 @@ For first live verification:
 - Preserve diagnostics and shared history during updates; exercise the new retry flow when updating FROM a build containing the new helper. A persistent Windows lock may still require closing Explorer or a diagnostic viewer.
 
 Require the Windows regression suite, evidence gate, frozen executable and updater validation, portable package checksum, and publication workflow before calling this release available. Replay counts are not independent gameplay accuracy or CPU measurements.
+
+## 0.63.50 experimental verification
+
+This candidate introduces an experimental native-only second chance for
+HP/MP colour-fill conflicts and missing fill. It requires the existing
+Tahoma opt-in, exact native digit agreement and a compatible endpoint
+estimated from two fixed colour masks. Existing verified native and OCR
+readings take precedence; the alternative fill never enters OCR or
+generated-glyph verification. Weak anchors and incompatible pairs still
+abstain. Original fill diagnostics and scheduler counts are retained
+alongside endpoint candidate counts.
+
+The 07:55 UTC evidence includes the visually verified 148 Adena miscredit
+(previously 146), 143 Adena, Antidote and 30 Bone Arrow witnesses. Earlier
+05:25 evidence contributes exact XP/SP and Blessed Spiritshot witnesses.
+These are narrowly scoped complete paired foregrounds, not universal
+digit or spelling correction. The frozen fill estimator was compatible
+with 11 of 13 distinct fresh previously unresolved observations and all
+nine native success controls; two weak-anchor HP cases abstained.
+Recorded numeric claims are not independent ground truth.
+
+This build also consolidates glyph preprocessing, bounded palette and
+vital caches, globe scanlines, snapshot copying, and developer archive
+replay. Archive replay preserves previously credited partial fields and
+matches recorded prepared OCR images; old exports lack explicit PSM
+metadata. The exact 56-commit functional head passed Windows regression
+tests (1798 run, two skipped), replay and benchmarks. No live CPU savings
+or clean-PC compatibility are inferred from these tests.
+
+For first live verification, keep experimental updates enabled and back
+up history and settings. Compare both orbs' exact current/maximum against
+the game at low, intermediate and full resource levels; check focus and
+pause, capture loss and changed maximum values. Compare 148 Adena and
+other 6/8 ambiguities, Blessed Spiritshot, Antidote and stacked arrows
+against visible messages. Collect recent snapshots and full resource
+diagnostics, including endpoint candidate counts and original fill misses.
+Weak-anchor HP failures and unseen chat variants remain unresolved.
+The owner explicitly authorized publication for further gameplay testing;
+the experimental push must independently pass the Windows test, frozen
+application, updater and verified package publication gates. The stable
+channel is unchanged.

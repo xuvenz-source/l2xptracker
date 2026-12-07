@@ -8,7 +8,7 @@ import re
 from functools import lru_cache
 import numpy as np
 from PIL import Image
-from glyph_core import column_spans
+from glyph_core import column_spans,unpack_mask
 from font_library import EXTRA,mask_string as signature,vital_lookup
 
 LOOKUP={threshold:vital_lookup(threshold) for threshold in (140,175)}
@@ -58,7 +58,7 @@ def recognise_vital_pair(bar,fraction,tables=None,*,gray=None,_exact_for=None,_m
 def _native_mask_pair(h,w,low_bits,high_bits):
     """Decode immutable verified masks; fill compatibility is checked by caller."""
     def unpack(bits):
-        return np.unpackbits(np.frombuffer(bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+        return unpack_mask(bits,h,w)
     low_mask=unpack(low_bits)
     low=decode(low_mask,140)
     if low is None:return None

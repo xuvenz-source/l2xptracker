@@ -3,7 +3,7 @@ import numpy as np
 from functools import lru_cache
 
 from font_library import LARGE_DATA as DATA,large_library as library
-from glyph_core import ink_bounds,column_spans
+from glyph_core import ink_bounds,column_spans,unpack_mask
 
 def trim(mask):
     bounds=ink_bounds(mask)
@@ -13,7 +13,7 @@ def trim(mask):
 
 def decode(value):
     h,w,raw=value.split(',');h,w=int(h),int(w)
-    return np.unpackbits(np.frombuffer(bytes.fromhex(raw),dtype=np.uint8),count=h*w).reshape(h,w).astype(bool)
+    return unpack_mask(bytes.fromhex(raw),h,w)
 
 def score(glyph,templates):
     return max((1-float(np.mean(glyph!=t)) for t in templates if t.shape==glyph.shape),default=0.)
@@ -44,7 +44,7 @@ def classify_array(glyph,strict):
 
 @lru_cache(maxsize=1024)
 def classify_digit(height,width,packed,strict=False):
-    glyph=np.unpackbits(np.frombuffer(packed,dtype=np.uint8),count=height*width).reshape(height,width).astype(bool)
+    glyph=unpack_mask(packed,height,width)
     index=digit_index()
     if height!=12 or not 5<=width<=7 or index is None:
         return classify_array(glyph,strict)

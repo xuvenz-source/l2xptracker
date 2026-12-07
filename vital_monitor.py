@@ -9,7 +9,7 @@ from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
 from diagnostics import diagnostic
-from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair,fill_colour_evidence
+from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair,fill_colour_evidence,endpoint_fraction_for_bar
 
 CACHE_LIMIT=96
 MISS_HISTORY_LIMIT=8  # distinct threshold-mask observations per bar
@@ -28,7 +28,7 @@ FAILURE_HISTORY_LIMIT=16  # per bar, exact OCR signature and fill
 FAILURE_HISTORY_TTL=30.  # forget inactive failures after their retry window
 SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
                   'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale',
-                  'native_fill_conflict_backoff_ticks')
+                  'native_fill_conflict_backoff_ticks','endpoint_recovered_frames')
 CAPTURE_COUNTS=('started','start_failed','accepted','unavailable','stale')
 DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','ocr_cache','provisional','fill_only')
 
@@ -108,7 +108,7 @@ class VitalMonitor:
                         if k not in numeric_bars:cache.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
-                self.native={};self.provisional={};self.native_fill_conflicts={}
+                self.native={};self.provisional={};self.native_fill_conflicts={};self.endpoint_recovery={}
                 for k,bar in numeric_bars.items():
                     fraction=fractions[k]
                     raw=self.crop_identity(bar)
@@ -159,6 +159,28 @@ class VitalMonitor:
                     self.native[k]=native
                     self.provisional[k]=provisional
                     self.scheduler_counts[k]['native_frames' if native is not None else 'unresolved_frames']+=1
+                # Experimental second chance only. The original sample,
+                # counters, miss evidence, and fallback input stay intact.
+                # Never give the alternative fraction to OCR or generated tables.
+                if tahoma_active():
+                    for k,fill_bar in bars.items():
+                        fraction=fractions[k]
+                        if self.native.get(k) is not None or self.provisional.get(k) is not None:continue
+                        if fraction is not None:
+                            if not self.native_fill_conflicts.get(k,False):continue
+                            latest=self.latest[k]
+                            if self.cached(k,latest[3],fraction) is not None:continue
+                        try:
+                            candidate=self.endpoint_fraction_for(k,fill_bar)
+                            if candidate is None or candidate==fraction:continue
+                            bar=numeric_bars.get(k)
+                            if bar is None:bar=numeric_crop(rgb,layout['bars'][k])
+                            recovered=self.endpoint_pair_for(k,bar,candidate,fraction)
+                            if recovered is not None:
+                                self.endpoint_recovery[k]=(candidate,recovered)
+                                self.scheduler_counts[k]['endpoint_recovered_frames']+=1
+                        except Exception:
+                            diagnostic('Experimental native endpoint recovery failed; preserving established reading',exc_info=True)
         while True:
             try:token,stamp,k,signature,seen_fraction,result=self.numbers.get_nowait()
             except queue.Empty:break
@@ -187,6 +209,8 @@ class VitalMonitor:
                 self.scheduler_gates[k]='native_verified';continue
             if self.cached(k,signature,fraction) is not None:
                 self.scheduler_gates[k]='cached_verified';continue
+            if k in self.endpoint_recovery and tahoma_active():
+                self.scheduler_gates[k]='native_endpoint_verified';continue
             failed=self.retry_state(k,identity,now)
             # A conflicting OCR signature stays quarantined until normal
             # cache eviction or capture/session invalidation. Retrying that
@@ -258,6 +282,10 @@ class VitalMonitor:
             latest=self.latest.get(k)
             native=self.native.get(k) if latest is not None and fraction is not None else None
             pair=(native or self.cached(k,latest[3],fraction)) if latest is not None and fraction is not None else None
+            rescue=self.endpoint_recovery.get(k) if active and self.sample and now-self.sample[0]<=1.5 and tahoma_active() else None
+            if rescue is not None and pair is None:
+                fraction,native=rescue
+                pair=native
             candidate=self.provisional.get(k) if fraction is not None and tahoma_active() and latest is not None and not self.conflicted(k,latest[3]) else None
             if pair is not None and candidate is not None:
                 # OCR/native result always wins; candidate is never cached.
@@ -379,7 +407,7 @@ class VitalMonitor:
         identity=(evidence['height'],evidence['width'],evidence['fill_fraction'],
                   tuple(t['packed_hex'] for t in evidence['thresholds']),
                   tuple(t['packed_hex'] for t in neutral.get('thresholds',())),
-                  tuple(p['packed_hex'] for p in fill['profiles']) if fill is not None else None)
+                  (fill['height'],fill['width'],tuple(p['packed_hex'] for p in fill['profiles'])) if fill is not None else None)
         history=self.miss_history[k]
         previous=history.get(identity)
         if previous is not None:
@@ -396,6 +424,27 @@ class VitalMonitor:
         self.native_misses[k]=evidence
         return True
 
+    def native_observation_history(self,*,predicate=None):
+        """Detach selected bounded history, without copying latest aliases.
+
+        Called on the UI thread, which also records these observations.
+        Filter before copying so recent snapshots do not detach old masks.
+        """
+        from copy import deepcopy
+        sources=(
+            ('history',self.miss_history,lambda values:values.values()),
+            ('missing_fill_history',self.missing_fill_history,lambda values:values.values()),
+            ('success_controls',self.fill_controls,lambda values:(values[b] for b in sorted(values))),
+        )
+        result={}
+        for name,source,rows_for in sources:
+            bars={}
+            for kind,values in source.items():
+                rows=[row for row in rows_for(values) if predicate is None or predicate(row)]
+                if rows:bars[kind]=deepcopy(rows)
+            result[name]=bars
+        return result
+
     def native_miss_report(self):
         """Detached, bounded native-mask evidence from current/last collection."""
         from copy import deepcopy
@@ -403,11 +452,9 @@ class VitalMonitor:
                     capacity_per_bar=MISS_HISTORY_LIMIT,bars=deepcopy(self.native_misses),
                     missing_fill=deepcopy(self.missing_fill),
                     missing_fill_capacity_per_bar=MISSING_FILL_HISTORY_LIMIT,
-                    missing_fill_history={k:deepcopy(list(v.values())) for k,v in self.missing_fill_history.items() if v},
-                    history={k:deepcopy(list(v.values())) for k,v in self.miss_history.items() if v},
                     success_controls_scope='Most recent retained production-native compatible sample per fill band, refreshed no more than every four minutes per band; not independent ground truth. Diagnostic only.',
                     success_controls_capacity_per_bar=FILL_CONTROL_BANDS,
-                    success_controls={k:deepcopy([v[b] for b in sorted(v)]) for k,v in self.fill_controls.items() if v})
+                    **self.native_observation_history())
 
     def fraction_for(self,k,bar):
         """Skip repeated fill decoding only for byte-identical full bar crops."""
@@ -420,6 +467,28 @@ class VitalMonitor:
         fraction=bar_fraction(bar,k)
         self.fill_attempts[k]=(identity,fraction)
         return fraction
+
+    def endpoint_fraction_for(self,k,bar):
+        """Cache only the current bounded full-bar identity, including abstentions."""
+        entry=self.fill_attempts.get(k)
+        if entry is None:
+            self.endpoint_attempts.pop(k,None)
+            return endpoint_fraction_for_bar(bar,k)
+        identity=entry[0]
+        prior=self.endpoint_attempts.get(k)
+        if prior is not None and prior[0]==identity:return prior[1]
+        fraction=endpoint_fraction_for_bar(bar,k)
+        self.endpoint_attempts[k]=(identity,fraction)
+        return fraction
+
+    def endpoint_pair_for(self,k,bar,candidate,production):
+        """Exact native tables only; no generated glyph or OCR votes."""
+        if candidate is None:return None
+        shape,data=self.gray_identity_for(k,bar)
+        gray,_,exact_for=self.native_geometry_for(k,shape,data)
+        pair=recognise_vital_pair(bar,candidate,gray=gray,_exact_for=exact_for)
+        if not compatible_pair(pair,candidate) or compatible_pair(pair,production):return None
+        return pair
 
     @staticmethod
     def crop_identity(bar):
@@ -478,19 +547,21 @@ class VitalMonitor:
                           'Each accepted frame contributes one native/unresolved/missing-fill count per configured bar. '
                           'OCR results count at queue drain; verified means compatible with the job fill, not necessarily displayed. '
                           'Latest gates describe scheduling order; display sources describe the actual last tick. '
+                          'Endpoint recovered frames count compatible native rescue candidates (not necessarily displayed), a subset of original unresolved/missing-fill frames. '
                           'Native fill conflict backoff ticks count scheduler evaluations, not avoided OCR calls. '
                           'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded.',
                     bars={k:dict(v) for k,v in self.scheduler_counts.items()},
                     latest_gates=dict(self.scheduler_gates),
                     latest_display_sources=dict(self.display_sources),
                     latest_native_fill_conflicts=dict(self.native_fill_conflicts),
+                    latest_endpoint_recovered=sorted(self.endpoint_recovery),
                     capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
                     workers_in_flight=sorted(self.ocr_busy))
 
     def clear_evidence(self):
         self.scheduler_gates={};self.display_sources={}
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.native_geometry_attempts={};self.signature_attempts={};self.fill_attempts={};self.native_fill_conflicts={}
+        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.native_geometry_attempts={};self.signature_attempts={};self.fill_attempts={};self.native_fill_conflicts={};self.endpoint_attempts={};self.endpoint_recovery={}
 
     def retry_state(self,k,identity,now):
         history=self.failed_reads.get(k)

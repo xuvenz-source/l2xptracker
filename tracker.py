@@ -62,7 +62,7 @@ from vital_globes import globe_rectangles
 from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, MAIN_TOTALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
-from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_alignment, aligned_rows, bottom_clipped
+from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, bottom_clipped
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
@@ -236,6 +236,15 @@ def padded(im,scale=4,nearest=False):
 def single_ocr(im,config='--psm 7',nearest=False):
     with performance.timed('chat_ocr_call'):
         return pytesseract.image_to_string(padded(im,nearest=nearest),config=config,timeout=5).strip()
+
+
+def single_numeric_ocr(image,*,nearest=False):
+    """Fixed numeric retry OCR on an already padded/scaled image.
+
+    nearest describes the preparation mode for exact evidence replay.
+    The runtime call still uses the original whitelist, PSM and timeout.
+    """
+    return pytesseract.image_to_string(image,config='--psm 8 -c tessedit_char_whitelist=0123456789',timeout=5).strip()
 
 
 def adena_like(line):
@@ -724,7 +733,7 @@ def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
         palette_for=row_palette_reader(row,colours)
         for attempt,(tolerance,nearest) in enumerate(((40,False),(55,True),(30,False)),1):
             try:
-                mask=palette_for(tolerance).get(('item',))
+                mask=row_palette_mask(palette_for,tolerance,('item',))
                 if mask is None:
                     failed_attempts.append((physical,attempt,'no_mask'))
                     reads.append('');continue
@@ -1108,7 +1117,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 yield _wrapped_sweeper_rows(row,next_row,colours,evidence)
                 continue
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
-            m=palette_for(tolerance).get(group)
+            m=row_palette_mask(palette_for,tolerance,group)
             if m is None:break
             text=read(ocr_mask_image(m),nearest=nearest)
             reads.append(text)
@@ -1269,7 +1278,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 # Match the verified benchmark's compact white margin.
                 im=np.pad(im,((6,6),(8,8)),constant_values=255)
                 image=Image.fromarray(im).resize((im.shape[1]*6,im.shape[0]*6),Image.Resampling.NEAREST if nearest else Image.Resampling.LANCZOS)
-                text=pytesseract.image_to_string(image,config='--psm 8 -c tessedit_char_whitelist=0123456789',timeout=5).strip()
+                text=single_numeric_ocr(image,nearest=nearest)
                 if evidence is not None:
                     try:passes.append((evidence_png(image),text,nearest))
                     except Exception:pass

@@ -4,6 +4,7 @@ from collections import Counter
 import numpy as np
 from PIL import Image,ImageOps
 from performance_stats import performance
+from glyph_core import unpack_mask
 
 def inside(r,w,h):
     return isinstance(r,dict) and all(type(r.get(k)) is int for k in ('left','top','width','height')) and min(r['left'],r['top'])>=0 and min(r['width'],r['height'])>=3 and r['left']+r['width']<=w and r['top']+r['height']<=h
@@ -33,12 +34,32 @@ def crop_bar(rgb,r):
     x,y,w,h=(r[k] for k in ('left','top','width','height'))
     return rgb[y:y+h,x:x+w]
 
+FILL_PROFILES={
+    'hp':((95,45,50),(75,35,40),(55,25,30)),
+    'mp':((100,85,45),(80,65,35),(60,45,25)),
+}
+
+def _fill_colour_channels(bar,kind):
+    """Exact signed contrasts, without widening an entire uint8 RGB crop."""
+    if bar.dtype==np.uint8:
+        r,g,b=bar.transpose(2,0,1)
+        channel,a,c=(r,g,b) if kind=='hp' else (b,r,g)
+        # Explicit signed subtraction prevents uint8 wraparound.
+        return channel,np.subtract(channel,a,dtype=np.int16),np.subtract(channel,c,dtype=np.int16)
+    # Preserve the original signed conversion for unusual callers.
+    r,g,b=bar.astype(np.int16).transpose(2,0,1)
+    return (r,r-g,r-b) if kind=='hp' else (b,b-r,b-g)
+
+def _fill_profile_mask(channels,profile):
+    channel,first,second=channels
+    minimum,a,c=profile
+    return (channel>minimum)&(first>a)&(second>c)
+
 def bar_fraction(bar,kind):
     """Estimate the coloured fill; abstain on blank or irregular pixels."""
     if bar.ndim!=3 or bar.shape[2]!=3 or bar.shape[0]<5 or bar.shape[1]<65:return None
-    r,g,b=bar.astype(np.int16).transpose(2,0,1)
-    mask=(r>95)&(r-g>45)&(r-b>50) if kind=='hp' else (b>100)&(b-r>85)&(b-g>45)
-    return _fill_from_mask(mask)
+    profile=FILL_PROFILES['hp' if kind=='hp' else 'mp'][0]
+    return _fill_from_mask(_fill_profile_mask(_fill_colour_channels(bar,kind),profile))
 
 def _fill_from_mask(mask):
     """Production geometry policy; diagnostic reasons do not affect it."""
@@ -78,6 +99,57 @@ def anchored_band_fraction(mask):
     return _fill_geometry(columns,len(active))
 
 
+def paired_endpoint_fraction(production,moderate):
+    """Research-only endpoint estimate for dark, textured HP/MP tracks.
+
+    A visible edge may occupy only a few rows, unlike the normal column
+    coverage rule. Require nested masks, continuous left anchors, bounded
+    gaps, and agreeing endpoints at the two fixed colour thresholds.
+    No numeric ratio is consulted. The masks are correlated observations;
+    even agreement is not an independent fill measurement or authority.
+    """
+    if (not isinstance(production,np.ndarray) or not isinstance(moderate,np.ndarray)
+            or production.ndim!=2 or production.dtype!=bool or moderate.dtype!=bool
+            or production.shape!=moderate.shape):
+        return None,'geometry'
+    h,w=production.shape
+    if not 5<=h<=26 or not 65<=w<=512:return None,'geometry'
+    if np.any(production & ~moderate):return None,'non_nested'
+    bands=[]
+    for mask in (production,moderate):
+        active=np.flatnonzero(mask[:,:8].sum(1)>=4)
+        if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
+        if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
+        bands.append(active)
+    endpoints=[]
+    for mask,active,quorum in ((production,bands[0],1),(moderate,bands[1],2)):
+        xs=np.flatnonzero(mask[active].sum(0)>=quorum)
+        if not len(xs) or xs[0]>max(5,round(h*.5)):return None,'left_anchor_missing'
+        end=int(xs[-1])+1
+        # Comparison-only hypotheses, selected on the 0.63.49 cohort.
+        # Do not bridge a disconnected distant tail or sparse line of noise.
+        if len(xs)/end<.35:return None,'sparse_endpoint'
+        if len(xs)>1 and np.max(np.diff(xs))>h:return None,'detached_tail'
+        endpoints.append(end)
+    if abs(endpoints[0]-endpoints[1])>1:return None,'endpoint_disagreement'
+    return min(endpoints)/w,'candidate'
+
+
+def endpoint_fraction_for_bar(bar,kind):
+    """Fixed paired colour estimate from the current full-track RGB crop.
+
+    The experimental native rescue is its only prospective consumer.
+    Neither the digit ratio nor OCR alternatives select this estimate.
+    """
+    if (kind not in FILL_PROFILES or getattr(bar,'ndim',None)!=3 or bar.shape[2]!=3
+            or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
+            or not 65<=bar.shape[1]<=512):
+        return None
+    channels=_fill_colour_channels(bar,kind)
+    masks=[_fill_profile_mask(channels,p) for p in FILL_PROFILES[kind][:2]]
+    return paired_endpoint_fraction(*masks)[0]
+
+
 def fill_colour_evidence(bar,kind):
     """Opt-in comparison of full-track colour coverage, never a fill vote.
 
@@ -89,21 +161,21 @@ def fill_colour_evidence(bar,kind):
             or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
             or not 65<=bar.shape[1]<=512):
         return None
-    r,g,b=bar.astype(np.int16).transpose(2,0,1)
-    if kind=='hp':
-        channel=r;first=r-g;second=r-b
-        profiles=((95,45,50),(75,35,40),(55,25,30))
-    else:
-        channel=b;first=b-r;second=b-g
-        profiles=((100,85,45),(80,65,35),(60,45,25))
-    results=[];anchored=None
-    for label,(minimum,a,c) in zip(('production','moderate','relaxed'),profiles):
-        mask=(channel>minimum)&(first>a)&(second>c)
+    channels=_fill_colour_channels(bar,kind)
+    results=[];anchored=None;endpoint=None;production_mask=None
+    for label,profile in zip(('production','moderate','relaxed'),FILL_PROFILES[kind]):
+        minimum,a,c=profile
+        mask=_fill_profile_mask(channels,profile)
         columns=mask.sum(0)
         fraction,reason=_fill_geometry(columns,mask.shape[0])
         if label=='production':
+            production_mask=mask
             candidate,anchor_reason=anchored_band_fraction(mask)
             anchored=dict(candidate_fraction=candidate,geometry_reason=anchor_reason,profile='production')
+        elif label=='moderate':
+            candidate,endpoint_reason=paired_endpoint_fraction(production_mask,mask)
+            endpoint=dict(candidate_fraction=candidate,geometry_reason=endpoint_reason,profiles=['production','moderate'])
+            production_mask=None
         results.append(dict(profile=label,channel_min_exclusive=minimum,
                             contrast_min_exclusive=[a,c],
                             column_counts=columns.tolist(),row_counts=mask.sum(1).tolist(),
@@ -111,6 +183,7 @@ def fill_colour_evidence(bar,kind):
                             candidate_fraction=fraction,geometry_reason=reason))
     return dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
                 anchored_band_comparison=anchored,
+                paired_endpoint_comparison=endpoint,
                 scope='Comparison-only full-bar colour masks and occupancy. Row-major packed bits, zero padding. Relaxed profiles never authorize a value.')
 
 
@@ -138,11 +211,25 @@ def current_pair(fraction,seen_fraction,pair,age):
     return pair
 
 def vital_masks(bar):
-    w=bar.shape[1];a=bar[:,max(0,w//2-50):min(w,w//2+50)].astype(np.int16)
-    r,g,b=a.transpose(2,0,1)
-    minimum=np.minimum(np.minimum(r,g),b)
-    neutral=np.maximum(np.maximum(r,g),b)-minimum
-    gray=(r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
+    w=bar.shape[1];a=bar[:,max(0,w//2-50):min(w,w//2+50)]
+    if a.dtype==np.uint8:
+        r,g,b=a.transpose(2,0,1)
+        minimum=np.minimum(np.minimum(r,g),b)
+        # max >= min, so byte subtraction cannot wrap. Keep the same
+        # integer luminance formula (not PIL L); use two int32 work arrays.
+        neutral=np.maximum(np.maximum(r,g),b)
+        np.subtract(neutral,minimum,out=neutral)
+        gray=np.multiply(r,299,dtype=np.int32)
+        work=np.multiply(g,587,dtype=np.int32)
+        np.add(gray,work,out=gray)
+        np.multiply(b,114,dtype=np.int32,out=work)
+        np.add(gray,work,out=gray)
+        np.floor_divide(gray,1000,out=gray)
+    else:
+        r,g,b=a.astype(np.int16).transpose(2,0,1)
+        minimum=np.minimum(np.minimum(r,g),b)
+        neutral=np.maximum(np.maximum(r,g),b)-minimum
+        gray=(r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
     tight=neutral<=45;loose=neutral<=80
     return tuple((minimum>=t)&tight for t in (115,140,100))+tuple((gray>=t)&loose for t in (140,175))
 
@@ -173,7 +260,7 @@ def ocr_mask_inputs(bar,signature=None):
         masks=[]
         for bits in packed:
             if bits not in decoded:
-                decoded[bits]=np.unpackbits(np.frombuffer(bits,np.uint8),count=shape[0]*shape[1]).reshape(shape).astype(bool)
+                decoded[bits]=unpack_mask(bits,*shape)
             masks.append(decoded[bits])
         return tuple(masks),packed
     masks=vital_masks(bar)

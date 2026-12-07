@@ -112,14 +112,11 @@ def recent_resources(monitor,start,end,*,summarize=True):
 def recent_vitals(vital,start,end):
     """Select recorded observations, not latest values or lifetime counters."""
     if vital is None:return None
-    report=vital.native_miss_report()
+    report=vital.native_observation_history(predicate=lambda row:in_window(
+        row.get('last_observed_at',row.get('recorded_at')),start,end))
     selected={}
     for source,target in (('history','native_misses'),('missing_fill_history','missing_fill'),('success_controls','success_controls')):
-        bars={}
-        for kind in ('hp','mp'):
-            rows=[row for row in report.get(source,{}).get(kind,())
-                  if in_window(row.get('last_observed_at',row.get('recorded_at')),start,end)]
-            if rows:bars[kind]=rows
+        bars=report.get(source,{})
         if bars:selected[target]=bars
     if not selected:return None
     count=sum(len(rows) for bars in selected.values() for rows in bars.values())
@@ -137,9 +134,10 @@ def prepare_snapshot(minutes,evidence,monitor,metadata,*,now=None,vital=None):
     end=end.astimezone(timezone.utc);start=end-timedelta(minutes=minutes)
     entries=[]
     if evidence is not None:
-        retained,_=evidence.retained_entries()
-        entries=[sample for sample in retained if in_window(sample[2].get('recorded_at'),start,end)]
-        entries.sort(key=lambda sample:sample[2]['recorded_at'])
+        entries,_=evidence.retained_entries(
+            predicate=lambda sample:in_window(sample[2].get('recorded_at'),start,end),
+            include_context=False)
+        entries.sort(key=lambda sample:datetime.fromisoformat(sample[2]['recorded_at']))
     resources=recent_resources(monitor,start,end,summarize=False)
     vitals=recent_vitals(vital,start,end)
     if not entries and resources is None and vitals is None:

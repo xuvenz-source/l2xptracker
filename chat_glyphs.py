@@ -10,7 +10,7 @@ import zlib
 from functools import lru_cache
 
 import numpy as np
-from glyph_core import add_variants, distinct_spellings
+from glyph_core import add_variants, distinct_spellings, unpack_mask
 
 from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319, YELLOW_06321, LOOT_06325, GLYPHS_06344, GLYPHS_06344_EXTENDED
 
@@ -68,7 +68,7 @@ def _decode_packed(height, width, bits, exclude_profile):
     # packed foreground masks and candidates (including abstentions), never
     # complete RGB rows or session events. Shape and source exclusion are
     # part of the key. Nothing is persisted or exported.
-    mask = np.unpackbits(np.frombuffer(bits, np.uint8), count=height*width).reshape(height,width).astype(bool)
+    mask = unpack_mask(bits,height,width)
     result=distinct_spellings(mask,glyph_index(height,exclude_profile),ordered_widths=True)
     return result[0] if len(result)==1 else None
 

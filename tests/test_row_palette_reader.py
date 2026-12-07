@@ -15,6 +15,7 @@ class RowPaletteReaderTests(unittest.TestCase):
             self.assertEqual(list(actual),list(expected))
             for group in expected:
                 np.testing.assert_array_equal(actual[group],expected[group])
+                np.testing.assert_array_equal(chat_style.row_palette_mask(reader,tolerance,group),expected[group])
         self.assertEqual(chat_style.row_group(row,colours,_masks_for=reader),
                          chat_style.row_group(row,colours))
 
@@ -54,3 +55,35 @@ class RowPaletteReaderTests(unittest.TestCase):
             second=chat_style.row_palette_reader(changed,chat_style.CUSTOM_COLOURS)
             self.assertEqual(chat_style.row_group(changed,chat_style.CUSTOM_COLOURS,_masks_for=second),())
             self.assertEqual(ownership.call_count,2)
+
+    def test_selected_path_does_not_materialize_all_group_masks(self):
+        row=np.zeros((19,345,3),np.uint8)
+        row[5:10,10:30]=(0,170,255)
+        colours=chat_style.CUSTOM_COLOURS
+        reference={t:chat_style.pixel_masks(row,colours,t) for t in (40,55,30)}
+        reader=chat_style.row_palette_reader(row,colours)
+        with patch('chat_style.pixel_masks',side_effect=AssertionError('full group matcher invoked')),patch(
+                'chat_style._pixel_ownership',wraps=chat_style._pixel_ownership) as ownership:
+            self.assertEqual(chat_style.row_group(row,colours,_masks_for=reader),('consumable',))
+            self.assertEqual(dict((k,n) for n,k in reader.counts()),
+                             {k:int(m.sum()) for k,m in reference[40].items()})
+            for tolerance in (40,55,30):
+                mask=chat_style.row_palette_mask(reader,tolerance,('consumable',))
+                np.testing.assert_array_equal(mask,reference[tolerance][('consumable',)])
+                mask[:]=False
+                np.testing.assert_array_equal(chat_style.row_palette_mask(reader,tolerance,('consumable',)),
+                                              reference[tolerance][('consumable',)])
+                self.assertIsNone(chat_style.row_palette_mask(reader,tolerance,('unknown',)))
+            self.assertEqual(ownership.call_count,1)
+
+    def test_selected_reader_keeps_legacy_callable_and_tie_behaviour(self):
+        row=np.zeros((12,100,3),np.uint8)
+        row[2:6,5:15]=(255,0,255)
+        row[6:10,20:30]=(0,255,0)
+        colours=chat_style.CUSTOM_COLOURS
+        reader=chat_style.row_palette_reader(row,colours)
+        self.assertEqual(chat_style.row_group(row,colours,_masks_for=reader),())
+        old=lambda tolerance:chat_style.pixel_masks(row,colours,tolerance)
+        for t in (40,55,30):
+            np.testing.assert_array_equal(chat_style.row_palette_mask(old,t,('xp',)),
+                                          chat_style.row_palette_mask(reader,t,('xp',)))

@@ -6,6 +6,16 @@ grammar, colour thresholds, or authority to emit a tracked reward.
 import numpy as np
 
 
+def unpack_mask(packed,height,width):
+    """Expand packed foreground bits with one allocation, in row-major order.
+
+    NumPy unpackbits produces contiguous uint8 zero/one values. A boolean
+    view has the identical one-byte representation, including zero padding
+    and count semantics, without copying the newly allocated array.
+    """
+    return np.unpackbits(np.frombuffer(packed,np.uint8),count=height*width).reshape(height,width).view(np.bool_)
+
+
 def ink_bounds(mask):
     """Find the exact extent without allocating coordinates for every pixel."""
     ys=np.flatnonzero(mask.any(axis=1))
@@ -96,12 +106,15 @@ def distinct_spellings(mask,index,*,ordered_widths=False):
                 if ordered_widths:break
                 continue
             if not ends[stop-1]:continue
-            labels=index[width].get(np.packbits(mask[:,start:stop]).tobytes(),())
-            if not labels:continue
+            # Impossible gaps reject every label at this width. Avoid
+            # packing them; memoized suffixes are shared across labels.
             nxt=following[stop]
             if stop<end and not 1<=nxt-stop<=3:continue
+            labels=index[width].get(np.packbits(mask[:,start:stop]).tobytes(),())
+            if not labels:continue
+            tails=recurse(recurse,nxt)
             for label in labels:
-                for tail in recurse(recurse,nxt):
+                for tail in tails:
                     candidate=label+tail
                     if candidate in found:continue
                     found.append(candidate)

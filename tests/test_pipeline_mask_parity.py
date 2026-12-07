@@ -97,3 +97,50 @@ class PipelineMaskParityTests(unittest.TestCase):
                 tolerance=(40,55,30)[index%3]
                 expected=chat_style.pixel_masks(row,chat_style.CUSTOM_COLOURS,tolerance)[('item',)]
                 np.testing.assert_array_equal(c.args[0],tracker.ocr_mask_image(expected))
+
+    def test_selected_palette_path_matches_full_group_materialization(self):
+        # Compare only the new selected-palette path. Other recognition
+        # and preprocessing caches are unchanged in both runs.
+        original=chat_style.row_palette_reader
+        totals=Counter()
+        def run(row,reads,selected):
+            materialized=0
+            def make(pixels,colours):
+                reader=original(pixels,colours)
+                def full(tolerance=40):
+                    nonlocal materialized
+                    masks=reader(tolerance)
+                    materialized+=len(masks)
+                    return masks
+                if selected:
+                    def one(tolerance,group):
+                        nonlocal materialized
+                        mask=reader.selected(tolerance,group)
+                        materialized+=mask is not None
+                        return mask
+                    full.selected=one
+                    full.counts=reader.counts
+                return full
+            with patch('tracker.row_palette_reader',side_effect=make),patch(
+                    'tracker.tahoma_active',return_value=True),patch(
+                    'tracker.single_ocr',side_effect=reads or AssertionError('native OCR')) as ocr:
+                result=list(tracker.configured_ocr_rows([row],chat_style.CUSTOM_COLOURS,use_templates=True))
+            inputs=[(call.args[0].copy(),call.kwargs.get('nearest',False)) for call in ocr.call_args_list]
+            return result,inputs,materialized
+        for cohort,source,kind,row,reads in records():
+            with self.subTest(cohort=cohort,source=source):
+                actual,inputs,selected=run(row,reads,True)
+                expected,reference,full=run(row,reads,False)
+                self.assertEqual(actual,expected)
+                self.assertEqual(len(inputs),len(reference))
+                for (a,an),(b,bn) in zip(inputs,reference):
+                    self.assertEqual(an,bn)
+                    np.testing.assert_array_equal(a,b)
+                self.assertLessEqual(selected,full)
+                totals['selected_group_masks']+=selected
+                totals['full_group_masks']+=full
+                totals['ocr_calls']+=len(inputs)
+                totals['rows']+=1
+        self.assertEqual(totals['rows'],49)
+        self.assertLess(totals['selected_group_masks'],totals['full_group_masks'])
+        print('SELECTED PALETTE PARITY:',dict(totals))
