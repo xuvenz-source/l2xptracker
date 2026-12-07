@@ -24,14 +24,37 @@ def operation_delta(totals,prior,name):
     current=totals.get(name,(0.,0))[1];previous=prior.get(name,(0.,0))[1]
     return current-previous if current>=previous else None
 
-def detached_records(rows):
-    """Copy a published timeline without sharing mutable nested metadata.
+_IMMUTABLE_JSON_TYPES=(str,int,float,bool,type(None))
 
-    Recorder rows are append-only after publication. A single deepcopy
-    retains internal aliasing of repeated peak/event records but cannot
-    expose the monitor's live lists to a diagnostic worker or caller.
+def detach_resource_data(root):
+    """Detach normal JSON resource data with fewer scalar deepcopy calls.
+
+    Preserve aliases and cycles within the copy, and use ordinary deepcopy
+    for unusual caller-supplied objects. Never share mutable containers
+    with a published recorder row or the live monitor.
     """
-    return deepcopy(list(rows))
+    memo={}
+    def clone(value):
+        kind=type(value)
+        if kind in _IMMUTABLE_JSON_TYPES:return value
+        key=id(value)
+        if key in memo:return memo[key]
+        if kind is dict and all(type(k) is str for k in value):
+            result=value.copy();memo[key]=result
+            for k,item in value.items():
+                if type(item) not in _IMMUTABLE_JSON_TYPES:result[k]=clone(item)
+            return result
+        if kind is list:
+            result=value.copy();memo[key]=result
+            for i,item in enumerate(value):
+                if type(item) not in _IMMUTABLE_JSON_TYPES:result[i]=clone(item)
+            return result
+        return deepcopy(value,memo)
+    return clone(root)
+
+def detached_records(rows):
+    """Detach a published timeline, retaining internal aliases."""
+    return detach_resource_data(list(rows))
 
 
 class MemoryEndpoints:
@@ -186,7 +209,8 @@ class ResourceMonitor:
                 self.spikes.append(detail);self.spike_count+=1
         return row
 
-    def report(self):
+    def _report_view(self):
+        """UI-thread-only report assembly; rows remain recorder-owned."""
         by_state={name:dict(samples=v['samples'],observed_seconds=round(v['wall'],3),
                             average_cpu_core_pct=round(100*v['cpu']/v['wall'],2),
                             peak_cpu_core_pct=round(v['peak_cpu'],2),peak_ram_bytes=v['peak_ram'],
@@ -210,8 +234,17 @@ class ResourceMonitor:
                     state_summary=by_state,state_summary_scope='Lifetime intervals classified by endpoint state; changed endpoints are mixed. Changes between samples may be missed. Not exact session durations.',
                     peak=self.peak,peak_ram_bytes=self.peak_ram,
                     recent_spikes=list(self.spikes),samples=list(self.samples))
-        return deepcopy(report)
+        return report
+
+    def report(self):
+        """Detached snapshot for callers and diagnostic worker threads."""
+        return detach_resource_data(self._report_view())
 
     def save(self,path):
-        """Atomic replace: one latest report, no unbounded file accumulation."""
-        save_report(self.report(),path)
+        """Synchronous UI-thread checkpoint; no detached timeline needed.
+
+        The recorder is UI-owned and the atomic JSON writer only reads the
+        report while this call is active. Manual worker exports must still
+        use report() to capture detached data before starting the worker.
+        """
+        save_report(self._report_view(),path)

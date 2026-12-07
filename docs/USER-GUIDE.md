@@ -154,3 +154,58 @@ fill-only and missing-fill readings. Captures superseded within a single
 tick are not counted, and later OCR updates or repeated ticks do not
 double count a capture. This measures monitor output, not actual HUD
 visibility or independent accuracy.
+
+### Resource report preparation (experimental 0.63.52)
+
+Manual resource exports and diagnostic bundles still capture detached,
+point-in-time reports before starting a writer thread. Resource timeline
+copies avoid redundant copying of immutable JSON scalars while retaining
+independent nested lists and dictionaries. Automatic resource checkpoints
+remain synchronous and atomically replace the same local report; they
+serialize the UI-owned recorder rows directly without a redundant detached
+copy. The recording cadence, retained history and exported JSON schema
+are unchanged. Disk encoding and writing can still cause UI delays;
+this change does not imply a measured live CPU reduction.
+
+### Globe rendering refinements (experimental 0.63.52)
+
+Classic HP/MP circles reuse a bounded cache of their fixed rim and
+interior scanline geometry across resource values. Ornate globes
+reuse their unscaled surface-wave scanline. Neither changes the fill
+steps, font, colours, opacity, or recognition. Resource diagnostics
+include cache reuse counts, not estimated memory or measured CPU savings.
+If a native alpha surface is retired during presentation, the globe
+does not mark that content as successfully presented and will retry
+the same reading on a subsequent visible update.
+
+### Vital colour preparation reuse (experimental 0.63.52)
+
+The current HP/MP capture shares lazy signed colour contrasts, standard
+threshold masks and paired endpoint comparison between production fill,
+opted-in diagnostics and experimental endpoint recovery. A changed bar
+needing all three paths prepares its contrasts once, each standard mask
+once and the paired endpoint once. Existing exact full-bar caches still
+handle repeated captures. The temporary reader is confined to the
+current UI-thread decode; it is not stored in persistent caches or passed
+to OCR workers. Dark comparison masks remain diagnostic-only. Neither
+the thresholds, fill geometry, numeric verification nor capture cadence
+changes. Operation-count tests verify reuse; actual CPU benefit requires
+a comparable live recording.
+
+### Capture cost attribution (experimental 0.63.52)
+
+Vital scheduler diagnostics now include bounded worker wall-clock and
+thread CPU totals, mean durations and maximum wall time by result
+category. Successful captures, stale results, covered preflight
+rejections and other unavailable results are distinguished. Timings
+are collected within the worker and classified when the UI drains its
+result; thread creation, queue waiting, UI decoding and OCR are excluded.
+The totals overlap the existing vital_capture timer and must not be
+added to it. Missing timing records are excluded. These metrics allow
+comparison of covered-window preflight cost against successful capture
+cost without retaining a new timeline or collecting raw window data.
+
+The capture-local fill reader also reuses each standard profile's
+column occupancy and geometry decision when production fill and
+diagnostics consume the same mask. Recognition geometry, thresholds,
+capture frequency and diagnostic retention are unchanged.

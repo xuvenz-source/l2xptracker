@@ -15,6 +15,7 @@ import zipfile
 
 import numpy as np
 from PIL import Image
+from ocr_evidence import LINE_PROFILE,NUMERIC_PROFILE,OCR_PASS_PROFILES
 
 MAX_ARCHIVE=128*1024*1024
 MAX_MEMBERS=1024
@@ -75,6 +76,9 @@ def sample_inputs(archive,sample):
     passes=sample.get('passes')
     if not isinstance(passes,list) or len(passes)>MAX_PASSES:
         raise ValueError('Invalid recorded OCR passes')
+    schema=sample.get('ocr_pass_schema')
+    if 'ocr_pass_schema' in sample and (type(schema) is not int or schema!=1):
+        raise ValueError('Unsupported OCR pass schema')
     seen=set()
     for i,entry in enumerate(passes):
         if not isinstance(entry,dict):
@@ -84,6 +88,10 @@ def sample_inputs(archive,sample):
                 or name in seen or not isinstance(entry.get('text'),str)
                 or len(entry['text'])>16384 or type(entry.get('nearest')) is not bool):
             raise ValueError('Invalid recorded OCR pass metadata')
+        if ('profile' in entry and entry['profile'] not in OCR_PASS_PROFILES) or (schema==1 and 'profile' not in entry):
+            raise ValueError('Invalid recorded OCR preparation profile')
+        if physical==2 and 'profile' in entry and entry['profile']!=LINE_PROFILE:
+            raise ValueError('Invalid wrapped OCR preparation profile')
         if physical==2 and (entry.get('physical_row')!=i//3+1 or entry.get('attempt')!=i%3+1):
             raise ReplayStop('unsupported_wrapped_order')
         seen.add(name)
@@ -133,7 +141,7 @@ def replay_sample(archive,sample,colours,templates,tahoma):
     old_kind=sample.get('kind');old_text=sample.get('text')
     known_kind=isinstance(old_kind,str) and old_kind in ACCEPTED+PARTIAL+REVIEWS
     result=dict(row=row_id,previous_kind=old_kind if known_kind else None,requested_ocr=0,matched_votes=0,
-                recorded_votes=0,unused_votes=0,matched_numeric_votes=0)
+                recorded_votes=0,unused_votes=0,matched_numeric_votes=0,matched_profile_votes=0,matched_legacy_votes=0)
     try:
         if not known_kind or not isinstance(old_text,str) or len(old_text)>65536:
             raise ValueError('Invalid diagnostic outcome')
@@ -145,12 +153,15 @@ def replay_sample(archive,sample,colours,templates,tahoma):
             if index>=len(passes):raise ReplayStop('missing_recorded_vote')
             entry=passes[index]
             if nearest!=entry['nearest']:raise ReplayStop('ocr_resampling_changed')
+            profile=NUMERIC_PROFILE if numeric else LINE_PROFILE
+            if 'profile' in entry and entry['profile']!=profile:raise ReplayStop('ocr_profile_changed')
             expected=read_png(archive,row_id+'/'+entry['image'],'L',MAX_OCR_PIXELS)
             actual=np.asarray(image)
             if actual.shape!=expected.shape or not np.array_equal(actual,expected):
                 raise ReplayStop('ocr_input_changed')
             result['matched_votes']+=1
             result['matched_numeric_votes']+=int(numeric)
+            result['matched_profile_votes' if 'profile' in entry else 'matched_legacy_votes']+=1
             return entry['text']
         def vote(im,config='--psm 7',nearest=False):
             if config!='--psm 7':raise ReplayStop('unsupported_ocr_config')
@@ -210,7 +221,7 @@ def replay_archive(path,*,tahoma):
         source_version=None
     return dict(schema=1,source_version=source_version,decoder_version=VERSION,
                 templates=templates,tahoma=tahoma,rows=len(results),
-                scope='Recorded prior outcomes, not independent ground truth. No actual Tesseract, game capture, reward recording or archive extraction. Votes reused only on exact prepared input/resampling parity, including fixed isolated numeric retries. Historical manifests do not independently identify PSM; stage follows the current fixed call path and recorded order; fewer requests may leave unused votes. Changed accepted events require visual review.',
+                scope='Recorded prior outcomes, not independent ground truth. No actual Tesseract, game capture, reward recording or archive extraction. Votes reused only on exact prepared input/resampling parity, including fixed isolated numeric retries. New preparation profiles must also match the requested OCR path. Historical manifests without profiles rely on current fixed call path and recorded order; matched legacy votes are counted separately. Fewer requests may leave unused votes. Changed accepted events require visual review.',
                 counts=dict(Counter(r['status'] for r in results)),details=results)
 
 

@@ -369,3 +369,57 @@ class OrnateGlobeTests(unittest.TestCase):
         liquid_scanlines(81)
         self.assertEqual(liquid_scanlines.cache_info().currsize,3)
         self.assertLessEqual(sum(x.nbytes for x in liquid_scanlines(240)),50000)
+
+    def test_wave_scanline_cache_preserves_exact_pixels_and_precision(self):
+        from ornate_globe import art_layers,liquid_layer,liquid_wave_scanline
+        def original(d):
+            x,*_=art_layers(d)
+            return .045*np.sin((x[0]+.15)*3.8)
+        liquid_wave_scanline.cache_clear();liquid_layer.cache_clear()
+        self.addCleanup(liquid_wave_scanline.cache_clear)
+        self.addCleanup(liquid_layer.cache_clear)
+        for d in (80,121,240):
+            wave=liquid_wave_scanline(d)
+            np.testing.assert_array_equal(wave,original(d))
+            self.assertEqual(wave.dtype,original(d).dtype)
+            self.assertFalse(wave.flags.writeable)
+            for kind in ('hp','mp'):
+                for steps in (0,1,9,50,91,99,100,None):
+                    liquid_layer.cache_clear()
+                    with patch('ornate_globe.liquid_wave_scanline',side_effect=original):
+                        expected=liquid_layer(kind,d,steps).tobytes()
+                    liquid_layer.cache_clear()
+                    self.assertEqual(liquid_layer(kind,d,steps).tobytes(),expected)
+        info=liquid_wave_scanline.cache_info()
+        self.assertEqual(info.misses,3)
+        self.assertEqual(info.hits,30)
+        self.assertEqual(info.currsize,3)
+        self.assertLessEqual(liquid_wave_scanline(240).nbytes,2880)
+        liquid_wave_scanline(81)
+        self.assertEqual(liquid_wave_scanline.cache_info().currsize,3)
+
+    def test_retired_surface_does_not_latch_successful_globe_key(self):
+        h=GlobeHud.__new__(GlobeHud);h.layout=geometry({},'HP GLOBE')
+        h.widget_values={'hp':('HP','89%'),'hp_fill':.89};h.opacity=92
+        h.surface_key=None;h.editing=False;h.u=Mock();h.g=Mock();h.hwnd=3
+        h.alpha_surface=Mock(ready=False)
+        h.alpha_surface.present_existing.return_value=False
+        def upload(*args,**kwargs):
+            h.alpha_surface.ready=False
+        with patch('globe_hud.render_globe',return_value=Image.new('RGBA',(80,80))),patch(
+                'globe_hud.present',side_effect=upload) as show:
+            h.present_surface()
+            self.assertIsNone(h.surface_key)
+            h.present_surface()
+            self.assertEqual(show.call_count,2)
+            show.side_effect=lambda *a,**kw:setattr(h.alpha_surface,'ready',True)
+            h.present_surface();h.present_surface()
+            self.assertIsNotNone(h.surface_key)
+            self.assertEqual(show.call_count,3)
+            # A retirement between calls cannot leave identical content
+            # permanently skipped, even if the key was not cleared.
+            h.alpha_surface.ready=False
+            h.present_surface()
+            self.assertEqual(show.call_count,4)
+            h.present_surface()
+            self.assertEqual(show.call_count,4)

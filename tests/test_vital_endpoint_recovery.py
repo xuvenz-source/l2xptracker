@@ -204,3 +204,96 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             self.assertEqual(sum(report['first_display_sources']['mp'].values()),2)
             report['first_display_sources']['mp']['native_endpoint']=999
             self.assertEqual(m.scheduler_report()['first_display_sources']['mp']['native_endpoint'],1)
+
+    def test_changed_fill_shares_masks_and_endpoint_with_diagnostics(self):
+        from vitals import _fill_colour_channels,_fill_profile_mask,paired_endpoint_fraction,fill_colour_evidence
+        from collections import Counter
+        from vital_monitor import crop_bar
+        m=self.monitor;self.app.ocr_evidence=Mock()
+        expected=fill_colour_evidence(crop_bar(self.frame,self.config['vitals']['bars']['mp']),'mp')
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.vital_candidate',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker,patch(
+                'vitals._fill_colour_channels',wraps=_fill_colour_channels) as channels,patch(
+                'vitals._fill_profile_mask',wraps=_fill_profile_mask) as masks,patch(
+                'vitals.paired_endpoint_fraction',wraps=paired_endpoint_fraction) as endpoint:
+            self.assertEqual(self.tick(10)['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(channels.call_count,1)
+            self.assertEqual(masks.call_count,3)
+            endpoint.assert_called_once()
+            self.assertEqual(m.native_miss_report()['bars']['mp']['fill_colour_comparison'],expected)
+            self.assertEqual(self.tick(10.25,self.frame.copy())['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(channels.call_count,1)
+            self.assertEqual(masks.call_count,3)
+            endpoint.assert_called_once()
+            changed=self.frame.copy();changed[1:3,76:77]=(0,0,180)
+            expected_changed=fill_colour_evidence(crop_bar(changed,self.config['vitals']['bars']['mp']),'mp')
+            # Exclude the standalone expected-report preparation from counters.
+            channels.reset_mock();masks.reset_mock();endpoint.reset_mock()
+            self.assertEqual(self.tick(10.5,changed)['mp'],('MP','58/187 - 31%'))
+            channels.assert_called_once()
+            self.assertEqual(masks.call_count,3)
+            self.assertEqual(len(Counter(call.args[1] for call in masks.call_args_list)),3)
+            endpoint.assert_called_once()
+            self.assertEqual(m.native_miss_report()['bars']['mp']['fill_colour_comparison'],expected_changed)
+            self.assertEqual(m.readings['mp'],(77/246,(58,187)))
+            worker.assert_not_called()
+
+    def test_endpoint_shares_one_current_raw_identity_with_native_and_missing_diagnostics(self):
+        for missing in (False,True):
+            self.setUp()
+            m=self.monitor;self.app.ocr_evidence=Mock()
+            production=None if missing else 65/246
+            with self.subTest(missing=missing),patch('vital_monitor.tahoma_active',return_value=True),patch(
+                    'vital_monitor.vital_candidate',return_value=None),patch(
+                    'vital_monitor.bar_fraction',return_value=production),patch(
+                    'vital_monitor.threading.Thread') as worker,patch.object(
+                    m,'crop_identity',wraps=m.crop_identity) as identity:
+                for i,stamp in enumerate((10,10.25),1):
+                    self.assertEqual(self.tick(stamp,self.frame.copy())['mp'],('MP','58/187 - 31%'))
+                    self.assertEqual(identity.call_count,i)
+                changed=self.frame.copy()
+                changed[:,73:173][changed[:,73:173,0]>=140]=0
+                self.tick(10.5,changed)
+                self.assertEqual(identity.call_count,3)
+                self.assertFalse(m.endpoint_recovery)
+                self.assertEqual(self.tick(10.75)['mp'],('MP','58/187 - 31%'))
+                self.assertEqual(identity.call_count,4)
+                if missing:worker.assert_not_called()
+
+    def test_experiment_toggle_and_policy_revision_reject_old_endpoint_and_ocr(self):
+        from session_pause import PauseGate
+        m=self.monitor;gate=PauseGate()
+        self.app.pause_gate=gate
+        with patch('vital_monitor.tahoma_active',return_value=True) as active,patch(
+                'vital_monitor.vital_candidate',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker:
+            self.assertEqual(self.tick(10)['mp'],('MP','58/187 - 31%'))
+            old_key=self.key
+            stamp,_,fraction,signature=m.latest['mp']
+            active.return_value=False
+            self.assertEqual(m.tick(self.app,self.config,1,10.1)['mp'],('MP','— - ~26%'))
+            self.assertEqual(m.scheduler_gates['mp'],'submitted')
+            self.assertIn('mp',m.ocr_busy)
+            active.return_value=True
+            self.assertEqual(m.tick(self.app,self.config,1,10.2)['mp'],('MP','58/187 - 31%'))
+            # A focus-policy revision invalidates both current rescue and
+            # an outstanding OCR result from the previous capture key.
+            gate.set_focus_policy(True)
+            m.frames.put((old_key,10.25,self.frame.copy()))
+            m.numbers.put((old_key,stamp,'mp',signature,fraction,(49,187)))
+            self.assertEqual(m.tick(self.app,self.config,1,10.3)['mp'],('MP','— - —'))
+            self.assertFalse(m.endpoint_recovery)
+            self.assertFalse(m.cache['mp'])
+            self.assertNotIn('mp',m.ocr_busy)
+            self.assertEqual(m.capture_counts['stale'],1)
+            self.assertEqual(m.scheduler_counts['mp']['ocr_stale'],1)
+            self.key=(1,1,1,TARGET.hwnd,TARGET.pid)
+            m.next_capture=100
+            self.assertEqual(self.tick(10.5)['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(m.display_sources['mp'],'native_endpoint')
+            # Manual farming pause must not invalidate the vital policy.
+            gate.toggle()
+            self.assertEqual(self.tick(10.75)['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(m.key,self.key)
+            self.assertEqual(m.scheduler_counts['mp']['ocr_started'],1)

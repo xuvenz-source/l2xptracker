@@ -1,5 +1,5 @@
 """Independent, bounded passive sampling for live HP/MP widgets."""
-import queue,threading
+import math,queue,threading,time
 from collections import OrderedDict
 from datetime import datetime,timezone
 import numpy as np
@@ -9,7 +9,7 @@ from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
 from diagnostics import diagnostic
-from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair,fill_colour_evidence,endpoint_fraction_for_bar
+from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair,fill_colour_evidence,endpoint_fraction_for_bar,FillTrackReader
 
 CACHE_LIMIT=96
 MISS_HISTORY_LIMIT=8  # distinct threshold-mask observations per bar
@@ -34,6 +34,7 @@ CAPTURE_UNAVAILABLE_REASONS=('minimised','covered','window_unavailable','not_foc
                              'geometry_unavailable','size_changed','region_outside_client',
                              'region_outside_desktop','geometry_changed_during_capture',
                              'policy_changed','capture_error','other','unspecified')
+CAPTURE_COST_CATEGORIES=frozenset(('accepted','stale',*(prefix+reason for prefix in ('preflight_','unavailable_') for reason in CAPTURE_UNAVAILABLE_REASONS)))
 DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','native_endpoint','ocr_cache','provisional','fill_only')
 
 
@@ -59,9 +60,14 @@ def capture_vital_frame(target,region,gate,revision,focus_only):
     try:
         with performance.timed('vital_capture'):
             api=Windows()
-            local,blocked,_=capture_client_region(api,target,region,pause_on_blur=focus_only)
+            local,blocked,focused=capture_client_region(api,target,region,pause_on_blur=focus_only)
             if local is None:
                 reason=capture_interruption(blocked);skipped=True
+            elif not focused and not api.region_clear(target.hwnd,local):
+                # A covered background client can be rejected without
+                # opening MSS. This is a veto only: a clear result never
+                # authorizes capture or skips either full validation.
+                reason='covered';skipped=True
             else:
                 import mss
                 with mss.mss() as screen:
@@ -91,6 +97,7 @@ class VitalMonitor:
         self.capture_counts=dict.fromkeys(CAPTURE_COUNTS,0)
         self.capture_unavailable_reasons=dict.fromkeys(CAPTURE_UNAVAILABLE_REASONS,0)
         self.capture_preflight_skips=0
+        self.capture_costs={}
         self.first_display_counts={k:dict.fromkeys(DISPLAY_SOURCES,0) for k in ('hp','mp')}
         self.last_first_display_capture=0
         self.first_displayed_captures=0
@@ -120,33 +127,41 @@ class VitalMonitor:
             except queue.Empty:break
             self.capture_busy=False
             if token!=key or key is None or stamp<self.invalid_since:
-                self.capture_counts['stale']+=1;continue
+                self.capture_counts['stale']+=1
+                self.record_capture_cost('stale',details)
+                continue
             if rgb is None:
                 self.invalidate_character_capture()
                 self.capture_counts['unavailable']+=1
                 reason=details[0] if details else 'unspecified'
                 if reason not in self.capture_unavailable_reasons:reason='other'
                 self.capture_unavailable_reasons[reason]+=1
-                if len(details)>1 and details[1] is True:self.capture_preflight_skips+=1
+                preflight=len(details)>1 and details[1] is True
+                if preflight:self.capture_preflight_skips+=1
+                self.record_capture_cost(('preflight_' if preflight else 'unavailable_')+reason,details)
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
             self.capture_counts['accepted']+=1
+            self.record_capture_cost('accepted',details)
             observer=getattr(self,'character_observer',None)
             if observer is not None:
                 try:observer(a,config,key,stamp,rgb,now)
                 except Exception:pass # optional identity must not interrupt vitals
             with performance.timed('vital_decode'):
                 bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
-                fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
+                fill_readers={k:FillTrackReader(b,k) for k,b in bars.items()}
+                fractions={k:self.fraction_for(k,b,_reader=fill_readers[k]) for k,b in bars.items()}
                 for k,fraction in fractions.items():
                     if fraction is None:self.scheduler_counts[k]['missing_fill_frames']+=1
-                missing_bars={}
+                missing_bars={};numeric_identities={}
                 if collect:
                     for k,b in bars.items():
                         if fractions[k] is None:
                             try:
                                 numeric=numeric_crop(rgb,layout['bars'][k])
                                 missing_bars[k]=numeric
-                                self.record_missing_fill(k,b,numeric_bar=numeric,now=now,_share_geometry=True)
+                                raw=self.crop_identity(numeric)
+                                numeric_identities[k]=raw
+                                self.record_missing_fill(k,b,numeric_bar=numeric,now=now,_share_geometry=True,_reader=fill_readers[k],_raw=raw)
                             except Exception:pass # diagnostics cannot interrupt the HUD
                 # Fill still uses the entire measured bar. Every numeric
                 # decoder and signature consumes only the centre 100 columns,
@@ -167,6 +182,7 @@ class VitalMonitor:
                 for k,bar in numeric_bars.items():
                     fraction=fractions[k]
                     raw=self.crop_identity(bar)
+                    numeric_identities[k]=raw
                     # Native decoder thresholds differ from the OCR signature.
                     # Cache only the exact luminance crop and measured fraction;
                     # never reuse a different visible digit or fill measurement.
@@ -200,7 +216,7 @@ class VitalMonitor:
                         if self.miss_attempts.get(k)!=diagnostic_identity:
                             try:
                                 gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
-                                if self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k],now=now,_mask_for=mask_for):
+                                if self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k],now=now,_mask_for=mask_for,_reader=fill_readers[k]):
                                     self.miss_attempts[k]=diagnostic_identity
                             except Exception:
                                 pass # diagnostics never interrupt vitals
@@ -209,7 +225,7 @@ class VitalMonitor:
                             except Exception:pass
                     if collect and native is not None:
                         try:
-                            self.record_fill_control(k,bars[k],native,fraction,gray_shape,gray_bytes,now)
+                            self.record_fill_control(k,bars[k],native,fraction,gray_shape,gray_bytes,now,_reader=fill_readers[k])
                         except Exception:pass # optional diagnostics must not interrupt vitals
                     self.native[k]=native
                     self.provisional[k]=provisional
@@ -226,13 +242,13 @@ class VitalMonitor:
                             latest=self.latest[k]
                             if self.cached(k,latest[3],fraction) is not None:continue
                         try:
-                            candidate=self.endpoint_fraction_for(k,fill_bar)
+                            candidate=self.endpoint_fraction_for(k,fill_bar,_reader=fill_readers[k])
                             if candidate is None or candidate==fraction:continue
                             bar=numeric_bars.get(k)
                             if bar is None:bar=missing_bars.get(k)
                             if bar is None:bar=numeric_crop(rgb,layout['bars'][k])
                             geometry_used.add(k)
-                            recovered=self.endpoint_pair_for(k,bar,candidate,fraction)
+                            recovered=self.endpoint_pair_for(k,bar,candidate,fraction,_raw=numeric_identities.get(k))
                             if recovered is not None:
                                 self.endpoint_recovery[k]=(candidate,recovered)
                                 self.scheduler_counts[k]['endpoint_recovered_frames']+=1
@@ -314,9 +330,12 @@ class VitalMonitor:
             region=dict(layout['frame'])
             def capture(token=key,stamp=now,target=target,region=region,revision=revision,focus_only=focus_only):
                 rgb=None;reason='capture_error';skipped=False
+                started=time.perf_counter();cpu_started=time.thread_time()
                 try:rgb,reason,skipped=capture_vital_frame(target,region,gate,revision,focus_only)
                 except Exception:pass
-                finally:self.frames.put((token,stamp,rgb,reason,skipped))
+                finally:
+                    elapsed=time.perf_counter()-started;cpu=time.thread_time()-cpu_started
+                    self.frames.put((token,stamp,rgb,reason,skipped,elapsed,cpu))
             try:
                 threading.Thread(target=capture,daemon=True).start()
                 self.capture_counts['started']+=1
@@ -372,7 +391,7 @@ class VitalMonitor:
         self.fill_control_due={}
         self.fill_control_recorded={k:{} for k in ('hp','mp')}
 
-    def record_fill_control(self,k,bar,pair,fraction,gray_shape,gray_bytes,now):
+    def record_fill_control(self,k,bar,pair,fraction,gray_shape,gray_bytes,now,*,_reader=None):
         """Sample production-native successes, stratified by fill band.
 
         First usable sample in each band, refreshed at bounded intervals;
@@ -388,7 +407,7 @@ class VitalMonitor:
         if band in controls and now-recorded.get(band,now)<FILL_CONTROL_REFRESH:return
         if now<self.fill_control_due.get(k,0):return
         self.fill_control_due[k]=now+FILL_CONTROL_INTERVAL
-        fill=fill_colour_evidence(bar,k,include_dark_control=True)
+        fill=fill_colour_evidence(bar,k,include_dark_control=True,_reader=_reader)
         if fill is None or fill['profiles'][0]['candidate_fraction']!=fraction:return
         gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
         numeric=native_miss_evidence(gray,fraction,_mask_for=mask_for)
@@ -409,7 +428,7 @@ class VitalMonitor:
         report['last_observed_at']=datetime.now(timezone.utc).isoformat()
         self.miss_observation_due[key]=now+MISS_OBSERVATION_REFRESH
 
-    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None,_share_geometry=False):
+    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None,_share_geometry=False,_reader=None,_raw=None):
         """Recent distinct bounded colour summaries when production fill abstains."""
         entry=self.fill_attempts.get(k)
         if entry is None:return # unbounded crops are not retained
@@ -417,12 +436,12 @@ class VitalMonitor:
         if fraction is not None:return
         # The padded digit crop can change outside the unpadded fill track.
         # Keep its exact identity local and never export RGB bytes.
-        raw=self.crop_identity(numeric_bar) if numeric_bar is not None else None
+        raw=(self.crop_identity(numeric_bar) if _raw is None else _raw) if numeric_bar is not None else None
         attempt=(identity,raw)
         if self.missing_fill_attempts.get(k)==attempt:
             self.refresh_miss_observation('missing',k,self.missing_fill.get(k),now)
             return
-        report=fill_colour_evidence(bar,k)
+        report=fill_colour_evidence(bar,k,_reader=_reader)
         if report is not None:
             numeric=None
             if numeric_bar is not None and numeric_bar.size:
@@ -460,14 +479,14 @@ class VitalMonitor:
             self.missing_fill_attempts[k]=attempt
             if now is not None and previous is None:self.miss_observation_due['missing',k]=now+MISS_OBSERVATION_REFRESH
 
-    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None,now=None,_mask_for=None):
+    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None,now=None,_mask_for=None,_reader=None):
         """Retain a small set of distinct masks, never raw RGB in the report."""
         mask_for=luminance_mask_reader(gray) if _mask_for is None else _mask_for
         evidence=native_miss_evidence(gray,fraction,_mask_for=mask_for)
         if evidence is None:return
         neutral=neutral_vital_evidence(bar,gray,fraction,_mask_for=mask_for)
         evidence['neutral_comparison']=neutral
-        fill=fill_colour_evidence(fill_bar,k) if fill_bar is not None else None
+        fill=fill_colour_evidence(fill_bar,k,_reader=_reader) if fill_bar is not None else None
         if fill is not None:evidence['fill_colour_comparison']=fill
         identity=(evidence['height'],evidence['width'],evidence['fill_fraction'],
                   tuple(t['packed_hex'] for t in evidence['thresholds']),
@@ -521,35 +540,35 @@ class VitalMonitor:
                     success_controls_capacity_per_bar=FILL_CONTROL_BANDS,
                     **self.native_observation_history())
 
-    def fraction_for(self,k,bar):
+    def fraction_for(self,k,bar,*,_reader=None):
         """Skip repeated fill decoding only for byte-identical full bar crops."""
         if bar.nbytes>FILL_CACHE_MAX_BYTES:
             self.fill_attempts.pop(k,None)
-            return bar_fraction(bar,k)
+            return bar_fraction(bar,k,_reader=_reader)
         identity=(bar.shape,bar.dtype.str,bar.tobytes())
         previous=self.fill_attempts.get(k)
         if previous is not None and previous[0]==identity:return previous[1]
-        fraction=bar_fraction(bar,k)
+        fraction=bar_fraction(bar,k,_reader=_reader)
         self.fill_attempts[k]=(identity,fraction)
         return fraction
 
-    def endpoint_fraction_for(self,k,bar):
+    def endpoint_fraction_for(self,k,bar,*,_reader=None):
         """Cache only the current bounded full-bar identity, including abstentions."""
         entry=self.fill_attempts.get(k)
         if entry is None:
             self.endpoint_attempts.pop(k,None)
-            return endpoint_fraction_for_bar(bar,k)
+            return endpoint_fraction_for_bar(bar,k,_reader=_reader)
         identity=entry[0]
         prior=self.endpoint_attempts.get(k)
         if prior is not None and prior[0]==identity:return prior[1]
-        fraction=endpoint_fraction_for_bar(bar,k)
+        fraction=endpoint_fraction_for_bar(bar,k,_reader=_reader)
         self.endpoint_attempts[k]=(identity,fraction)
         return fraction
 
-    def endpoint_pair_for(self,k,bar,candidate,production):
+    def endpoint_pair_for(self,k,bar,candidate,production,*,_raw=None):
         """Exact native tables only; no generated glyph or OCR votes."""
         if candidate is None:return None
-        shape,data=self.gray_identity_for(k,bar)
+        shape,data=self.gray_identity_for(k,bar,raw=_raw)
         gray,_,exact_for=self.native_geometry_for(k,shape,data)
         pair=recognise_vital_pair(bar,candidate,gray=gray,_exact_for=exact_for)
         if not compatible_pair(pair,candidate) or compatible_pair(pair,production):return None
@@ -606,6 +625,29 @@ class VitalMonitor:
             self.native_geometry_attempts[k]=prior
         return prior[1:]
 
+    def record_capture_cost(self,category,details):
+        """Aggregate worker duration at queue drain; no retained samples.
+
+        Category is chosen by the same fixed-label lifecycle classifier as
+        capture counters. Older queue records have no duration; exclude
+        them rather than treating them as zero-cost work.
+        """
+        if category not in CAPTURE_COST_CATEGORIES or len(details)<4:return
+        wall,cpu=details[2:4]
+        if any(type(v) not in (int,float) or not math.isfinite(v) or v<0 for v in (wall,cpu)):return
+        row=self.capture_costs.setdefault(category,dict(samples=0,wall=0.,cpu=0.,max_wall=0.))
+        row['samples']+=1;row['wall']+=wall;row['cpu']+=cpu
+        row['max_wall']=max(row['max_wall'],wall)
+
+    def capture_cost_report(self):
+        return dict(scope='Completed worker duration classified when its result is drained. Excludes worker creation, queue wait, UI decode and OCR. Includes overlapping vital_capture timer; do not add them. Missing or invalid timings excluded. Stale results are counted separately. Categories distinguish preflight rejections from other unavailable captures.',
+                    categories={k:dict(samples=v['samples'],total_wall_ms=round(v['wall']*1000,3),
+                                       total_thread_cpu_ms=round(v['cpu']*1000,3),
+                                       mean_wall_ms=round(v['wall']*1000/v['samples'],3),
+                                       mean_thread_cpu_ms=round(v['cpu']*1000/v['samples'],3),
+                                       max_wall_ms=round(v['max_wall']*1000,3))
+                                for k,v in self.capture_costs.items()})
+
     def scheduler_report(self):
         """UI-thread snapshot of fixed-size lifetime counters, no pixels."""
         return dict(scope='Lifetime per-monitor capture and fallback lifecycle counts. '
@@ -627,6 +669,7 @@ class VitalMonitor:
                     capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
                     capture_unavailable_reasons=dict(self.capture_unavailable_reasons),
                     capture_preflight_skips=self.capture_preflight_skips,
+                    capture_worker_cost=self.capture_cost_report(),
                     workers_in_flight=sorted(self.ocr_busy))
 
     def clear_evidence(self):

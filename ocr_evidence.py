@@ -7,6 +7,11 @@ from PIL import Image
 from version import VERSION
 from performance_stats import performance
 
+# Stable identifiers for the actual prepared OCR inputs, not recognition votes.
+LINE_PROFILE='line_psm7_pad8x12_scale4'
+NUMERIC_PROFILE='digits_psm8_pad6x8_scale6'
+OCR_PASS_PROFILES=(LINE_PROFILE,NUMERIC_PROFILE)
+
 def evidence_directory_path():
     """Canonical portable export location without creating or opening it."""
     root=Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent
@@ -170,10 +175,15 @@ class OcrEvidence:
             archive.writestr(prefix+'/raw.png',raw,compress_type=zipfile.ZIP_STORED)
             entry=dict(info,folder=prefix,passes=[])
             locations=entry.pop('pass_locations',None)
-            for j,(data,result,nearest) in enumerate(passes,1):
+            if passes and all(len(p)==4 for p in passes):entry['ocr_pass_schema']=1
+            for j,(data,result,nearest,*profile) in enumerate(passes,1):
                 name=f'ocr-{j:02d}.png'
                 archive.writestr(prefix+'/'+name,data,compress_type=zipfile.ZIP_STORED)
                 item=dict(image=name,text=result,nearest=nearest)
+                if profile:
+                    if len(profile)!=1 or profile[0] not in OCR_PASS_PROFILES:
+                        raise ValueError('Unsupported OCR evidence pass profile')
+                    item['profile']=profile[0]
                 if locations is not None:item.update(physical_row=locations[j-1][0],attempt=locations[j-1][1])
                 entry['passes'].append(item)
             manifest['samples'].append(entry)

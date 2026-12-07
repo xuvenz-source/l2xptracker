@@ -127,6 +127,15 @@ def liquid_scanlines(d):
     return horizontal,hp,mp
 
 
+@lru_cache(maxsize=3)
+def liquid_wave_scanline(d):
+    """Unscaled surface wave, immutable and shared between both resources."""
+    x,*_=art_layers(d)
+    wave=.045*np.sin((x[0]+.15)*3.8)
+    wave.flags.writeable=False
+    return wave
+
+
 @lru_cache(maxsize=8)
 def liquid_layer(kind,d,steps):
     # Cached supersampled background, independent of numerical text.
@@ -152,7 +161,7 @@ def liquid_layer(kind,d,steps):
         # The horizontal wave is identical on every row. Broadcast one
         # scanline rather than evaluating sine across the supersampled grid.
         if steps<100:
-            wave=.045*np.sin((x[0]+.15)*3.8)*min(1,steps/10,(100-steps)/10)
+            wave=liquid_wave_scanline(d)*min(1,steps/10,(100-steps)/10)
             liquid=cavity & (y>=surface+wave)
         else:
             # A full globe has no surface edge or wave.
@@ -266,6 +275,11 @@ def with_move_bar(image,kind):
     # Paste copies pixels: the cached toolbar is never exposed or modified.
     canvas.paste(_move_bar_layer(w,kind),(0,0))
     return canvas
+
+
+def liquid_wave_cache_summary():
+    info=liquid_wave_scanline.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
 
 
 def liquid_scanline_cache_summary():

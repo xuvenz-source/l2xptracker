@@ -326,3 +326,64 @@ class ResourceMonitorTests(unittest.TestCase):
         monitor.poll(stats,{},wall=2,cpu=.5,memory=lambda:101,gui=lambda:(2,3),stamp='second')
         self.assertEqual(len(report['samples']),1)
         self.assertEqual(len(monitor.report()['samples']),2)
+
+    def test_resource_detachment_preserves_full_capacity_report_and_aliases(self):
+        from copy import deepcopy
+        from resource_monitor import LIMIT,detach_resource_data
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:100,gui=lambda:(1,2))
+        for n in range(1,LIMIT+4):
+            monitor.poll(stats,{'state':'tracking','queue_batches':0},wall=n*.5,
+                         cpu=n*.2,memory=lambda:100,gui=lambda:(1,2),stamp=str(n))
+        self.assertEqual(len(monitor.samples),LIMIT)
+        # The standard recorder schema needs no generic deepcopy calls.
+        with patch('resource_monitor.deepcopy',side_effect=AssertionError('Unexpected generic copy')):
+            report=monitor.report()
+        expected=deepcopy(monitor._report_view())
+        self.assertEqual(report,expected)
+        self.assertEqual(detach_resource_data(report),expected)
+        # Preserve every alias of the recorder's peak/event records, even
+        # if the peak has left the retained timeline.
+        for name,source in (('recent_spikes',monitor.spikes),('recent_delays',monitor.delays),('recent_ram_jumps',monitor.ram_jumps)):
+            for original,detached in zip(source,report[name]):
+                if original is monitor.peak:self.assertIs(detached,report['peak'])
+                self.assertIsNot(original,detached)
+        report['samples'][0]['ocr_completed'][0]=99
+        report['peak']['gui_objects'][0]=99
+        self.assertEqual(monitor.report(),expected)
+
+    def test_resource_detachment_handles_nested_aliases_cycles_and_unusual_values(self):
+        from copy import deepcopy
+        from resource_monitor import detach_resource_data,detached_records
+        nested={'values':[1,2,None]}
+        custom=SimpleNamespace(payload=nested)
+        source={'first':nested,'second':nested,'custom':custom,
+                'non_string_keys':{1:nested},'tuple':(nested,)}
+        source['cycle']=source
+        cloned=detach_resource_data(source)
+        self.assertIs(cloned['cycle'],cloned)
+        self.assertIs(cloned['first'],cloned['second'])
+        self.assertIs(cloned['custom'].payload,cloned['first'])
+        self.assertIs(cloned['non_string_keys'][1],cloned['first'])
+        self.assertIs(cloned['tuple'][0],cloned['first'])
+        self.assertIsNot(cloned['first'],nested)
+        cloned['first']['values'].append(3)
+        self.assertEqual(nested['values'],[1,2,None])
+        rows=detached_records(iter([nested,nested]))
+        self.assertIs(rows[0],rows[1])
+        self.assertEqual(rows,deepcopy([nested,nested]))
+
+    def test_automatic_checkpoint_serializes_without_detaching_or_mutating_rows(self):
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:100,gui=lambda:(1,2))
+        monitor.poll(stats,{'state':'paused'},wall=1,cpu=.4,memory=lambda:100,gui=lambda:(1,2),stamp='one')
+        before=monitor.report()
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'resource.json'
+            with patch('resource_monitor.detach_resource_data',side_effect=AssertionError('Redundant synchronous copy')):
+                monitor.save(path)
+            self.assertEqual(json.loads(path.read_text()),before)
+            self.assertEqual(monitor.report(),before)
+            monitor.poll(stats,{},wall=2,cpu=.5,memory=lambda:101,gui=lambda:(2,3),stamp='two')
+            self.assertEqual(json.loads(path.read_text()),before)
+            self.assertEqual(monitor.report()['samples_total'],2)
