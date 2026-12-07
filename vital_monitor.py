@@ -1,5 +1,5 @@
 """Independent, bounded passive sampling for live HP/MP widgets."""
-import queue,threading
+import math,queue,threading,time
 from collections import OrderedDict
 from datetime import datetime,timezone
 import numpy as np
@@ -96,6 +96,7 @@ class VitalMonitor:
         self.capture_counts=dict.fromkeys(CAPTURE_COUNTS,0)
         self.capture_unavailable_reasons=dict.fromkeys(CAPTURE_UNAVAILABLE_REASONS,0)
         self.capture_preflight_skips=0
+        self.capture_costs={}
         self.first_display_counts={k:dict.fromkeys(DISPLAY_SOURCES,0) for k in ('hp','mp')}
         self.last_first_display_capture=0
         self.first_displayed_captures=0
@@ -125,16 +126,21 @@ class VitalMonitor:
             except queue.Empty:break
             self.capture_busy=False
             if token!=key or key is None or stamp<self.invalid_since:
-                self.capture_counts['stale']+=1;continue
+                self.capture_counts['stale']+=1
+                self.record_capture_cost('stale',details)
+                continue
             if rgb is None:
                 self.invalidate_character_capture()
                 self.capture_counts['unavailable']+=1
                 reason=details[0] if details else 'unspecified'
                 if reason not in self.capture_unavailable_reasons:reason='other'
                 self.capture_unavailable_reasons[reason]+=1
-                if len(details)>1 and details[1] is True:self.capture_preflight_skips+=1
+                preflight=len(details)>1 and details[1] is True
+                if preflight:self.capture_preflight_skips+=1
+                self.record_capture_cost(('preflight_' if preflight else 'unavailable_')+reason,details)
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
             self.capture_counts['accepted']+=1
+            self.record_capture_cost('accepted',details)
             observer=getattr(self,'character_observer',None)
             if observer is not None:
                 try:observer(a,config,key,stamp,rgb,now)
@@ -323,9 +329,12 @@ class VitalMonitor:
             region=dict(layout['frame'])
             def capture(token=key,stamp=now,target=target,region=region,revision=revision,focus_only=focus_only):
                 rgb=None;reason='capture_error';skipped=False
+                started=time.perf_counter();cpu_started=time.thread_time()
                 try:rgb,reason,skipped=capture_vital_frame(target,region,gate,revision,focus_only)
                 except Exception:pass
-                finally:self.frames.put((token,stamp,rgb,reason,skipped))
+                finally:
+                    elapsed=time.perf_counter()-started;cpu=time.thread_time()-cpu_started
+                    self.frames.put((token,stamp,rgb,reason,skipped,elapsed,cpu))
             try:
                 threading.Thread(target=capture,daemon=True).start()
                 self.capture_counts['started']+=1
@@ -615,6 +624,29 @@ class VitalMonitor:
             self.native_geometry_attempts[k]=prior
         return prior[1:]
 
+    def record_capture_cost(self,category,details):
+        """Aggregate worker duration at queue drain; no retained samples.
+
+        Category is chosen by the same fixed-label lifecycle classifier as
+        capture counters. Older queue records have no duration; exclude
+        them rather than treating them as zero-cost work.
+        """
+        if len(details)<4:return
+        wall,cpu=details[2:4]
+        if any(type(v) not in (int,float) or not math.isfinite(v) or v<0 for v in (wall,cpu)):return
+        row=self.capture_costs.setdefault(category,dict(samples=0,wall=0.,cpu=0.,max_wall=0.))
+        row['samples']+=1;row['wall']+=wall;row['cpu']+=cpu
+        row['max_wall']=max(row['max_wall'],wall)
+
+    def capture_cost_report(self):
+        return dict(scope='Completed worker duration classified when its result is drained. Excludes worker creation, queue wait, UI decode and OCR. Includes overlapping vital_capture timer; do not add them. Missing or invalid timings excluded. Stale results are counted separately. Categories distinguish preflight rejections from other unavailable captures.',
+                    categories={k:dict(samples=v['samples'],total_wall_ms=round(v['wall']*1000,3),
+                                       total_thread_cpu_ms=round(v['cpu']*1000,3),
+                                       mean_wall_ms=round(v['wall']*1000/v['samples'],3),
+                                       mean_thread_cpu_ms=round(v['cpu']*1000/v['samples'],3),
+                                       max_wall_ms=round(v['max_wall']*1000,3))
+                                for k,v in self.capture_costs.items()})
+
     def scheduler_report(self):
         """UI-thread snapshot of fixed-size lifetime counters, no pixels."""
         return dict(scope='Lifetime per-monitor capture and fallback lifecycle counts. '
@@ -636,6 +668,7 @@ class VitalMonitor:
                     capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
                     capture_unavailable_reasons=dict(self.capture_unavailable_reasons),
                     capture_preflight_skips=self.capture_preflight_skips,
+                    capture_worker_cost=self.capture_cost_report(),
                     workers_in_flight=sorted(self.ocr_busy))
 
     def clear_evidence(self):
