@@ -45,7 +45,7 @@ from numeric_templates import recognise as recognise_numeric, strict_adena, stri
 from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain, recognise_wisdom_necklace, recognise_blue_diamond_recipe, shot_mask_reader, reward_mask_reader, green_mask_reader
 from small_reward import recognise as recognise_small_reward
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
-from ocr_evidence import OcrEvidence, png as evidence_png
+from ocr_evidence import OcrEvidence, png as evidence_png, LINE_PROFILE, NUMERIC_PROFILE
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
 from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data,verified_auto_reading
@@ -747,7 +747,7 @@ def _wrapped_sweeper_rows(prefix,continuation,colours,evidence):
             reads.append(text)
             if evidence is not None:
                 try:
-                    passes.append((evidence_png(padded(im,nearest=nearest)),text,nearest))
+                    passes.append((evidence_png(padded(im,nearest=nearest)),text,nearest,LINE_PROFILE))
                     locations.append((physical,attempt))
                 except Exception:failed_attempts.append((physical,attempt,'image_error'))
     line=wrapped_consensus(*votes)
@@ -821,7 +821,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         def read(im,nearest=False):
             result=single_ocr(im,nearest=nearest)
             if evidence is not None:
-                try:passes.append((evidence_png(padded(im,nearest=nearest)),result,nearest))
+                try:passes.append((evidence_png(padded(im,nearest=nearest)),result,nearest,LINE_PROFILE))
                 except Exception:pass
             return result
         def item_fields_conflict(event):
@@ -1280,7 +1280,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 image=Image.fromarray(im).resize((im.shape[1]*6,im.shape[0]*6),Image.Resampling.NEAREST if nearest else Image.Resampling.LANCZOS)
                 text=single_numeric_ocr(image,nearest=nearest)
                 if evidence is not None:
-                    try:passes.append((evidence_png(image),text,nearest))
+                    try:passes.append((evidence_png(image),text,nearest,NUMERIC_PROFILE))
                     except Exception:pass
                 return text
             if adena_conflict is None and shared_item is None and 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00':
