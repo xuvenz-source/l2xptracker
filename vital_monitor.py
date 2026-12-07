@@ -103,8 +103,9 @@ class VitalMonitor:
                 numeric_bars={k:numeric_crop(rgb,r) for k,r in layout['bars'].items() if fractions[k] is not None}
                 self.sample=(stamp,fractions)
                 self.latest={}
-                for k in tuple(self.signature_attempts):
-                    if k not in numeric_bars:self.signature_attempts.pop(k,None)
+                for cache in (self.signature_attempts,self.native_geometry_attempts,self.native_attempts):
+                    for k in tuple(cache):
+                        if k not in numeric_bars:cache.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
                 self.native={};self.provisional={};self.native_fill_conflicts={}
@@ -122,9 +123,7 @@ class VitalMonitor:
                     else:
                         # Decode the same luminance bytes already used by the
                         # exact cache identity. Both paths share a read-only view.
-                        gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-                        mask_for=luminance_mask_reader(gray)
-                        exact_for=exact_pair_reader(gray,_mask_for=mask_for)
+                        gray,mask_for,exact_for=self.native_geometry_for(k,gray_shape,gray_bytes)
                         native=recognise_vital_pair(bar,fraction,gray=gray,_exact_for=exact_for)
                         provisional=vital_candidate(bar,fraction,gray=gray,_mask_for=mask_for) if tahoma_active() and native is None else None
                         exact=exact_for() if native is None and provisional is None else None
@@ -448,6 +447,23 @@ class VitalMonitor:
             self.signature_attempts[k]=(identity,signature,gray)
         return gray
 
+    def native_geometry_for(self,k,shape,data):
+        """One exact current luminance crop per bar, independent of fill.
+
+        Different fill measurements must be verified again, but the exact
+        geometry cannot change while the immutable luminance bytes agree.
+        No generated-table decisions or OCR votes are retained here.
+        """
+        identity=(shape,data)
+        prior=self.native_geometry_attempts.get(k)
+        if prior is None or prior[0]!=identity:
+            gray=np.frombuffer(data,dtype=np.uint8).reshape(shape)
+            mask_for=luminance_mask_reader(gray)
+            exact_for=exact_pair_reader(gray,_mask_for=mask_for)
+            prior=(identity,gray,mask_for,exact_for)
+            self.native_geometry_attempts[k]=prior
+        return prior[1:]
+
     def scheduler_report(self):
         """UI-thread snapshot of fixed-size lifetime counters, no pixels."""
         return dict(scope='Lifetime per-monitor capture and fallback lifecycle counts. '
@@ -466,7 +482,7 @@ class VitalMonitor:
     def clear_evidence(self):
         self.scheduler_gates={};self.display_sources={}
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.signature_attempts={};self.fill_attempts={};self.native_fill_conflicts={}
+        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.native_geometry_attempts={};self.signature_attempts={};self.fill_attempts={};self.native_fill_conflicts={}
 
     def retry_state(self,k,identity,now):
         history=self.failed_reads.get(k)

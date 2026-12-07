@@ -183,3 +183,42 @@ class NativeVitalTests(unittest.TestCase):
             self.assertEqual(len(history),1)
             self.assertEqual(history[0]['last_observed_at'],clock.now.return_value.isoformat())
             self.assertEqual({k:v for k,v in history[0].items() if k!='last_observed_at'},original)
+
+    def test_same_luminance_new_fill_rechecks_authority_without_repacking(self):
+        from vital_digits import exact_native_pair
+        expected,fraction,rgb=sample(2)
+        m=VitalMonitor();a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1
+        a.ocr_evidence=None;a.pause_gate.vital_policy.return_value=(0,False)
+        config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'hp':dict(left=0,top=1,width=rgb.shape[1],height=rgb.shape[0]-2)}}}
+        key=(1,0,1,TARGET.hwnd,TARGET.pid);m.key=key;m.capture_busy=True;m.ocr_busy={'hp'}
+        m.next_capture=100
+        wrong=0. if fraction>.1 else 1.
+        with patch.object(m,'fraction_for',side_effect=[fraction,wrong,fraction,None,fraction]),patch(
+                'vital_monitor.tahoma_active',return_value=False),patch(
+                'vital_digits.exact_native_pair',wraps=exact_native_pair) as decode:
+            for i,(fill,wanted) in enumerate(((fraction,expected),(wrong,None),(fraction,expected),(None,None),(fraction,expected))):
+                stamp=10+i*.25
+                m.frames.put((key,stamp,rgb.copy()))
+                m.tick(a,config,1,stamp)
+                self.assertEqual(m.native.get('hp'),wanted)
+                if fill==wrong:self.assertTrue(m.native_fill_conflicts['hp'])
+                if fill is None:self.assertNotIn('hp',m.native_geometry_attempts)
+                self.assertEqual(decode.call_count,2 if i==4 else 1)
+        m.clear_evidence()
+        self.assertEqual(m.native_geometry_attempts,{})
+
+    def test_native_geometry_cache_replaces_changed_crop_and_separates_bars(self):
+        m=VitalMonitor()
+        gray=np.zeros((12,100),np.uint8)
+        one=m.native_geometry_for('hp',gray.shape,gray.tobytes())
+        again=m.native_geometry_for('hp',gray.shape,gray.copy().tobytes())
+        self.assertIs(one[1],again[1])
+        self.assertIs(one[2],again[2])
+        other=m.native_geometry_for('mp',gray.shape,gray.tobytes())
+        self.assertIsNot(one[1],other[1])
+        gray[5,50]=255
+        changed=m.native_geometry_for('hp',gray.shape,gray.tobytes())
+        self.assertIsNot(one[1],changed[1])
+        self.assertFalse(one[1](140)[5,50])
+        self.assertTrue(changed[1](140)[5,50])
+        self.assertEqual(set(m.native_geometry_attempts),{'hp','mp'})
