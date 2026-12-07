@@ -133,3 +133,11 @@ results remain separate. Preflight skips count failures that avoided opening
 a screen context, not measured CPU savings. No window title, coordinates or
 exception message is included in these counters. The display-source field also
 distinguishes an actual native endpoint recovery from ordinary native readings.
+
+When the existing fill and paired endpoint both lack a reliable colour anchor,
+opted-in diagnostic evidence also includes two darker chromatic threshold
+masks and their row/column counts. These are research samples: dark background
+pixels can be indistinguishable from a nearly empty resource bar. They do not
+authorize any displayed reading or alternative fill estimate. The existing
+four-observation missing-fill capacity per bar is unchanged; distinct weaker
+masks can be retained even when the original threshold masks are identical.
