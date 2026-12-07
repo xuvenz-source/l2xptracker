@@ -204,3 +204,37 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             self.assertEqual(sum(report['first_display_sources']['mp'].values()),2)
             report['first_display_sources']['mp']['native_endpoint']=999
             self.assertEqual(m.scheduler_report()['first_display_sources']['mp']['native_endpoint'],1)
+
+    def test_changed_fill_shares_masks_and_endpoint_with_diagnostics(self):
+        from vitals import _fill_colour_channels,_fill_profile_mask,paired_endpoint_fraction,fill_colour_evidence
+        from collections import Counter
+        from vital_monitor import crop_bar
+        m=self.monitor;self.app.ocr_evidence=Mock()
+        expected=fill_colour_evidence(crop_bar(self.frame,self.config['vitals']['bars']['mp']),'mp')
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.vital_candidate',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker,patch(
+                'vitals._fill_colour_channels',wraps=_fill_colour_channels) as channels,patch(
+                'vitals._fill_profile_mask',wraps=_fill_profile_mask) as masks,patch(
+                'vitals.paired_endpoint_fraction',wraps=paired_endpoint_fraction) as endpoint:
+            self.assertEqual(self.tick(10)['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(channels.call_count,1)
+            self.assertEqual(masks.call_count,3)
+            endpoint.assert_called_once()
+            self.assertEqual(m.native_miss_report()['bars']['mp']['fill_colour_comparison'],expected)
+            self.assertEqual(self.tick(10.25,self.frame.copy())['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(channels.call_count,1)
+            self.assertEqual(masks.call_count,3)
+            endpoint.assert_called_once()
+            changed=self.frame.copy();changed[1:3,76:77]=(0,0,180)
+            expected_changed=fill_colour_evidence(crop_bar(changed,self.config['vitals']['bars']['mp']),'mp')
+            # Exclude the standalone expected-report preparation from counters.
+            channels.reset_mock();masks.reset_mock();endpoint.reset_mock()
+            self.assertEqual(self.tick(10.5,changed)['mp'],('MP','58/187 - 31%'))
+            channels.assert_called_once()
+            self.assertEqual(masks.call_count,3)
+            self.assertEqual(len(Counter(call.args[1] for call in masks.call_args_list)),3)
+            endpoint.assert_called_once()
+            self.assertEqual(m.native_miss_report()['bars']['mp']['fill_colour_comparison'],expected_changed)
+            self.assertEqual(m.readings['mp'],(77/246,(58,187)))
+            worker.assert_not_called()
