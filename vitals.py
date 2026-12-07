@@ -153,11 +153,25 @@ def current_pair(fraction,seen_fraction,pair,age):
     return pair
 
 def vital_masks(bar):
-    w=bar.shape[1];a=bar[:,max(0,w//2-50):min(w,w//2+50)].astype(np.int16)
-    r,g,b=a.transpose(2,0,1)
-    minimum=np.minimum(np.minimum(r,g),b)
-    neutral=np.maximum(np.maximum(r,g),b)-minimum
-    gray=(r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
+    w=bar.shape[1];a=bar[:,max(0,w//2-50):min(w,w//2+50)]
+    if a.dtype==np.uint8:
+        r,g,b=a.transpose(2,0,1)
+        minimum=np.minimum(np.minimum(r,g),b)
+        # max >= min, so byte subtraction cannot wrap. Keep the same
+        # integer luminance formula (not PIL L); use two int32 work arrays.
+        neutral=np.maximum(np.maximum(r,g),b)
+        np.subtract(neutral,minimum,out=neutral)
+        gray=np.multiply(r,299,dtype=np.int32)
+        work=np.multiply(g,587,dtype=np.int32)
+        np.add(gray,work,out=gray)
+        np.multiply(b,114,dtype=np.int32,out=work)
+        np.add(gray,work,out=gray)
+        np.floor_divide(gray,1000,out=gray)
+    else:
+        r,g,b=a.astype(np.int16).transpose(2,0,1)
+        minimum=np.minimum(np.minimum(r,g),b)
+        neutral=np.maximum(np.maximum(r,g),b)-minimum
+        gray=(r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
     tight=neutral<=45;loose=neutral<=80
     return tuple((minimum>=t)&tight for t in (115,140,100))+tuple((gray>=t)&loose for t in (140,175))
 
