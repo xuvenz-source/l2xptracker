@@ -26,6 +26,7 @@ MAX_RAW_PIXELS=180000
 MAX_OCR_PIXELS=16_000_000
 ACCEPTED=('line','template_line')
 PARTIAL=('xp_partial','sp_partial')
+REVIEWS=('uncertain:xp','uncertain:adena','uncertain:item','uncertain:consumable')
 
 
 class ReplayStop(BaseException):
@@ -111,11 +112,11 @@ def replay_sample(archive,sample,colours,templates,tahoma):
     import experimental_tahoma
     row_id=sample.get('folder')
     old_kind=sample.get('kind');old_text=sample.get('text')
-    result=dict(row=row_id,previous_kind=old_kind,requested_ocr=0,matched_votes=0,
+    known_kind=isinstance(old_kind,str) and old_kind in ACCEPTED+PARTIAL+REVIEWS
+    result=dict(row=row_id,previous_kind=old_kind if known_kind else None,requested_ocr=0,matched_votes=0,
                 recorded_votes=0,unused_votes=0)
     try:
-        if (not isinstance(old_kind,str) or not isinstance(old_text,str)
-                or len(old_text)>65536 or not (old_kind in ACCEPTED+PARTIAL or old_kind.startswith('uncertain:'))):
+        if not known_kind or not isinstance(old_text,str) or len(old_text)>65536:
             raise ValueError('Invalid diagnostic outcome')
         rows,passes=sample_inputs(archive,sample)
         result['recorded_votes']=len(passes)
