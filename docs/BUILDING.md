@@ -40,12 +40,16 @@ archive files or send data anywhere. Its report omits recorded chat text,
 player names and pixels.
 
 Each ordered OCR vote is supplied only if its recorded padded PNG matches
-the currently requested OCR input exactly, including resampling mode.
+the currently requested OCR input exactly, including resampling mode. The
+fixed isolated numeric retry path is also supported; older exports do not
+independently record the PSM, so the stage follows the current fixed call
+path and recorded pass order.
 Changed input, missing votes and incomplete wrapped-row evidence are
 reported as incomplete replay, not simulated successful reads. Fewer OCR
 requests may legitimately leave unused recorded votes. A strict run fails
 on incomplete replay, unexpected outcome counts or changed/withheld
-previously accepted events. Previously reviewed/partial rows that now
+previously accepted events or already credited partial XP/SP fields.
+Previously reviewed/partial rows that now
 produce a parsed event are labelled candidate recoveries and require visual
 inspection before treating them as correct.
 
@@ -53,3 +57,19 @@ A successful replay compares previous observations under the selected
 configuration; it is not independent accuracy validation. Use the existing
 production release gates and visually verified fixtures alongside this tool.
 Keep diagnostic ZIPs local and do not commit private captures to Git.
+
+## Historical fill comparison
+
+```sh
+python fill_endpoint_replay.py
+```
+
+This developer-only audit compares the existing fill estimator, active-band
+comparison and paired-endpoint comparison on the 1328, 1441 and 1457
+historical vital cohorts. It reports all retained observations and a second
+denominator deduplicated by resource type, exact paired masks, dimensions
+and numeric claim. It separates unavailable numeric readings, abstentions
+and incompatible estimates. Different claims for the same mask are flagged,
+not assumed to be errors. The candidate never receives the numeric ratio
+when choosing an endpoint. The resulting compatibility is not independent
+ground truth or permission to change live verification.
