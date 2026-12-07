@@ -397,3 +397,29 @@ class OrnateGlobeTests(unittest.TestCase):
         self.assertLessEqual(liquid_wave_scanline(240).nbytes,2880)
         liquid_wave_scanline(81)
         self.assertEqual(liquid_wave_scanline.cache_info().currsize,3)
+
+    def test_retired_surface_does_not_latch_successful_globe_key(self):
+        h=GlobeHud.__new__(GlobeHud);h.layout=geometry({},'HP GLOBE')
+        h.widget_values={'hp':('HP','89%'),'hp_fill':.89};h.opacity=92
+        h.surface_key=None;h.editing=False;h.u=Mock();h.g=Mock();h.hwnd=3
+        h.alpha_surface=Mock(ready=False)
+        h.alpha_surface.present_existing.return_value=False
+        def upload(*args,**kwargs):
+            h.alpha_surface.ready=False
+        with patch('globe_hud.render_globe',return_value=Image.new('RGBA',(80,80))),patch(
+                'globe_hud.present',side_effect=upload) as show:
+            h.present_surface()
+            self.assertIsNone(h.surface_key)
+            h.present_surface()
+            self.assertEqual(show.call_count,2)
+            show.side_effect=lambda *a,**kw:setattr(h.alpha_surface,'ready',True)
+            h.present_surface();h.present_surface()
+            self.assertIsNotNone(h.surface_key)
+            self.assertEqual(show.call_count,3)
+            # A retirement between calls cannot leave identical content
+            # permanently skipped, even if the key was not cleared.
+            h.alpha_surface.ready=False
+            h.present_surface()
+            self.assertEqual(show.call_count,4)
+            h.present_surface()
+            self.assertEqual(show.call_count,4)
