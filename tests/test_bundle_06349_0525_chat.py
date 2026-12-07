@@ -49,8 +49,6 @@ class Bundle0525Tests(unittest.TestCase):
         for n,kind,line,row,masks in cases():
             if n>12:continue
             low,high=masks
-            for changed in (row.copy(),row.copy(),row.copy()):
-                pass
             cropped=row.copy();cropped[-1]=0
             if low[-1].any():self.assertIsNone(recognise(cropped,kind))
             edge=row.copy();edge[0,20]=row[low][0]
