@@ -107,6 +107,8 @@ PAIRS={
 ("shot",9,72,"bf5f23c9773245d7524f5ba921992e249976ecd9579711f2ae9e6874a38a593f","05fd7641cc901283002cec50a18d4ed6bbe00483d5d0aa85857a8e4d79ef9d52"):"Use Antidote.",
 ("adena",9,190,"5dd3b14771fefcac4ab4ce606dc8cd2b3c2290ec0ba9b05c00edd343b5ca848c","c6ae5b27bc541d31ade28fcdf4b20a7bc02d03be451bb07f6e1e0d97e623b598"):"You have obtained 30 Bone Arrow.",
 ("adena",9,169,"94eefc4d0f9d92169e86d3a4ca982be1159438cbfae6860b8ed513e8582789d2","0d293cc3c156a94c6ece4e876a4427d30cc38abc7771a3db45e06f81dcb084ba"):"You have obtained 148 Adena.",
+# 0.63.50 11:31 UTC row 01: visually verified Blue Diamond Necklace Gem.
+('item',9,273,'00604f8928448c408a164f6e16f646f3bd3b5655cb90dffcee39074c338e3834','a2b77d6233ddc2ba6638a6b0879624b545b01d69515f6e086b42f00b1b2e9693'):'You have obtained Blue Diamond Necklace Gem.',
 }
 # Exact complete Blessed descender pairs from edge-touching 16px rows only.
 BLESSED_EDGE_PAIRS=frozenset((k[3],k[4]) for k in PAIRS if k[:3]==('shot',12,190) and k[3] in {
