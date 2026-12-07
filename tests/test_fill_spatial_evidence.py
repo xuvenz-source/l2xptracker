@@ -300,3 +300,32 @@ class FillSpatialEvidenceTests(unittest.TestCase):
         self.assertEqual(fill['dark_colour_comparison']['profiles'][0]['column_counts'],[10]*153)
         self.assertEqual(control['pair'],list(pair))
         self.assertNotIn('candidate_fraction',fill['dark_colour_comparison']['profiles'][0])
+
+    def test_fill_reader_is_lazy_and_shared_paths_match_standalone_reports(self):
+        from vitals import FillTrackReader,FILL_PROFILES,_fill_colour_channels,_fill_profile_mask,endpoint_fraction_for_bar,paired_endpoint_fraction
+        from unittest.mock import patch
+        rng=np.random.default_rng(6352)
+        for kind in ('hp','mp'):
+            colour=(180,0,0) if kind=='hp' else (0,0,180)
+            bars=[rng.integers(0,256,size=(12,155,3),dtype=np.uint8),
+                  np.zeros((12,155,3),np.uint8)]
+            track=np.zeros((12,155,3),np.uint8);track[2:10,:60]=colour;track[2:4,60:70]=colour
+            bars.append(track)
+            for bar in bars:
+                expected=(bar_fraction(bar,kind),endpoint_fraction_for_bar(bar,kind),
+                          fill_colour_evidence(bar,kind,include_dark_control=True))
+                with patch('vitals._fill_colour_channels',wraps=_fill_colour_channels) as channels,patch(
+                        'vitals._fill_profile_mask',wraps=_fill_profile_mask) as masks,patch(
+                        'vitals.paired_endpoint_fraction',wraps=paired_endpoint_fraction) as endpoint:
+                    reader=FillTrackReader(bar,kind)
+                    channels.assert_not_called();masks.assert_not_called()
+                    actual=(bar_fraction(bar,kind,_reader=reader),
+                            endpoint_fraction_for_bar(bar,kind,_reader=reader),
+                            fill_colour_evidence(bar,kind,include_dark_control=True,_reader=reader))
+                    self.assertEqual(actual,expected)
+                    channels.assert_called_once()
+                    self.assertEqual(masks.call_count,5)
+                    endpoint.assert_called_once()
+                    self.assertEqual(endpoint_fraction_for_bar(bar,kind,_reader=reader),expected[1])
+                    endpoint.assert_called_once()
+                    self.assertEqual(set(reader._masks),set(FILL_PROFILES[kind]))
