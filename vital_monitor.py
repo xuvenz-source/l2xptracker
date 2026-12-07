@@ -9,7 +9,7 @@ from experimental_tahoma import vital_candidate,count,active as tahoma_active
 from PIL import Image
 from performance_stats import performance
 from diagnostics import diagnostic
-from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair,fill_colour_evidence,endpoint_fraction_for_bar
+from vitals import crop_bar,bar_fraction,read_vital_pair,display_value,vital_signature,compatible_pair,fill_colour_evidence,endpoint_fraction_for_bar,FillTrackReader
 
 CACHE_LIMIT=96
 MISS_HISTORY_LIMIT=8  # distinct threshold-mask observations per bar
@@ -141,7 +141,8 @@ class VitalMonitor:
                 except Exception:pass # optional identity must not interrupt vitals
             with performance.timed('vital_decode'):
                 bars={k:crop_bar(rgb,r) for k,r in layout['bars'].items()}
-                fractions={k:self.fraction_for(k,b) for k,b in bars.items()}
+                fill_readers={k:FillTrackReader(b,k) for k,b in bars.items()}
+                fractions={k:self.fraction_for(k,b,_reader=fill_readers[k]) for k,b in bars.items()}
                 for k,fraction in fractions.items():
                     if fraction is None:self.scheduler_counts[k]['missing_fill_frames']+=1
                 missing_bars={}
@@ -151,7 +152,7 @@ class VitalMonitor:
                             try:
                                 numeric=numeric_crop(rgb,layout['bars'][k])
                                 missing_bars[k]=numeric
-                                self.record_missing_fill(k,b,numeric_bar=numeric,now=now,_share_geometry=True)
+                                self.record_missing_fill(k,b,numeric_bar=numeric,now=now,_share_geometry=True,_reader=fill_readers[k])
                             except Exception:pass # diagnostics cannot interrupt the HUD
                 # Fill still uses the entire measured bar. Every numeric
                 # decoder and signature consumes only the centre 100 columns,
@@ -205,7 +206,7 @@ class VitalMonitor:
                         if self.miss_attempts.get(k)!=diagnostic_identity:
                             try:
                                 gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
-                                if self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k],now=now,_mask_for=mask_for):
+                                if self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k],now=now,_mask_for=mask_for,_reader=fill_readers[k]):
                                     self.miss_attempts[k]=diagnostic_identity
                             except Exception:
                                 pass # diagnostics never interrupt vitals
@@ -214,7 +215,7 @@ class VitalMonitor:
                             except Exception:pass
                     if collect and native is not None:
                         try:
-                            self.record_fill_control(k,bars[k],native,fraction,gray_shape,gray_bytes,now)
+                            self.record_fill_control(k,bars[k],native,fraction,gray_shape,gray_bytes,now,_reader=fill_readers[k])
                         except Exception:pass # optional diagnostics must not interrupt vitals
                     self.native[k]=native
                     self.provisional[k]=provisional
@@ -231,7 +232,7 @@ class VitalMonitor:
                             latest=self.latest[k]
                             if self.cached(k,latest[3],fraction) is not None:continue
                         try:
-                            candidate=self.endpoint_fraction_for(k,fill_bar)
+                            candidate=self.endpoint_fraction_for(k,fill_bar,_reader=fill_readers[k])
                             if candidate is None or candidate==fraction:continue
                             bar=numeric_bars.get(k)
                             if bar is None:bar=missing_bars.get(k)
@@ -377,7 +378,7 @@ class VitalMonitor:
         self.fill_control_due={}
         self.fill_control_recorded={k:{} for k in ('hp','mp')}
 
-    def record_fill_control(self,k,bar,pair,fraction,gray_shape,gray_bytes,now):
+    def record_fill_control(self,k,bar,pair,fraction,gray_shape,gray_bytes,now,*,_reader=None):
         """Sample production-native successes, stratified by fill band.
 
         First usable sample in each band, refreshed at bounded intervals;
@@ -393,7 +394,7 @@ class VitalMonitor:
         if band in controls and now-recorded.get(band,now)<FILL_CONTROL_REFRESH:return
         if now<self.fill_control_due.get(k,0):return
         self.fill_control_due[k]=now+FILL_CONTROL_INTERVAL
-        fill=fill_colour_evidence(bar,k,include_dark_control=True)
+        fill=fill_colour_evidence(bar,k,include_dark_control=True,_reader=_reader)
         if fill is None or fill['profiles'][0]['candidate_fraction']!=fraction:return
         gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
         numeric=native_miss_evidence(gray,fraction,_mask_for=mask_for)
@@ -414,7 +415,7 @@ class VitalMonitor:
         report['last_observed_at']=datetime.now(timezone.utc).isoformat()
         self.miss_observation_due[key]=now+MISS_OBSERVATION_REFRESH
 
-    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None,_share_geometry=False):
+    def record_missing_fill(self,k,bar,*,numeric_bar=None,now=None,_share_geometry=False,_reader=None):
         """Recent distinct bounded colour summaries when production fill abstains."""
         entry=self.fill_attempts.get(k)
         if entry is None:return # unbounded crops are not retained
@@ -427,7 +428,7 @@ class VitalMonitor:
         if self.missing_fill_attempts.get(k)==attempt:
             self.refresh_miss_observation('missing',k,self.missing_fill.get(k),now)
             return
-        report=fill_colour_evidence(bar,k)
+        report=fill_colour_evidence(bar,k,_reader=_reader)
         if report is not None:
             numeric=None
             if numeric_bar is not None and numeric_bar.size:
@@ -465,14 +466,14 @@ class VitalMonitor:
             self.missing_fill_attempts[k]=attempt
             if now is not None and previous is None:self.miss_observation_due['missing',k]=now+MISS_OBSERVATION_REFRESH
 
-    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None,now=None,_mask_for=None):
+    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None,now=None,_mask_for=None,_reader=None):
         """Retain a small set of distinct masks, never raw RGB in the report."""
         mask_for=luminance_mask_reader(gray) if _mask_for is None else _mask_for
         evidence=native_miss_evidence(gray,fraction,_mask_for=mask_for)
         if evidence is None:return
         neutral=neutral_vital_evidence(bar,gray,fraction,_mask_for=mask_for)
         evidence['neutral_comparison']=neutral
-        fill=fill_colour_evidence(fill_bar,k) if fill_bar is not None else None
+        fill=fill_colour_evidence(fill_bar,k,_reader=_reader) if fill_bar is not None else None
         if fill is not None:evidence['fill_colour_comparison']=fill
         identity=(evidence['height'],evidence['width'],evidence['fill_fraction'],
                   tuple(t['packed_hex'] for t in evidence['thresholds']),
@@ -526,28 +527,28 @@ class VitalMonitor:
                     success_controls_capacity_per_bar=FILL_CONTROL_BANDS,
                     **self.native_observation_history())
 
-    def fraction_for(self,k,bar):
+    def fraction_for(self,k,bar,*,_reader=None):
         """Skip repeated fill decoding only for byte-identical full bar crops."""
         if bar.nbytes>FILL_CACHE_MAX_BYTES:
             self.fill_attempts.pop(k,None)
-            return bar_fraction(bar,k)
+            return bar_fraction(bar,k,_reader=_reader)
         identity=(bar.shape,bar.dtype.str,bar.tobytes())
         previous=self.fill_attempts.get(k)
         if previous is not None and previous[0]==identity:return previous[1]
-        fraction=bar_fraction(bar,k)
+        fraction=bar_fraction(bar,k,_reader=_reader)
         self.fill_attempts[k]=(identity,fraction)
         return fraction
 
-    def endpoint_fraction_for(self,k,bar):
+    def endpoint_fraction_for(self,k,bar,*,_reader=None):
         """Cache only the current bounded full-bar identity, including abstentions."""
         entry=self.fill_attempts.get(k)
         if entry is None:
             self.endpoint_attempts.pop(k,None)
-            return endpoint_fraction_for_bar(bar,k)
+            return endpoint_fraction_for_bar(bar,k,_reader=_reader)
         identity=entry[0]
         prior=self.endpoint_attempts.get(k)
         if prior is not None and prior[0]==identity:return prior[1]
-        fraction=endpoint_fraction_for_bar(bar,k)
+        fraction=endpoint_fraction_for_bar(bar,k,_reader=_reader)
         self.endpoint_attempts[k]=(identity,fraction)
         return fraction
 
