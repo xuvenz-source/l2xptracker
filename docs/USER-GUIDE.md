@@ -120,7 +120,7 @@ Blessed Spiritshot, Antidote, Adena and arrow-stack messages, and offline
 preprocessing/cache improvements. These do not guarantee recognition of
 unseen variants or live CPU savings.
 
-### Vital capture efficiency diagnostics (next experimental build)
+### Experimental 0.63.51 capture efficiency and diagnostics
 
 The HP/MP monitor checks whether the calibrated game client is usable before
 opening the desktop capture context. A usable client still goes through the
