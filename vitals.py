@@ -74,11 +74,37 @@ def _fill_profile_mask(channels,profile):
     minimum,a,c=profile
     return (channel>minimum)&(first>a)&(second>c)
 
-def bar_fraction(bar,kind):
+class FillTrackReader:
+    """Lazy colour work scoped to a single immutable current bar.
+
+    The caller owns the RGB crop for the reader's lifetime. Never keep
+    this reader in the monitor's persistent identity or diagnostic cache.
+    """
+    def __init__(self,bar,kind):
+        self.bar=bar;self.kind=kind
+        self._channels=None;self._masks={};self._endpoint=None
+
+    def channels(self):
+        if self._channels is None:self._channels=_fill_colour_channels(self.bar,self.kind)
+        return self._channels
+
+    def mask(self,profile):
+        if profile not in self._masks:
+            self._masks[profile]=_fill_profile_mask(self.channels(),profile)
+        return self._masks[profile]
+
+    def endpoint(self):
+        if self._endpoint is None:
+            self._endpoint=paired_endpoint_fraction(*(self.mask(p) for p in FILL_PROFILES[self.kind][:2]))
+        return self._endpoint
+
+
+def bar_fraction(bar,kind,*,_reader=None):
     """Estimate the coloured fill; abstain on blank or irregular pixels."""
     if bar.ndim!=3 or bar.shape[2]!=3 or bar.shape[0]<5 or bar.shape[1]<65:return None
     profile=FILL_PROFILES['hp' if kind=='hp' else 'mp'][0]
-    return _fill_from_mask(_fill_profile_mask(_fill_colour_channels(bar,kind),profile))
+    mask=_fill_profile_mask(_fill_colour_channels(bar,kind),profile) if _reader is None else _reader.mask(profile)
+    return _fill_from_mask(mask)
 
 def _fill_from_mask(mask):
     """Production geometry policy; diagnostic reasons do not affect it."""
@@ -154,7 +180,7 @@ def paired_endpoint_fraction(production,moderate):
     return min(endpoints)/w,'candidate'
 
 
-def endpoint_fraction_for_bar(bar,kind):
+def endpoint_fraction_for_bar(bar,kind,*,_reader=None):
     """Fixed paired colour estimate from the current full-track RGB crop.
 
     The experimental native rescue is its only prospective consumer.
@@ -164,12 +190,11 @@ def endpoint_fraction_for_bar(bar,kind):
             or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
             or not 65<=bar.shape[1]<=512):
         return None
-    channels=_fill_colour_channels(bar,kind)
-    masks=[_fill_profile_mask(channels,p) for p in FILL_PROFILES[kind][:2]]
-    return paired_endpoint_fraction(*masks)[0]
+    reader=FillTrackReader(bar,kind) if _reader is None else _reader
+    return reader.endpoint()[0]
 
 
-def fill_colour_evidence(bar,kind,*,include_dark_control=False):
+def fill_colour_evidence(bar,kind,*,include_dark_control=False,_reader=None):
     """Opt-in comparison of full-track colour coverage, never a fill vote.
 
     Fixed bounded profiles, exact packed colour masks and column/row occupancy. No RGB,
@@ -181,21 +206,19 @@ def fill_colour_evidence(bar,kind,*,include_dark_control=False):
             or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
             or not 65<=bar.shape[1]<=512):
         return None
-    channels=_fill_colour_channels(bar,kind)
-    results=[];anchored=None;endpoint=None;production_mask=None
+    reader=FillTrackReader(bar,kind) if _reader is None else _reader
+    results=[];anchored=None;endpoint=None
     for label,profile in zip(('production','moderate','relaxed'),FILL_PROFILES[kind]):
         minimum,a,c=profile
-        mask=_fill_profile_mask(channels,profile)
+        mask=reader.mask(profile)
         columns=mask.sum(0)
         fraction,reason=_fill_geometry(columns,mask.shape[0])
         if label=='production':
-            production_mask=mask
             candidate,anchor_reason=anchored_band_fraction(mask)
             anchored=dict(candidate_fraction=candidate,geometry_reason=anchor_reason,profile='production')
         elif label=='moderate':
-            candidate,endpoint_reason=paired_endpoint_fraction(production_mask,mask)
+            candidate,endpoint_reason=reader.endpoint()
             endpoint=dict(candidate_fraction=candidate,geometry_reason=endpoint_reason,profiles=['production','moderate'])
-            production_mask=None
         results.append(dict(profile=label,channel_min_exclusive=minimum,
                             contrast_min_exclusive=[a,c],
                             column_counts=columns.tolist(),row_counts=mask.sum(1).tolist(),
@@ -210,7 +233,7 @@ def fill_colour_evidence(bar,kind,*,include_dark_control=False):
     # Only the bounded, opted-in success sampler requests this extra work.
     if (include_dark_control or (results[0]['candidate_fraction'] is None and
             endpoint['geometry_reason']=='weak_anchor')):
-        report['dark_colour_comparison']=_dark_colour_evidence(channels,kind)
+        report['dark_colour_comparison']=_dark_colour_evidence(reader.channels(),kind)
     return report
 
 
