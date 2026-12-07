@@ -101,6 +101,12 @@ PAIRS={
 ("shot",12,190,"3f0ae24213cde0bf6b9bdacdb0ae43cc4648dccd0d21929b3c7ff5e4cb664457","f96de58cba7fc0d7121277abe6edad4dae1a976ee4fbcabcb3137e213d04bfaa"):"Use Blessed Spiritshot - No Grade.", # row 09
 ("shot",12,190,"8c061664b3bf27eb3fdfcedec05f4d55fa7c47d30768039ca8de09dd69a0b46d","f96de58cba7fc0d7121277abe6edad4dae1a976ee4fbcabcb3137e213d04bfaa"):"Use Blessed Spiritshot - No Grade.", # row 10
 ("shot",12,190,"54681dffaf6c2d583989cae1c175a60000d0b7b993a13d52d7b2e2cfe8b9341a","bac98b884d843ba0450012482927f7a19235b6e3132c96ac94b3aac02e1ce77d"):"Use Blessed Spiritshot - No Grade.", # row 11
+# 0.63.49 07:55 UTC bundle rows 01, 02, 03, 09: visually checked complete lines.
+# Row 09 was incorrectly credited as 146; exact foreground says 148.
+("adena",9,170,"aec158649fc234ead0893f8fd515075d814ccdbfe7094a879c26e6d64e573a05","2fad3128ccbe2c78b04c5fe54c4046da9f66a49f9856d3cc36207ac01e668a0e"):"You have obtained 143 Adena.",
+("shot",9,72,"bf5f23c9773245d7524f5ba921992e249976ecd9579711f2ae9e6874a38a593f","05fd7641cc901283002cec50a18d4ed6bbe00483d5d0aa85857a8e4d79ef9d52"):"Use Antidote.",
+("adena",9,190,"5dd3b14771fefcac4ab4ce606dc8cd2b3c2290ec0ba9b05c00edd343b5ca848c","c6ae5b27bc541d31ade28fcdf4b20a7bc02d03be451bb07f6e1e0d97e623b598"):"You have obtained 30 Bone Arrow.",
+("adena",9,169,"94eefc4d0f9d92169e86d3a4ca982be1159438cbfae6860b8ed513e8582789d2","0d293cc3c156a94c6ece4e876a4427d30cc38abc7771a3db45e06f81dcb084ba"):"You have obtained 148 Adena.",
 }
 # Exact complete Blessed descender pairs from edge-touching 16px rows only.
 BLESSED_EDGE_PAIRS=frozenset((k[3],k[4]) for k in PAIRS if k[:3]==('shot',12,190) and k[3] in {
