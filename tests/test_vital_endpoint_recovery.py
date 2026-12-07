@@ -1,0 +1,110 @@
+"""Use actual native digit masks with controlled colour-track geometry."""
+import unittest
+from unittest.mock import Mock,patch
+import numpy as np
+from vital_monitor import VitalMonitor
+from vitals import bar_fraction,endpoint_fraction_for_bar
+from leveling import binding_for
+from test_v06 import TARGET
+from test_vital_digits import sample
+
+
+class VitalEndpointRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.monitor=VitalMonitor()
+        self.app=Mock()
+        self.app.target=TARGET;self.app.running=True;self.app.selecting=False
+        self.app.run_id=1;self.app.ocr_evidence=None
+        self.app.pause_gate.vital_policy.return_value=(0,False)
+        self.config={'binding':binding_for(TARGET),'vitals':{'frame':{},'bars':{'mp':dict(left=0,top=1,width=246,height=10)}}}
+        self.key=(1,0,1,TARGET.hwnd,TARGET.pid)
+        self.monitor.key=self.key;self.monitor.next_capture=100
+        self.frame=np.zeros((12,246,3),np.uint8)
+        self.frame[1:9,:65]=(0,0,180)
+        self.frame[1:3,65:76]=(0,0,180)
+        _,_,digits=sample(3)
+        center=self.frame[:,73:173]
+        ink=digits[:,:,0]!=0
+        center[ink]=digits[ink]
+        self.assertEqual(bar_fraction(self.frame[1:11],'mp'),65/246)
+        self.assertEqual(endpoint_fraction_for_bar(self.frame[1:11],'mp'),76/246)
+
+    def tick(self,now,frame=None):
+        self.monitor.frames.put((self.key,now,self.frame if frame is None else frame))
+        return self.monitor.tick(self.app,self.config,1,now)
+
+    def test_native_recovery_uses_actual_digits_and_keeps_original_diagnostics(self):
+        m=self.monitor
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.vital_candidate',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker,patch(
+                'vital_monitor.endpoint_fraction_for_bar',wraps=endpoint_fraction_for_bar) as endpoint:
+            self.assertEqual(self.tick(10)['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(self.tick(10.25)['mp'],('MP','58/187 - 31%'))
+            worker.assert_not_called()
+            endpoint.assert_called_once()
+            self.assertEqual(m.sample[1]['mp'],65/246)
+            self.assertEqual(m.latest['mp'][2],65/246)
+            self.assertEqual(m.readings['mp'],(76/246,(58,187)))
+            self.assertEqual(m.scheduler_gates['mp'],'native_endpoint_verified')
+            self.assertEqual(m.scheduler_counts['mp']['unresolved_frames'],2)
+            self.assertEqual(m.scheduler_counts['mp']['endpoint_recovered_frames'],2)
+            self.assertEqual(m.scheduler_counts['mp']['ocr_started'],0)
+            self.assertEqual(m.tick(self.app,self.config,1,12)['mp'],('MP','— - —'))
+
+    def test_disabled_experiment_preserves_original_path_and_never_builds_candidate(self):
+        with patch('vital_monitor.tahoma_active',return_value=False),patch(
+                'vital_monitor.threading.Thread') as worker,patch(
+                'vital_monitor.endpoint_fraction_for_bar') as endpoint:
+            values=self.tick(10)
+        self.assertEqual(values['mp'],('MP','— - ~26%'))
+        endpoint.assert_not_called()
+        worker.assert_called_once()
+        self.assertFalse(self.monitor.endpoint_recovery)
+
+    def test_missing_fill_can_recover_but_unknown_digits_cannot(self):
+        m=self.monitor
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.bar_fraction',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker:
+            self.assertEqual(self.tick(10)['mp'],('MP','58/187 - 31%'))
+            self.assertIsNone(m.sample[1]['mp'])
+            self.assertNotIn('mp',m.latest)
+            self.assertEqual(m.scheduler_counts['mp']['missing_fill_frames'],1)
+            self.assertEqual(m.scheduler_counts['mp']['endpoint_recovered_frames'],1)
+            worker.assert_not_called()
+            blank=self.frame.copy()
+            blank[:,73:173][blank[:,73:173,0]>=140]=0
+            self.assertEqual(self.tick(10.25,blank)['mp'],('MP','— - —'))
+            self.assertFalse(m.endpoint_recovery)
+
+    def test_existing_verified_native_and_original_ocr_cache_take_precedence(self):
+        m=self.monitor
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.vital_candidate',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker,patch(
+                'vital_monitor.bar_fraction',return_value=76/246),patch(
+                'vital_monitor.endpoint_fraction_for_bar') as endpoint:
+            self.assertEqual(self.tick(10)['mp'],('MP','58/187 - 31%'))
+            endpoint.assert_not_called()
+            worker.assert_not_called()
+        m.clear_evidence()
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.vital_candidate',return_value=None),patch(
+                'vital_monitor.threading.Thread'):
+            self.tick(10.25)
+            # Simulate an already in-flight result for the original fill
+            # arriving on the same capture. It remains authoritative.
+            stamp,_,fraction,signature=m.latest['mp']
+            m.numbers.put((self.key,stamp,'mp',signature,fraction,(49,187)))
+            values=m.tick(self.app,self.config,1,10.3)
+            self.assertEqual(values['mp'],('MP','49/187 - 26%'))
+            self.assertEqual(m.scheduler_gates['mp'],'cached_verified')
+
+    def test_endpoint_estimate_never_accepts_mismatched_digits(self):
+        m=self.monitor
+        _,_,bar=sample(3)
+        self.assertIsNone(m.endpoint_pair_for('mp',bar,.7,.2))
+        self.assertIsNone(m.endpoint_pair_for('mp',bar,.31,.31))
+        self.assertEqual(m.endpoint_pair_for('mp',bar,.31,.2),(58,187))
+        self.assertIsNone(m.endpoint_pair_for('mp',np.zeros_like(bar),.31,.2))
