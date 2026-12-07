@@ -140,3 +140,34 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             self.assertEqual(self.tick(11.5)['mp'],('MP','58/187 - 31%'))
             self.assertEqual(reader.call_count,3)
             worker.assert_not_called()
+
+    def test_missing_fill_diagnostics_share_current_crop_and_threshold_reader(self):
+        from vital_digits import luminance_mask_reader,native_miss_evidence
+        from vital_monitor import numeric_crop
+        from PIL import Image
+        m=self.monitor;self.app.ocr_evidence=Mock()
+        # A blank production fill is simulated to isolate the missing-fill
+        # path; actual native digit and paired endpoint geometry are used.
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.bar_fraction',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker,patch(
+                'vital_monitor.numeric_crop',wraps=numeric_crop) as crop,patch(
+                'vital_monitor.luminance_mask_reader',wraps=luminance_mask_reader) as reader:
+            for stamp in (10,10.25):
+                self.assertEqual(self.tick(stamp,self.frame.copy())['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(crop.call_count,2)
+            self.assertEqual(reader.call_count,1)
+            self.assertEqual(m.scheduler_counts['mp']['endpoint_recovered_frames'],2)
+            report=m.native_miss_report()['missing_fill']['mp']['numeric_comparison']
+            expected=native_miss_evidence(np.asarray(Image.fromarray(numeric_crop(
+                self.frame,self.config['vitals']['bars']['mp'])).convert('L')),None)
+            self.assertEqual(report,expected)
+            # A changed owned centre must not share old threshold geometry.
+            blank=self.frame.copy()
+            blank[:,73:173][blank[:,73:173,0]>=140]=0
+            self.assertEqual(self.tick(10.5,blank)['mp'],('MP','— - —'))
+            self.assertEqual(reader.call_count,2)
+            report=m.native_miss_report()['missing_fill']['mp']['numeric_comparison']
+            self.assertNotEqual(report,expected)
+            self.assertEqual(crop.call_count,3)
+            worker.assert_not_called()
