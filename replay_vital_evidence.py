@@ -3,7 +3,7 @@
 Recorded digit claims are not independent ground truth. Dark masks are
 validated as research evidence only, never used to authorize a reading.
 """
-import argparse,json,math,re,zipfile
+import argparse,json,re,zipfile
 from collections import Counter
 from pathlib import Path
 import numpy as np
@@ -119,8 +119,6 @@ def replay_report(report,*,recent=False):
                 masks=fill_masks(fill,kind)
                 identity=(kind,masks[0].shape,*(np.packbits(m).tobytes() for m in masks[:2]))
                 key=(identity,pair)
-                result['duplicate']=key in seen;seen.add(key)
-                claims.setdefault(identity,set()).add(pair)
                 production=_fill_from_mask(masks[0])
                 endpoint,reason=paired_endpoint_fraction(*masks[:2])
                 recorded=fill['profiles'][0].get('candidate_fraction')
@@ -135,6 +133,8 @@ def replay_report(report,*,recent=False):
                                   'compatible' if compatible_pair(pair,endpoint) else 'incompatible')
                 if category=='control' and not result['production_compatible']:
                     raise ValueError('Production control mismatch')
+                result['duplicate']=key in seen;seen.add(key)
+                claims.setdefault(identity,set()).add(pair)
         except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
             result=dict(index=result['index'],cohort=category,kind=kind,duplicate=False,status='invalid_observation')
         results.append(result);counts[result['status']]+=1
