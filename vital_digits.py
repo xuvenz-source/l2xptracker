@@ -135,7 +135,7 @@ def recognise_vital_gray(gray,fraction,tables=None,*,_exact_for=None,_mask_for=N
     return pair
 
 
-def native_miss_evidence(gray,fraction):
+def native_miss_evidence(gray,fraction,*,_mask_for=None):
     """Bounded threshold-only diagnostic, never used for recognition.
 
     Exact foreground masks from the same native luminance input. Keep
@@ -148,8 +148,9 @@ def native_miss_evidence(gray,fraction):
         return None
     h,w=gray.shape
     thresholds=[];pairs=[]
+    mask_for=luminance_mask_reader(gray) if _mask_for is None else _mask_for
     for threshold in (140,175):
-        mask=gray>=threshold
+        mask=mask_for(threshold)
         unknown=[];count=0
         if mask.any():
             xs=np.flatnonzero(mask.any(0))
@@ -185,7 +186,7 @@ def native_miss_evidence(gray,fraction):
                 pair_outcome=outcome)
 
 
-def neutral_vital_evidence(bar,gray,fraction):
+def neutral_vital_evidence(bar,gray,fraction,*,_mask_for=None):
     """Research-only alternate exact mask comparison, not a displayed value.
 
     Match the existing white-digit library after excluding coloured fill
@@ -199,7 +200,8 @@ def neutral_vital_evidence(bar,gray,fraction):
         return dict(reason='geometry')
     spread=bar.max(axis=2).astype(np.int16)-bar.min(axis=2)
     neutral=spread<=45
-    masks=tuple((gray>=t)&neutral for t in (140,175))
+    mask_for=luminance_mask_reader(gray) if _mask_for is None else _mask_for
+    masks=tuple(mask_for(t)&neutral for t in (140,175))
     low,high=(decode(mask,t) for mask,t in zip(masks,(140,175)))
     reason=('missing' if low is None or high is None else
             'conflict' if low!=high else
