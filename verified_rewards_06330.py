@@ -120,6 +120,15 @@ PAIRS={
 ("adena",9,169,"d5c0709f8ee6be68343e25af40ac992634a234f1a616eddfaeb184242fc7523a","10cb12e1cafbd715e008de57169d8196703f4c7ba4a16d6a2f8fe219c4825094"):"You have obtained 128 Adena.",
 ("item",9,159,"11863872d0e825145bfb7f87c7a366b0af773d90ee4d85ff43218f6fabf27867","ce6eca139e6578673b2f8736687b9d6ddff7bb1bb82f66cb65c73bdb99d40ebc"):"You have obtained Charcoal.",
 ("adena",9,170,"f2e489e1b1a40d5d1e3f472b95c69fd4c8465aeb39b6f1cb97d8394438192c9a","0df890cf81ec89859c641905aa186ab7121d1d56d250a89574f372663d7f2aa5"):"You have obtained 178 Adena.",
+# 0.63.51 14:13 UTC rows 01–08, complete visually verified foregrounds.
+("item",9,159,"2838c3f0199926e47204aac724f585e5262c96c91b783d8b950b785a878ad79e","97eba0a16932e3a631b3105101a7e2bb6f5d0c78ac1a1f939804460bc80def54"):"You have obtained Charcoal.",
+("item",9,273,"a256207e92da20eb28c47400888239694254709134782f84bdabb137e2fbc206","ad4d0c0ca9de0758b605fd51bd79b515e8cdbddb0d1d2cbd515791216d788a8a"):"You have obtained Blue Diamond Necklace Gem.",
+("item",9,273,"295b5987ad987706aaa20e0915cfe1838703795c93dd7fa0f7884d01fc6021b8","a2b77d6233ddc2ba6638a6b0879624b545b01d69515f6e086b42f00b1b2e9693"):"You have obtained Blue Diamond Necklace Gem.",
+("shot",9,129,"dbadc44f4cc9afb342efae2b40ff16371408b720db51b7553b53e44421a3f149","46194d0c3524de7833bca44542ed9c5cd28a4232b74ea61e3ef366a707616246"):"Use Soulshot: D Grade.",
+("adena",9,169,"8fdbf60a233d47a1cc7292a38f84a03281c90f5d06870e6123242a62b88e2257","2f8f0c8084668bc231cdbc35c881113a5e4eb8f3e55639944c8b5a4c08ca2554"):"You have obtained 181 Adena.",
+("adena",9,169,"6dfdf5113bd29bba1cbea3e8de825b3da248a94f851bbdd148848ef2d9ab7907","8869d7131cf6b028600c21346ec8f864ca4184a33c04226713e463698a308e52"):"You have obtained 148 Adena.",
+("adena",9,170,"23827e1a60533e2360ff33ff665f0d26026aa9b1919580c8d408a3a706fdf242","e786fccf3cc936c4cadfb0e632b595e7ffe209ef6e9eb5e23b636a7aa8d6d410"):"You have obtained 219 Adena.",
+("item",9,273,"e182deee7e5b357509dd36265a272a71384f38dd914f5275043a897b3b2ed0bb","a2b77d6233ddc2ba6638a6b0879624b545b01d69515f6e086b42f00b1b2e9693"):"You have obtained Blue Diamond Necklace Gem.",
 }
 # Exact complete Blessed descender pairs from edge-touching 16px rows only.
 BLESSED_EDGE_PAIRS=frozenset((k[3],k[4]) for k in PAIRS if k[:3]==('shot',12,190) and k[3] in {
