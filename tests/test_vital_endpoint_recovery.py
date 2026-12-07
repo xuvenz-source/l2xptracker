@@ -260,3 +260,40 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
                 self.assertEqual(self.tick(10.75)['mp'],('MP','58/187 - 31%'))
                 self.assertEqual(identity.call_count,4)
                 if missing:worker.assert_not_called()
+
+    def test_experiment_toggle_and_policy_revision_reject_old_endpoint_and_ocr(self):
+        from session_pause import PauseGate
+        m=self.monitor;gate=PauseGate()
+        self.app.pause_gate=gate
+        with patch('vital_monitor.tahoma_active',return_value=True) as active,patch(
+                'vital_monitor.vital_candidate',return_value=None),patch(
+                'vital_monitor.threading.Thread') as worker:
+            self.assertEqual(self.tick(10)['mp'],('MP','58/187 - 31%'))
+            old_key=self.key
+            stamp,_,fraction,signature=m.latest['mp']
+            active.return_value=False
+            self.assertEqual(m.tick(self.app,self.config,1,10.1)['mp'],('MP','— - ~26%'))
+            self.assertEqual(m.scheduler_gates['mp'],'submitted')
+            self.assertIn('mp',m.ocr_busy)
+            active.return_value=True
+            self.assertEqual(m.tick(self.app,self.config,1,10.2)['mp'],('MP','58/187 - 31%'))
+            # A focus-policy revision invalidates both current rescue and
+            # an outstanding OCR result from the previous capture key.
+            gate.set_focus_policy(True)
+            m.frames.put((old_key,10.25,self.frame.copy()))
+            m.numbers.put((old_key,stamp,'mp',signature,fraction,(49,187)))
+            self.assertEqual(m.tick(self.app,self.config,1,10.3)['mp'],('MP','— - —'))
+            self.assertFalse(m.endpoint_recovery)
+            self.assertFalse(m.cache['mp'])
+            self.assertNotIn('mp',m.ocr_busy)
+            self.assertEqual(m.capture_counts['stale'],1)
+            self.assertEqual(m.scheduler_counts['mp']['ocr_stale'],1)
+            self.key=(1,1,1,TARGET.hwnd,TARGET.pid)
+            m.next_capture=100
+            self.assertEqual(self.tick(10.5)['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(m.display_sources['mp'],'native_endpoint')
+            # Manual farming pause must not invalidate the vital policy.
+            gate.toggle()
+            self.assertEqual(self.tick(10.75)['mp'],('MP','58/187 - 31%'))
+            self.assertEqual(m.key,self.key)
+            self.assertEqual(m.scheduler_counts['mp']['ocr_started'],1)
