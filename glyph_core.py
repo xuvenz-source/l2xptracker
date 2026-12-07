@@ -6,6 +6,16 @@ grammar, colour thresholds, or authority to emit a tracked reward.
 import numpy as np
 
 
+def unpack_mask(packed,height,width):
+    """Expand packed foreground bits with one allocation, in row-major order.
+
+    NumPy unpackbits produces contiguous uint8 zero/one values. A boolean
+    view has the identical one-byte representation, including zero padding
+    and count semantics, without copying the newly allocated array.
+    """
+    return np.unpackbits(np.frombuffer(packed,np.uint8),count=height*width).reshape(height,width).view(np.bool_)
+
+
 def ink_bounds(mask):
     """Find the exact extent without allocating coordinates for every pixel."""
     ys=np.flatnonzero(mask.any(axis=1))
