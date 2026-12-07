@@ -83,8 +83,8 @@ class DiagnosticActions:
             self.start_manual_diagnostic_export('Tahoma diagnostics','tahoma_export',write_prepared_report,path,prepared)
         except Exception as e:messagebox.showerror('Tahoma diagnostics',str(e),parent=self.root)
     def build_tahoma_report(self,include_resources=True):
-        from ornate_globe import cache_summary,move_bar_cache_summary,glass_reflection_cache_summary,liquid_scanline_cache_summary
-        from vital_globes import paint_cache_summary
+        from ornate_globe import cache_summary,move_bar_cache_summary,glass_reflection_cache_summary,liquid_scanline_cache_summary,liquid_wave_cache_summary
+        from vital_globes import paint_cache_summary,circle_geometry_cache_summary
         from chat_style import palette_cache_summary
         from status_telemetry import working_set
         report=tahoma_report();report['performance']=performance.report()
@@ -101,6 +101,7 @@ class DiagnosticActions:
         report['application_resources']=dict(scope='Current tracker process; excludes OCR subprocesses. Cache counts are not byte estimates.',working_set_bytes=working_set(),globe_caches=cache_summary(),
             globe_move_toolbar_cache=move_bar_cache_summary(),globe_glass_reflection_cache=glass_reflection_cache_summary(),
             globe_liquid_scanline_cache=liquid_scanline_cache_summary(),
+            globe_liquid_wave_cache=liquid_wave_cache_summary(),classic_globe_geometry_cache=circle_geometry_cache_summary(),
             classic_globe_paint_cache=paint_cache_summary(),
             capture_palette_caches=palette_cache_summary())
         monitor=getattr(self,'resource_monitor',None)
