@@ -339,7 +339,8 @@ class ResourceMonitorTests(unittest.TestCase):
         # The standard recorder schema needs no generic deepcopy calls.
         with patch('resource_monitor.deepcopy',side_effect=AssertionError('Unexpected generic copy')):
             report=monitor.report()
-        expected=deepcopy(report)
+        expected=deepcopy(monitor._report_view())
+        self.assertEqual(report,expected)
         self.assertEqual(detach_resource_data(report),expected)
         # Preserve every alias of the recorder's peak/event records, even
         # if the peak has left the retained timeline.
@@ -371,3 +372,18 @@ class ResourceMonitorTests(unittest.TestCase):
         rows=detached_records(iter([nested,nested]))
         self.assertIs(rows[0],rows[1])
         self.assertEqual(rows,deepcopy([nested,nested]))
+
+    def test_automatic_checkpoint_serializes_without_detaching_or_mutating_rows(self):
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:100,gui=lambda:(1,2))
+        monitor.poll(stats,{'state':'paused'},wall=1,cpu=.4,memory=lambda:100,gui=lambda:(1,2),stamp='one')
+        before=monitor.report()
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'resource.json'
+            with patch('resource_monitor.detach_resource_data',side_effect=AssertionError('Redundant synchronous copy')):
+                monitor.save(path)
+            self.assertEqual(json.loads(path.read_text()),before)
+            self.assertEqual(monitor.report(),before)
+            monitor.poll(stats,{},wall=2,cpu=.5,memory=lambda:101,gui=lambda:(2,3),stamp='two')
+            self.assertEqual(json.loads(path.read_text()),before)
+            self.assertEqual(monitor.report()['samples_total'],2)
