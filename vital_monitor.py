@@ -30,6 +30,10 @@ SCHEDULER_COUNTS=('native_frames','unresolved_frames','missing_fill_frames',
                   'ocr_started','ocr_start_failed','ocr_verified','ocr_failed','ocr_stale',
                   'native_fill_conflict_backoff_ticks','endpoint_recovered_frames')
 CAPTURE_COUNTS=('started','start_failed','accepted','unavailable','stale')
+CAPTURE_UNAVAILABLE_REASONS=('minimised','covered','window_unavailable','not_focused',
+                             'geometry_unavailable','size_changed','region_outside_client',
+                             'region_outside_desktop','geometry_changed_during_capture',
+                             'policy_changed','capture_error','other','unspecified')
 DISPLAY_SOURCES=('inactive','no_capture','stale_capture','missing_fill','native','native_endpoint','ocr_cache','provisional','fill_only')
 
 
@@ -43,6 +47,41 @@ def numeric_crop(rgb,region):
     return bar[:,max(0,w//2-50):min(w,w//2+50)].copy()
 
 
+def capture_vital_frame(target,region,gate,revision,focus_only):
+    """Capture a current frame or a fixed diagnostic reason, never raw errors.
+
+    Reject known unavailable clients before creating a screen context.
+    On success repeat the full established capture check inside that
+    context and retain the post-grab check and revision guard.
+    """
+    from window_focus import Windows,capture_client_region,capture_region,capture_interruption
+    rgb=None;reason='capture_error';skipped=False
+    try:
+        with performance.timed('vital_capture'):
+            api=Windows()
+            local,blocked,_=capture_client_region(api,target,region,pause_on_blur=focus_only)
+            if local is None:
+                reason=capture_interruption(blocked);skipped=True
+            else:
+                import mss
+                with mss.mss() as screen:
+                    rect,blocked=capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)
+                    if rect is None:reason=capture_interruption(blocked)
+                    else:
+                        shot=screen.grab(rect)
+                        after,blocked=capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)
+                        if after==rect:
+                            rgb=np.asarray(shot)[:,:,:3][:,:,::-1].copy()
+                            reason=None
+                        else:reason=capture_interruption(blocked)
+            with gate.lock:
+                if not gate.accepts_vital(revision):
+                    rgb=None;reason='policy_changed'
+    except Exception:
+        rgb=None;reason='capture_error'
+    return rgb,reason,skipped
+
+
 class VitalMonitor:
     def __init__(self):
         self.frames=queue.Queue();self.numbers=queue.Queue()
@@ -50,6 +89,8 @@ class VitalMonitor:
         self.next_capture=0;self.sample=None;self.readings={};self.invalid_since=0
         self.scheduler_counts={k:dict.fromkeys(SCHEDULER_COUNTS,0) for k in ('hp','mp')}
         self.capture_counts=dict.fromkeys(CAPTURE_COUNTS,0)
+        self.capture_unavailable_reasons=dict.fromkeys(CAPTURE_UNAVAILABLE_REASONS,0)
+        self.capture_preflight_skips=0
         self.clear_native_misses()
         self.clear_evidence()
     def invalidate_character_capture(self):
@@ -72,7 +113,7 @@ class VitalMonitor:
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
             self.clear_evidence()
         while True:
-            try:token,stamp,rgb=self.frames.get_nowait()
+            try:token,stamp,rgb,*details=self.frames.get_nowait()
             except queue.Empty:break
             self.capture_busy=False
             if token!=key or key is None or stamp<self.invalid_since:
@@ -80,6 +121,10 @@ class VitalMonitor:
             if rgb is None:
                 self.invalidate_character_capture()
                 self.capture_counts['unavailable']+=1
+                reason=details[0] if details else 'unspecified'
+                if reason not in self.capture_unavailable_reasons:reason='other'
+                self.capture_unavailable_reasons[reason]+=1
+                if len(details)>1 and details[1] is True:self.capture_preflight_skips+=1
                 self.sample=None;self.invalid_since=stamp;self.clear_evidence();continue
             self.capture_counts['accepted']+=1
             observer=getattr(self,'character_observer',None)
@@ -253,22 +298,10 @@ class VitalMonitor:
             self.capture_busy=True;self.next_capture=now+.25
             region=dict(layout['frame'])
             def capture(token=key,stamp=now,target=target,region=region,revision=revision,focus_only=focus_only):
-                rgb=None
-                try:
-                    with performance.timed('vital_capture'):
-                        import mss
-                        from window_focus import Windows,capture_region
-                        api=Windows()
-                        with mss.mss() as screen:
-                            rect,_=capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)
-                            if rect:
-                                shot=screen.grab(rect)
-                                if capture_region(api,target,region,screen.monitors[0],pause_on_blur=focus_only)[0]==rect:
-                                    rgb=np.asarray(shot)[:,:,:3][:,:,::-1].copy()
-                        with gate.lock:
-                            if not gate.accepts_vital(revision):rgb=None
-                except Exception:rgb=None
-                finally:self.frames.put((token,stamp,rgb))
+                rgb=None;reason='capture_error';skipped=False
+                try:rgb,reason,skipped=capture_vital_frame(target,region,gate,revision,focus_only)
+                except Exception:pass
+                finally:self.frames.put((token,stamp,rgb,reason,skipped))
             try:
                 threading.Thread(target=capture,daemon=True).start()
                 self.capture_counts['started']+=1
@@ -550,13 +583,16 @@ class VitalMonitor:
                           'Latest gates describe scheduling order; display sources describe the actual last tick. '
                           'Endpoint recovered frames count compatible native rescue candidates (not necessarily displayed), a subset of original unresolved/missing-fill frames. '
                           'Native fill conflict backoff ticks count scheduler evaluations, not avoided OCR calls. '
-                          'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded.',
+                          'Capture counts classify drained frame results, which may have been submitted before the current session. Stale results are discarded. '
+                          'Unavailable reasons are fixed labels for current-generation failures only; preflight skips count those rejected before opening the screen context.',
                     bars={k:dict(v) for k,v in self.scheduler_counts.items()},
                     latest_gates=dict(self.scheduler_gates),
                     latest_display_sources=dict(self.display_sources),
                     latest_native_fill_conflicts=dict(self.native_fill_conflicts),
                     latest_endpoint_recovered=sorted(self.endpoint_recovery),
                     capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
+                    capture_unavailable_reasons=dict(self.capture_unavailable_reasons),
+                    capture_preflight_skips=self.capture_preflight_skips,
                     workers_in_flight=sorted(self.ocr_busy))
 
     def clear_evidence(self):
