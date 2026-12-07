@@ -144,10 +144,9 @@ class VitalMonitor:
                         diagnostic_identity=(raw,fraction,fill_identity[0] if fill_identity is not None else None)
                         if self.miss_attempts.get(k)!=diagnostic_identity:
                             try:
-                                gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-                                if self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k]):
+                                gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
+                                if self.record_native_miss(k,bar,gray,fraction,fill_bar=bars[k],now=now,_mask_for=mask_for):
                                     self.miss_attempts[k]=diagnostic_identity
-                                    self.miss_observation_due['native',k]=now+MISS_OBSERVATION_REFRESH
                             except Exception:
                                 pass # diagnostics never interrupt vitals
                         elif fill_identity is not None:
@@ -306,8 +305,8 @@ class VitalMonitor:
         self.fill_control_due[k]=now+FILL_CONTROL_INTERVAL
         fill=fill_colour_evidence(bar,k)
         if fill is None or fill['profiles'][0]['candidate_fraction']!=fraction:return
-        gray=np.frombuffer(gray_bytes,dtype=np.uint8).reshape(gray_shape)
-        numeric=native_miss_evidence(gray,fraction)
+        gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
+        numeric=native_miss_evidence(gray,fraction,_mask_for=mask_for)
         if numeric is None or any(t['decoded_pair']!=list(pair) for t in numeric['thresholds']):return
         controls[band]=dict(recorded_at=datetime.now(timezone.utc).isoformat(),band=band,pair=list(pair),fraction=fraction,
                             numeric_comparison=numeric,fill_colour_comparison=fill)
@@ -368,11 +367,12 @@ class VitalMonitor:
             self.missing_fill_attempts[k]=attempt
             if now is not None and previous is None:self.miss_observation_due['missing',k]=now+MISS_OBSERVATION_REFRESH
 
-    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None):
+    def record_native_miss(self,k,bar,gray,fraction,*,fill_bar=None,now=None,_mask_for=None):
         """Retain a small set of distinct masks, never raw RGB in the report."""
-        evidence=native_miss_evidence(gray,fraction)
+        mask_for=luminance_mask_reader(gray) if _mask_for is None else _mask_for
+        evidence=native_miss_evidence(gray,fraction,_mask_for=mask_for)
         if evidence is None:return
-        neutral=neutral_vital_evidence(bar,gray,fraction)
+        neutral=neutral_vital_evidence(bar,gray,fraction,_mask_for=mask_for)
         evidence['neutral_comparison']=neutral
         fill=fill_colour_evidence(fill_bar,k) if fill_bar is not None else None
         if fill is not None:evidence['fill_colour_comparison']=fill
@@ -380,8 +380,16 @@ class VitalMonitor:
                   tuple(t['packed_hex'] for t in evidence['thresholds']),
                   tuple(t['packed_hex'] for t in neutral.get('thresholds',())),
                   tuple(p['packed_hex'] for p in fill['profiles']) if fill is not None else None)
-        evidence['recorded_at']=datetime.now(timezone.utc).isoformat()
         history=self.miss_history[k]
+        previous=history.get(identity)
+        if previous is not None:
+            # Changed RGB does not imply new threshold evidence. Keep the
+            # first observation and rate-limit timestamp updates on repeats.
+            evidence=previous
+            self.refresh_miss_observation('native',k,evidence,now)
+        else:
+            evidence['recorded_at']=datetime.now(timezone.utc).isoformat()
+            if now is not None:self.miss_observation_due['native',k]=now+MISS_OBSERVATION_REFRESH
         history[identity]=evidence
         history.move_to_end(identity)
         while len(history)>MISS_HISTORY_LIMIT:history.popitem(last=False)
