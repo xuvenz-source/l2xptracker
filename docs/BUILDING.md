@@ -87,10 +87,10 @@ The bounded audit accepts full vital histories or recent observations,
 without double counting the full report's latest-sample aliases. It checks
 packed-mask dimensions, padding, declared colour thresholds, nesting and
 occupancy counts, then reproduces the frozen production and paired endpoint
-estimates. It compares with recorded agreeing native digit claims, not
-independent labels, and counts exact paired-mask/claim duplicates separately.
+estimates. It re-runs both exact native threshold decoders, reports any
+change from the recorded numeric claims separately, and counts exact paired-mask/claim duplicates. The recorded claims are not independent labels.
 Darker research masks are validated but never used as candidate fill
 measurements. Missing evidence is distinct from malformed observations.
 The output omits raw masks, numeric pairs and chat text; empty or invalid
-observations produce a nonzero exit status. This is a developer comparison
+observations or changed native digit claims produce a nonzero exit status. This is a developer comparison
 tool, not a live recognition path or automatic truth validator.
