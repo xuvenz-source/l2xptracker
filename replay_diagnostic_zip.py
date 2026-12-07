@@ -114,29 +114,37 @@ def replay_sample(archive,sample,colours,templates,tahoma):
     old_kind=sample.get('kind');old_text=sample.get('text')
     known_kind=isinstance(old_kind,str) and old_kind in ACCEPTED+PARTIAL+REVIEWS
     result=dict(row=row_id,previous_kind=old_kind if known_kind else None,requested_ocr=0,matched_votes=0,
-                recorded_votes=0,unused_votes=0)
+                recorded_votes=0,unused_votes=0,matched_numeric_votes=0)
     try:
         if not known_kind or not isinstance(old_text,str) or len(old_text)>65536:
             raise ValueError('Invalid diagnostic outcome')
         rows,passes=sample_inputs(archive,sample)
         result['recorded_votes']=len(passes)
-        def vote(im,config='--psm 7',nearest=False):
+        def match_prepared(image,nearest,numeric=False):
             result['requested_ocr']+=1
             index=result['matched_votes']
             if index>=len(passes):raise ReplayStop('missing_recorded_vote')
-            if config!='--psm 7':raise ReplayStop('unsupported_ocr_config')
             entry=passes[index]
             if nearest!=entry['nearest']:raise ReplayStop('ocr_resampling_changed')
             expected=read_png(archive,row_id+'/'+entry['image'],'L',MAX_OCR_PIXELS)
-            actual=np.asarray(tracker.padded(im,nearest=nearest))
+            actual=np.asarray(image)
             if actual.shape!=expected.shape or not np.array_equal(actual,expected):
                 raise ReplayStop('ocr_input_changed')
             result['matched_votes']+=1
+            result['matched_numeric_votes']+=int(numeric)
             return entry['text']
+        def vote(im,config='--psm 7',nearest=False):
+            if config!='--psm 7':raise ReplayStop('unsupported_ocr_config')
+            return match_prepared(tracker.padded(im,nearest=nearest),nearest)
+        def numeric_vote(image,*,nearest=False):
+            # The current isolated retry has a fixed PSM 8 and digit
+            # whitelist. Older exports retain exact prepared pixels, order
+            # and resampling but do not independently record the PSM.
+            return match_prepared(image,nearest,numeric=True)
         # No live OCR may escape the recorded-vote replacement. Keep the
         # experimental choice explicit and restore process flags on exit.
         with patch.object(experimental_tahoma,'ENABLED',True),patch.object(experimental_tahoma,'_active',tahoma),patch.object(
-                tracker,'single_ocr',side_effect=vote),patch.object(tracker.pytesseract,'image_to_string',
+                tracker,'single_ocr',side_effect=vote),patch.object(tracker,'single_numeric_ocr',side_effect=numeric_vote),patch.object(tracker.pytesseract,'image_to_string',
                 side_effect=ReplayStop('unrecorded_ocr_path')),patch.object(tracker,'evidence_png',return_value=b''):
             outcomes=list(tracker.configured_ocr_rows(rows,colours,use_templates=templates,evidence=EvidenceSink()))
         result['status']=compare_outcome(old_kind,old_text,outcomes,tracker.parse)
@@ -183,7 +191,7 @@ def replay_archive(path,*,tahoma):
         source_version=None
     return dict(schema=1,source_version=source_version,decoder_version=VERSION,
                 templates=templates,tahoma=tahoma,rows=len(results),
-                scope='Recorded prior outcomes, not independent ground truth. No actual Tesseract, game capture, reward recording or archive extraction. Votes reused only on exact padded input/resampling parity; fewer requests may leave unused votes. Changed accepted events require visual review.',
+                scope='Recorded prior outcomes, not independent ground truth. No actual Tesseract, game capture, reward recording or archive extraction. Votes reused only on exact prepared input/resampling parity, including fixed isolated numeric retries. Historical manifests do not independently identify PSM; stage follows the current fixed call path and recorded order; fewer requests may leave unused votes. Changed accepted events require visual review.',
                 counts=dict(Counter(r['status'] for r in results)),details=results)
 
 
