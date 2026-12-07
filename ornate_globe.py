@@ -268,6 +268,11 @@ def with_move_bar(image,kind):
     return canvas
 
 
+def liquid_scanline_cache_summary():
+    info=liquid_scanlines.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
+
+
 def glass_reflection_cache_summary():
     info=glass_reflection.cache_info()
     return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
