@@ -169,12 +169,13 @@ def endpoint_fraction_for_bar(bar,kind):
     return paired_endpoint_fraction(*masks)[0]
 
 
-def fill_colour_evidence(bar,kind):
+def fill_colour_evidence(bar,kind,*,include_dark_control=False):
     """Opt-in comparison of full-track colour coverage, never a fill vote.
 
     Fixed bounded profiles, exact packed colour masks and column/row occupancy. No RGB,
     glyph pixels, character names or full player-frame images exported.
     The relaxed masks are hypotheses, not verified bar measurements.
+    Sampled native successes may explicitly request darker control masks.
     """
     if (kind not in ('hp','mp') or getattr(bar,'ndim',None)!=3 or bar.shape[2]!=3
             or bar.dtype!=np.uint8 or not 5<=bar.shape[0]<=26
@@ -204,11 +205,11 @@ def fill_colour_evidence(bar,kind):
                 anchored_band_comparison=anchored,
                 paired_endpoint_comparison=endpoint,
                 scope='Comparison-only full-bar colour masks and occupancy. Row-major packed bits, zero padding. Relaxed profiles never authorize a value.')
-    # Only collect extra weak-colour evidence when both established
-    # estimators lack a usable anchor. No additional computation on live
-    # success paths and no proposed numeric or fill value in this section.
-    if (results[0]['candidate_fraction'] is None and
-            endpoint['geometry_reason']=='weak_anchor'):
+    # Missing-fill research needs successful reference masks too, so that
+    # dark background noise is not mistaken for a recovered endpoint.
+    # Only the bounded, opted-in success sampler requests this extra work.
+    if (include_dark_control or (results[0]['candidate_fraction'] is None and
+            endpoint['geometry_reason']=='weak_anchor')):
         report['dark_colour_comparison']=_dark_colour_evidence(channels,kind)
     return report
 
