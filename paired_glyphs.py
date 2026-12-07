@@ -10,7 +10,7 @@ from functools import lru_cache
 import numpy as np
 
 from chat_glyphs import inventory
-from glyph_core import add_variants,memoized_paths,next_ink_columns
+from glyph_core import add_variants,memoized_paths,next_ink_columns,unpack_mask
 
 THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp': (235,245)}
 
@@ -99,8 +99,8 @@ def _paired_packed(profile,h,w,low_bits,high_bits,max_gap=3):
 
 def unpack_word_pair(h,w,low_bits,high_bits):
     """Decode packed word masks once, reusing the array for identical input."""
-    low=np.unpackbits(np.frombuffer(low_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
-    high=low if low_bits==high_bits else np.unpackbits(np.frombuffer(high_bits,np.uint8),count=h*w).reshape(h,w).astype(bool)
+    low=unpack_mask(low_bits,h,w)
+    high=low if low_bits==high_bits else unpack_mask(high_bits,h,w)
     return low,high
 
 
