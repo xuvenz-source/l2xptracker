@@ -5,7 +5,7 @@ from pathlib import Path
 from copy import deepcopy
 from ocr_evidence import OcrEvidence
 from diagnostic_json import write_zip_report
-from resource_monitor import INTERVAL,SPIKE_CPU,STATES,OCR_ACTIVITY,MemoryEndpoints,VITAL_ACTIVITY,GuiResourceEndpoints,GUI_RESOURCE_COLUMNS
+from resource_monitor import INTERVAL,SPIKE_CPU,STATES,OCR_ACTIVITY,MemoryEndpoints,VITAL_ACTIVITY,GuiResourceEndpoints,GUI_RESOURCE_COLUMNS,detached_records
 from version import VERSION,BUILD_CHANNEL
 
 WINDOWS=(5,15,30)
@@ -96,7 +96,7 @@ def recent_resources(monitor,start,end,*,summarize=True):
     # Resource polling and export both run on the UI thread. Copy only the
     # retained records in the selected window, never the lifetime summary.
     def rows(source):
-        return [row for row in source if in_window(row.get('at'),start,end)]
+        return detached_records(row for row in source if in_window(row.get('at'),start,end))
     samples=rows(monitor.samples)
     spikes=rows(monitor.spikes);delays=rows(monitor.delays);jumps=rows(monitor.ram_jumps)
     if not (samples or spikes or delays or jumps):return None

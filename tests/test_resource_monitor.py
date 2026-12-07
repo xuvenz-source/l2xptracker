@@ -309,3 +309,20 @@ class ResourceMonitorTests(unittest.TestCase):
         reset=m.poll(PerformanceStats(),{},wall=2,cpu=.2,memory=lambda:100)
         self.assertEqual(reset['vital_activity'],[None,None,None,0,0,0,None])
         self.assertIsInstance(stats.cpu_snapshot(),dict)
+
+    def test_report_is_detached_from_live_resource_rows_and_peak_details(self):
+        from copy import deepcopy
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:100,gui=lambda:(1,2))
+        stats.record('chat_ocr_call',.4,cpu=.3)
+        monitor.poll(stats,{'state':'tracking'},wall=1,cpu=.4,memory=lambda:100,gui=lambda:(1,2),stamp='first')
+        before=deepcopy(monitor.report())
+        report=monitor.report()
+        report['samples'][0]['ocr_completed'][0]=999
+        report['samples'][0]['gui_objects'][0]=999
+        report['peak']['top_operations'][0]['cpu_ms']=999
+        report['recent_spikes'].clear()
+        self.assertEqual(monitor.report(),before)
+        monitor.poll(stats,{},wall=2,cpu=.5,memory=lambda:101,gui=lambda:(2,3),stamp='second')
+        self.assertEqual(len(report['samples']),1)
+        self.assertEqual(len(monitor.report()['samples']),2)

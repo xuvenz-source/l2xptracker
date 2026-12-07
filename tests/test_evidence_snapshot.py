@@ -420,3 +420,19 @@ class EvidenceSnapshotTests(unittest.TestCase):
         # No new accepted frame means no fabricated recent timestamp.
         with self.assertRaises(NoRecentEvidence):
             prepare_snapshot(5,None,None,{},now=NOW+timedelta(minutes=10),vital=vital)
+
+    def test_recent_resource_rows_detach_nested_diagnostic_fields(self):
+        from datetime import datetime,timedelta,timezone
+        from resource_monitor import ResourceMonitor
+        from performance_stats import PerformanceStats
+        from evidence_snapshot import recent_resources
+        end=datetime(2026,12,6,16,9,tzinfo=timezone.utc)
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:100,gui=lambda:(2,3))
+        stats.record('chat_ocr_call',.4,cpu=.3)
+        monitor.poll(stats,{},wall=1,cpu=.4,memory=lambda:100,gui=lambda:(2,3),stamp=end.isoformat())
+        report=recent_resources(monitor,end-timedelta(minutes=5),end,summarize=False)
+        report['samples'][0]['ocr_completed'][0]=999
+        report['recent_spikes'][0]['top_operations'][0]['cpu_ms']=999
+        self.assertEqual(monitor.samples[0]['ocr_completed'][0],1)
+        self.assertEqual(monitor.spikes[0]['top_operations'][0]['cpu_ms'],300.)

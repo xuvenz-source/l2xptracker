@@ -1,5 +1,6 @@
 """Opt-in local resource recorder; invoked by the existing UI tick."""
 from collections import deque
+from copy import deepcopy
 from datetime import datetime,timezone
 import math,os,time
 from diagnostic_json import save_report
@@ -22,6 +23,16 @@ GUI_RESOURCE_COLUMNS=('gdi_objects','user_objects')
 def operation_delta(totals,prior,name):
     current=totals.get(name,(0.,0))[1];previous=prior.get(name,(0.,0))[1]
     return current-previous if current>=previous else None
+
+def detached_records(rows):
+    """Copy a published timeline without sharing mutable nested metadata.
+
+    Recorder rows are append-only after publication. A single deepcopy
+    retains internal aliasing of repeated peak/event records but cannot
+    expose the monitor's live lists to a diagnostic worker or caller.
+    """
+    return deepcopy(list(rows))
+
 
 class MemoryEndpoints:
     """Constant-space working-set summary; never infer missing readings."""
@@ -180,7 +191,7 @@ class ResourceMonitor:
                             average_cpu_core_pct=round(100*v['cpu']/v['wall'],2),
                             peak_cpu_core_pct=round(v['peak_cpu'],2),peak_ram_bytes=v['peak_ram'],
                             spikes=v['spikes']) for name,v in self.state_totals.items()}
-        return dict(schema=1,version=VERSION,enabled=self.enabled,logical_cpus=self.logical_cpus,
+        report=dict(schema=1,version=VERSION,enabled=self.enabled,logical_cpus=self.logical_cpus,
                     scope='Tracker process only; excludes OCR subprocesses. CPU is averaged over actual sample interval. UI stalls can delay sampling. Operation deltas overlap and include work completed across interval boundaries.',
                     interval_target_ms=500,spike_threshold_core_pct=SPIKE_CPU,started=self.started,
                     ocr_activity_columns=list(OCR_ACTIVITY),ocr_activity_scope='Completed timer counts since the preceding valid sample; may include failed calls and overlapping work. Not subprocess CPU. Null means counters decreased.',
@@ -199,6 +210,7 @@ class ResourceMonitor:
                     state_summary=by_state,state_summary_scope='Lifetime intervals classified by endpoint state; changed endpoints are mixed. Changes between samples may be missed. Not exact session durations.',
                     peak=self.peak,peak_ram_bytes=self.peak_ram,
                     recent_spikes=list(self.spikes),samples=list(self.samples))
+        return deepcopy(report)
 
     def save(self,path):
         """Atomic replace: one latest report, no unbounded file accumulation."""
