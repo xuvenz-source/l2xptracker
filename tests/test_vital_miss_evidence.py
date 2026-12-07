@@ -178,3 +178,22 @@ class VitalMissEvidenceTests(unittest.TestCase):
             clock.now.return_value=start+timedelta(seconds=2*MISS_OBSERVATION_REFRESH)
             m.record_native_miss('hp',rgb,gray,1.)
             self.assertEqual(m.native_miss_report()['history']['hp'],updated)
+
+    def test_native_miss_identity_keeps_full_fill_geometry(self):
+        m=VitalMonitor()
+        gray=gray_for(CASES[0][2])
+        rgb=np.repeat(gray[:,:,None],3,axis=2)
+        # Both fill tracks have 1300 pixels and identical all-zero packed
+        # masks, but they are different geometries and not one observation.
+        first=np.zeros((10,130,3),np.uint8)
+        second=np.zeros((13,100,3),np.uint8)
+        self.assertTrue(m.record_native_miss('hp',rgb,gray,.5,fill_bar=first))
+        self.assertTrue(m.record_native_miss('hp',rgb,gray,.5,fill_bar=second))
+        history=m.native_miss_report()['history']['hp']
+        self.assertEqual(len(history),2)
+        fills=[row['fill_colour_comparison'] for row in history]
+        self.assertEqual([(f['height'],f['width']) for f in fills],[(10,130),(13,100)])
+        self.assertEqual([p['packed_hex'] for p in fills[0]['profiles']],
+                         [p['packed_hex'] for p in fills[1]['profiles']])
+        self.assertTrue(m.record_native_miss('hp',rgb,gray,.5,fill_bar=first))
+        self.assertEqual(len(m.native_miss_report()['history']['hp']),2)
