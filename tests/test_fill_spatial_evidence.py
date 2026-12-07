@@ -329,3 +329,26 @@ class FillSpatialEvidenceTests(unittest.TestCase):
                     self.assertEqual(endpoint_fraction_for_bar(bar,kind,_reader=reader),expected[1])
                     endpoint.assert_called_once()
                     self.assertEqual(set(reader._masks),set(FILL_PROFILES[kind]))
+
+    def test_current_reader_reuses_production_geometry_and_column_occupancy(self):
+        from vitals import FillTrackReader,FILL_PROFILES,_fill_geometry
+        from unittest.mock import patch
+        for kind in ('hp','mp'):
+            bar=np.zeros((12,155,3),np.uint8)
+            bar[2:10,:60]=(180,0,0) if kind=='hp' else (0,0,180)
+            bar[2:4,60:70]=(180,0,0) if kind=='hp' else (0,0,180)
+            expected=fill_colour_evidence(bar,kind,include_dark_control=True)
+            reader=FillTrackReader(bar,kind)
+            with patch('vitals._fill_geometry',wraps=_fill_geometry) as geometry:
+                self.assertEqual(bar_fraction(bar,kind,_reader=reader),60/155)
+                geometry.assert_called_once()
+                production=reader.geometry(FILL_PROFILES[kind][0])
+                report=fill_colour_evidence(bar,kind,include_dark_control=True,_reader=reader)
+                self.assertEqual(report,expected)
+                # Three full-track profile geometries plus one anchored
+                # comparison; production is not evaluated a second time.
+                self.assertEqual(geometry.call_count,4)
+                self.assertIs(reader.geometry(FILL_PROFILES[kind][0]),production)
+                self.assertEqual(bar_fraction(bar,kind,_reader=reader),60/155)
+                self.assertEqual(geometry.call_count,4)
+                self.assertEqual(production[0].tolist(),report['profiles'][0]['column_counts'])
