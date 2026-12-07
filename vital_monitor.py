@@ -59,9 +59,14 @@ def capture_vital_frame(target,region,gate,revision,focus_only):
     try:
         with performance.timed('vital_capture'):
             api=Windows()
-            local,blocked,_=capture_client_region(api,target,region,pause_on_blur=focus_only)
+            local,blocked,focused=capture_client_region(api,target,region,pause_on_blur=focus_only)
             if local is None:
                 reason=capture_interruption(blocked);skipped=True
+            elif not focused and not api.region_clear(target.hwnd,local):
+                # A covered background client can be rejected without
+                # opening MSS. This is a veto only: a clear result never
+                # authorizes capture or skips either full validation.
+                reason='covered';skipped=True
             else:
                 import mss
                 with mss.mss() as screen:
