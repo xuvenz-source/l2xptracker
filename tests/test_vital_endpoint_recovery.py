@@ -171,3 +171,36 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             self.assertNotEqual(report,expected)
             self.assertEqual(crop.call_count,3)
             worker.assert_not_called()
+
+    def test_first_display_counts_exclude_superseded_frames_and_repeated_ticks(self):
+        m=self.monitor
+        with patch('vital_monitor.tahoma_active',return_value=True),patch(
+                'vital_monitor.vital_candidate',return_value=None),patch(
+                'vital_monitor.threading.Thread'):
+            # Two accepted captures are drained in one tick; only the
+            # newest reaches the monitor's output.
+            m.frames.put((self.key,10,self.frame.copy()))
+            self.assertEqual(self.tick(10.25)['mp'],('MP','58/187 - 31%'))
+            m.tick(self.app,self.config,1,10.3)
+            report=m.scheduler_report()
+            self.assertEqual(report['capture']['accepted'],2)
+            self.assertEqual(report['bars']['mp']['endpoint_recovered_frames'],2)
+            self.assertEqual(report['first_displayed_captures'],1)
+            self.assertEqual(report['first_display_sources']['mp']['native_endpoint'],1)
+            self.assertEqual(sum(report['first_display_sources']['hp'].values()),0)
+            # Later original-fill OCR wins but must not count a second
+            # first display for an already returned capture.
+            stamp,_,fraction,signature=m.latest['mp']
+            m.numbers.put((self.key,stamp,'mp',signature,fraction,(49,187)))
+            self.assertEqual(m.tick(self.app,self.config,1,10.4)['mp'],('MP','49/187 - 26%'))
+            self.assertEqual(m.scheduler_report()['first_display_sources']['mp']['ocr_cache'],0)
+            self.assertEqual(self.tick(10.5)['mp'],('MP','49/187 - 26%'))
+            self.assertEqual(m.scheduler_report()['first_display_sources']['mp']['ocr_cache'],1)
+            m.tick(self.app,self.config,1,12.5)
+            m.frames.put((self.key,12.6,None))
+            m.tick(self.app,self.config,1,12.6)
+            report=m.scheduler_report()
+            self.assertEqual(report['first_displayed_captures'],2)
+            self.assertEqual(sum(report['first_display_sources']['mp'].values()),2)
+            report['first_display_sources']['mp']['native_endpoint']=999
+            self.assertEqual(m.scheduler_report()['first_display_sources']['mp']['native_endpoint'],1)
