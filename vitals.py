@@ -39,6 +39,25 @@ FILL_PROFILES={
     'mp':((100,85,45),(80,65,35),(60,45,25)),
 }
 
+# Research-only darker thresholds. They are deliberately outside FILL_PROFILES:
+# no live estimator or OCR acceptance path consumes these masks.
+DARK_DIAGNOSTIC_PROFILES={
+    'hp':((35,15,20),(20,10,12)),
+    'mp':((35,25,12),(20,12,8)),
+}
+
+def _dark_colour_evidence(channels,kind):
+    profiles=[]
+    for minimum,a,b in DARK_DIAGNOSTIC_PROFILES[kind]:
+        mask=_fill_profile_mask(channels,(minimum,a,b))
+        profiles.append(dict(channel_min_exclusive=minimum,
+                             contrast_min_exclusive=[a,b],
+                             packed_hex=np.packbits(mask).tobytes().hex(),
+                             row_counts=mask.sum(1).tolist(),
+                             column_counts=mask.sum(0).tolist()))
+    return dict(scope='Research only: weaker chromatic masks may include background noise. No endpoint or fill authority.',profiles=profiles)
+
+
 def _fill_colour_channels(bar,kind):
     """Exact signed contrasts, without widening an entire uint8 RGB crop."""
     if bar.dtype==np.uint8:
@@ -181,10 +200,17 @@ def fill_colour_evidence(bar,kind):
                             column_counts=columns.tolist(),row_counts=mask.sum(1).tolist(),
                             packed_hex=np.packbits(mask).tobytes().hex(),
                             candidate_fraction=fraction,geometry_reason=reason))
-    return dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
+    report=dict(height=bar.shape[0],width=bar.shape[1],profiles=results,
                 anchored_band_comparison=anchored,
                 paired_endpoint_comparison=endpoint,
                 scope='Comparison-only full-bar colour masks and occupancy. Row-major packed bits, zero padding. Relaxed profiles never authorize a value.')
+    # Only collect extra weak-colour evidence when both established
+    # estimators lack a usable anchor. No additional computation on live
+    # success paths and no proposed numeric or fill value in this section.
+    if (results[0]['candidate_fraction'] is None and
+            endpoint['geometry_reason']=='weak_anchor'):
+        report['dark_colour_comparison']=_dark_colour_evidence(channels,kind)
+    return report
 
 
 def parse_pair(text):
