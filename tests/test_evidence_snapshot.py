@@ -436,3 +436,32 @@ class EvidenceSnapshotTests(unittest.TestCase):
         report['recent_spikes'][0]['top_operations'][0]['cpu_ms']=999
         self.assertEqual(monitor.samples[0]['ocr_completed'][0],1)
         self.assertEqual(monitor.spikes[0]['top_operations'][0]['cpu_ms'],300.)
+
+    def test_recent_chat_selection_detaches_only_selected_entries_without_context(self):
+        from copy import deepcopy
+        self.record(10,'old issue')
+        self.record(1,'new issue')
+        self.evidence.frame(self.row,None,12)
+        with patch('copy.deepcopy',wraps=deepcopy) as detach:
+            prepared=prepare_snapshot(5,self.evidence,None,{},now=NOW)
+            copied=detach.call_args_list[0].args[0]
+            self.assertEqual([sample[2]['text'] for sample in copied],['new issue'])
+            self.assertIsNone(detach.call_args_list[1].args[0])
+        prepared[2][0][2]['group'].append('mutation')
+        entries,context=self.evidence.retained_entries()
+        self.assertEqual([sample[2]['text'] for sample in entries],['old issue','new issue'])
+        self.assertNotIn('mutation',entries[1][2]['group'])
+        self.assertIsNotNone(context)
+        self.assertEqual(self.evidence.count(),(2,0))
+
+    def test_recent_chat_order_uses_actual_timestamp_not_offset_spelling(self):
+        self.record(1,'later')
+        self.record(2,'earlier')
+        # Equivalent aware timestamps may be represented with different
+        # offsets. Selection and chronology use the actual instants.
+        self.evidence.failures[1][2]['recorded_at']=(NOW-timedelta(minutes=2)).astimezone(
+            timezone(timedelta(hours=11))).isoformat()
+        self.record(0,'latest')
+        prepared=prepare_snapshot(5,self.evidence,None,{},now=NOW)
+        self.assertEqual([sample[2]['text'] for sample in prepared[2]],
+                         ['earlier','later','latest'])
