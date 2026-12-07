@@ -181,3 +181,22 @@ class DiagnosticZipReplayTests(unittest.TestCase):
         self.assertEqual(result['matched_votes'],3)
         self.assertEqual(result['matched_numeric_votes'],0)
         self.assertFalse(strict_ok(broken))
+
+    def test_strict_replay_preserves_previously_credited_partial_fields(self):
+        xp='You have acquired 559 XP; SP unknown. [SP conflict: previous votes]'
+        sp='You have acquired 25 SP; XP unknown. [XP conflict or unreadable: previous votes]'
+        complete=[('template_line','You have acquired 559 XP and 25 SP.')]
+        different_xp=[('line','You have acquired 459 XP and 25 SP.')]
+        different_sp=[('line','You have acquired 559 XP and 24 SP.')]
+        recovered=[('xp_recovered','You have acquired 559 XP and 25 SP. [SP majority: votes]')]
+        for kind,old,bad in (('xp_partial',xp,different_xp),('sp_partial',sp,different_sp)):
+            self.assertEqual(compare_outcome(kind,old,complete,tracker.parse),'candidate_recovery')
+            self.assertEqual(compare_outcome(kind,old,recovered,tracker.parse),'candidate_recovery')
+            self.assertEqual(compare_outcome(kind,old,bad,tracker.parse),'partial_changed')
+            self.assertEqual(compare_outcome(kind,old,[],tracker.parse),'partial_withheld')
+            changed_note=[(kind,old.replace('previous votes','new votes'))]
+            self.assertEqual(compare_outcome(kind,old,changed_note,tracker.parse),'partial_preserved')
+        self.assertEqual(compare_outcome('xp_partial',xp,[('sp_partial',sp)],tracker.parse),'partial_withheld')
+        self.assertEqual(compare_outcome('xp_recovered',recovered[0][1],complete,tracker.parse),'same_event')
+        for status in ('partial_changed','partial_withheld','invalid_recorded_sample'):
+            self.assertFalse(strict_ok(dict(rows=1,details=[dict(status=status)])))
