@@ -73,7 +73,8 @@ class VitalCapturePreflightTests(unittest.TestCase):
         with patch('window_focus.Windows',return_value=self.api),patch('mss.mss') as factory:
             screen=factory.return_value.__enter__.return_value
             screen.monitors=[DESK]
-            self.assertEqual(capture_vital_frame(TARGET,REG,self.gate,1,False),(None,'covered',False))
+            self.assertEqual(capture_vital_frame(TARGET,REG,self.gate,1,False),(None,'covered',True))
+            factory.assert_not_called()
             screen.grab.assert_not_called()
             self.api.region_clear.return_value=True
             screen.grab.side_effect=RuntimeError('private diagnostic data')
@@ -102,3 +103,33 @@ class VitalCapturePreflightTests(unittest.TestCase):
         self.assertEqual(report['capture_unavailable_reasons']['covered'],0)
         report['capture_unavailable_reasons']['minimised']=999
         self.assertEqual(m.scheduler_report()['capture_unavailable_reasons']['minimised'],1)
+
+    def test_background_preflight_clear_never_bypasses_full_validation(self):
+        self.api.foreground.return_value=99
+        for clear_sequence,expected,grabs in (([True,False],'covered',0),
+                                               ([True,True,False],'covered',1),
+                                               ([True,True,True],None,1)):
+            with self.subTest(clear_sequence=clear_sequence),patch('window_focus.Windows',return_value=self.api),patch('mss.mss') as factory:
+                self.api.region_clear.side_effect=clear_sequence
+                screen=factory.return_value.__enter__.return_value
+                screen.monitors=[DESK]
+                screen.grab.return_value=np.array([[[11,22,33,255]]],np.uint8)
+                rgb,reason,skipped=capture_vital_frame(TARGET,REG,self.gate,1,False)
+                self.assertEqual(reason,expected)
+                self.assertFalse(skipped)
+                self.assertEqual(screen.grab.call_count,grabs)
+                self.assertEqual(rgb is not None,expected is None)
+                factory.assert_called_once()
+        self.api.region_clear.side_effect=None
+        self.api.region_clear.return_value=False
+        self.api.foreground.return_value=TARGET.hwnd
+        self.api.region_clear.reset_mock()
+        with patch('window_focus.Windows',return_value=self.api),patch('mss.mss') as factory:
+            screen=factory.return_value.__enter__.return_value
+            screen.monitors=[DESK]
+            screen.grab.return_value=np.array([[[11,22,33,255]]],np.uint8)
+            rgb,reason,skipped=capture_vital_frame(TARGET,REG,self.gate,1,False)
+            self.assertIsNotNone(rgb)
+            self.assertIsNone(reason)
+            self.assertFalse(skipped)
+            self.api.region_clear.assert_not_called()
