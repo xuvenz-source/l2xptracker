@@ -82,7 +82,7 @@ class FillTrackReader:
     """
     def __init__(self,bar,kind):
         self.bar=bar;self.kind=kind
-        self._channels=None;self._masks={};self._endpoint=None
+        self._channels=None;self._masks={};self._geometry={};self._endpoint=None
 
     def channels(self):
         if self._channels is None:self._channels=_fill_colour_channels(self.bar,self.kind)
@@ -92,6 +92,13 @@ class FillTrackReader:
         if profile not in self._masks:
             self._masks[profile]=_fill_profile_mask(self.channels(),profile)
         return self._masks[profile]
+
+    def geometry(self,profile):
+        if profile not in self._geometry:
+            mask=self.mask(profile)
+            columns=mask.sum(0)
+            self._geometry[profile]=(columns,*_fill_geometry(columns,mask.shape[0]))
+        return self._geometry[profile]
 
     def endpoint(self):
         if self._endpoint is None:
@@ -103,8 +110,8 @@ def bar_fraction(bar,kind,*,_reader=None):
     """Estimate the coloured fill; abstain on blank or irregular pixels."""
     if bar.ndim!=3 or bar.shape[2]!=3 or bar.shape[0]<5 or bar.shape[1]<65:return None
     profile=FILL_PROFILES['hp' if kind=='hp' else 'mp'][0]
-    mask=_fill_profile_mask(_fill_colour_channels(bar,kind),profile) if _reader is None else _reader.mask(profile)
-    return _fill_from_mask(mask)
+    if _reader is not None:return _reader.geometry(profile)[1]
+    return _fill_from_mask(_fill_profile_mask(_fill_colour_channels(bar,kind),profile))
 
 def _fill_from_mask(mask):
     """Production geometry policy; diagnostic reasons do not affect it."""
@@ -211,8 +218,7 @@ def fill_colour_evidence(bar,kind,*,include_dark_control=False,_reader=None):
     for label,profile in zip(('production','moderate','relaxed'),FILL_PROFILES[kind]):
         minimum,a,c=profile
         mask=reader.mask(profile)
-        columns=mask.sum(0)
-        fraction,reason=_fill_geometry(columns,mask.shape[0])
+        columns,fraction,reason=reader.geometry(profile)
         if label=='production':
             candidate,anchor_reason=anchored_band_fraction(mask)
             anchored=dict(candidate_fraction=candidate,geometry_reason=anchor_reason,profile='production')
