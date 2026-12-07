@@ -334,3 +334,38 @@ class OrnateGlobeTests(unittest.TestCase):
             h.close()
             self.assertEqual(close.call_count,2)
         self.assertIsNone(h.alpha_surface.buffer)
+
+    def test_globe_scanlines_preserve_original_precision_and_pixels(self):
+        from ornate_globe import art_layers,liquid_scanlines,liquid_layer
+        def original(d):
+            x,y,*_=art_layers(d)
+            depth=np.clip((y[:,0]+.784)/1.568,0,1)**1.4
+            horizontal=((x[0]+.28)/.40)**2
+            gradients=[]
+            for top,bottom in (((173,24,31),(65,8,16)),((25,88,179),(5,19,68))):
+                top=np.array(top);bottom=np.array(bottom)
+                gradients.append(top+(bottom-top)*depth[:,None])
+            return horizontal,*gradients
+        liquid_scanlines.cache_clear();liquid_layer.cache_clear()
+        self.addCleanup(liquid_scanlines.cache_clear)
+        self.addCleanup(liquid_layer.cache_clear)
+        for d in (80,120,240):
+            static=liquid_scanlines(d)
+            for actual,expected in zip(static,original(d)):
+                np.testing.assert_array_equal(actual,expected)
+                self.assertEqual(actual.dtype,expected.dtype)
+                self.assertFalse(actual.flags.writeable)
+            for kind in ('hp','mp'):
+                for steps in (1,37,99,100):
+                    liquid_layer.cache_clear()
+                    with patch('ornate_globe.liquid_scanlines',side_effect=original):
+                        expected=liquid_layer(kind,d,steps).tobytes()
+                    liquid_layer.cache_clear()
+                    self.assertEqual(liquid_layer(kind,d,steps).tobytes(),expected)
+        info=liquid_scanlines.cache_info()
+        self.assertEqual(info.misses,3)
+        self.assertEqual(info.hits,24)
+        self.assertEqual(info.currsize,3)
+        liquid_scanlines(81)
+        self.assertEqual(liquid_scanlines.cache_info().currsize,3)
+        self.assertLessEqual(sum(x.nbytes for x in liquid_scanlines(240)),50000)
