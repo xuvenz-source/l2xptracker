@@ -133,3 +133,51 @@ class DiagnosticZipReplayTests(unittest.TestCase):
         result=replay_archive(empty,tahoma=False)
         self.assertEqual(result['rows'],0)
         self.assertFalse(strict_ok(result))
+
+    def test_isolated_numeric_retry_replays_exact_prepared_pixels(self):
+        import numpy as np
+        # Exercise the real configured recovery and evidence-writing path
+        # with a controlled strict geometry result, not a new native witness.
+        row=np.zeros((19,345,3),np.uint8)
+        row[5:14,10:160]=(255,255,0)
+        crop=np.zeros((12,14),bool);crop[1:11,2:5]=True;crop[2:10,8:12]=True
+        votes=['You have earned 66 Adena.','You have earned 86 Adena.','You have earned 66 Adena.']
+        evidence=OcrEvidence()
+        with patch.object(experimental_tahoma,'_active',False),patch(
+                'tracker.strict_adena',return_value=(66,crop)),patch(
+                'tracker.single_ocr',side_effect=votes),patch(
+                'tracker.pytesseract.image_to_string',side_effect=['66','66']) as numeric:
+            outcomes=list(tracker.configured_ocr_rows([row],CUSTOM_COLOURS,False,evidence))
+        self.assertEqual(outcomes,[('template_line','You have earned 66 Adena.')])
+        self.assertEqual(numeric.call_count,2)
+        for call in numeric.call_args_list:
+            self.assertEqual(call.kwargs,dict(config='--psm 8 -c tessedit_char_whitelist=0123456789',timeout=5))
+        self.path=self.root/'numeric.zip'
+        evidence.export(self.path,dict(colours=CUSTOM_COLOURS,templates=False))
+        with zipfile.ZipFile(self.path) as archive:
+            sample=json.loads(archive.read('manifest.json'))['samples'][0]
+        self.assertEqual(len(sample['passes']),5)
+        with patch('tracker.strict_adena',return_value=(66,crop)),patch(
+                'tracker.pytesseract.image_to_string',side_effect=AssertionError('live OCR')):
+            report=replay_archive(self.path,tahoma=False)
+            self.assertTrue(strict_ok(report),report)
+            result=report['details'][0]
+            self.assertEqual(result['matched_votes'],5)
+            self.assertEqual(result['matched_numeric_votes'],2)
+            self.assertEqual(result['status'],'same_event')
+            # Identical row, but a changed prepared numeric pass must not
+            # be permitted to borrow the recorded vote.
+            numeric_name=sample['folder']+'/'+sample['passes'][3]['image']
+            def changed(name,data):
+                if name!=numeric_name:return data
+                with Image.open(io.BytesIO(data)) as image:
+                    image=image.copy()
+                image.putpixel((0,0),0 if image.getpixel((0,0)) else 255)
+                out=io.BytesIO();image.save(out,format='PNG')
+                return out.getvalue()
+            broken=replay_archive(self.rewrite('numeric-changed.zip',changed),tahoma=False)
+        result=broken['details'][0]
+        self.assertEqual(result['status'],'ocr_input_changed')
+        self.assertEqual(result['matched_votes'],3)
+        self.assertEqual(result['matched_numeric_votes'],0)
+        self.assertFalse(strict_ok(broken))
