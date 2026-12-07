@@ -272,3 +272,31 @@ class FillSpatialEvidenceTests(unittest.TestCase):
             bar=np.zeros((12,155,3),np.uint8);bar[2:10,:end]=(42,0,0)
             m.fraction_for('hp',bar);m.record_missing_fill('hp',bar)
         self.assertEqual(len(m.native_miss_report()['missing_fill_history']['hp']),MISSING_FILL_HISTORY_LIMIT)
+
+    def test_sampled_success_includes_dark_background_control_without_live_authority(self):
+        from test_vital_digits import sample
+        from vitals import _dark_colour_evidence
+        from unittest.mock import patch
+        m=VitalMonitor()
+        pair,_,rgb=sample(2);gray=rgb[:,:,0].copy()
+        # Verified 449/505 fill, followed by dark red background outside
+        # the production endpoint. The weak mask deliberately sees both.
+        bar=np.zeros((10,153,3),np.uint8)
+        bar[:,:136]=(180,20,20);bar[:,136:]=(42,0,0)
+        fraction=bar_fraction(bar,'hp')
+        self.assertEqual(fraction,136/153)
+        with patch('vitals._dark_colour_evidence',wraps=_dark_colour_evidence) as dark:
+            m.record_fill_control('hp',bar,pair,fraction,gray.shape,gray.tobytes(),10)
+            dark.assert_called_once()
+            for now in range(11,100):
+                m.record_fill_control('hp',bar,pair,fraction,gray.shape,gray.tobytes(),now)
+            dark.assert_called_once()
+            self.assertEqual(bar_fraction(bar,'hp'),fraction)
+            self.assertNotIn('dark_colour_comparison',fill_colour_evidence(bar,'hp'))
+            dark.assert_called_once()
+        control=m.native_miss_report()['success_controls']['hp'][0]
+        fill=control['fill_colour_comparison']
+        self.assertEqual(fill['profiles'][0]['candidate_fraction'],fraction)
+        self.assertEqual(fill['dark_colour_comparison']['profiles'][0]['column_counts'],[10]*153)
+        self.assertEqual(control['pair'],list(pair))
+        self.assertNotIn('candidate_fraction',fill['dark_colour_comparison']['profiles'][0])
