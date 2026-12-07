@@ -91,3 +91,7 @@ def paint_cache_summary():
     """Counts of coalesced native paint geometry, not a memory estimate."""
     info=_paint_rectangles.cache_info()
     return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
+
+def circle_geometry_cache_summary():
+    info=_circle_geometry.cache_info()
+    return dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
