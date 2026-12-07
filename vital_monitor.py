@@ -377,7 +377,7 @@ class VitalMonitor:
         if band in controls and now-recorded.get(band,now)<FILL_CONTROL_REFRESH:return
         if now<self.fill_control_due.get(k,0):return
         self.fill_control_due[k]=now+FILL_CONTROL_INTERVAL
-        fill=fill_colour_evidence(bar,k)
+        fill=fill_colour_evidence(bar,k,include_dark_control=True)
         if fill is None or fill['profiles'][0]['candidate_fraction']!=fraction:return
         gray,mask_for,_=self.native_geometry_for(k,gray_shape,gray_bytes)
         numeric=native_miss_evidence(gray,fraction,_mask_for=mask_for)
