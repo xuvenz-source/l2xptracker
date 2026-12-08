@@ -14,32 +14,50 @@ ICON_SIZE=32
 CACHE_LIMIT=128
 
 def loot_tiles(loot):
-    return tuple((name,qty) for name,qty in sorted(loot.items(),key=lambda x:(x[0].casefold(),x[0]))
-                 if isinstance(name,str) and name.strip() and type(qty) is int and qty>0)
+    valid=((name,qty) for name,qty in loot.items()
+           if isinstance(name,str) and name.strip() and type(qty) is int and qty>0)
+    return tuple(sorted(valid,key=lambda x:(x[0].casefold(),x[0])))
 
 def icon_key(name):
     return ' '.join(name.split()).casefold()
+
+class _ManifestPairs(list):
+    """Preserve duplicate JSON object keys so ambiguity is not lost."""
+
 
 class ItemIcons:
     def __init__(self,root):
         self.root=Path(root).resolve()
         self.mapping={};self.cache=OrderedDict()
+        self.reload()
+
+    def reload(self):
+        """Explicit user refresh; discard stale mapping and cached pixels."""
+        self.mapping.clear();self.cache.clear()
         try:
             path=self.root/'manifest.json'
             if path.stat().st_size>256*1024:return
-            raw=json.loads(path.read_text(encoding='utf-8'))
-            if not isinstance(raw,dict):return
-            for name,file in raw.items():
-                if not isinstance(name,str) or not name.strip() or not isinstance(file,str):continue
-                # Only simple local filenames; no nested paths or traversal.
-                if Path(file).name!=file or '/' in file or '\\' in file or not file.lower().endswith('.png'):continue
+            raw=json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=_ManifestPairs)
+            if not isinstance(raw,_ManifestPairs):return
+            for name,file in raw:
+                if not isinstance(name,str) or not name.strip():continue
                 key=icon_key(name)
-                if key in self.mapping:self.mapping[key]=None
-                else:self.mapping[key]=file
+                # Even an invalid duplicate is ambiguous: do not let a
+                # later entry replace an earlier mapping silently.
+                if key in self.mapping:
+                    self.mapping[key]=None
+                    continue
+                # Only simple local filenames; no nested paths or traversal.
+                if (not isinstance(file,str) or Path(file).name!=file
+                        or '/' in file or '\\' in file or not file.lower().endswith('.png')):
+                    self.mapping[key]=None
+                    continue
+                self.mapping[key]=file
         except (OSError,ValueError,TypeError):pass
 
     def image(self,name):
         from PIL import Image
+        if not isinstance(name,str):return None
         file=self.mapping.get(icon_key(name))
         if not file:return None
         try:
@@ -51,7 +69,12 @@ class ItemIcons:
                 self.cache.move_to_end(key);return self.cache[key].copy()
             with Image.open(path) as src:
                 if src.format!='PNG' or not 1<=src.width<=256 or not 1<=src.height<=256:return None
-                icon=src.convert('RGBA').resize((ICON_SIZE,ICON_SIZE),Image.Resampling.NEAREST)
+                rgba=src.convert('RGBA')
+                scale=ICON_SIZE/max(rgba.size)
+                size=tuple(max(1,round(n*scale)) for n in rgba.size)
+                resized=rgba.resize(size,Image.Resampling.NEAREST)
+                icon=Image.new('RGBA',(ICON_SIZE,ICON_SIZE))
+                icon.paste(resized,((ICON_SIZE-size[0])//2,(ICON_SIZE-size[1])//2))
             self.cache[key]=icon
             if len(self.cache)>CACHE_LIMIT:self.cache.popitem(last=False)
             return icon.copy()
@@ -63,6 +86,10 @@ class LootTileGrid(ttk.Frame):
     def __init__(self,parent,icons=None,columns=3):
         super().__init__(parent)
         self.icons=icons;self.columns=max(1,int(columns));self.tiles=();self.photos=[]
+        self.drawn=False
+
+    def reload_icons(self):
+        if self.icons is not None:self.icons.reload()
         self.drawn=False
 
     def update_loot(self,loot):

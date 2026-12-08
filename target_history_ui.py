@@ -67,6 +67,7 @@ class TargetHistoryWindow:
         except Exception as exc:
             messagebox.showerror('Target history',str(exc),parent=self.win);return
         self.report=report
+        self.grid.reload_icons()
         self.render()
 
     def render(self,*_):

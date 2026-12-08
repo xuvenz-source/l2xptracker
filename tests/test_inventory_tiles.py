@@ -39,3 +39,33 @@ class InventoryTileTests(unittest.TestCase):
             for item in mapping:self.assertIsNotNone(icons.image(item))
             self.assertEqual(len(icons.cache),CACHE_LIMIT)
             self.assertNotIn(root/'0.png',[key[0] for key in icons.cache])
+
+    def test_invalid_names_are_filtered_before_sorting(self):
+        self.assertEqual(loot_tiles({None:1,7:2,'':2,'Thread':4,'Bad':False}),
+                         (('Thread',4),))
+
+    def test_duplicate_manifest_keys_and_reload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            Image.new('RGBA',(16,8),(255,0,0,255)).save(root/'a.png')
+            Image.new('RGBA',(8,16),(0,255,0,255)).save(root/'b.png')
+            manifest=root/'manifest.json'
+            manifest.write_text('{"Thread":"a.png","Thread":"b.png","Gem":"a.png"," gem ":7,"Bone":"a.png"}')
+            icons=ItemIcons(root)
+            self.assertIsNone(icons.image('Thread'))
+            self.assertIsNone(icons.image('Gem'))
+            image=icons.image('Bone')
+            self.assertEqual(image.getpixel((0,0)),(0,0,0,0))
+            self.assertEqual(image.getpixel((0,8)),(255,0,0,255))
+            self.assertEqual(image.getpixel((31,23)),(255,0,0,255))
+            self.assertEqual(image.getpixel((31,24)),(0,0,0,0))
+            manifest.write_text('{"Thread":"b.png"}')
+            icons.reload()
+            self.assertFalse(icons.cache)
+            self.assertIsNone(icons.image('Bone'))
+            image=icons.image('Thread')
+            self.assertEqual(image.getpixel((8,0)),(0,255,0,255))
+            self.assertEqual(image.getpixel((0,0)),(0,0,0,0))
+            manifest.unlink()
+            icons.reload()
+            self.assertIsNone(icons.image('Thread'))

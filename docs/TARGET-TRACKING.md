@@ -125,3 +125,9 @@ to unattributed reward event counts; association rules are unchanged.
 The history table supports numeric column sorting and retains a selected
 row across sorting/filter changes when it still matches. Matching-row
 totals include all rewards in those rows, not just the matching loot item.
+
+Inventory artwork reloads on explicit history Refresh, including removed
+files and edited manifests. Exact duplicate JSON keys and normalized name
+collisions are treated as ambiguous even when one entry is invalid. Icons
+retain their aspect ratio inside the 32px transparent square; item counts
+and display names remain unchanged.
