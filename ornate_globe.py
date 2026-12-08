@@ -9,6 +9,9 @@ from PIL import Image, ImageDraw, ImageFont
 from vital_globes import fill_steps
 
 SS=3
+# Windows benchmark: both resources benefited through 31%, while 50%
+# was mixed. Keep the sparse path to the demonstrated low-fill range.
+INDEXED_FILL_MAX=31
 
 def text_lines(value):
     # Both mode has a large percentage, with the exact value below.
@@ -180,7 +183,7 @@ def liquid_layer(kind,d,steps):
         # This preserves the rounding order of the previous shader.
         horizontal,hp_gradient,mp_gradient=liquid_scanlines(d)
         vertical=((y[:,0]-surface-.13)/.35)**2
-        if steps<=50:
+        if steps<=INDEXED_FILL_MAX:
             coordinates=np.nonzero(liquid)
             rr,cc=coordinates
             hotspot=np.exp(-(horizontal[cc]+vertical[rr]))

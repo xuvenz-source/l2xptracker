@@ -312,12 +312,12 @@ def previous_boolean_liquid(kind,d,steps):
 
 def partial_fill_index_benchmark(count=8):
     """Same-run exact previous boolean vs indexed partial-fill shading."""
-    from ornate_globe import art_layers
+    from ornate_globe import art_layers,INDEXED_FILL_MAX
     results=[]
     for d in (80,120,240):
         art_layers(d)
         for kind in ('hp','mp'):
-            for steps in (1,17,31,50,51,89):
+            for steps in (1,17,31,32,50,51,89):
                 args=(kind,d,steps)
                 fns=(previous_boolean_liquid,liquid_layer.__wrapped__)
                 assert fns[0](*args).tobytes()==fns[1](*args).tobytes()
@@ -327,7 +327,7 @@ def partial_fill_index_benchmark(count=8):
                         start=time.perf_counter();fns[j](*args)
                         samples[j].append((time.perf_counter()-start)*1000)
                 before,after=map(median,samples)
-                results.append(dict(diameter=d,kind=kind,steps=steps,indexed=steps<=50,
+                results.append(dict(diameter=d,kind=kind,steps=steps,indexed=steps<=INDEXED_FILL_MAX,
                     previous_ms=round(before,3),candidate_ms=round(after,3),
                     reduction_pct=round(100*(1-after/before),2),identical=True))
     return results
