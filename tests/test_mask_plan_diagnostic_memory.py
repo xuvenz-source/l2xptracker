@@ -35,14 +35,20 @@ class DiagnosticMemoryTests(unittest.TestCase):
     def test_records_endpoints_even_when_stage_fails(self):
         from performance_stats import PerformanceStats
         stats=PerformanceStats()
-        with patch('status_telemetry.working_set',side_effect=[100,200]),patch('diagnostic_ui.performance',stats),patch('diagnostic_ui.diagnostic') as log:
+        with patch('status_telemetry.working_set',side_effect=[100,200]),patch('status_telemetry.gui_resources',side_effect=[(10,50),(12,57)]),patch('diagnostic_ui.performance',stats),patch('diagnostic_ui.diagnostic') as log:
             with self.assertRaises(OSError):
                 with diagnostic_memory('resource_export_dialog'):
                     raise OSError('fixture')
-        log.assert_called_once_with('Diagnostic stage %s: working set before=%s after=%s bytes','resource_export_dialog',100,200)
+        log.assert_called_once_with('Diagnostic stage %s: working set before=%s after=%s bytes; GDI before=%s after=%s; USER before=%s after=%s','resource_export_dialog',100,200,10,12,50,57)
         self.assertEqual(stats.operation('resource_export_dialog')['errors'],1)
 
     def test_memory_failure_does_not_prevent_export(self):
-        with patch('status_telemetry.working_set',side_effect=OSError('fixture')),patch('diagnostic_ui.diagnostic') as log:
+        with patch('status_telemetry.working_set',side_effect=OSError('fixture')),patch('status_telemetry.gui_resources',side_effect=OSError('fixture')),patch('diagnostic_ui.diagnostic') as log:
             with diagnostic_memory('evidence_manual_export'):pass
-        log.assert_called_once_with('Diagnostic stage %s: working set before=%s after=%s bytes','evidence_manual_export',None,None)
+        log.assert_called_once_with('Diagnostic stage %s: working set before=%s after=%s bytes; GDI before=%s after=%s; USER before=%s after=%s','evidence_manual_export',None,None,None,None,None,None)
+
+    def test_invalid_handle_measurement_does_not_hide_independent_memory(self):
+        with patch('status_telemetry.working_set',side_effect=[100,101]),patch(
+                'status_telemetry.gui_resources',side_effect=[(True,-1),(None,0)]),patch('diagnostic_ui.diagnostic') as log:
+            with diagnostic_memory('diagnostic_bundle_confirm'):pass
+        self.assertEqual(log.call_args.args[2:],(100,101,None,None,None,0))

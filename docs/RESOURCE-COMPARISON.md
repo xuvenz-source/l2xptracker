@@ -50,3 +50,9 @@ weighted CPU comparisons; the spike-rate delta is withheld even when
 both reports lack a threshold. Malformed explicitly declared thresholds
 remain invalid. This preserves useful historical evidence without
 assuming the policy used by an earlier build.
+
+Optional diagnostic stages log process-wide GDI and USER endpoints alongside
+working-set endpoints in the existing local diagnostic log. These queries
+run only around explicit diagnostic actions, not on capture ticks. Failed
+queries are unknown, not zero, and cannot block export. Concurrent work
+can affect the counts; the observations do not identify allocation owners.
