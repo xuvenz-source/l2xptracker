@@ -36,23 +36,32 @@ def numeric_comparison(row,kind,event):
                 context_alternate=status(alternate,expected),context_reason=alternate_reason,
                 boundary_audit=word_boundary_audit(row,kind,_mask_for=mask) if layout=='word_bounds' else None)
 
-def item_comparison(row,event):
+def item_profile_comparison(row,event,profile):
     from shared_item import item_candidate_details,strict_item_candidate,item_layout_reader,item_mask_reader
     from contextual_glyph_replay import personal_item_context_details
-    masks=item_mask_reader(row,'item')
-    layout=item_layout_reader(row,'item',_masks_for=masks)
-    candidate,reason=item_candidate_details(row,'item',_masks_for=masks)
+    masks=item_mask_reader(row,profile)
+    layout=item_layout_reader(row,profile,_masks_for=masks)
+    candidate,reason=item_candidate_details(row,profile,_masks_for=masks)
     expected=tuple(event[1:4])
     claim=None if candidate is None else candidate[1][1]
-    strict=strict_item_candidate(row,'item',candidate,_layout_for=layout) if candidate is not None else None
-    alternate,why=personal_item_context_details(row,_layout_for=layout)
+    strict=strict_item_candidate(row,profile,candidate,_layout_for=layout) if candidate is not None else None
+    alternate,why=personal_item_context_details(row,profile,_layout_for=layout)
     from glyph_failure_audit import word_failures
     aligned=layout()
-    failures=None if aligned is None else word_failures(*aligned,'item',prefix_count=3)
+    failures=None if aligned is None else word_failures(*aligned,profile,prefix_count=3)
     return dict(pooled=status(claim,expected),pooled_reason=reason,
                 strict=status(claim if strict is not None else None,expected),
                 context_alternate=status(alternate,expected),context_reason=why,
                 word_failures=failures)
+
+def item_comparison(row,event):
+    """Keep green and yellow acquisition candidates separate; do not select
+    a reader based on the expected item name or a successful candidate."""
+    green=item_profile_comparison(row,event,'item')
+    yellow=item_profile_comparison(row,event,'adena')
+    return dict(green, yellow_pooled=yellow['pooled'],yellow_strict=yellow['strict'],
+                yellow_context_alternate=yellow['context_alternate'],
+                yellow_profile=yellow)
 
 def shot_comparison(row,event):
     from shared_consumable import candidate_details,_blue_layout,strict_shot_token_audit
@@ -76,14 +85,14 @@ def shot_comparison(row,event):
 READERS={
     'xp':('native','strict_large','paired','context_alternate'),
     'adena':('native','strict_large','paired','context_alternate'),
-    'item':('pooled','strict','context_alternate'),
-    'shot':('pooled','strict','paired_line'),
+    'item':('pooled','strict','context_alternate','yellow_pooled','yellow_strict','yellow_context_alternate'),
+    'consumable':('pooled','strict','paired_line'),
 }
 BASELINES={
     'xp':('paired','context_alternate'),
     'adena':('paired','context_alternate'),
     'item':('strict','context_alternate'),
-    'shot':('strict','paired_line'),
+    'consumable':('strict','paired_line'),
 }
 OUTCOMES=('correct','wrong','abstained','unavailable')
 
