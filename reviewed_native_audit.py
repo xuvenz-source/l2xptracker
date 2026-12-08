@@ -31,9 +31,12 @@ def numeric_comparison(row,kind,event):
         for pos,target in zip(positions,expected):
             value,why=tokens[pos]
             number_tokens.append(dict(position=pos,status=status(value,str(target)),reason=why))
+    from numeric_threshold_audit import numeric_threshold_audit
+    threshold_audit=numeric_threshold_audit(row,kind,expected,_mask_for=mask)
     return dict(native=status(native,expected),strict_large=status(None if strict is None else strict[0],expected),
                 paired=status(paired,expected),paired_reason=reason,layout=layout,numeric_tokens=number_tokens,
                 context_alternate=status(alternate,expected),context_reason=alternate_reason,
+                numeric_threshold_audit=threshold_audit,
                 boundary_audit=word_boundary_audit(row,kind,_mask_for=mask) if layout=='word_bounds' else None)
 
 def item_profile_comparison(row,event,profile):
