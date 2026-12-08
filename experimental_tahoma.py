@@ -227,6 +227,7 @@ def compare_paired_reward(row,kind,expected,*,_mask_for=None):
     if not active() or kind not in ('xp','adena'):return
     prefix='paired_reward_'+kind+'_'
     geometry_for=None
+    reason=None
     try:
         from paired_reward_glyphs import candidate_details,reward_geometry_reader
         geometry_for=reward_geometry_reader(row,kind,_mask_for=_mask_for)
@@ -240,6 +241,11 @@ def compare_paired_reward(row,kind,expected,*,_mask_for=None):
             count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
     except Exception:
         count(prefix+'error')
+
+    # Only retry the specific failed numeric segmentation; existing strict
+    # successes already have their own counters. The caller is evidence-gated.
+    if kind=='adena' and reason=='number_no_common_segmentation':
+        compare_reviewed_yellow_digits(row,expected,_geometry_for=geometry_for)
 
     # Separate experimental observation of the larger historical index.
     # This method is called only from the evidence-gated tracker branch;
@@ -258,6 +264,24 @@ def compare_paired_reward(row,kind,expected,*,_mask_for=None):
             count(expanded_prefix+('unconfirmed' if expected is None else 'agree' if candidate==expected else 'disagree'))
     except Exception:
         count(expanded_prefix+'error')
+
+
+def compare_reviewed_yellow_digits(row,expected,*,_geometry_for=None):
+    """Count outcomes after a strict numeric abstention, never return a value."""
+    if not active():return
+    prefix='reviewed_yellow_digit_'
+    try:
+        from reviewed_yellow_shadow import numeric_candidate
+        from performance_stats import performance
+        with performance.timed('recognition_reviewed_yellow_digit_shadow'):
+            value,reason=numeric_candidate(row,_geometry_for=_geometry_for)
+        if value is None:
+            count(prefix+'abstain')
+            count(prefix+'reason_'+(reason if reason in _PAIRED_REWARD_REASONS else 'unknown'))
+        else:
+            count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
+    except Exception:
+        count(prefix+'error')
 
 
 _ITEM_CONTEXT_REASONS=frozenset(('profile','layout','word_count','grammar')+
