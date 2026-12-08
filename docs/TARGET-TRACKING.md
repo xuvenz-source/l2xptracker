@@ -141,8 +141,9 @@ Both preview and native-overlay editors support the fields. Save persists
 the geometry only; it does not start OCR. Clearing Target frame clears
 both fields. Incomplete/out-of-frame selections cannot be saved. Existing
 chat persistence preserves valid target geometry only for the same
-title/class/client size. Export target crop writes only the chosen native
-frame to a user-selected PNG for manual review. Actual Windows layout and
+title/class/client size. Export target evidence writes the chosen native frame to a replay-compatible
+ZIP (or optional PNG) for manual review. The frozen screenshot timestamp is
+approximate and must not be used for reward attribution. Actual Windows layout and
 target appearance remain unverified.
 
 ## Target evidence and independent name replay
@@ -153,8 +154,8 @@ rectangle and raw pixel SHA-256. Oldest samples are explicitly counted
 as dropped. Encoding is deferred until a detached atomic ZIP export.
 No full client image, window identity, settings, archive or network
 operation is part of this format. The collector is opt-in infrastructure;
-there is not yet an automatic target evidence export button or bundle
-integration.
+manual editor export supports the format; automatic collection and bundle
+integration are not enabled.
 
 Replay with `python target_replay.py evidence.zip labels.json`. Labels are
 independent of OCR and keyed by numeric sample ID as a string:
@@ -165,3 +166,9 @@ false names on absence/unreadable frames, reader errors and unlabeled
 samples. No synthetic labels or recognition accuracy claims are made.
 Replay validates bounded ZIP structure, geometry, PNG size/mode and
 pixel digests without extracting files.
+
+The offline lifecycle accepts an optional evidence collector and records
+only revision-accepted frames. It clears the collector at session begin
+and counts collection failures separately; evidence failures do not
+change worker decisions. Manual editor ZIP exports are independently
+labelable single samples, not synchronized live farming traces.

@@ -116,23 +116,36 @@ class RegionEditor:
         for k in ('target_frame','target_name'):
             ttk.Radiobutton(parent,text=LABELS[k],value=k,variable=self.selected,
                             command=self.draw).pack(side='left',padx=(0,6))
-        ttk.Button(parent,text='Export target crop…',command=self.export_target_crop).pack(side='left',padx=4)
+        ttk.Button(parent,text='Export target evidence…',command=self.export_target_crop).pack(side='left',padx=4)
         ttk.Label(parent,text='Experimental setup only').pack(side='left',padx=4)
 
     def export_target_crop(self):
-        """User-reviewed native crop only; never include the full client."""
+        """Export a single replay-compatible native target crop, not the full client."""
         try:
             c=calibration_from_draft(self.target,self.regions)
             if c is None:raise ValueError('Select both target rectangles first.')
         except ValueError as e:self.info.set(str(e));return
         r=c['frame'];x,y,w,h=(r[k] for k in ('left','top','width','height'))
-        path=filedialog.asksaveasfilename(parent=self.win,title='Save target frame crop for diagnostics',
-            initialfile='l2-target-frame.png',defaultextension='.png',filetypes=[('PNG image','*.png')])
+        path=filedialog.asksaveasfilename(parent=self.win,title='Save target frame evidence for diagnostics',
+            initialfile='l2-target-evidence.zip',defaultextension='.zip',
+            filetypes=[('Target evidence ZIP','*.zip'),('PNG image','*.png')])
         if not path:return
         try:
-            self.shot.crop((x,y,x+w,y+h)).save(path,format='PNG')
-            self.info.set('Native target frame saved. Review the image before sharing.')
-        except OSError as e:messagebox.showerror('Target crop export',str(e),parent=self.win)
+            shot=self.shot.crop((x,y,x+w,y+h)).convert('RGB')
+            if path.lower().endswith('.png'):
+                shot.save(path,format='PNG')
+            else:
+                from target_evidence import TargetEvidence
+                from datetime import datetime,timedelta
+                evidence=TargetEvidence()
+                # Approximate frozen screenshot time, not export button time.
+                # This manual sample is not synchronized with reward events.
+                captured=(datetime.now()-timedelta(seconds=max(0,time.monotonic()-self.shot_time))).isoformat(timespec='microseconds')
+                if not evidence.record(captured,np.asarray(shot),c['name']):
+                    raise ValueError('Invalid target evidence crop.')
+                evidence.export(path)
+            self.info.set('Native target evidence saved. Review the crop before sharing.')
+        except (OSError,ValueError) as e:messagebox.showerror('Target evidence export',str(e),parent=self.win)
 
     def render(self,*_):
         self.drag=None

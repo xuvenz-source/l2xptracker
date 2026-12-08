@@ -104,3 +104,25 @@ class TargetLifecycleTests(unittest.TestCase):
         self.guard.assert_not_called()
         self.assertIsNone(self.owner.finish(2))
         self.assertEqual(self.owner.diagnostics()['rejected'],1)
+
+    def test_opt_in_evidence_is_session_scoped_and_failure_isolated(self):
+        from target_evidence import TargetEvidence
+        evidence=TargetEvidence()
+        self.owner.evidence=evidence
+        with patch('target_capture.threading.Thread') as thread:
+            self.sample(1);thread.call_args.kwargs['target']()
+            self.sample(1.1)
+            self.assertEqual(len(evidence.snapshot()['samples']),2)
+            self.guard.return_value=None
+            self.sample(2)
+            self.assertEqual(len(evidence.snapshot()['samples']),2)
+            self.guard.return_value=self.rgb
+            with patch.object(evidence,'record',side_effect=OSError('diagnostics')):
+                self.sample(3);thread.call_args.kwargs['target']()
+                self.sample(3.1)
+            self.assertEqual(self.owner.diagnostics()['evidence_errors'],2)
+            self.assertEqual(self.owner.diagnostics()['submitted'],2)
+            self.owner.finish(4)
+            self.owner.begin('second')
+            self.assertFalse(evidence.snapshot()['samples'])
+            self.assertEqual(self.owner.diagnostics()['evidence_samples'],0)

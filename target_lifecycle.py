@@ -10,9 +10,10 @@ from target_tracking import TargetTimeline, canonical
 
 
 class TargetCaptureLifecycle:
-    def __init__(self, worker=None):
+    def __init__(self, worker=None, evidence=None):
         self.worker=worker if worker is not None else TargetCaptureWorker()
         self.session=None
+        self.evidence=evidence
         self.observed=False
         self.counts=Counter()
 
@@ -27,6 +28,7 @@ class TargetCaptureLifecycle:
         self.session=session
         self.observed=False
         self.counts.clear()
+        if self.evidence is not None:self.evidence.clear()
 
     def interrupt(self, now):
         self.worker.interrupt()
@@ -48,7 +50,7 @@ class TargetCaptureLifecycle:
 
     def diagnostics(self):
         return {k:self.counts[k] for k in ('samples','rejected','submitted',
-                                             'busy_samples','confirmed')}
+                                             'busy_samples','confirmed','evidence_samples','evidence_errors')}
 
     def sample(self, api, target, calibration, desktop, grab, revision,
                clock, wall_stamp):
@@ -86,6 +88,14 @@ class TargetCaptureLifecycle:
             self.interrupt(now)
             return False
         self.observed=True
+        if self.evidence is not None:
+            try:
+                if self.evidence.record(captured,frame,c['name']):
+                    self.counts['evidence_samples']+=1
+                else:self.counts['evidence_errors']+=1
+            except Exception:
+                # Optional diagnostic collection must not alter attribution.
+                self.counts['evidence_errors']+=1
         was_busy=self.worker.busy
         submitted=self.worker.submit(key,captured,started,now,frame,c['name'])
         if submitted:self.counts['submitted']+=1
