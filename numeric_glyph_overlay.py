@@ -7,7 +7,7 @@ new high-threshold shapes, joined words, or live index mutation.
 from collections import defaultdict
 import re
 import numpy as np
-from glyph_core import column_spans
+from glyph_core import column_spans,distinct_spellings
 from paired_glyphs import profile_index,nested_word_masks,decode_masks_with_index
 from paired_reward_glyphs import _reward_geometry,PATTERNS,_numeric_position
 
@@ -42,6 +42,10 @@ def isolated_digit_observations(low,high,expected,low_index,high_index):
         if known is not None and known!={label}:
             return (),'lower_conflict'
         if known is None:proposed.append((w,lo,label))
+    # Local singleton glyphs do not exclude a competing joined shape.
+    # Require the complete upper token to have exactly one spelling too.
+    if distinct_spellings(high,high_index,ordered_widths=True,max_gap=4)!=(expected,):
+        return (),'upper_token_ambiguous'
     return tuple(proposed),'proposed' if proposed else 'already_covered'
 
 
