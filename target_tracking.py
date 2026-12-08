@@ -14,7 +14,9 @@ MAX_GAP_SECONDS=2.5
 
 def clean_target(value):
     if not isinstance(value,str):return None
-    value=' '.join(value.split())
+    lines=[line.strip() for line in value.splitlines() if line.strip()]
+    if len(lines)!=1:return None
+    value=' '.join(lines[0].split())
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9 '’-]{0,63}",value):return None
     if value.casefold() in {'unknown','none','no target','target','loading','you','hp','mp','adena','xp'}:return None
     return value
