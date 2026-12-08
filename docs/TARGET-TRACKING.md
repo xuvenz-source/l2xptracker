@@ -102,3 +102,16 @@ Z-order region before and after the grab, plus an unchanged session/policy
 revision. It returns owned RGB pixels or no evidence; the owner must interrupt
 the timeline on failure. The conservative Z-order check may reject some
 transparent overlays. No no-target classifier, setup UI or cadence is enabled.
+
+## Capture lifecycle seam
+
+`TargetCaptureLifecycle` is a caller-scheduled, GUI-owned offline adapter.
+It composes the guarded capture and single-flight worker, compares each
+current name crop before draining an already-running read, and retains the
+worker slot across session rollover. It exposes detached optional archive
+snapshots only after a guarded capture and bounded aggregate counters.
+Pause, invalid capture, calibration/revision change and finish invalidate
+pending work. No live timer, capture callback or archive assignment has
+been wired into the application. The eventual scheduler must sample often
+enough to observe target transitions and supply explicit interruption
+notifications between samples; this adapter cannot infer unobserved changes.
