@@ -2649,7 +2649,7 @@ class App(DiagnosticActions):
                         now=time.monotonic()
                         if last_active is not None: self.active_seconds+=max(0,now-last_active)
                         last_active=now;frames+=1
-                        if reused:performance.record_chat_mask_reuse()
+                        if colours:performance.record_chat_mask_frame(reused)
                         returning=obscured_since is not None;obscured_since=None
                         if returning and old is None:
                             self.inbox.put(('gap','Chat became visible again; a fresh baseline is required. Some rewards may have been missed.'))
