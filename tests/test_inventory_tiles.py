@@ -135,13 +135,17 @@ class InventoryTileTests(unittest.TestCase):
             import_item_icon(root,'Thread',source)
             manifest=root/'manifest.json';before=manifest.read_bytes()
             Image.new('RGBA',(8,8),(3,2,1,255)).save(source)
-            original=inventory_tiles._atomic_bytes
-            def fail(path,data):
-                if path==manifest:raise OSError('disk')
-                original(path,data)
-            with patch('inventory_tiles._atomic_bytes',side_effect=fail):
+            original=inventory_tiles.os.replace
+            def fail(source,destination):
+                # The importer resolves the root; Windows temporary paths
+                # may differ from their canonical spelling. Match the actual
+                # publication target, not an unresolved path alias.
+                if Path(destination).name=='manifest.json':raise OSError('disk')
+                original(source,destination)
+            with patch('inventory_tiles.os.replace',side_effect=fail):
                 with self.assertRaises(OSError):import_item_icon(root,'Thread',source)
             self.assertEqual(manifest.read_bytes(),before)
+            self.assertFalse(list(root.glob('.item-icon-*.tmp')))
             self.assertEqual(ItemIcons(root).image('Thread').getpixel((0,0)),(1,2,3,255))
 
     def test_import_callback_cancels_or_updates_only_current_item(self):
@@ -161,3 +165,16 @@ class InventoryTileTests(unittest.TestCase):
             importer.assert_called_once_with(Path('local-icons'),'Thread','source.png')
             w.grid.reload_icons.assert_called_once_with()
             w.render_loot.assert_called_once_with()
+
+    def test_bounded_reader_rejects_disguised_and_animated_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            first=Image.new('RGBA',(8,8),(1,2,3,255))
+            second=Image.new('RGBA',(8,8),(3,2,1,255))
+            first.convert('RGB').save(root/'fake.png',format='JPEG')
+            first.save(root/'animation.png',save_all=True,append_images=[second],duration=100,loop=0)
+            (root/'manifest.json').write_text(json.dumps({'Fake':'fake.png','Animated':'animation.png'}))
+            icons=ItemIcons(root)
+            self.assertIsNone(icons.image('Fake'))
+            self.assertIsNone(icons.image('Animated'))
+            self.assertFalse(icons.cache)

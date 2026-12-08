@@ -136,8 +136,8 @@ class ItemIcons:
         self.mapping.clear();self.cache.clear()
         try:
             path=self.root/'manifest.json'
-            if path.stat().st_size>MANIFEST_LIMIT:return
-            raw=json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=_ManifestPairs)
+            if path.is_symlink() or not path.is_file():return
+            raw=json.loads(_read_bounded(path,MANIFEST_LIMIT).decode('utf-8'),object_pairs_hook=_ManifestPairs)
             if not isinstance(raw,_ManifestPairs):return
             for name,file in raw:
                 if not isinstance(name,str) or not name.strip():continue
@@ -161,13 +161,14 @@ class ItemIcons:
         if not file:return None
         try:
             path=(self.root/file).resolve()
-            if path.parent!=self.root or path.stat().st_size>ICON_FILE_LIMIT:return None
+            if path.parent!=self.root or not path.is_file():return None
             stat=path.stat()
+            if not 0<stat.st_size<=ICON_FILE_LIMIT:return None
             key=(path,stat.st_mtime_ns,stat.st_size)
             if key in self.cache:
                 self.cache.move_to_end(key);return self.cache[key].copy()
-            with Image.open(path) as src:
-                if src.format!='PNG' or not 1<=src.width<=256 or not 1<=src.height<=256:return None
+            with Image.open(io.BytesIO(_read_bounded(path,ICON_FILE_LIMIT)),formats=['PNG']) as src:
+                if src.format!='PNG' or not 1<=src.width<=256 or not 1<=src.height<=256 or getattr(src,'n_frames',1)!=1:return None
                 rgba=src.convert('RGBA')
                 scale=ICON_SIZE/max(rgba.size)
                 size=tuple(max(1,round(n*scale)) for n in rgba.size)
