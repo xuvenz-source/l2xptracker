@@ -1,0 +1,92 @@
+import tempfile,unittest
+from pathlib import Path
+from collections import Counter
+from types import SimpleNamespace
+from history import Archive,snapshot
+from review import ReviewQueue
+from target_tracking import TargetTimeline
+from target_history import session_targets,aggregate_targets,filter_targets
+
+def t(s):return f'2026-12-08T07:00:{s:06.3f}'
+def xp(s,q=700,sp=35,who='You'):return (t(s),'xp',who,'XP / SP',q,sp,'')
+def loot(s,name,q=1,who='You',kind='item'):return (t(s),kind,who,name,q,None,'')
+def sample(name='Hero',mixed=False):
+    return dict(start=t(0),end=t(30),seconds=30,character=name,character_changed=mixed,
+                events=[xp(2),loot(2.5,'Adena',123,kind='adena'),loot(3,'Thread',4),
+                        loot(3.5,'Party item',8,who='Friend'),loot(4,'Soulshot',1,kind='consumable'),
+                        xp(9,500,None),loot(9.5,'Charcoal',3),xp(10,600,30),
+                        loot(10.2,'Gem',1),xp(15),loot(15.5,'Thread',2),
+                        xp(20,700,35),loot(21,'Bone',1),xp(26,None,12)],
+                raw=[],gaps=0,reviews=[],next_review=1,complete=True,
+                target_tracking=dict(schema=1,saturated=False,spans=[
+                    dict(start=t(1),end=t(7),name='Bloody Bee'),
+                    dict(start=t(8),end=t(14),name='Bloody Bee'),
+                    dict(start=t(16),end=t(20),name='Ant'),
+                    dict(start=t(25),end=t(29),name='Ant')]))
+
+class TargetHistoryTests(unittest.TestCase):
+    def test_conservation_and_conservative_attribution(self):
+        data=sample()
+        report=session_targets('a',data)
+        by={r['target']:r for r in report['rows']}
+        bee,ant,unknown=(by[k] for k in ('Bloody Bee','Ant',None))
+        self.assertEqual((bee['kills'],bee['xp'],bee['sp'],bee['adena']),(3,1800,65,123))
+        self.assertEqual(bee['loot'],{'Thread':4})
+        self.assertEqual((ant['kills'],ant['xp'],ant['sp']),(1,0,12))
+        self.assertEqual((unknown['kills'],unknown['xp'],unknown['sp']),(2,1400,70))
+        self.assertEqual(unknown['loot'],{'Charcoal':3,'Gem':1,'Thread':2,'Bone':1})
+        self.assertEqual(sum(r['kills'] for r in by.values()),6)
+        self.assertEqual(sum(r['xp'] for r in by.values()),3200)
+        self.assertEqual(sum(r['sp'] for r in by.values()),147)
+        self.assertEqual(sum(r['adena'] for r in by.values()),123)
+        data['events'].reverse()
+        again={r['target']:r for r in session_targets('a',data)['rows']}
+        self.assertEqual(by,again)
+
+    def test_equal_timestamp_loot_and_competing_future_xp_are_unattributed(self):
+        data=sample()
+        data['events']=[xp(2),loot(2,'Same'),loot(3,'Near'),xp(4),loot(6,'Late'),xp(7)]
+        rows={r['target']:r for r in session_targets('a',data)['rows']}
+        self.assertEqual(rows['Bloody Bee']['kills'],2)
+        self.assertFalse(rows['Bloody Bee']['loot'])
+        self.assertEqual(rows[None]['loot'],{'Same':1,'Near':1,'Late':1})
+
+    def test_character_isolation_and_legacy_sessions(self):
+        legacy=sample();legacy.pop('target_tracking')
+        result=aggregate_targets([('a',sample()),('a',sample()),('b',sample('hero')),
+                                  ('c',sample('Other')),('d',sample('Hero',True)),('e',legacy)])
+        self.assertEqual(result['sessions'],5)
+        self.assertEqual(result['legacy_sessions'],1)
+        bees=filter_targets(result['rows'],'hero','bloody','thread')
+        self.assertEqual(len(bees),1);self.assertEqual(bees[0]['kills'],6)
+        self.assertEqual(bees[0]['sessions'],{'a','b'})
+        mixed=filter_targets(result['rows'],'mixed','bee')
+        self.assertEqual(len(mixed),1);self.assertEqual(mixed[0]['sessions'],{'d'})
+        self.assertFalse(filter_targets(result['rows'],target='unattributed',include_unattributed=False))
+        self.assertTrue(filter_targets(result['rows'],target='unattributed'))
+
+    def test_archive_streaming_scope_and_merge_dedup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a=Archive(Path(tmp)/'history.sqlite3')
+            a.save('one','First',sample());a.save('two','Second',sample('hero'))
+            group=a.merge(['one','two'],'Both')
+            report=a.target_history([group,'one'])
+            self.assertEqual(report['sessions'],2)
+            self.assertEqual(report['session_labels']['one']['name'],'First')
+            self.assertEqual(filter_targets(report['rows'],target='bee')[0]['kills'],6)
+            self.assertEqual(a.target_history()['rows'],report['rows'])
+            self.assertEqual(a.record('one')['data']['target_tracking'],sample()['target_tracking'])
+            self.assertTrue(a.inspect()['ok'])
+
+    def test_snapshot_optional_and_detached(self):
+        app=SimpleNamespace(session_date=t(0),session_end=t(30),active_seconds=30,
+                            events=[],raw=[],gaps=0,reviews=ReviewQueue(),session_complete=True,
+                            running=False,pending=0)
+        self.assertNotIn('target_tracking',snapshot(app))
+        app.target_timeline=TargetTimeline()
+        app.target_timeline.observe(1,t(0),'Bee');app.target_timeline.observe(1,t(1),'Bee')
+        saved=snapshot(app)['target_tracking']
+        app.target_timeline.observe(1,t(2),'Bee')
+        self.assertNotEqual(saved,app.target_timeline.archive_data())
+        app.target_timeline=None;app.target_tracking=saved
+        self.assertEqual(snapshot(app)['target_tracking'],saved)
