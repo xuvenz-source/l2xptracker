@@ -71,9 +71,10 @@ class ChatBaselineReuseTests(unittest.TestCase):
 
     def test_reuse_counter_is_detached_and_does_not_change_recognition_totals(self):
         stats=PerformanceStats()
-        stats.record_chat_mask_reuse();stats.record_chat_mask_reuse()
+        stats.record_chat_mask_frame(True);stats.record_chat_mask_frame(False);stats.record_chat_mask_frame(True)
         report=stats.report()
         self.assertEqual(report['chat_mask_reuse']['accepted_exact_baseline_reuses'],2)
+        self.assertEqual(report['chat_mask_reuse']['accepted_configured_captures'],3)
         self.assertEqual(sum(report['recognition']['outcomes'].values()),0)
         report['chat_mask_reuse']['accepted_exact_baseline_reuses']=99
         self.assertEqual(stats.report()['chat_mask_reuse']['accepted_exact_baseline_reuses'],2)
