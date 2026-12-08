@@ -1,7 +1,7 @@
 """On-demand, read-only target history; no automatic archive scan per UI tick."""
 import tkinter as tk
 from tkinter import ttk,messagebox
-from inventory_tiles import ItemIcons,LootTileGrid
+from inventory_tiles import ItemIcons,LootTileGrid,tile_page
 from settings import settings_path
 from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_yield_rows
 from scroll_ui import table_scroll
@@ -15,6 +15,7 @@ class TargetHistoryWindow:
         self.report=None;self.visible=[];self.sessions=[]
         self.sort_column='character';self.sort_descending=False
         self.scope_ids=None
+        self.loot_page=0;self.loot_key=None;self.loot_row=None
         header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
         ttk.Label(header,text='Target history & kill tracker',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
@@ -56,7 +57,24 @@ class TargetHistoryWindow:
         ttk.Label(loot_frame,text='Personal item drops').pack(anchor='w')
         self.loot_summary=tk.StringVar(master=self.win,value='')
         ttk.Label(loot_frame,textvariable=self.loot_summary,wraplength=450).pack(anchor='w')
+        loot_controls=ttk.Frame(loot_frame);loot_controls.pack(fill='x',pady=3)
+        self.loot_query=tk.StringVar(master=self.win,value='')
+        self.loot_order=tk.StringVar(master=self.win,value='quantity')
+        ttk.Label(loot_controls,text='Find:').pack(side='left')
+        ttk.Entry(loot_controls,textvariable=self.loot_query,width=12).pack(side='left',fill='x',expand=True,padx=3)
+        order=ttk.Combobox(loot_controls,textvariable=self.loot_order,values=('quantity','name'),state='readonly',width=9)
+        order.pack(side='left',padx=2)
+        order.bind('<<ComboboxSelected>>',self.reset_loot_page)
+        self.loot_query.trace_add('write',self.reset_loot_page)
+        page_controls=ttk.Frame(loot_frame);page_controls.pack(fill='x')
+        self.loot_previous=ttk.Button(page_controls,text='‹ Previous',command=lambda:self.move_loot_page(-1))
+        self.loot_previous.pack(side='left')
+        self.loot_next=ttk.Button(page_controls,text='Next ›',command=lambda:self.move_loot_page(1))
+        self.loot_next.pack(side='right')
+        self.loot_page_label=tk.StringVar(master=self.win,value='')
+        ttk.Label(page_controls,textvariable=self.loot_page_label).pack(side='left',expand=True)
         cv=tk.Canvas(loot_frame,highlightthickness=0)
+        self.loot_canvas=cv
         scroll=ttk.Scrollbar(loot_frame,orient='vertical',command=cv.yview)
         cv.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');cv.pack(fill='both',expand=True)
         self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')))
@@ -121,7 +139,8 @@ class TargetHistoryWindow:
         selection=self.tree.selection()
         self.session_list.delete(0,'end');self.sessions=[]
         if not selection:
-            self.detail.set('Select a target or unattributed row.');self.yield_summary.set('');self.loot_summary.set('');self.grid.update_loot({});return
+            self.detail.set('Select a target or unattributed row.');self.yield_summary.set('');self.loot_summary.set('')
+            self.loot_row=None;self.loot_key=None;self.loot_page=0;self.render_loot();return
         index=int(selection[0])
         if not 0<=index<len(self.visible):return
         row=self.visible[index]
@@ -148,7 +167,29 @@ class TargetHistoryWindow:
         for key in self.sessions:
             label=labels[key]
             self.session_list.insert('end',f"{label['start'].replace('T',' ')} · {label['name']}")
-        self.grid.update_loot(row['loot'])
+        key=target_row_key(row)
+        if key!=self.loot_key:self.loot_page=0
+        self.loot_key=key;self.loot_row=row
+        self.render_loot()
+
+    def reset_loot_page(self,*_):
+        self.loot_page=0
+        self.render_loot()
+
+    def move_loot_page(self,delta):
+        self.loot_page+=delta
+        self.render_loot()
+
+    def render_loot(self):
+        row=self.loot_row
+        data=tile_page(row['loot'] if row else {},self.loot_query.get(),self.loot_order.get(),self.loot_page)
+        self.loot_page=data['page']
+        self.loot_page_label.set(f"{data['matching']:,} items · {data['page']+1}/{data['pages']}")
+        self.loot_previous.configure(state='normal' if data['page']>0 else 'disabled')
+        self.loot_next.configure(state='normal' if data['page']+1<data['pages'] else 'disabled')
+        kills=row['kills'] if row and row['target'] is not None else None
+        self.grid.update_loot(dict(data['tiles']),kills=kills,order=self.loot_order.get())
+        self.loot_canvas.yview_moveto(0)
 
     def locate_session(self,*_):
         selected=self.session_list.curselection()

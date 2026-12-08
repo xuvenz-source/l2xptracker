@@ -1,7 +1,7 @@
 import json,tempfile,unittest
 from pathlib import Path
 from PIL import Image
-from inventory_tiles import ItemIcons,loot_tiles,CACHE_LIMIT
+from inventory_tiles import ItemIcons,loot_tiles,CACHE_LIMIT,tile_page,item_yield_text,PAGE_SIZE
 
 class InventoryTileTests(unittest.TestCase):
     def test_loot_tiles_do_not_merge_distinct_item_names_or_guess_ids(self):
@@ -69,3 +69,26 @@ class InventoryTileTests(unittest.TestCase):
             manifest.unlink()
             icons.reload()
             self.assertIsNone(icons.image('Thread'))
+
+    def test_page_budget_search_quantity_order_and_clamping(self):
+        loot={f'Item {i:03}':i+1 for i in range(125)}
+        loot.update({'Thread':200,'thread':199,'Invalid':False})
+        page=tile_page(loot,order='quantity')
+        self.assertEqual(len(page['tiles']),PAGE_SIZE)
+        self.assertEqual(page['tiles'][:2],(('Thread',200),('thread',199)))
+        self.assertEqual(page['matching'],127)
+        self.assertEqual(page['pages'],3)
+        last=tile_page(loot,order='quantity',page=99)
+        self.assertEqual(last['page'],2)
+        self.assertEqual(len(last['tiles']),31)
+        self.assertEqual(tile_page(loot,'THREAD',page=2)['tiles'],(('Thread',200),('thread',199)))
+        self.assertEqual(tile_page(loot,'missing')['pages'],1)
+        self.assertEqual(tile_page(loot,'missing')['tiles'],())
+        self.assertEqual(len(loot),128)
+
+    def test_item_yield_is_exact_units_not_drop_probability(self):
+        self.assertEqual(item_yield_text(7,3),'2.33 / est. kill')
+        self.assertEqual(item_yield_text(0,3),'0.00 / est. kill')
+        self.assertIsNone(item_yield_text(7,0))
+        self.assertIsNone(item_yield_text(7,None))
+        self.assertEqual(item_yield_text(10**30,1),f'{10**30:,}.00 / est. kill')

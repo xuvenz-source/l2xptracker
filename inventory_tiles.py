@@ -12,11 +12,33 @@ from tkinter import ttk
 
 ICON_SIZE=32
 CACHE_LIMIT=128
+PAGE_SIZE=48
 
 def loot_tiles(loot):
     valid=((name,qty) for name,qty in loot.items()
            if isinstance(name,str) and name.strip() and type(qty) is int and qty>0)
     return tuple(sorted(valid,key=lambda x:(x[0].casefold(),x[0])))
+
+def tile_page(loot,query='',order='name',page=0,*,page_size=PAGE_SIZE):
+    """Bounded display slice, exact quantities, deterministic sorting."""
+    if order not in ('name','quantity'):raise ValueError('Unknown item sort')
+    if type(page_size) is not int or not 1<=page_size<=PAGE_SIZE:raise ValueError('Invalid page size')
+    rows=loot_tiles(loot)
+    needle=query.strip().casefold()
+    if needle:rows=tuple(r for r in rows if needle in r[0].casefold())
+    if order=='quantity':rows=tuple(sorted(rows,key=lambda r:(-r[1],r[0].casefold(),r[0])))
+    pages=max(1,(len(rows)+page_size-1)//page_size)
+    page=max(0,min(pages-1,int(page)))
+    return dict(tiles=rows[page*page_size:(page+1)*page_size],page=page,
+                pages=pages,matching=len(rows))
+
+
+def item_yield_text(qty,kills):
+    if type(kills) is not int or kills<=0:return None
+    from fractions import Fraction
+    cents=round(Fraction(qty*100,kills))
+    return f'{cents//100:,}.{cents%100:02d} / est. kill'
+
 
 def icon_key(name):
     return ' '.join(name.split()).casefold()
@@ -92,10 +114,10 @@ class LootTileGrid(ttk.Frame):
         if self.icons is not None:self.icons.reload()
         self.drawn=False
 
-    def update_loot(self,loot):
+    def update_loot(self,loot,*,kills=None,order='name'):
         from PIL import ImageTk
-        tiles=loot_tiles(loot)
-        if self.drawn and self.tiles==tiles:return
+        tiles=tile_page(loot,order=order)['tiles']
+        if self.drawn and self.tiles==tiles and self.kills==kills:return
         self.drawn=False
         for child in self.winfo_children():child.destroy()
         self.photos=[]
@@ -119,4 +141,6 @@ class LootTileGrid(ttk.Frame):
             icon.create_text(40,40,text=overlay,anchor='se',fill='#ffffff',font=('Segoe UI',8))
             ttk.Label(tile,text=name,wraplength=130).pack(anchor='w')
             ttk.Label(tile,text='× '+count).pack(anchor='w')
-        self.tiles=tiles;self.drawn=True
+            rate=item_yield_text(qty,kills)
+            if rate is not None:ttk.Label(tile,text=rate,style='Muted.TLabel').pack(anchor='w')
+        self.tiles=tiles;self.kills=kills;self.drawn=True

@@ -307,3 +307,13 @@ rejects repeated captures across partitions and separately reports
 exact name-pixel overlap and results on unseen name crops. Reviewers
 must use independently collected sessions; different ZIP names alone
 are not proof of independence. No actual target glyphs are bundled.
+
+## Bounded inventory presentation
+
+Each enemy detail has its own loot search, name/quantity order and
+48-item page controls. Only the current page creates Tk widgets and
+images; all recorded item names and counts remain available. Each
+associated item shows units per estimated kill, not a drop probability.
+Unattributed rows and zero estimated kills have no yield denominator.
+No official game artwork has been added. The visual layout requires
+Windows review.
