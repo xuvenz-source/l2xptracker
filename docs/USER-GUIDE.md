@@ -225,3 +225,22 @@ counts so the benefit can be measured under real gameplay. Moving
 backgrounds may prevent reuse, and comparing changed frames adds a
 small cost. This is not a change to capture frequency or recognition
 authority.
+
+### Chat palette membership efficiency (next experimental build)
+
+Changing configured chat frames use compact static channel lookup tables
+for the normal two-to-eight-colour palette and supported capture
+tolerances. These tables preserve the exact RGB channel-range membership
+tests, then apply any remaining brightness and chroma predicates to
+each eligible colour independently. They do not replace nearest-colour
+ownership in recognition or alignment. Mixed-palette alignment selects
+bright anchor owners directly from the existing nearest-owner map,
+including the original tie order and unassigned sentinel.
+
+The bounded table cache holds at most 32 immutable 768-byte channel
+tables plus small palette metadata; no captured pixels are cached in it.
+Unusual palettes and tolerance inputs retain the previous matcher.
+The existing palette diagnostics include cache use counts. Mask parity
+tests compare against both the previous union and nearest-owner
+reference. Local preprocessing benchmarks are not a measured Windows
+gameplay CPU saving; capture cadence and recognition rules are unchanged.
