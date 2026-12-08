@@ -20,3 +20,10 @@ tracking/paused intervals with unknown capture are still excluded. Each
 group includes known/missing sample denominators for delay, queue and RAM
 observations, plus median and peak working set. A logical CPU count match
 is reported, but does not establish hardware or workload equivalence.
+
+New reports also record whether capture state, tracking state, HUD and
+globe configuration match at both interval endpoints. Known changes are
+excluded from the comparison; older reports remain comparable only as
+endpoint-unknown observations, with explicit denominators. No extra
+native measurements or change to sample cadence. Matching endpoints do
+not prove unchanged intermediate state or equivalent workload.

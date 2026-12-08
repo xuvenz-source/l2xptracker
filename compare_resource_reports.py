@@ -35,11 +35,13 @@ def summarize(report):
     cadence=report.get('interval_target_ms')
     if not number(threshold) or not number(cadence) or cadence<=0:
         raise ValueError('Invalid sampling policy')
-    groups=defaultdict(list);invalid=0
+    groups=defaultdict(list);invalid=0;transitions=0
     for row in samples:
         if (not isinstance(row,dict) or not number(row.get('interval_ms'))
                 or row['interval_ms']<=0 or not number(row.get('cpu_core_pct'))):
             invalid+=1;continue
+        if row.get('context_stable') is False:
+            transitions+=1;invalid+=1;continue
         # Mixed endpoints are not comparable with known steady states.
         state=row.get('interval_state')
         capture=row.get('capture_state')
@@ -67,7 +69,8 @@ def summarize(report):
         queue=[r['queue_batches'] for r in rows if count(r.get('queue_batches'))]
         memory=[r['ram_bytes'] for r in rows if count(r.get('ram_bytes'))]
         from statistics import median
-        result[key]=dict(samples=len(rows),seconds=round(seconds,3),average_core_pct=round(cpu,3),
+        result[key]=dict(samples=len(rows),matching_context_endpoints=sum(r.get('context_stable') is True for r in rows),
+                         unknown_context_endpoints=sum(r.get('context_stable') is not True for r in rows),seconds=round(seconds,3),average_core_pct=round(cpu,3),
                          delayed_samples=sum(known_delays),delay_known_samples=len(known_delays),
                          queue_known_samples=len(queue),queue_nonempty_samples=sum(v>0 for v in queue),
                          queue_peak=max(queue,default=None),ram_known_samples=len(memory),
@@ -78,7 +81,7 @@ def summarize(report):
                          activity=activity)
     return dict(version=report.get('version'),logical_cpus=report.get('logical_cpus'),
                 interval_target_ms=cadence,spike_threshold_core_pct=threshold,
-                retained_samples=len(samples),excluded_samples=invalid,groups=result)
+                retained_samples=len(samples),excluded_samples=invalid,excluded_context_changes=transitions,groups=result)
 
 def compare(before,after):
     a=summarize(before);b=summarize(after)

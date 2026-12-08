@@ -60,3 +60,35 @@ class CompareResourceTests(unittest.TestCase):
         drain=result['groups'][('draining','NOT RUNNING',False,False)]
         self.assertEqual((drain['queue_peak'],drain['queue_nonempty_samples']),(2,1))
         self.assertTrue(compare(monitor.report(),monitor.report())['same_logical_cpu_count'])
+
+    def test_known_context_changes_excluded_and_legacy_unknown_remains_visible(self):
+        from resource_monitor import ResourceMonitor
+        from performance_stats import PerformanceStats
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        context=dict(state='tracking',capture_state='SESSION ACTIVE',hud_enabled=True,globes_configured=True)
+        for wall,cpu,hud,capture in ((0,0,True,'SESSION ACTIVE'),(.5,.01,True,'SESSION ACTIVE'),
+                (1,.02,False,'SESSION ACTIVE'),(1.5,.03,False,'SESSION ACTIVE'),
+                (2,.04,False,'CHAT HIDDEN'),(2.5,.05,False,'CHAT HIDDEN')):
+            monitor.poll(stats,dict(context,hud_enabled=hud,capture_state=capture),wall=wall,cpu=cpu,
+                         memory=lambda:None,gui=lambda:(None,None))
+        r=monitor.report()
+        self.assertEqual([x['context_stable'] for x in r['samples']],[True,False,True,False,True])
+        summary=summarize(r)
+        self.assertEqual(summary['excluded_context_changes'],2)
+        self.assertEqual(summary['excluded_samples'],2)
+        self.assertEqual(sum(v['matching_context_endpoints'] for v in summary['groups'].values()),3)
+        for row in r['samples']:row.pop('context_stable')
+        old=summarize(r)
+        self.assertEqual(old['excluded_context_changes'],0)
+        self.assertEqual(sum(v['unknown_context_endpoints'] for v in old['groups'].values()),5)
+
+    def test_context_baseline_resets_after_monitor_disabled(self):
+        from resource_monitor import ResourceMonitor
+        from performance_stats import PerformanceStats
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        context=dict(state='tracking',capture_state='SESSION ACTIVE',hud_enabled=True,globes_configured=True)
+        monitor.poll(stats,context,wall=0,cpu=0)
+        monitor.enable(False);monitor.enable(True)
+        self.assertIsNone(monitor.poll(stats,dict(context,hud_enabled=False),wall=2,cpu=.1))
+        row=monitor.poll(stats,dict(context,hud_enabled=False),wall=3,cpu=.2)
+        self.assertIs(row['context_stable'],True)

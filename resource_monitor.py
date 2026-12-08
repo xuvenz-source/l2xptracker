@@ -20,6 +20,14 @@ STATES=('tracking','paused','idle','draining','mixed','unknown')
 OCR_ACTIVITY=('chat_ocr_call','vital_ocr_call','vital_ocr','player_status_worker')
 GUI_RESOURCE_COLUMNS=('gdi_objects','user_objects')
 
+def comparable_context(context,state):
+    capture=context.get('capture_state')
+    hud=context.get('hud_enabled');globes=context.get('globes_configured')
+    if state not in ('tracking','paused','idle','draining') or type(hud) is not bool or type(globes) is not bool:return None
+    if state in ('idle','draining') and capture is None:capture='NOT RUNNING'
+    if capture not in ('WAITING FOR CHAT','CHAT HIDDEN','CHAT READY','SYNCING CHAT','SESSION ACTIVE','NOT RUNNING'):return None
+    return state,capture,hud,globes
+
 def operation_delta(totals,prior,name):
     current=totals.get(name,(0.,0))[1];previous=prior.get(name,(0.,0))[1]
     return current-previous if current>=previous else None
@@ -141,7 +149,8 @@ class ResourceMonitor:
             self.previous=None;self.previous_ram=None
             return None
         totals,vital=stats.cpu_snapshot(sparse=True,include_vital=True)
-        self.previous=(wall,cpu,totals,state,vital)
+        endpoint=comparable_context(context,state)
+        self.previous=(wall,cpu,totals,state,vital,endpoint)
         if prior is None or wall<=prior[0] or cpu<prior[1]:
             self.previous_ram=None
             return None
@@ -168,7 +177,9 @@ class ResourceMonitor:
         delayed=elapsed>2*INTERVAL
         spike=percent>=SPIKE_CPU
         ram_jump=ram_delta>=RAM_JUMP_BYTES if ram_delta is not None else None
-        row=dict(context,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
+        prior_context=prior[5]
+        context_stable=None if endpoint is None or prior_context is None else endpoint==prior_context
+        row=dict(context,context_stable=context_stable,at=timestamp,interval_ms=round(elapsed*1000,1),cpu_core_pct=round(percent,2),
                  cpu_total_pct=round(percent/self.logical_cpus,2),ram_bytes=ram,state=state,interval_state=bucket,
                  cpu_spike=spike,sampling_delayed=delayed,ram_jump=ram_jump,
                  gui_objects=handles,
@@ -232,6 +243,7 @@ class ResourceMonitor:
                     working_set_summary=self.memory_endpoints.report(),
                     memory_event_scope='Working-set endpoints only. Growth between consecutive valid samples is not allocation size or proof of a leak. Unknown readings and recording gaps break comparison. Sampling delays are not proof of UI freezes.',
                     state_summary=by_state,state_summary_scope='Lifetime intervals classified by endpoint state; changed endpoints are mixed. Changes between samples may be missed. Not exact session durations.',
+                    context_stable_scope='True means matching state, capture status, HUD and globe configuration at both observed endpoints. False means a known change; null means an unavailable endpoint. Intermediate changes may be missed.',
                     peak=self.peak,peak_ram_bytes=self.peak_ram,
                     recent_spikes=list(self.spikes),samples=list(self.samples))
         return report
