@@ -33,7 +33,12 @@ def numeric_comparison(row,kind,event):
             number_tokens.append(dict(position=pos,status=status(value,str(target)),reason=why))
     from numeric_threshold_audit import numeric_threshold_audit
     threshold_audit=numeric_threshold_audit(row,kind,expected,_mask_for=mask)
-    return dict(native=status(native,expected),strict_large=status(None if strict is None else strict[0],expected),
+    reviewed={}
+    if kind=='adena':
+        from reviewed_yellow_shadow import numeric_candidate
+        expanded,expanded_reason=numeric_candidate(row,_geometry_for=geometry)
+        reviewed=dict(reviewed_digit=status(expanded,expected),reviewed_digit_reason=expanded_reason)
+    return dict(**reviewed,native=status(native,expected),strict_large=status(None if strict is None else strict[0],expected),
                 paired=status(paired,expected),paired_reason=reason,layout=layout,numeric_tokens=number_tokens,
                 context_alternate=status(alternate,expected),context_reason=alternate_reason,
                 numeric_threshold_audit=threshold_audit,
@@ -62,7 +67,11 @@ def item_comparison(row,event):
     a reader based on the expected item name or a successful candidate."""
     green=item_profile_comparison(row,event,'item')
     yellow=item_profile_comparison(row,event,'adena')
-    return dict(green, yellow_pooled=yellow['pooled'],yellow_strict=yellow['strict'],
+    from reviewed_yellow_shadow import name_candidate
+    expanded,reason=name_candidate(row)
+    return dict(green, reviewed_yellow_name=status(expanded,tuple(event[1:4])),
+                reviewed_yellow_name_reason=reason,
+                yellow_pooled=yellow['pooled'],yellow_strict=yellow['strict'],
                 yellow_context_alternate=yellow['context_alternate'],
                 yellow_profile=yellow)
 
@@ -87,8 +96,8 @@ def shot_comparison(row,event):
 # Fixed reader names prevent report keys from depending on OCR text or labels.
 READERS={
     'xp':('native','strict_large','paired','context_alternate'),
-    'adena':('native','strict_large','paired','context_alternate'),
-    'item':('pooled','strict','context_alternate','yellow_pooled','yellow_strict','yellow_context_alternate'),
+    'adena':('native','strict_large','paired','context_alternate','reviewed_digit'),
+    'item':('pooled','strict','context_alternate','yellow_pooled','yellow_strict','yellow_context_alternate','reviewed_yellow_name'),
     'consumable':('pooled','strict','paired_line'),
 }
 BASELINES={
@@ -126,6 +135,29 @@ def comparison_summary(rows):
                                         for a in OUTCOMES for b in OUTCOMES if pairs[a,b]]))
     return dict(readers=readers,transitions=transitions)
 
+def reviewed_shape_summary(rows):
+    """Score fixed 1716 shadow readers on independently labelled rows.
+
+    Full offline comparisons run even when the live evidence-only
+    shadow would not be scheduled. Do not treat a skipped live shadow
+    as an unreadable result or claim that training rows are held-out.
+    """
+    result=[]
+    for kind,baseline,alternate in (
+        ('adena','paired','reviewed_digit'),
+        ('item','yellow_context_alternate','reviewed_yellow_name')):
+        cohort=[r for r in rows if r.get('kind')==kind]
+        if not cohort:continue
+        def outcome(row,reader):
+            v=row.get('comparison',{}).get(reader) if row.get('status')=='compared' else None
+            return v if v in OUTCOMES else 'unavailable'
+        pairs=Counter((outcome(r,baseline),outcome(r,alternate)) for r in cohort)
+        result.append(dict(kind=kind,baseline=baseline,alternate=alternate,
+            rows=len(cohort),comparable=sum(n for (a,b),n in pairs.items() if 'unavailable' not in (a,b)),
+            counts=[dict(baseline=a,alternate=b,count=pairs[a,b])
+                    for a in OUTCOMES for b in OUTCOMES if pairs[a,b]]))
+    return result
+
 def audit_archive(path,labels):
     path=Path(path)
     if not 0<path.stat().st_size<=MAX_ARCHIVE:raise ValueError('Unsupported diagnostic archive size')
@@ -157,7 +189,7 @@ def audit_archive(path,labels):
     counts=Counter((r.get('kind','unclassified'),r['status']) for r in results)
     return dict(schema=1,scope='Independent semantic labels score candidate readers only. No credit authority, OCR votes, text, amounts, names or pixels in output.',
                 rows=len(results),counts=[dict(kind=k,status=s,count=n) for (k,s),n in sorted(counts.items())],
-                comparison_summary=comparison_summary(results),details=results)
+                comparison_summary=comparison_summary(results),reviewed_shape_transitions=reviewed_shape_summary(results),details=results)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
