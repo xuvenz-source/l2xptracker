@@ -234,8 +234,10 @@ their cost. Weak-anchor HP and detached or incompatible colour
 regions still require fresh calibrated evidence.
 
 The 90-commit functional checkpoint 0bf301d passed Windows CI
-48126576817 (2106 tests, two skipped). Subsequent vital cache and
-row-extent changes require their own final regression run.
+48126576817 (2106 tests, two skipped). The final 98-commit functional
+head 95943fb passed Windows CI 48128192652 (2113 tests run, two skipped,
+no failures). Versioning, frozen smoke checks and packaging workflow
+changes require a separate exact-head run.
 The exact development PR (dev/06355-evidence-review -> experimental)
 is now eligible for the read-only Windows portable build and real
 incremental reconstruction gate. Verify the candidate version is
