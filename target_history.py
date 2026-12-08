@@ -53,7 +53,9 @@ def session_targets(session_id,data,*,audit=None):
     anchors=sorted((t,i) for i,(t,e,_) in enumerate(events) if t is not None and e[1]=='xp'
                    and (e[4] is not None or e[5] is not None))
     anchor_times=[t for t,_ in anchors]
-    for i,(t,e) in enumerate(events):
+    untimed_xp=any(t is None and e[1]=='xp' and (e[4] is not None or e[5] is not None)
+                   for t,e,_ in events)
+    for i,(t,e,original_index) in enumerate(events):
         _,kind,_,item,q,sp,_=e
         if kind=='xp' and q is None and sp is None:continue
         if kind!='xp' and (type(q) is not int or q<=0):continue
