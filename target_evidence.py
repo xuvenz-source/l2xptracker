@@ -33,24 +33,35 @@ class TargetEvidence:
             self.dropped=0
 
     def record(self,captured,frame,region):
-        """Store only validated frame and relative name crop coordinates."""
+        """Validate, detach, then store one frame."""
+        prepared=self._prepare(captured,frame,region)
+        return False if prepared is None else self._publish(prepared)
+
+    def _prepare(self,captured,frame,region):
+        """Private preparation; no mutation, copying/hashing outside policy locks."""
+
         if (not isinstance(frame,np.ndarray) or frame.dtype!=np.uint8
                 or frame.ndim!=3 or frame.shape[2]!=3
                 or not 7<=frame.shape[0]<=256 or not 12<=frame.shape[1]<=1024
                 or frame.shape[0]*frame.shape[1]>MAX_FRAME_PIXELS):
-            return False
+            return None
         try:
             captured=canonical(captured)
             crop=name_crop(frame,region)
-            if crop is None:return False
-        except (TypeError,ValueError):return False
+            if crop is None:return None
+        except (TypeError,ValueError):return None
         data=frame.tobytes()
         meta=dict(captured=captured,width=frame.shape[1],
                   height=frame.shape[0],name={k:region[k] for k in ('left','top','width','height')},
                   sha256=hashlib.sha256(data).hexdigest())
         identity=(crop.shape,hashlib.sha256(crop.tobytes()).digest()) if self.diverse else None
+        return meta,data,identity
+
+    def _publish(self,prepared):
+        """Commit an internally prepared sample; caller may hold revision lock."""
+        meta,data,identity=prepared
         with self.lock:
-            self.sequence+=1;meta['id']=self.sequence
+            self.sequence+=1;meta=dict(meta,id=self.sequence)
             if self.diverse:self.identities[self.sequence]=identity
             self.entries.append((meta,data));self.bytes+=len(data)
             while len(self.entries)>MAX_SAMPLES or self.bytes>MAX_BYTES:
