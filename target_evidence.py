@@ -59,6 +59,9 @@ class TargetEvidence:
     def count(self):
         with self.lock:return len(self.entries)
 
+    def summary(self):
+        with self.lock:return dict(retained=len(self.entries),raw_bytes=self.bytes,dropped=self.dropped)
+
     def export(self,path):
         write_evidence(path,self.snapshot())
 
@@ -69,21 +72,42 @@ def write_evidence(path,snapshot):
     fd,tmp=tempfile.mkstemp(prefix='.target-evidence-',suffix='.tmp',dir=path.parent)
     os.close(fd)
     try:
-        manifest=dict(schema=SCHEMA,dropped=snapshot['dropped'],samples=[])
         with zipfile.ZipFile(tmp,'w',compression=zipfile.ZIP_DEFLATED) as z:
-            for meta,data in snapshot['samples']:
-                filename=f"frame-{meta['id']:06d}.png"
-                image=Image.frombytes('RGB',(meta['width'],meta['height']),data)
-                out=io.BytesIO();image.save(out,format='PNG',compress_level=3)
-                z.writestr(filename,out.getvalue())
-                manifest['samples'].append(dict(meta,file=filename))
-            z.writestr('manifest.json',json.dumps(manifest,indent=2))
+            write_members(z,snapshot)
         with zipfile.ZipFile(tmp) as z:
             if z.testzip() is not None:raise OSError('Target evidence integrity check failed')
         os.replace(tmp,path)
     finally:
         Path(tmp).unlink(missing_ok=True)
     return path,None
+
+
+def write_members(z,snapshot):
+    manifest=dict(schema=SCHEMA,dropped=snapshot['dropped'],samples=[])
+    for meta,data in snapshot['samples']:
+        filename=f"frame-{meta['id']:06d}.png"
+        image=Image.frombytes('RGB',(meta['width'],meta['height']),data)
+        out=io.BytesIO();image.save(out,format='PNG',compress_level=3)
+        z.writestr(filename,out.getvalue())
+        manifest['samples'].append(dict(meta,file=filename))
+    z.writestr('manifest.json',json.dumps(manifest,indent=2))
+
+
+def evidence_zip_bytes(snapshot):
+    """Bounded embedded ZIP; encoded only by the export worker."""
+    out=io.BytesIO()
+    with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as z:
+        write_members(z,snapshot)
+    return out.getvalue()
+
+
+def read_bundle_evidence(path):
+    """Read only the explicitly named nested component, never extract."""
+    with zipfile.ZipFile(path) as outer:
+        matches=[i for i in outer.infolist() if i.filename=='target-evidence.zip']
+        if len(matches)!=1 or matches[0].file_size>2*MAX_BYTES:
+            raise ValueError('Missing, duplicate or oversized target evidence component')
+        return read_evidence(io.BytesIO(outer.read(matches[0])))
 
 
 def read_evidence(path):

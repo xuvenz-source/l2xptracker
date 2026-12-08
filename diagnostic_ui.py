@@ -104,6 +104,8 @@ class DiagnosticActions:
             globe_liquid_wave_cache=liquid_wave_cache_summary(),classic_globe_geometry_cache=circle_geometry_cache_summary(),
             classic_globe_paint_cache=paint_cache_summary(),
             capture_palette_caches=palette_cache_summary())
+        sampler=getattr(self,'target_evidence_sampler',None)
+        if sampler is not None:report['target_evidence']=sampler.evidence.summary()
         monitor=getattr(self,'resource_monitor',None)
         if include_resources and monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
         return report
@@ -204,6 +206,7 @@ class DiagnosticActions:
                 description=f"{counts['ocr_rows']} OCR rows and {counts['resource_samples']} resource samples"
                 if 'vital_observations' in counts:
                     description=f"{counts['ocr_rows']} OCR rows, {counts['resource_samples']} resource samples and {counts['vital_observations']} HP/MP observations"
+                if 'target_samples' in counts:description+=f" and {counts['target_samples']} target crops"
                 message=f"Saved {description}.\n\n{path}\n\n{success_note}"
             with diagnostic_memory('diagnostic_export_complete_dialog'):
                 messagebox.showinfo(title,message,parent=self.root)
@@ -214,14 +217,16 @@ class DiagnosticActions:
         if not self.diagnostic_export_available():return
         with diagnostic_memory('diagnostic_bundle_confirm'):
             confirmed=messagebox.askokcancel('Full diagnostic bundle',
-            'Save all currently retained OCR evidence, the latest queued chat crop, any retained HP/MP threshold masks, and full recognition/resource diagnostics to the local diagnostics folder? Game chat may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
+            'Save all currently retained OCR evidence, the latest queued chat crop, any retained HP/MP threshold masks and opt-in target crops, and full recognition/resource diagnostics to the local diagnostics folder? Game chat and target images may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
         if not confirmed or not self.diagnostic_export_available():return
         try:
             with diagnostic_memory('diagnostic_bundle_prepare'):
                 evidence=getattr(self,'ocr_evidence',None)
                 metadata=self.ocr_evidence_metadata() if evidence is not None else {}
                 report=self.build_tahoma_report(include_resources=False)
-                prepared=prepare_bundle(evidence,getattr(self,'resource_monitor',None),metadata,report)
+                sampler=getattr(self,'target_evidence_sampler',None)
+                prepared=prepare_bundle(evidence,getattr(self,'resource_monitor',None),metadata,report,
+                    target_evidence=sampler.evidence if sampler is not None else None)
                 directory=evidence_directory()
             self.start_diagnostic_export('Full diagnostic bundle','diagnostic_bundle',write_bundle,directory,prepared,'Full reports and retained evidence are unchanged.')
         except Exception as exc:
@@ -348,12 +353,15 @@ class DiagnosticActions:
             messagebox.showinfo('Target evidence','Calibrate the target frame, enable target evidence before starting a session, and keep the game focused and visible.',parent=self.root);return
         if not messagebox.askokcancel('Target evidence','Export retained target-frame crops and capture timestamps? Images may include player or target names. Review before sharing. No automatic upload.',parent=self.root):return
         if not self.diagnostic_export_available():return
+        if sampler is not getattr(self,'target_evidence_sampler',None):
+            messagebox.showinfo('Target evidence','The session changed. Export again.',parent=self.root);return
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',
             filetypes=[('ZIP','*.zip')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-target-evidence.zip')
         if not path or not self.diagnostic_export_available():return
         if sampler is not getattr(self,'target_evidence_sampler',None):
             messagebox.showinfo('Target evidence','The session changed. Export again.',parent=self.root);return
         try:
+            if Path(path).suffix.lower()!='.zip':raise ValueError('Choose a ZIP filename for target evidence.')
             from target_evidence import write_evidence
             prepared=sampler.evidence.snapshot()
             if not prepared['samples']:raise ValueError('No retained target evidence.')

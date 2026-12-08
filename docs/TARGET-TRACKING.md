@@ -223,4 +223,11 @@ recognition cadence; sparse samples cannot reconstruct continuous kills.
 The retained crop buffer is synchronized for detached manual export via
 the existing diagnostics worker. Export before beginning another session;
 the new session replaces previous retained data. No automatic export or
-upload is enabled. Crop contents may include player names or game scenery.
+upload is enabled. The explicitly requested full diagnostic bundle also
+includes a standalone nested target-evidence.zip when samples exist. Crop contents may include player names or game scenery.
+
+The disabled path adds no target polling. Enabled but not-due polls avoid
+the capture lock and native work. Aggregate Tahoma diagnostics expose only
+retained sample count, raw byte budget and eviction count; the full bundle
+includes the detached replay-compatible ZIP, and manual target exports
+require a ZIP filename and unchanged session ownership.

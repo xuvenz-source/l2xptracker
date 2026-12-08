@@ -2715,10 +2715,12 @@ class App(DiagnosticActions):
                                 if not reused:old_rgb=rgb.copy() if colours else None
                     if target_sampler is not None:
                         try:
-                            with performance.timed('target_evidence_poll'):
-                                target_sampler.poll(api,target,s.monitors[0],
-                                    lambda r:np.asarray(s.grab(r))[:,:,:3][:,:,::-1],
-                                    gate,halt,time.monotonic(),revision)
+                            evidence_tick=time.monotonic()
+                            if target_sampler.ready(evidence_tick):
+                                with performance.timed('target_evidence_poll'):
+                                    target_sampler.poll(api,target,s.monitors[0],
+                                        lambda r:np.asarray(s.grab(r))[:,:,:3][:,:,::-1],
+                                        gate,halt,evidence_tick,revision)
                         except Exception:
                             diagnostic('Target evidence sampler disabled after failure',exc_info=True)
                             target_sampler=None

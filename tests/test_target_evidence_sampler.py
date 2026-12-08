@@ -73,3 +73,10 @@ class TargetEvidenceSamplerTests(unittest.TestCase):
     def test_disabled_or_mismatched_calibration_rejected(self):
         for c in (None,dict(self.cal,enabled=False),dict(self.cal,width=900)):
             with self.assertRaises(ValueError):TargetEvidenceSampler(self.target,c)
+
+    def test_not_due_avoids_capture_gate_and_native_work(self):
+        self.assertTrue(self.poll(1))
+        with patch.object(self.gate,'accepts',side_effect=AssertionError('not due')):
+            self.assertFalse(self.poll(1.5,0))
+        self.guard.assert_called_once()
+        self.assertEqual(self.sampler.evidence.summary(),dict(retained=1,raw_bytes=9000,dropped=0))

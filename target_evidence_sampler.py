@@ -22,6 +22,9 @@ class TargetEvidenceSampler:
         self.due=None
         self.rebound=False
 
+    def ready(self,now):
+        return not self.rebound and valid_clock(now) and (self.due is None or now>=self.due)
+
     def poll(self,api,target,desktop,grab,gate,halt,now,revision,wall_stamp=None):
         """Call only after a revision-accepted chat frame, outside gate.lock.
 
@@ -29,7 +32,7 @@ class TargetEvidenceSampler:
         A new session may use the updated calibration. No capture is attempted
         while manually paused, stopped, or within the evidence rate limit.
         """
-        if self.rebound or not valid_clock(now):return False
+        if not self.ready(now):return False
         def current():
             with gate.lock:
                 if gate.binding is not None:self.rebound=True
@@ -37,7 +40,6 @@ class TargetEvidenceSampler:
                         or target!=self.target):return None
                 return revision
         if current() is None:return False
-        if self.due is not None and now<self.due:return False
         self.due=now+EVIDENCE_INTERVAL
         try:
             captured=(wall_stamp or (lambda:datetime.now().isoformat(timespec='microseconds')))()
