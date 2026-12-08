@@ -388,3 +388,8 @@ ambiguous mappings require manual repair rather than silent replacement.
 No extracted game assets or inferred IDs. A failed manifest write can
 leave an unreferenced image but retains previous mappings. Intended for a
 single local UI writer.
+
+In Target history, right-click an item square to choose local PNG artwork
+for that exact displayed item name. Cancellation has no effect; successful
+import reloads only the icon mapping and loot display, not the archive.
+Windows UI testing is still needed. No artwork is bundled automatically.

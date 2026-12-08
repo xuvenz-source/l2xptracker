@@ -113,7 +113,7 @@ def import_item_icon(root,name,source):
     if previous is not None:del mapping[previous]
     file='icon-'+hashlib.sha256(data).hexdigest()+'.png'
     mapping[name]=file
-    manifest=(json.dumps(mapping,ensure_ascii=False,indent=2,sort_keys=True)+'\\n').encode('utf-8')
+    manifest=(json.dumps(mapping,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode('utf-8')
     if len(manifest)>MANIFEST_LIMIT:raise ValueError('Icon manifest exceeds size limit')
     destination=root/file
     if destination.is_symlink():raise ValueError('Unsafe icon destination')
@@ -182,10 +182,10 @@ class ItemIcons:
 
 class LootTileGrid(ttk.Frame):
     """Inventory-like artwork and count overlay; names remain visible."""
-    def __init__(self,parent,icons=None,columns=3):
+    def __init__(self,parent,icons=None,columns=3,on_icon_import=None):
         super().__init__(parent)
         self.icons=icons;self.columns=max(1,int(columns));self.tiles=();self.photos=[]
-        self.drawn=False
+        self.drawn=False;self.on_icon_import=on_icon_import
 
     def reload_icons(self):
         if self.icons is not None:self.icons.reload()
@@ -205,6 +205,8 @@ class LootTileGrid(ttk.Frame):
             tile.grid(row=i//self.columns,column=i%self.columns,sticky='nsew')
             icon=tk.Canvas(tile,width=42,height=42,bg='#252932',highlightbackground='#6b6251',highlightthickness=1)
             icon.pack(anchor='w')
+            if self.on_icon_import is not None:
+                icon.bind('<Button-3>',lambda event,item=name:self.on_icon_import(item))
             image=self.icons.image(name) if self.icons else None
             if image is not None:
                 photo=ImageTk.PhotoImage(image,master=icon)

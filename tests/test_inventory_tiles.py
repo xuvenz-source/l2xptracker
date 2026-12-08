@@ -143,3 +143,21 @@ class InventoryTileTests(unittest.TestCase):
                 with self.assertRaises(OSError):import_item_icon(root,'Thread',source)
             self.assertEqual(manifest.read_bytes(),before)
             self.assertEqual(ItemIcons(root).image('Thread').getpixel((0,0)),(1,2,3,255))
+
+    def test_import_callback_cancels_or_updates_only_current_item(self):
+        from unittest.mock import Mock,patch
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.win=Mock();w.win.winfo_exists.return_value=True
+        w.loot_row=dict(loot={'Thread':3});w.grid=Mock();w.grid.icons.root=Path('local-icons')
+        w.render_loot=Mock()
+        with patch('target_history_ui.filedialog.askopenfilename',side_effect=['','source.png']) as picker,patch(
+                'target_history_ui.import_item_icon') as importer:
+            w.assign_icon('Unknown')
+            picker.assert_not_called()
+            w.assign_icon('Thread')
+            importer.assert_not_called()
+            w.assign_icon('Thread')
+            importer.assert_called_once_with(Path('local-icons'),'Thread','source.png')
+            w.grid.reload_icons.assert_called_once_with()
+            w.render_loot.assert_called_once_with()
