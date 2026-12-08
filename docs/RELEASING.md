@@ -212,3 +212,66 @@ The exact 51-commit functional head 4d65dde passed Windows CI 47848657938
 experimental publication. Independently require Windows tests, frozen
 application/updater verification, portable package checksum and successful
 publication. No measured live CPU reduction is claimed. Stable unchanged.
+
+## 0.63.55 experimental release candidate
+
+Feature freeze: the candidate consolidates the final 0.63.53 and
+0.63.54 evidence, exact mask reuse and recognition geometry, bounded
+vital caches, HUD totals formatting, experimental index storage,
+resource timing registration and target-evidence preparation.
+No new database schema, updater protocol, capture worker, automatic
+target attribution, or relaxed reward/fill acceptance policy is
+introduced. Existing portable layout, archive location and stable
+channel remain unchanged.
+
+The four reviewed yellow digit shapes, sixteen yellow name shapes,
+three blue consumable shapes and two green item shapes are fixed
+evidence-only comparisons, not reward authority. They run only in
+the applicable experimental evidence path. Historical training
+replay and same-recording held-row comparisons do not establish
+independent gameplay accuracy. The new resource timer names expose
+their cost. Weak-anchor HP and detached or incompatible colour
+regions still require fresh calibrated evidence.
+
+The 90-commit functional checkpoint 0bf301d passed Windows CI
+48126576817 (2106 tests, two skipped). Subsequent vital cache and
+row-extent changes require their own final regression run.
+The exact development PR (dev/06355-evidence-review -> experimental)
+is now eligible for the read-only Windows portable build and real
+incremental reconstruction gate. Verify the candidate version is
+unused, frozen tracker and extracted updater self-tests succeed,
+and the packaged app identifies itself as 0.63.55 experimental.
+The frozen tracker tests the reviewed glyph indexes and blank
+negative controls; source-only training tools are not required.
+The final ZIP must pass checksum and updater extraction validation.
+Reconstruct against the most recent eligible published experimental
+base (expected 0.63.54); an absent or uneconomical delta does not
+invalidate the full installer. A successful integration artifact
+does not publish a release or confirm a live installation upgrade.
+
+First gameplay verification after package validation:
+- Back up the shared archive and settings; close all tracker instances.
+  Test an existing 0.63.54 installation update or a separate full
+  portable extraction. Never run two versions against shared history.
+- Compare XP/SP, Adena, items and consumable messages against visible
+  gameplay. Check withheld 89/82/80/80 cash, Red/Blue/Black Cross
+  Badge, Soulshot D-grade, Animal Skin and Necklace of Devotion Chain.
+  Comparison agreement does not by itself authorize a reward.
+- Verify HP/MP exact current/maximum and estimated percentage at low,
+  intermediate and full levels, changed maxima, manual pause, focus
+  loss, minimization and restored capture. Collect native misses and
+  success controls; never interpret weak colour masks as verified fill.
+- Check both globe and numeric HUDs, session totals, settings,
+  pause/resume, reset, stop/save and History reopen; compare resource
+  reports at similar session lengths and states.
+- Opt in to target-frame evidence if calibrated. Capture a varied
+  selection of enemy names and empty/unreadable controls; export
+  full diagnostics and recent snapshots. Selected targets are not
+  verified kills, and no target-aware accounting is enabled.
+- Confirm update preserves local diagnostics and settings/history,
+  and review any migration or rollback warnings.
+
+Keep the PR unmerged until the exact candidate passes tests and
+packaging. Publication is a separate explicitly requested action.
+No clean-PC/live game compatibility, measured Windows resource
+reduction or new recognition accuracy is claimed by this gate.
