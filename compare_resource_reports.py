@@ -110,7 +110,7 @@ def summarize(report):
 def compare(before,after):
     a=summarize(before);b=summarize(after)
     same_spike_policy=(a['spike_threshold_core_pct'] is not None and b['spike_threshold_core_pct'] is not None
-                       and a['spike_threshold_core_pct']==b['spike_threshold_core_pct'])
+                       and a['spike_threshold_core_pct']==b['spike_threshold_core_pct']
                        and a['interval_target_ms']==b['interval_target_ms'])
     pairs=[]
     for key in sorted(a['groups'].keys()|b['groups'].keys()):
