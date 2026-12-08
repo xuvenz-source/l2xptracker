@@ -214,3 +214,48 @@ mask if the production anchor is already weak or split. Fixed
 thresholds guarantee nesting; the public arbitrary-mask validator
 continues to check nesting explicitly. Evidence export still produces
 all requested masks. No new endpoint or reward authority is added.
+
+## Isolated yellow glyph overlay experiments
+
+The 43-commit candidate's Windows workflow 48119446800 ran 2067
+tests, two skipped, with three failures in endpoint call-count
+instrumentation. The optimized path bypassed the previously mocked
+public arbitrary-mask validator. The fixed-profile path now has one
+explicit computation entry point and the existing cache-sharing tests
+instrument that path without dropping any call-count assertions.
+Corrected 46-commit head c1cad29 passed Windows CI48120540568.
+
+The independent numeric audit showed all four remaining withheld
+cash rows (89, 82, 80, 80) have matching original word bounds,
+a correct unique high-threshold spelling and a missing low-threshold
+spelling. No numeric conflict was observed in those four rows.
+numeric_glyph_overlay.py proposes exact isolated nine-row lower
+threshold digit shapes only when the same intact upper shape has
+the unique independently reviewed label. Both masks must have the
+same separated digit intervals; existing conflicting labels veto the
+observation, and competing new labels are quarantined. Only the
+180-threshold nine-row index copy is extended, and only the numeric
+slot may use it. Explicit index providers avoid global cache changes.
+The 4 unresolved rows are training; 14 other retained cash rows
+are comparisons, not additional training. Leave-one-row-out and
+older reward fixtures add further checks, but repeated character
+shapes or session backgrounds may overlap. Ten additional held cash
+rows retain exact 180/195 foregrounds (packed payload SHA-256
+f40e1b3cb7a458eaa8856c7233f27818da1d42e4a93b8b26e45785e294c2c176).
+
+yellow_name_overlay.py separately evaluates exact manually reviewed
+12-row character intervals for yellow Red/Cross/Badge and Blue.
+The r in Cross has an interior blank column; never split it merely
+because the column is blank. Black's first word has differing
+internal threshold bounds and is not annotated in this experiment.
+The two Red rows form the first training set; Blue and Black are
+comparison rows for that set, with their shared word shapes potentially
+overlapping. An expanded all-annotated training replay is reported
+separately. Require full word ink coverage, original shared bounds,
+single-character labels and no existing or proposed shape conflict.
+No context or dictionary may select a name spelling. The optional
+context experiment applies only to the original acquisition prefix.
+All original indexes remain immutable. Neither experiment adds a
+live glyph, changes reward accounting, or establishes independently
+measured gameplay recovery. New combined tests are required before
+promoting any observed shape to a prospective live policy.
