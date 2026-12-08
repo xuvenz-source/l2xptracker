@@ -46,9 +46,13 @@ def item_comparison(row,event):
     claim=None if candidate is None else candidate[1][1]
     strict=strict_item_candidate(row,'item',candidate,_layout_for=layout) if candidate is not None else None
     alternate,why=personal_item_context_details(row,_layout_for=layout)
+    from glyph_failure_audit import word_failures
+    aligned=layout()
+    failures=None if aligned is None else word_failures(*aligned,'item',prefix_count=3)
     return dict(pooled=status(claim,expected),pooled_reason=reason,
                 strict=status(claim if strict is not None else None,expected),
-                context_alternate=status(alternate,expected),context_reason=why)
+                context_alternate=status(alternate,expected),context_reason=why,
+                word_failures=failures)
 
 def shot_comparison(row,event):
     from shared_consumable import candidate_details,_blue_layout,strict_shot_token_audit
@@ -57,10 +61,16 @@ def shot_comparison(row,event):
     canonical=None if candidate is None else candidate[1]
     expected='Use '+event[2]+'.'
     strict,reason,tokens=strict_shot_token_audit(row,_layout_for=lambda:layout)
+    from glyph_failure_audit import word_failures
+    failures=None
+    if layout is not None:
+        low,high,lo,hi=layout
+        if lo==hi:failures=word_failures(low,high,lo,'consumable',prefix_count=1,paired_results=tokens)
     return dict(pooled=status(canonical,expected),
                 strict=status(canonical if candidate is not None and candidate[2] is True else None,expected),
                 paired_line=status(strict,expected),paired_reason=reason,
-                token_reasons=[dict(position=i,reason=why) for i,(_,why) in enumerate(tokens)])
+                token_reasons=[dict(position=i,reason=why) for i,(_,why) in enumerate(tokens)],
+                word_failures=failures)
 
 # Fixed reader names prevent report keys from depending on OCR text or labels.
 READERS={
