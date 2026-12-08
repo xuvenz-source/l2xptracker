@@ -31,3 +31,15 @@ replay-unavailable outcomes. No names or reward values are added to output.
 The existing --strict switch remains a prior-credit preservation check,
 not an independent correctness gate. No automatic corpus training or
 live recognition changes are made.
+
+## 0.63.53 reviewed cohort
+
+`tests/fixtures/reviewed_chat_06353_1235.json` contains the 24 visually
+reviewed personal reward/action labels from the 20261208T123538504211Z
+bundle, including the 5 withheld rows. The exact archive SHA-256 binds
+these labels to the original user-held ZIP; no screenshots, OCR votes,
+full diagnostic archive, character identifiers, or backgrounds are
+committed. Soulshot labels use canonical activation semantics, not
+units consumed. These are selected retained examples, not a measured
+session accuracy rate or a training corpus. Replay requires the original
+archive; results on the candidate have not yet been observed.
