@@ -92,8 +92,12 @@ class HudPair:
         return next((kind.upper()+' globe' for kind,panel in self.globes.items() if panel is h),'HUD')
 
     def update(self,api,target,chat,running,*args,protected=(),**kwargs):
-        geo=api.geometry(target.hwnd) if running and target else None
-        frame=HudFrame()
+        # A group already known to be off-focus cannot display any panel
+        # in this tick. Defer a possible mid-tick focus regain until the
+        # next poll. A positive preflight never replaces individual checks.
+        rejected=bool(running and target and api.foreground()!=target.hwnd)
+        geo=api.geometry(target.hwnd) if running and target and not rejected else None
+        frame=HudFrame(foreground_rejected=rejected)
         panels=self.panels()
         # Hide disabled panels first, so stale rectangles never block placement.
         active={self.primary:running and self.config['show_xp'],self.loot:running and self.config['show_loot']}
