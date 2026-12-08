@@ -44,3 +44,9 @@ the same tool. Selected timeline and event records are detached together
 with one memo to avoid duplicate copies of shared nested arrays. Reports
 remain independent of later recorder mutations. Old snapshots that lack
 sampling policy are not treated as having a known threshold.
+
+Older recent snapshots without an explicit threshold still support
+weighted CPU comparisons; the spike-rate delta is withheld even when
+both reports lack a threshold. Malformed explicitly declared thresholds
+remain invalid. This preserves useful historical evidence without
+assuming the policy used by an earlier build.

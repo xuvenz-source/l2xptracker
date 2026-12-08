@@ -52,7 +52,12 @@ def summarize(report):
         raise ValueError('Invalid retained samples or activity columns')
     threshold=report.get('spike_threshold_core_pct')
     cadence=report.get('interval_target_ms')
-    if not number(threshold) or not number(cadence) or cadence<=0:
+    # Older recent snapshots omit the spike threshold. CPU comparisons
+    # remain useful, but never infer an unrecorded spike policy.
+    legacy_snapshot=('window_start' in report and 'window_end' in report
+                     and 'spike_threshold_core_pct' not in report)
+    if (not number(cadence) or cadence<=0 or
+            (not legacy_snapshot and not number(threshold))):
         raise ValueError('Invalid sampling policy')
     groups=defaultdict(list);invalid=0;transitions=0
     for row in samples:
@@ -104,7 +109,8 @@ def summarize(report):
 
 def compare(before,after):
     a=summarize(before);b=summarize(after)
-    same_spike_policy=(a['spike_threshold_core_pct']==b['spike_threshold_core_pct']
+    same_spike_policy=(a['spike_threshold_core_pct'] is not None and b['spike_threshold_core_pct'] is not None
+                       and a['spike_threshold_core_pct']==b['spike_threshold_core_pct'])
                        and a['interval_target_ms']==b['interval_target_ms'])
     pairs=[]
     for key in sorted(a['groups'].keys()|b['groups'].keys()):

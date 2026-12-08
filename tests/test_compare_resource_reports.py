@@ -146,3 +146,18 @@ class CompareResourceTests(unittest.TestCase):
         self.assertTrue(comparison['same_spike_policy'])
         self.assertEqual(comparison['groups'][0]['average_core_pct_delta'],0)
         self.assertEqual(comparison['groups'][0]['spike_share_pp_delta'],0)
+
+    def test_legacy_recent_snapshot_allows_cpu_but_not_spike_rate_comparison(self):
+        old=report([sample(500,40,spike=True)])
+        old.update(window_start='2026-12-08T11:55:00+00:00',window_end='2026-12-08T12:00:00+00:00')
+        old.pop('spike_threshold_core_pct')
+        new=report([sample(500,20)])
+        result=compare(old,new)
+        self.assertFalse(result['same_spike_policy'])
+        self.assertEqual(result['groups'][0]['average_core_pct_delta'],-20)
+        self.assertIsNone(result['groups'][0]['spike_share_pp_delta'])
+        self.assertIsNone(result['before']['spike_threshold_core_pct'])
+        self.assertFalse(compare(old,old)['same_spike_policy'])
+        with self.assertRaises(ValueError):summarize(dict(old,spike_threshold_core_pct=None))
+        old.pop('window_start')
+        with self.assertRaises(ValueError):summarize(old)
