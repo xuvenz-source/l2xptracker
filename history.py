@@ -158,12 +158,19 @@ class Archive:
         from target_history import aggregate_targets
         with self.db() as db:
             db.execute('BEGIN')
+            labels={}
+            def original(i,name,data):
+                labels[i]=dict(name=name,start=data.get('start',''))
+                return i,data
             if ids is None:
-                rows=db.execute("SELECT id,data FROM sessions WHERE kind='original' ORDER BY id")
-                return aggregate_targets((i,json.loads(raw)) for i,raw in rows)
-            records=self._session_records(db,structure_only=True)
-            sources=self.sources(ids,records)
-            return aggregate_targets((i,self._record(db,i)['data']) for i in sources)
+                rows=db.execute("SELECT id,name,data FROM sessions WHERE kind='original' ORDER BY id")
+                report=aggregate_targets(original(i,n,json.loads(raw)) for i,n,raw in rows)
+            else:
+                records=self._session_records(db,structure_only=True)
+                sources=self.sources(ids,records)
+                report=aggregate_targets(original(i,records[i]['name'],self._record(db,i)['data']) for i in sources)
+            report['session_labels']=labels
+            return report
 
     def _report_records(self,id):
         """Read one report and its unique originals in a consistent transaction."""
