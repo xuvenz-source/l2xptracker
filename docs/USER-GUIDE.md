@@ -257,3 +257,25 @@ particularly targets repeated paused or unchanged presentation inputs;
 changing elapsed time still refreshes the rates normally. There is no
 new event-history copy, dashboard refresh throttling, or accounting
 change. The benefit in a live session remains to be measured.
+
+### HUD focus preflight and monster model reuse (next experimental build)
+
+An active multi-panel HUD group performs one initial foreground check.
+If already unfocused, its panels use their existing hide and input-cleanup
+paths without repeating native target queries. A positive preflight never
+authorizes display: every visible panel still validates target identity,
+geometry and focus before positioning and rechecks focus after showing.
+A focus regain during a rejected group poll is deferred until the next
+poll. Polling frequency, placement rules and native drag handling remain
+unchanged. The performance report counts active group polls and negative
+preflights, not individual avoided native calls or visible frames.
+
+The monster context recorder keeps a private, exact snapshot of the
+active reward-model inputs, including eligible learned claims, player
+level, party and reduced-reward state, and Decimal calculation policy.
+It checks those inputs even when a library was edited in place. Only
+changed contexts are detached into session history, using the existing
+timestamp rules. Reset and restored timelines remain independent of the
+cache. The matching model, reward accounting and learned observations
+are unchanged. The input key must still scan eligible library entries;
+actual net CPU savings depend on the workload.
