@@ -353,3 +353,42 @@ Unavailable rows stay separate from abstentions. These offline
 comparisons are not limited to rows scheduled for live shadow work.
 The original training rows must not be counted as independent
 validation. Latest combined CI is required before release.
+
+## Corrected index CI, resource telemetry, HUD totals and target evidence
+
+CI48124986704 on 78-commit head d262a94 ran 2097 tests, with
+four errors from an uninitialized yellow name additions map and
+one green offline/fixed shadow failure-reason mismatch. Corrected
+80-commit head 6808e18 passed CI48125634460 (2097 tests, two skips).
+The immutable index regression counted 1000 shape records across
+11 indexes, with 410 distinct label objects instead of 1000 separate
+objects: 590 duplicates avoided. This is a label-object count, not
+a measured working-set reduction.
+
+The four reviewed yellow digit/name, green name and blue comparison
+timing names were absent from PerformanceStats.NAMES, so their
+timings were silently discarded. All four are now registered.
+Tests exercise the actual comparison entry points and resource spike
+operation deltas. The corrected telemetry is necessary before
+assessing the runtime cost of the added comparison readers.
+
+Main HUD session totals use a separate lazily cached per-tick gross
+integer mapping, shared with full farming metrics when necessary.
+The totals-only main panel bypasses Decimal rate calculations and
+supplemental widget/forecast callbacks. Existing metric update
+cadence, focus guards, positioning, formatting and accounting remain
+unchanged. No live CPU reduction is claimed.
+
+Target evidence preparation (owned frame bytes and exact digests)
+is performed outside PauseGate.lock. Final publication retains the
+original pause/revision/rebind/halt checks under the lock, and stale
+prepared samples do not consume sequence IDs. Tests cover transitions
+during preparation and invalid frames. No capture worker is added
+and no target identity or kill attribution is enabled. Target replay
+accepts an optional schema-1 SHA-256 label document bound to the exact
+outer or standalone archive. Legacy unbound label maps remain
+supported and explicitly marked. Validate the entire label map
+before invoking the reader. Report identical/distinct/unavailable
+threshold input masks separately by independently labelled state,
+without changing two-vote acceptance or scoring. This is offline
+replay only; prospective target calibration remains outstanding.
