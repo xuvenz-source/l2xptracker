@@ -72,7 +72,13 @@ def _fill_colour_channels(bar,kind):
 def _fill_profile_mask(channels,profile):
     channel,first,second=channels
     minimum,a,c=profile
-    return (channel>minimum)&(first>a)&(second>c)
+    # The comparison creates an owned boolean buffer. Combine subsequent
+    # comparisons in place to avoid allocating two intermediate AND masks.
+    # Never write into shared signed contrasts or the original RGB crop.
+    mask=channel>minimum
+    mask &= first>a
+    mask &= second>c
+    return mask
 
 class FillTrackReader:
     """Lazy colour work scoped to a single immutable current bar.
