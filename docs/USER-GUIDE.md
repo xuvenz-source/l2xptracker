@@ -244,3 +244,16 @@ The existing palette diagnostics include cache use counts. Mask parity
 tests compare against both the previous union and nearest-owner
 reference. Local preprocessing benchmarks are not a measured Windows
 gameplay CPU saving; capture cadence and recognition rules are unchanged.
+
+### Dashboard summary reuse (next experimental build)
+
+The live dashboard retains only the last formatted cost summary and
+last formatted loot summary. Every displayed scalar, exact elapsed
+time, and Decimal formatting policy participates in the corresponding
+key. In-place price or quantity corrections invalidate the text without
+relying on the identity of the underlying report. The normal widget
+update still runs, so a failed display write remains retryable. This
+particularly targets repeated paused or unchanged presentation inputs;
+changing elapsed time still refreshes the rates normally. There is no
+new event-history copy, dashboard refresh throttling, or accounting
+change. The benefit in a live session remains to be measured.
