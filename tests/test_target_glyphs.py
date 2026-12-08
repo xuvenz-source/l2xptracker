@@ -86,3 +86,29 @@ class TargetGlyphTests(unittest.TestCase):
         p.learn(image(A,gap(1),B),'AB',[('A',0,3),('B',4,7)])
         self.assertEqual(p.cache_summary()['entries'],0)
         self.assertEqual(p.read(image(A,gap(3),B)),'AB')
+
+    def test_label_binding_budget_bounds_conflicts_and_invalidates_cached_results(self):
+        p=TargetGlyphProfile();rgb=image(A,gap(1),B)
+        with patch('target_glyphs.MAX_LABEL_BINDINGS',6):
+            self.assertTrue(p.learn(rgb,'AB',[('A',0,3),('B',4,7)]))
+            self.assertTrue(p.learn(rgb,'AB',[('A',0,3),('B',4,7)]))
+            self.assertEqual(p.label_bindings,4)
+            self.assertEqual(p.read(rgb),'AB')
+            self.assertTrue(p.learn(rgb,'CB',[('C',0,3),('B',4,7)]))
+            self.assertEqual(p.shapes,4)
+            self.assertEqual(p.label_bindings,6)
+            self.assertIsNone(p.read(rgb))
+            self.assertFalse(p.learn(rgb,'DB',[('D',0,3),('B',4,7)]))
+            self.assertEqual(p.label_bindings,6)
+            self.assertEqual(p.shapes,4)
+            self.assertEqual(p.cache_summary()['entries'],0)
+            self.assertEqual(p.read_details(rgb),(None,'profile_saturated'))
+            self.assertFalse(p.learn(rgb,'AB',[('A',0,3),('B',4,7)]))
+
+    def test_repeated_group_within_training_example_counts_unique_bindings(self):
+        p=TargetGlyphProfile()
+        with patch('target_glyphs.MAX_LABEL_BINDINGS',2):
+            self.assertTrue(p.learn(image(A,gap(1),A),'AA',[('A',0,3),('A',4,7)]))
+            self.assertEqual(p.label_bindings,2)
+            self.assertEqual(p.shapes,2)
+            self.assertEqual(p.read(image(A,gap(1),A)),'AA')

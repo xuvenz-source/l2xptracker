@@ -393,3 +393,10 @@ In Target history, right-click an item square to choose local PNG artwork
 for that exact displayed item name. Cancellation has no effect; successful
 import reloads only the icon mapping and loot display, not the archive.
 Windows UI testing is still needed. No artwork is bundled automatically.
+
+The offline target profile bounds both unique threshold shapes (1024)
+and distinct shape/label bindings (2048). Repeated identical training
+bindings consume no extra capacity. A limit violation is atomic and
+permanently saturates the profile, clearing its exact-result cache and
+withholding all subsequent recognition. Conflicting labels are never
+silently discarded to make an ambiguous glyph appear verified.
