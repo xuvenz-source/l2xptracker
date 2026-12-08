@@ -125,3 +125,29 @@ class RewardMaskReuseTests(unittest.TestCase):
                 for nearest in (True,False):
                     np.testing.assert_array_equal(np.asarray(padded(actual,nearest=nearest)),
                                                   np.asarray(padded(expected,nearest=nearest)))
+
+    def test_reviewed_numeric_audit_reuses_exact_geometry_and_preserves_each_candidate(self):
+        from reviewed_native_audit import numeric_comparison,status
+        from paired_reward_glyphs import candidate_details,audit_reward_tokens
+        import paired_reward_glyphs as paired
+        from tracker import parse
+        checked=0
+        for source,kind,line,row,reads in cases():
+            if kind not in ('xp','adena'):continue
+            event=parse(line)
+            expected=(event[3],event[4]) if kind=='xp' else (event[3],)
+            value,reason=candidate_details(row,kind)
+            tokens,layout=audit_reward_tokens(row,kind)
+            with patch('paired_reward_glyphs._reward_geometry',wraps=paired._reward_geometry) as build:
+                actual=numeric_comparison(row,kind,event)
+            self.assertEqual(build.call_count,1)
+            self.assertEqual(actual['paired'],status(value,expected))
+            self.assertEqual(actual['paired_reason'],reason)
+            self.assertEqual(actual['layout'],layout)
+            positions=(3,6) if kind=='xp' else (3,)
+            expected_tokens=[] if tokens is None else [
+                dict(position=i,status=status(tokens[i][0],str(n)),reason=tokens[i][1])
+                for i,n in zip(positions,expected)]
+            self.assertEqual(actual['numeric_tokens'],expected_tokens)
+            checked+=1
+        self.assertEqual(checked,18)

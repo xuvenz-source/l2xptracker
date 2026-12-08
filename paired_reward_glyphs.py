@@ -95,14 +95,14 @@ def candidate_details(row,kind,*,_geometry_for=None):
 def candidate(row,kind):
     return candidate_details(row,kind)[0]
 
-def audit_reward_tokens(row,kind):
+def audit_reward_tokens(row,kind,*,_geometry_for=None):
     """Offline-only: inspect every token after the exact common layout gate.
 
     Unlike candidate_details, do not stop at the first unreadable token.
     A failed row geometry yields no token results. Tokens are untrusted
     comparisons; never join them to authorize rewards or learn glyphs.
     """
-    geometry,reason=_reward_geometry(row,kind)
+    geometry,reason=_reward_geometry(row,kind) if _geometry_for is None else _geometry_for()
     if geometry is None:return None,reason
     low,high,spans=geometry
     return tuple(paired_word_details(low[:,a:b],high[:,a:b],kind,

@@ -15,13 +15,14 @@ def status(value,expected):
 def numeric_comparison(row,kind,event):
     from chat_native import recognise,reward_mask_reader
     from numeric_templates import strict_reward
-    from paired_reward_glyphs import candidate_details,audit_reward_tokens
+    from paired_reward_glyphs import candidate_details,audit_reward_tokens,reward_geometry_reader
     expected=(event[3],event[4]) if kind=='xp' else (event[3],)
     mask=reward_mask_reader(row,kind)
     native=recognise(row,kind,_mask_for=mask)
     strict=strict_reward(row,kind,_mask_for=mask)
-    paired,reason=candidate_details(row,kind)
-    tokens,layout=audit_reward_tokens(row,kind)
+    geometry=reward_geometry_reader(row,kind,_mask_for=mask)
+    paired,reason=candidate_details(row,kind,_geometry_for=geometry)
+    tokens,layout=audit_reward_tokens(row,kind,_geometry_for=geometry)
     positions=(3,6) if kind=='xp' else (3,)
     number_tokens=[]
     if tokens is not None:

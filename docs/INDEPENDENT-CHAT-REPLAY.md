@@ -61,3 +61,18 @@ glyph labels. No context word is exempted from verification and no
 special-case item recovery is authorized. A regression test records the
 specific two disputed rows' current blocker; revise the expectation only
 when a validated decoder change resolves it.
+
+## Raw-row native audit (0.63.55 development)
+
+`python reviewed_native_audit.py ORIGINAL.zip --labels REVIEWED.json`
+compares native, strict-large and paired numeric candidates, isolated
+numeric tokens, and pooled/strict item and consumable candidates against
+archive-bound independent labels. Unlike exact OCR replay it reads only
+the manifest and raw RGB rows; missing prepared OCR images are irrelevant.
+It explicitly excludes wrapped and non-personal rows and reports unavailable
+raw images. Expected values select the comparison profile, never a glyph
+segmentation or candidate. The output contains row identifiers, fixed
+outcome categories and geometry reasons, not actual text or rewards.
+Do not use this report as a live acceptance gate or a session accuracy
+estimate. Both exact prepared-input replay and independent safety checks
+remain necessary when changing credit policy.
