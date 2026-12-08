@@ -183,3 +183,30 @@ class TargetHistoryTests(unittest.TestCase):
             self.assertEqual(row['unattributed_reasons'],{reason:12,'invalid_timestamp':2})
             self.assertEqual([v['index'] for v in decisions],[0,1,2,5,6,7,8,9,10,11,12,13,14,15])
             self.assertEqual(report['tracking_available'],not legacy)
+
+    def test_table_projection_distinguishes_identical_labels_but_not_hidden_details(self):
+        from target_history import table_projection
+        a=aggregate_targets([('a',sample()),('b',sample('hero'))])['rows']
+        before=table_projection(a)
+        a[0]['loot']['New item']=1
+        self.assertEqual(table_projection(a),before)
+        a[0]['xp']+=1
+        self.assertNotEqual(table_projection(a),before)
+        mixed=aggregate_targets([('a',sample(mixed=True)),('b',sample(mixed=True))])['rows']
+        self.assertEqual(len(set(k for k,_ in table_projection(mixed))),len(mixed))
+
+    def test_filter_callbacks_coalesce_and_destroy_cancels_own_jobs(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.win=Mock();w.filter_job=w.loot_job=None
+        w.render=Mock();w.reset_loot_page=Mock()
+        w.win.after.side_effect=['a','b','c']
+        w.schedule_filter();w.schedule_filter();w.schedule_loot()
+        w.win.after_cancel.assert_called_once_with('a')
+        w.win.after.assert_any_call(120,w.render)
+        w.on_destroy(SimpleNamespace(widget=Mock()))
+        self.assertEqual(w.filter_job,'b')
+        w.on_destroy(SimpleNamespace(widget=w.win))
+        self.assertIsNone(w.filter_job);self.assertIsNone(w.loot_job)
+        self.assertEqual([c.args[0] for c in w.win.after_cancel.call_args_list],['a','b','c'])

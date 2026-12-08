@@ -369,3 +369,8 @@ allocating an event list or sorting XP anchors. Invalid timestamp reasons,
 partial rewards, original audit indices and totals are retained. Sessions
 with observed intervals continue using the existing conservative temporal
 index. This reduces avoidable history allocations, not live capture cost.
+
+Target history searches coalesce keystrokes over a 120 ms UI-only delay.
+Sort, scope and explicit refresh remain immediate. Identical visible table
+projections avoid native tree rebuilds, while current row detail data is
+still refreshed. Pending callbacks are cancelled on window destruction.

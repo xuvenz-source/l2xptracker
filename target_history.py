@@ -197,3 +197,10 @@ def loot_yield_rows(row):
     denom=row['kills'] if row['target'] is not None else 0
     return [(name,qty,Fraction(qty,denom) if denom else None)
             for name,qty in sorted(row['loot'].items(),key=lambda x:(-x[1],x[0].casefold(),x[0]))]
+
+
+def table_projection(rows):
+    """Exact visible values and identity; no archive payload retained."""
+    return tuple((target_row_key(row), (row['character'],row['target'] or 'Unattributed',
+                *(f"{row[k]:,}" for k in ('kills','xp','sp','adena')),len(row['sessions'])))
+                 for row in rows)
