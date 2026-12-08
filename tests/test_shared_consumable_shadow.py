@@ -97,3 +97,29 @@ class SharedConsumableShadowTests(unittest.TestCase):
             self.assertIsNone(recognise_d_grade(edge))
         with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('verified native D grade')):
             self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('template_line','Use Soulshot: D Grade.')])
+
+    def test_strict_token_audit_does_not_depend_on_pooled_candidate(self):
+        from shared_consumable import strict_shot_token_audit,_blue_layout
+        from reviewed_native_audit import shot_comparison
+        for pair in SHOTS:
+            row=row_from_masks(pair,True)
+            expected,reason,tokens=strict_shot_token_audit(row)
+            if expected is not None:self.assertEqual(expected,'Use Soulshot: D Grade.')
+            with patch('shared_consumable.decode_word',return_value=None),patch(
+                    'shared_consumable._blue_layout',wraps=_blue_layout) as layout:
+                audit=shot_comparison(row,('consumable','You','Soulshot: D Grade',1,0))
+                layout.assert_called_once()
+            self.assertEqual(audit['paired_reason'],reason)
+            self.assertEqual(audit['token_reasons'],[dict(position=i,reason=why) for i,(_,why) in enumerate(tokens)])
+            self.assertEqual(audit['paired_line'],'abstained' if expected is None else 'correct')
+
+    def test_strict_shot_token_audit_never_repairs_grade_or_word_bounds(self):
+        from shared_consumable import strict_shot_token_audit
+        word=np.ones((9,3),bool)
+        layout=lambda:(word,word,[(0,3)]*3,[(0,3)]*3)
+        for grade in ('O-Grade.','0-Grade.','X-Grade.'):
+            with patch('paired_glyphs.paired_word_details',side_effect=[('Use','verified'),('Soulshot:','verified'),(grade,'verified')]):
+                self.assertEqual(strict_shot_token_audit(word,_layout_for=layout)[:2],(None,'grammar'))
+        with patch('paired_glyphs.paired_word_details') as read:
+            self.assertEqual(strict_shot_token_audit(word,_layout_for=lambda:(word,word,[(0,3)],[(0,2)])),(None,'word_bounds',()))
+            read.assert_not_called()

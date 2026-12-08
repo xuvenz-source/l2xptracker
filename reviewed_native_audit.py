@@ -50,12 +50,16 @@ def item_comparison(row,event):
                 context_alternate=status(alternate,expected),context_reason=why)
 
 def shot_comparison(row,event):
-    from shared_consumable import candidate_details
-    candidate=candidate_details(row)
+    from shared_consumable import candidate_details,_blue_layout,strict_shot_token_audit
+    layout=_blue_layout(row)
+    candidate=candidate_details(row,_layout_for=lambda:layout)
     canonical=None if candidate is None else candidate[1]
     expected='Use '+event[2]+'.'
+    strict,reason,tokens=strict_shot_token_audit(row,_layout_for=lambda:layout)
     return dict(pooled=status(canonical,expected),
-                strict=status(canonical if candidate is not None and candidate[2] is True else None,expected))
+                strict=status(canonical if candidate is not None and candidate[2] is True else None,expected),
+                paired_line=status(strict,expected),paired_reason=reason,
+                token_reasons=[dict(position=i,reason=why) for i,(_,why) in enumerate(tokens)])
 
 def audit_archive(path,labels):
     path=Path(path)

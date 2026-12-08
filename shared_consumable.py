@@ -83,9 +83,9 @@ def _verified_d_grade_pair(low,high,lo,hi):
     ) in (_D_GRADE_06328_PAIR,_D_GRADE_06330_PAIR,*_D_GRADE_06337_PAIRS)
 
 
-def candidate_details(row,*,_mask_for=None):
+def candidate_details(row,*,_mask_for=None,_layout_for=None):
     """Return raw, canonical, strict-paired and ink-height evidence, or None."""
-    layout=_blue_layout(row) if _mask_for is None else _blue_layout(row,_mask_for=_mask_for)
+    layout=(_blue_layout(row) if _mask_for is None else _blue_layout(row,_mask_for=_mask_for)) if _layout_for is None else _layout_for()
     if layout is None:return None
     low,high,lo,hi=layout
     a=[decode_word(low[:,x:y]) for x,y in lo]
@@ -118,3 +118,20 @@ def recognise_d_grade(row):
     if details is not None and details[0]=='Use Soulshot: D-Grade.' and details[3]==9:
         return details[1]
     return None
+
+
+def strict_shot_token_audit(row,*,_layout_for=None):
+    """Comparison-only individual blue tokens, even if pooled reading fails.
+
+    Never align mismatched word bounds, infer grade letters, or pass a
+    candidate through a full-line witness. Keep all paired abstentions.
+    """
+    from paired_glyphs import paired_word_details
+    layout=_blue_layout(row) if _layout_for is None else _layout_for()
+    if layout is None:return None,'layout',()
+    low,high,lo,hi=layout
+    if lo!=hi:return None,'word_bounds',()
+    tokens=tuple(paired_word_details(low[:,a:b],high[:,a:b],'consumable') for a,b in lo)
+    if any(value is None for value,_ in tokens):return None,'unresolved',tokens
+    candidate=canonical_candidate(' '.join(value for value,_ in tokens))
+    return candidate,'candidate' if candidate is not None else 'grammar',tokens
