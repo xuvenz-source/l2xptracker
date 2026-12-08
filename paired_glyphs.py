@@ -67,6 +67,22 @@ def matching_labels(low,high,start,stop,a,b):
     return (one,two) if two else None
 
 
+def common_label(one,two):
+    """Return deterministic common label and ambiguity, without a singleton set copy.
+
+    A known conflict remains ambiguous even when just one label overlaps.
+    Disjoint known labels remain distinct from viable ambiguous paths.
+    """
+    if len(one)==1:
+        label=next(iter(one))
+        return (label,len(two)!=1) if label in two else None
+    if len(two)==1:
+        label=next(iter(two))
+        return (label,True) if label in one else None
+    common=one & two
+    return (min(common),True) if common else None
+
+
 def paired_word(low,high,profile):
     """One exact common segmentation, or None. Both masks are consumed."""
     return paired_word_details(low,high,profile)[0]
@@ -137,12 +153,11 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None):
             labels=matching_labels(low,high,start,stop,a[width],b[width])
             if labels is None:continue
             one,two=labels
-            common=one & two
-            if not common:continue
+            matched=common_label(one,two)
+            if matched is None:continue
             # A viable ambiguous alternative must invalidate a competing
             # clean segmentation too, not disappear from the search.
-            ambiguous=len(one)!=1 or one!=two
-            label=min(common)
+            label,ambiguous=matched
             for tail in recurse(recurse,nxt):
                 # Keep one entry per segmentation, not per spelling.
                 # Boundary tuples are unnecessary once the valid tail is
