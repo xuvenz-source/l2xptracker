@@ -26,13 +26,13 @@ class TargetHistoryWindow:
         ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
         ttk.Label(self.win,text='Estimated kills = personal XP/SP reward events. Target associations are not confirmed enemy deaths.',wraplength=900).pack(anchor='w',padx=10)
         filters=ttk.Frame(self.win,padding=(10,6));filters.pack(fill='x')
-        self.filters=[]
+        self.filters=[];self.filter_traces=[]
         for label in ('Character','Target','Loot item'):
             ttk.Label(filters,text=label).pack(side='left')
             var=tk.StringVar(master=self.win);self.filters.append(var)
             entry=ttk.Entry(filters,textvariable=var,width=17)
             entry.pack(side='left',fill='x',expand=True,padx=(4,10))
-            var.trace_add('write',self.schedule_filter)
+            self.filter_traces.append((var,var.trace_add('write',self.schedule_filter)))
         self.include=tk.BooleanVar(master=self.win,value=True)
         ttk.Checkbutton(filters,text='Unattributed',variable=self.include,command=self.render).pack(side='left')
         self.status=tk.StringVar(master=self.win,value='')
@@ -69,7 +69,7 @@ class TargetHistoryWindow:
         order=ttk.Combobox(loot_controls,textvariable=self.loot_order,values=('quantity','name'),state='readonly',width=9)
         order.pack(side='left',padx=2)
         order.bind('<<ComboboxSelected>>',self.reset_loot_page)
-        self.loot_query.trace_add('write',self.schedule_loot)
+        self.filter_traces.append((self.loot_query,self.loot_query.trace_add('write',self.schedule_loot)))
         page_controls=ttk.Frame(loot_frame);page_controls.pack(fill='x')
         self.loot_previous=ttk.Button(page_controls,text='‹ Previous',command=lambda:self.move_loot_page(-1))
         self.loot_previous.pack(side='left')
@@ -100,6 +100,23 @@ class TargetHistoryWindow:
         for name in ('filter_job','loot_job'):
             try:self.cancel_job(name)
             except tk.TclError:pass
+        # Tk variable traces retain bound methods even after widget
+        # destruction. Release only our own traces and owner reference.
+        traces=getattr(self,'filter_traces',[])
+        self.filter_traces=[]
+        for variable,token in traces:
+            try:variable.trace_remove('write',token)
+            except tk.TclError:pass
+        history=getattr(self,'history',None)
+        if getattr(history,'target_history_window',None) is self:
+            history.target_history_window=None
+        # Release potentially large archive projections and PIL images
+        # even if an external reference to the closed window remains.
+        self.report=None;self.visible=[];self.sessions=[]
+        self.table_projection=None;self.session_projection=()
+        self.loot_row=None
+        grid=getattr(self,'grid',None)
+        if grid is not None:grid.icons.cache.clear()
 
     def schedule_filter(self,*_):
         self.cancel_job('filter_job')

@@ -400,3 +400,9 @@ bindings consume no extra capacity. A limit violation is atomic and
 permanently saturates the profile, clearing its exact-result cache and
 withholding all subsequent recognition. Conflicting labels are never
 silently discarded to make an ambiguous glyph appear verified.
+
+Closing target history now removes its own Tcl variable traces, cancels
+pending searches, releases the owner's reference and drops retained archive
+projections and decoded icon cache. Destroy events for descendants do not
+trigger cleanup, and a replacement window is never detached accidentally.
+This removes a retention path; no live process-memory saving is claimed.

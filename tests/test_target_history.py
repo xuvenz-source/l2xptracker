@@ -242,3 +242,28 @@ class TargetHistoryTests(unittest.TestCase):
         w.session_list.selection_set.assert_called_once_with(0)
         w.update_sessions(None)
         self.assertEqual(w.sessions,[])
+
+    def test_target_window_destroy_releases_owned_traces_and_large_references(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.win=Mock();w.history=Mock();w.history.target_history_window=w
+        w.filter_job=w.loot_job=None
+        first,second=Mock(),Mock()
+        w.filter_traces=[(first,'trace1'),(second,'trace2')]
+        w.report={'rows':[1]};w.visible=[1];w.sessions=['a']
+        w.loot_row={'loot':{'Thread':2}};w.table_projection=(1,)
+        w.session_projection=(2,);w.grid=Mock();w.grid.icons.cache={'a':object()}
+        w.on_destroy(SimpleNamespace(widget=Mock()))
+        first.trace_remove.assert_not_called()
+        w.on_destroy(SimpleNamespace(widget=w.win))
+        first.trace_remove.assert_called_once_with('write','trace1')
+        second.trace_remove.assert_called_once_with('write','trace2')
+        self.assertIsNone(w.history.target_history_window)
+        self.assertIsNone(w.report);self.assertIsNone(w.loot_row)
+        self.assertEqual(w.visible,[]);self.assertEqual(w.sessions,[])
+        self.assertEqual(w.grid.icons.cache,{})
+        replacement=object();w.history.target_history_window=replacement
+        w.on_destroy(SimpleNamespace(widget=w.win))
+        first.trace_remove.assert_called_once()
+        self.assertIs(w.history.target_history_window,replacement)
