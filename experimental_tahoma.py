@@ -290,6 +290,24 @@ _ITEM_CONTEXT_REASONS=frozenset(('profile','layout','word_count','grammar')+
            'ambiguous_segmentation','independent_ambiguous','independent_missing',
            'independent_conflict','not_contextual')))
 
+def compare_reviewed_yellow_name(row,expected,*,_layout_for=None):
+    """Evidence-only comparison after the item accounting decision."""
+    if not active():return
+    prefix='reviewed_yellow_name_'
+    try:
+        from reviewed_yellow_shadow import name_candidate
+        from performance_stats import performance
+        with performance.timed('recognition_reviewed_yellow_name_shadow'):
+            value,reason=name_candidate(row,_layout_for=_layout_for)
+        if value is None:
+            count(prefix+'abstain')
+            count(prefix+'reason_'+(reason if reason in _ITEM_CONTEXT_REASONS or reason=='height' else 'unknown'))
+        else:
+            count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
+    except Exception:
+        count(prefix+'error')
+
+
 def compare_item_context(row,pooled,*,_layout_for=None):
     """Aggregate agreement with a non-authorizing pooled candidate.
 
