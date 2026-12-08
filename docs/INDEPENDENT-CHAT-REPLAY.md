@@ -107,3 +107,21 @@ Both run after credit/review decisions; neither supplies a result to the
 tracker or requests OCR. Timers separately measure their overhead.
 No comparison is added on the ordinary non-evidence path. Historical
 replay imports are kept outside the small shared contextual reader.
+
+## Candidate transition summary (0.63.55 development)
+
+The raw-row native audit now includes an additive `comparison_summary`
+with per-kind reader counts and same-row baseline/alternate transitions.
+Numeric comparisons use paired versus context-alternate; green items use
+strict versus context-alternate; consumables use strict versus paired-line.
+Each reader records correct, wrong, abstained and unavailable counts.
+The paired transition counts distinguish abstained-to-correct recovery
+from wrong-to-correct correction, and correct-to-wrong or
+correct-to-abstained regression. Missing images and missing reader
+results remain unavailable, never abstentions. The comparable denominator
+excludes pairs with either result unavailable; the total includes all
+personal labelled rows selected for comparison, even unavailable ones.
+Wrapped, non-personal and unlabelled rows remain in the original row
+status counts, not candidate denominators. No new report keys depend on
+recognized text or reward values. These are selected evidence comparisons,
+not a live credit gate or a session accuracy estimate.
