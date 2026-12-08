@@ -287,3 +287,23 @@ resizing. Unknown shapes, contradictory labels, saturation and unsupported
 geometry abstain. No target corpus is shipped, no chat glyphs are silently
 imported, and synthetic unit fixtures are not training data. The existing
 Tesseract reader remains unchanged in behavior and live OCR remains off.
+
+## Independent target labelling and native replay
+
+Run `python target_labels.py evidence.zip new-review-folder` (add
+`--bundle` for full diagnostics). It creates a new local directory
+with review PNGs showing the native frame, enlarged name crop and
+supported threshold masks with a tight-ink column ruler, plus a blank
+labels.json. It never overwrites an existing review directory. Enter
+state (target, no_target, unreadable or null), exact target name and
+optional manually verified glyph groups [label,left,right-exclusive].
+Do not guess a boundary through joined ink. Labels are tied to the
+sample pixel digest, timestamp and geometry, and stale labels fail closed.
+
+Run `python target_glyph_replay.py training.zip training-labels.json
+evaluation.zip evaluation-labels.json` (optional --training-bundle or
+--evaluation-bundle). It builds only from explicit reviewed groups,
+rejects repeated captures across partitions and separately reports
+exact name-pixel overlap and results on unseen name crops. Reviewers
+must use independently collected sessions; different ZIP names alone
+are not proof of independence. No actual target glyphs are bundled.
