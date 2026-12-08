@@ -143,3 +143,29 @@ candidate, adding glyphs, or altering the live decoder. The independent
 search uses the existing exact word grammar of up to three blank columns;
 numeric reward slots are not part of this audit. The selected 0.63.54
 foreground fixtures and synthetic index controls exercise these paths.
+
+## 0.63.54 final 17:16 evidence cohort
+
+The two 17:16 archives have distinct SHA-256 identities but identical 27
+chat manifest samples and raw row images. The separate archive-bound
+label files in tests/fixtures share the same 27 visually reviewed
+semantic labels; use only one archive for cohort totals. Six withheld
+cash rows total 490 Adena (89, 81, 82, 80, 78, 80); one withheld yellow
+Red Cross Badge message is an item, not currency. The 20 accepted rows'
+recorded reward semantics match the visual transcription. These retained
+rows are not a random sample or whole-session accuracy estimate.
+
+The native audit now evaluates green and yellow item candidates in
+parallel, with separate yellow_pooled, yellow_strict and
+yellow_context_alternate reader counts and a yellow_profile detail block.
+No expected item name or successful candidate selects a colour profile.
+The existing green comparison and transition summary remain intact.
+Consumable summaries use the canonical semantic label kind "consumable"
+rather than the internal colour shorthand "shot".
+
+Twelve selected yellow rows retain exact packed 180/195 foregrounds:
+six withheld cash rows, two accepted cash controls and four badge rows.
+Their synthetic RGB reconstruction is valid at those two thresholds
+only; do not treat it as full RGB or exact prepared OCR replay. Regression
+tests report the strict and context-alternate cash results and yellow
+item diagnostics without training or authorizing additional credits.
