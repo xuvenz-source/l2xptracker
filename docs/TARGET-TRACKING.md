@@ -344,3 +344,16 @@ or infer target presence from empty text. This helps decide whether the
 first live captures require revised geometry, thresholds or baseline
 height support before spending time labelling. Retained-sample gaps are
 not capture failures: sampling is sparse and retention may evict frames.
+
+## Complete offline candidate pipeline
+
+The presence classifier now has a deliberately strict orchestration
+adapter. Unknown/absent frames never reach native name recognition;
+only a known-present frame and a verified unique native glyph name
+produce a candidate. There is no Tesseract override and no timeline
+or archive mutation. `target_pipeline_replay.py` takes the same four
+training/evaluation arguments as glyph replay, plus a JSON list of
+two frame-relative anchor rectangles, and optional bundle flags.
+It rejects shared captures and inconsistent frame/name geometry,
+reports false presence/absence/name and abstention separately,
+and must be evaluated on independent real sessions before any live use.
