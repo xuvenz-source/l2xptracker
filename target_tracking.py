@@ -38,12 +38,9 @@ def name_crop(rgb,region):
     if min(x,y)<0 or not 12<=w<=512 or not 7<=h<=32 or x+w>image.shape[1] or y+h>image.shape[0]:return None
     return image[y:y+h,x:x+w].copy()
 
-def read_target_name(rgb,ocr=None):
-    """Two exact threshold votes; no repair, dictionary guesses or absence claim.
-
-    Provisional OCR profile requiring prospective live calibration.
-    """
-    from PIL import Image,ImageOps
+def target_name_masks(rgb):
+    """Shared provisional native threshold masks; reject clipped or empty ink."""
+    from PIL import Image
     if (not isinstance(rgb,np.ndarray) or rgb.dtype!=np.uint8 or rgb.ndim!=3
             or rgb.shape[2]!=3 or not 7<=rgb.shape[0]<=32 or not 12<=rgb.shape[1]<=512):return None
     gray=np.asarray(Image.fromarray(rgb).convert('L'))
@@ -51,12 +48,24 @@ def read_target_name(rgb,ocr=None):
     for threshold in (160,190):
         ink=gray>=threshold
         if not ink.any() or ink.all() or ink[0].any() or ink[-1].any() or ink[:,0].any() or ink[:,-1].any():return None
-        masks.append(Image.fromarray(np.where(ink,0,255).astype(np.uint8)))
+        masks.append(ink)
+    return tuple(masks)
+
+
+def read_target_name(rgb,ocr=None):
+    """Two exact threshold votes; no repair, dictionary guesses or absence claim.
+
+    Provisional OCR profile requiring prospective live calibration.
+    """
+    from PIL import Image,ImageOps
+    masks=target_name_masks(rgb)
+    if masks is None:return None
     if ocr is None:
         import pytesseract
         ocr=pytesseract.image_to_string
     votes=[]
-    for mask in masks:
+    for ink in masks:
+        mask=Image.fromarray(np.where(ink,0,255).astype(np.uint8))
         image=ImageOps.expand(mask.resize((mask.width*4,mask.height*4),Image.Resampling.NEAREST),border=12,fill=255)
         vote=clean_target(ocr(image,config='--psm 7',lang='eng',timeout=3))
         if vote is None:return None

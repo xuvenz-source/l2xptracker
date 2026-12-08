@@ -1,0 +1,114 @@
+"""Offline target-specific exact native glyph profile.
+
+Uses the shared strict paired segmentation engine. No chat glyphs are
+implicitly treated as target evidence. Training requires independent name
+labels AND manually verified native group boundaries; no synthetic fonts,
+fuzzy repair, runtime learning or live authorization.
+"""
+import re
+import numpy as np
+from glyph_core import ink_bounds,column_spans
+from paired_glyphs import decode_masks_with_index
+from target_tracking import target_name_masks,clean_target
+
+THRESHOLDS=(160,190)
+MAX_SHAPES=1024
+
+
+def prepared_name(rgb):
+    masks=target_name_masks(rgb)
+    if masks is None:return None
+    low,high=masks
+    bounds=ink_bounds(low)
+    if bounds is None:return None
+    top,bottom,left,right=bounds
+    # A fixed native baseline is required. Never rescale, pad above, or
+    # infer a descender row to fit the existing 9/12-row glyph engine.
+    if bottom-top not in (9,12) or right-left>512:return None
+    low=low[top:bottom,left:right];high=high[top:bottom,left:right]
+    if not (high[:,0].any() and high[:,-1].any()):return None
+    return low,high,(top,left)
+
+
+class TargetGlyphProfile:
+    def __init__(self):
+        self.index={}
+        self.shapes=0
+        self.saturated=False
+
+    def lookup(self,profile,threshold,height):
+        return self.index.get((threshold,height),{})
+
+    def learn(self,rgb,name,groups):
+        """Groups are (label,left,right) in tight native ink coordinates.
+
+        Joined letters are explicitly labelled together. Spaces are only
+        allowed across four to nine blank columns; internal gaps <=3.
+        No ink may be skipped at either threshold. A malformed example
+        is rejected atomically before the profile is changed.
+        """
+        expected=clean_target(name)
+        prepared=prepared_name(rgb)
+        if expected is None or expected!=name or prepared is None:
+            raise ValueError('Invalid native target training sample')
+        low,high,_=prepared;h,w=low.shape
+        if not isinstance(groups,(tuple,list)) or not 1<=len(groups)<=64:
+            raise ValueError('Invalid target group list')
+        previous=0;words=[];additions=[]
+        for i,g in enumerate(groups):
+            if not isinstance(g,(tuple,list)) or len(g)!=3:
+                raise ValueError('Invalid target glyph group')
+            label,start,stop=g
+            if (not isinstance(label,str) or not re.fullmatch(r"[A-Za-z0-9'’-]{1,16}",label)
+                    or type(start) is not int or type(stop) is not int
+                    or not previous<=start<stop<=w or stop-start>128):
+                raise ValueError('Invalid target glyph boundaries')
+            gap=start-previous
+            if (i==0 and gap!=0) or (i and not 1<=gap<=9) or low[:,previous:start].any():
+                raise ValueError('Unconsumed or invalid target glyph gap')
+            if not high[:,start].any() or not high[:,stop-1].any():
+                raise ValueError('Unverified strong glyph boundary')
+            if gap>=4:words.append(' ')
+            words.append(label)
+            for threshold,mask in zip(THRESHOLDS,(low,high)):
+                bits=np.packbits(mask[:,start:stop]).tobytes()
+                additions.append((threshold,h,stop-start,bits,label))
+            previous=stop
+        if previous!=w or ''.join(words)!=expected:
+            raise ValueError('Groups do not cover independently labelled name')
+        fresh={(t,h,w,b) for t,h,w,b,_ in additions
+               if b not in self.lookup(None,t,h).get(w,{})}
+        if self.saturated or self.shapes+len(fresh)>MAX_SHAPES:
+            self.saturated=True
+            return False
+        for t,h,w,b,label in additions:
+            self.index.setdefault((t,h),{}).setdefault(w,{}).setdefault(b,set()).add(label)
+        self.shapes+=len(fresh)
+        return True
+
+    def read_details(self,rgb):
+        if self.saturated:return None,'profile_saturated'
+        prepared=prepared_name(rgb)
+        if prepared is None:return None,'geometry'
+        low,high,_=prepared
+        xs=np.flatnonzero(low.any(0))
+        spans=column_spans(xs,4)
+        if any(b-c>9 for (_,c),(b,_) in zip(spans,spans[1:])):
+            return None,'word_gap'
+        words=[]
+        for a,b in spans:
+            if not 1<=b-a<=128:return None,'geometry'
+            word,reason=decode_masks_with_index(low[:,a:b],high[:,a:b],None,3,
+                                               self.lookup,thresholds=THRESHOLDS)
+            if word is None:return None,reason
+            words.append(word)
+        name=clean_target(' '.join(words))
+        return (name,'verified') if name is not None else (None,'name_grammar')
+
+    def read(self,rgb):
+        return self.read_details(rgb)[0]
+
+    def summary(self):
+        conflicts=sum(len(labels)>1 for idx in self.index.values()
+                      for bucket in idx.values() for labels in bucket.values())
+        return dict(shapes=self.shapes,conflicts=conflicts,saturated=self.saturated)

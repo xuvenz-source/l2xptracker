@@ -273,3 +273,17 @@ kill count but not in the missing field's mean. Unattributed rows do
 not imply enemy yield, and zero observed values differ from no reads.
 These are recorded statistics, not true drop probabilities, verified
 kills or per-enemy farming duration estimates.
+
+## Native target glyph profile (offline)
+
+Target name masks share the existing provisional 160/190 luminance
+preflight. TargetGlyphProfile reuses the strict paired segmentation
+engine with an explicit threshold pair and its own isolated index.
+Training requires an independently transcribed name and exact manual
+group boundaries; every foreground column must be covered, joined
+groups are kept intact, and ambiguous alternatives reject even equal
+spellings. Only supported native 9/12-row geometry is admitted, without
+resizing. Unknown shapes, contradictory labels, saturation and unsupported
+geometry abstain. No target corpus is shipped, no chat glyphs are silently
+imported, and synthetic unit fixtures are not training data. The existing
+Tesseract reader remains unchanged in behavior and live OCR remains off.
