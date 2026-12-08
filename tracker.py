@@ -1754,6 +1754,11 @@ class App(DiagnosticActions):
         ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var,command=self.change_ocr_evidence_preference).pack(anchor='w')
         ttk.Label(advancedpage,text='Optional: retains up to 44 sampled chat rows (including dedicated Sweeper samples) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
+        if TAHOMA_EXPERIMENT:
+            self.target_evidence_var=tk.BooleanVar(value=False)
+            ttk.Checkbutton(advancedpage,text='Collect target-frame evidence (next session; experimental)',variable=self.target_evidence_var).pack(anchor='w',pady=(8,0))
+            ttk.Label(advancedpage,text='Requires saved target calibration. Samples the selected crop at most once every two seconds while tracking a visible, focused game. No target OCR or kill attribution. Export before starting another session; no automatic upload.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+            ttk.Button(advancedpage,text='Export target evidence…',command=self.export_target_evidence).pack(anchor='w',pady=(4,0))
         self.evidence_snapshot_controls(advancedpage).pack(anchor='w',pady=(8,0))
         ttk.Label(advancedpage,text='Save recent retained OCR rows and resource samples directly to diagnostics. Full exports remain available.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
         ttk.Label(advancedpage,text='Diagnostic files',style='Section.TLabel').pack(anchor='w',pady=(12,4))
@@ -2513,6 +2518,7 @@ class App(DiagnosticActions):
         # Clear previous evidence before preparation so a failed new session
         # cannot export another session's evidence under its own metadata.
         self.ocr_evidence=None;self.ocr_evidence_saved=None;self.ocr_evidence_note=None
+        self.target_evidence_sampler=None
         self.ocr_exited=threading.Event()
         self._completed_chat_workers=set()
         try:
@@ -2529,6 +2535,13 @@ class App(DiagnosticActions):
             self.inbox.put(('done','capture'))
             self.stop()
             return
+        if TAHOMA_EXPERIMENT and getattr(self,'target_evidence_var',None) is not None and self.target_evidence_var.get():
+            try:
+                from target_evidence_sampler import TargetEvidenceSampler
+                self.target_evidence_sampler=TargetEvidenceSampler(self.target,(self.saved or {}).get('target_calibration'))
+            except Exception:
+                diagnostic('Target evidence setup unavailable',exc_info=True)
+                self.lifecycle_ui(self.append,'Target evidence unavailable — calibrate the target frame before starting a new session.')
         try:
             threading.Thread(target=self.worker,args=(self.jobs,),daemon=True,name='ChatOCR').start()
         except Exception:
@@ -2553,6 +2566,7 @@ class App(DiagnosticActions):
         alignment=None; last_alignment_check=0; state=None; old_rgb=None; clipped=False; obscured_since=None
         last_rect=None;old_context=None
         sweep_buffer=SweepCaptureBuffer()
+        target_sampler=getattr(self,'target_evidence_sampler',None)
         def enqueue_captured(entries):
             nonlocal batches
             dropped=False
@@ -2699,6 +2713,15 @@ class App(DiagnosticActions):
                                         capture_state('SESSION ACTIVE')
                                 old=new;old_context=mask_context
                                 if not reused:old_rgb=rgb.copy() if colours else None
+                    if target_sampler is not None:
+                        try:
+                            with performance.timed('target_evidence_poll'):
+                                target_sampler.poll(api,target,s.monitors[0],
+                                    lambda r:np.asarray(s.grab(r))[:,:,:3][:,:,::-1],
+                                    gate,halt,time.monotonic(),revision)
+                        except Exception:
+                            diagnostic('Target evidence sampler disabled after failure',exc_info=True)
+                            target_sampler=None
                     halt.wait(max(0,.05-(time.monotonic()-tick)))
         except Exception as e:
             diagnostic('capture exception',exc_info=True)

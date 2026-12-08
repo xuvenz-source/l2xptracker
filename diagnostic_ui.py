@@ -341,6 +341,25 @@ class DiagnosticActions:
             with diagnostic_memory('evidence_manual_prepare'):prepared=data.prepare_export(self.ocr_evidence_metadata())
             self.start_manual_diagnostic_export('OCR evidence','evidence_manual_export',OcrEvidence.write_prepared,path,prepared)
         except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
+    def export_target_evidence(self):
+        if not self.diagnostic_export_available():return
+        sampler=getattr(self,'target_evidence_sampler',None)
+        if sampler is None or not sampler.evidence.count():
+            messagebox.showinfo('Target evidence','Calibrate the target frame, enable target evidence before starting a session, and keep the game focused and visible.',parent=self.root);return
+        if not messagebox.askokcancel('Target evidence','Export retained target-frame crops and capture timestamps? Images may include player or target names. Review before sharing. No automatic upload.',parent=self.root):return
+        if not self.diagnostic_export_available():return
+        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.zip',
+            filetypes=[('ZIP','*.zip')],initialdir=self.diagnostic_initial_dir(),initialfile='l2-target-evidence.zip')
+        if not path or not self.diagnostic_export_available():return
+        if sampler is not getattr(self,'target_evidence_sampler',None):
+            messagebox.showinfo('Target evidence','The session changed. Export again.',parent=self.root);return
+        try:
+            from target_evidence import write_evidence
+            prepared=sampler.evidence.snapshot()
+            if not prepared['samples']:raise ValueError('No retained target evidence.')
+            self.start_manual_diagnostic_export('Target evidence','target_evidence_export',write_evidence,path,prepared)
+        except Exception as e:messagebox.showerror('Target evidence',str(e),parent=self.root)
+
     def evidence_snapshot_controls(self,parent):
         """Shared time window in Advanced settings and OCR Review."""
         if not hasattr(self,'snapshot_window'):

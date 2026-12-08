@@ -206,3 +206,21 @@ a proposed live OCR cadence or performance claim.
 Dispatch deadlines also survive pause/rebind and sample exceptions, so
 rapid eligibility changes cannot cause a capture burst. Invalid monotonic
 clock data explicitly resets the deadline and breaks continuity.
+
+## Live evidence-only testing mode
+
+In the experimental build, Settings > Advanced includes a next-session
+target evidence checkbox, off by default on each launch, independent of
+chat evidence. When enabled with matching calibration, the existing chat
+capture thread attempts a guarded crop after accepted chat captures, at
+most once every two seconds. It uses the same pause/revision gate; any
+bound-area rebind retires collection until the next session. Foreground,
+obstruction, identity and geometry checks remain mandatory. No new OCR
+worker, target-name reader, timeline or session archive assignment is
+activated. The two-second interval is an evidence-only budget, not a
+recognition cadence; sparse samples cannot reconstruct continuous kills.
+
+The retained crop buffer is synchronized for detached manual export via
+the existing diagnostics worker. Export before beginning another session;
+the new session replaces previous retained data. No automatic export or
+upload is enabled. Crop contents may include player names or game scenery.

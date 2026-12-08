@@ -3,7 +3,7 @@
 Samples are bounded raw RGB crops, encoded only on explicit export. Labels
 are supplied independently by the reviewer, never by the recognizer.
 """
-import hashlib,io,json,os,tempfile,zipfile
+import hashlib,io,json,os,tempfile,zipfile,threading
 from collections import deque
 from pathlib import Path
 import numpy as np
@@ -18,13 +18,15 @@ SCHEMA=1
 
 class TargetEvidence:
     def __init__(self):
+        self.lock=threading.Lock()
         self.clear()
 
     def clear(self):
-        self.entries=deque()
-        self.bytes=0
-        self.sequence=0
-        self.dropped=0
+        with self.lock:
+            self.entries=deque()
+            self.bytes=0
+            self.sequence=0
+            self.dropped=0
 
     def record(self,captured,frame,region):
         """Store only validated frame and relative name crop coordinates."""
@@ -38,18 +40,24 @@ class TargetEvidence:
             if name_crop(frame,region) is None:return False
         except (TypeError,ValueError):return False
         data=frame.tobytes()
-        self.sequence+=1
-        meta=dict(id=self.sequence,captured=captured,width=frame.shape[1],
+        meta=dict(captured=captured,width=frame.shape[1],
                   height=frame.shape[0],name={k:region[k] for k in ('left','top','width','height')},
                   sha256=hashlib.sha256(data).hexdigest())
-        self.entries.append((meta,data));self.bytes+=len(data)
-        while len(self.entries)>MAX_SAMPLES or self.bytes>MAX_BYTES:
-            _,old=self.entries.popleft();self.bytes-=len(old);self.dropped+=1
+        with self.lock:
+            self.sequence+=1;meta['id']=self.sequence
+            self.entries.append((meta,data));self.bytes+=len(data)
+            while len(self.entries)>MAX_SAMPLES or self.bytes>MAX_BYTES:
+                _,old=self.entries.popleft();self.bytes-=len(old);self.dropped+=1
         return True
 
     def snapshot(self):
         from copy import deepcopy
-        return dict(schema=SCHEMA,dropped=self.dropped,samples=deepcopy(list(self.entries)))
+        with self.lock:
+            entries=list(self.entries);dropped=self.dropped
+        return dict(schema=SCHEMA,dropped=dropped,samples=deepcopy(entries))
+
+    def count(self):
+        with self.lock:return len(self.entries)
 
     def export(self,path):
         write_evidence(path,self.snapshot())
@@ -75,6 +83,7 @@ def write_evidence(path,snapshot):
         os.replace(tmp,path)
     finally:
         Path(tmp).unlink(missing_ok=True)
+    return path,None
 
 
 def read_evidence(path):
