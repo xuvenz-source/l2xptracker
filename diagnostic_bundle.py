@@ -7,7 +7,7 @@ from diagnostic_json import write_zip_report
 from ocr_evidence import OcrEvidence
 from version import BUILD_CHANNEL,VERSION
 
-def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None):
+def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None,target_evidence=None):
     """Capture a detached export payload on the UI thread, before writing."""
     end=now if now is not None else datetime.now(timezone.utc)
     if end.tzinfo is None:raise ValueError('Bundle time must be timezone-aware')
@@ -15,6 +15,9 @@ def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None):
     entries,context=evidence.retained_entries() if evidence is not None else ([],None)
     resources=monitor.report() if monitor is not None and monitor.count else None
     counts=dict(ocr_rows=len(entries),resource_samples=len(resources['samples']) if resources is not None else 0)
+    target=target_evidence.snapshot() if target_evidence is not None else None
+    if target is not None and target['samples']:counts['target_samples']=len(target['samples'])
+    else:target=None
     # Freeze nested recognition metadata before handing it to a worker.
     # Do not duplicate the resource timeline: it lives in its own member.
     tahoma=deepcopy({key:value for key,value in tahoma.items() if key!='resource_monitor'})
@@ -23,11 +26,14 @@ def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None):
                components=dict(ocr_collection_available=evidence is not None,ocr_rows=bool(entries),latest_chat_crop=context is not None,
                                recognition_report='l2-tahoma-diagnostics.json',resource_report=tahoma['resource_report_file']),
                note='Full aggregate diagnostics and bounded retained OCR evidence. Aggregate counters may span the application lifetime; chat rows cover the current collection only. Nothing reset or uploaded. No session archive or preference files.')
-    return end,dict(deepcopy(metadata) if evidence is not None else {},bundle=scope),entries,context,tahoma,resources,counts
+    if target is not None:
+        scope['components']['target_evidence']='target-evidence.zip'
+        scope['note']+=' Target crops are sparse evidence only, not synchronized kill attribution.'
+    return end,dict(deepcopy(metadata) if evidence is not None else {},bundle=scope),entries,context,tahoma,resources,counts,target
 
 def write_bundle(directory,prepared):
     """Write only captured data; no UI, live monitor or evidence access."""
-    end,metadata,entries,context,tahoma,resources,counts=prepared
+    end,metadata,entries,context,tahoma,resources,counts,target_evidence=prepared
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
     target=directory/f'l2-diagnostic-bundle-{end.strftime("%Y%m%dT%H%M%S%fZ")}-{uuid.uuid4().hex[:12]}.zip'
     fd,name=tempfile.mkstemp(prefix='.diagnostic-bundle-',suffix='.tmp',dir=directory);os.close(fd)
@@ -37,11 +43,14 @@ def write_bundle(directory,prepared):
             OcrEvidence.write_entries(archive,metadata,entries,context)
             write_zip_report(archive,'l2-tahoma-diagnostics.json',tahoma)
             if resources is not None:write_zip_report(archive,'l2-resource-diagnostics.json',resources)
+            if target_evidence is not None:
+                from target_evidence import evidence_zip_bytes
+                archive.writestr('target-evidence.zip',evidence_zip_bytes(target_evidence),compress_type=zipfile.ZIP_STORED)
         with zipfile.ZipFile(temp) as archive:
             if archive.testzip() is not None:raise OSError('Diagnostic bundle ZIP failed integrity check.')
         os.replace(temp,target)
         return target,counts
     finally:temp.unlink(missing_ok=True)
 
-def export_bundle(directory,evidence,monitor,metadata,tahoma,*,now=None):
-    return write_bundle(directory,prepare_bundle(evidence,monitor,metadata,tahoma,now=now))
+def export_bundle(directory,evidence,monitor,metadata,tahoma,*,now=None,target_evidence=None):
+    return write_bundle(directory,prepare_bundle(evidence,monitor,metadata,tahoma,now=now,target_evidence=target_evidence))

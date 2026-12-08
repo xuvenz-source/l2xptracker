@@ -1,0 +1,199 @@
+"""On-demand, read-only target history; no automatic archive scan per UI tick."""
+import tkinter as tk
+from tkinter import ttk,messagebox
+from inventory_tiles import ItemIcons,LootTileGrid,tile_page
+from settings import settings_path
+from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_yield_rows
+from scroll_ui import table_scroll
+
+class TargetHistoryWindow:
+    def __init__(self,history):
+        self.history=history;self.archive=history.archive
+        self.win=tk.Toplevel(history.win)
+        self.win.title('Target history & kill tracker — experimental')
+        self.win.geometry('1000x680');self.win.minsize(760,520)
+        self.report=None;self.visible=[];self.sessions=[]
+        self.sort_column='character';self.sort_descending=False
+        self.scope_ids=None
+        self.loot_page=0;self.loot_key=None;self.loot_row=None
+        header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
+        ttk.Label(header,text='Target history & kill tracker',style='Title.TLabel').pack(side='left')
+        ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
+        ttk.Button(header,text='Selected sessions',command=self.use_selected).pack(side='right',padx=4)
+        ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
+        ttk.Label(self.win,text='Estimated kills = personal XP/SP reward events. Target associations are not confirmed enemy deaths.',wraplength=900).pack(anchor='w',padx=10)
+        filters=ttk.Frame(self.win,padding=(10,6));filters.pack(fill='x')
+        self.filters=[]
+        for label in ('Character','Target','Loot item'):
+            ttk.Label(filters,text=label).pack(side='left')
+            var=tk.StringVar(master=self.win);self.filters.append(var)
+            entry=ttk.Entry(filters,textvariable=var,width=17)
+            entry.pack(side='left',fill='x',expand=True,padx=(4,10))
+            var.trace_add('write',self.render)
+        self.include=tk.BooleanVar(master=self.win,value=True)
+        ttk.Checkbutton(filters,text='Unattributed',variable=self.include,command=self.render).pack(side='left')
+        self.status=tk.StringVar(master=self.win,value='')
+        ttk.Label(self.win,textvariable=self.status,wraplength=900).pack(anchor='w',padx=10)
+        split=ttk.Panedwindow(self.win,orient='vertical');split.pack(fill='both',expand=True,padx=10,pady=8)
+        top=ttk.Frame(split);split.add(top,weight=3)
+        columns=(('character','Character',160),('target','Target',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
+        self.tree=ttk.Treeview(top,columns=[x[0] for x in columns],show='headings',selectmode='browse')
+        for key,title,width in columns:
+            self.tree.heading(key,text=title,command=lambda k=key:self.sort_by(k));self.tree.column(key,width=width,minwidth=55,stretch=key in ('character','target'))
+        table_scroll(top,self.tree)
+        bottom=ttk.Frame(split);split.add(bottom,weight=2)
+        self.detail=tk.StringVar(master=self.win,value='Select a target or unattributed row.')
+        ttk.Label(bottom,textvariable=self.detail,wraplength=900).pack(anchor='w')
+        self.yield_summary=tk.StringVar(master=self.win,value='')
+        ttk.Label(bottom,textvariable=self.yield_summary,wraplength=900,style='Muted.TLabel').pack(anchor='w',pady=(2,4))
+        details=ttk.Panedwindow(bottom,orient='horizontal');details.pack(fill='both',expand=True)
+        session_frame=ttk.Frame(details);details.add(session_frame,weight=1)
+        ttk.Label(session_frame,text='Original sessions (double-click to locate)').pack(anchor='w')
+        self.session_list=tk.Listbox(session_frame,exportselection=False,height=6)
+        sb=ttk.Scrollbar(session_frame,orient='vertical',command=self.session_list.yview)
+        self.session_list.configure(yscrollcommand=sb.set);sb.pack(side='right',fill='y');self.session_list.pack(fill='both',expand=True)
+        self.session_list.bind('<Double-1>',self.locate_session)
+        loot_frame=ttk.Frame(details);details.add(loot_frame,weight=2)
+        ttk.Label(loot_frame,text='Personal item drops').pack(anchor='w')
+        self.loot_summary=tk.StringVar(master=self.win,value='')
+        ttk.Label(loot_frame,textvariable=self.loot_summary,wraplength=450).pack(anchor='w')
+        loot_controls=ttk.Frame(loot_frame);loot_controls.pack(fill='x',pady=3)
+        self.loot_query=tk.StringVar(master=self.win,value='')
+        self.loot_order=tk.StringVar(master=self.win,value='quantity')
+        ttk.Label(loot_controls,text='Find:').pack(side='left')
+        ttk.Entry(loot_controls,textvariable=self.loot_query,width=12).pack(side='left',fill='x',expand=True,padx=3)
+        order=ttk.Combobox(loot_controls,textvariable=self.loot_order,values=('quantity','name'),state='readonly',width=9)
+        order.pack(side='left',padx=2)
+        order.bind('<<ComboboxSelected>>',self.reset_loot_page)
+        self.loot_query.trace_add('write',self.reset_loot_page)
+        page_controls=ttk.Frame(loot_frame);page_controls.pack(fill='x')
+        self.loot_previous=ttk.Button(page_controls,text='‹ Previous',command=lambda:self.move_loot_page(-1))
+        self.loot_previous.pack(side='left')
+        self.loot_next=ttk.Button(page_controls,text='Next ›',command=lambda:self.move_loot_page(1))
+        self.loot_next.pack(side='right')
+        self.loot_page_label=tk.StringVar(master=self.win,value='')
+        ttk.Label(page_controls,textvariable=self.loot_page_label).pack(side='left',expand=True)
+        cv=tk.Canvas(loot_frame,highlightthickness=0)
+        self.loot_canvas=cv
+        scroll=ttk.Scrollbar(loot_frame,orient='vertical',command=cv.yview)
+        cv.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');cv.pack(fill='both',expand=True)
+        self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')))
+        window=cv.create_window(0,0,anchor='nw',window=self.grid)
+        self.grid.bind('<Configure>',lambda e:cv.configure(scrollregion=cv.bbox('all')))
+        cv.bind('<Configure>',lambda e:cv.itemconfigure(window,width=e.width))
+        self.tree.bind('<<TreeviewSelect>>',self.show_detail)
+        if hasattr(history.app,'appearance'):history.app.appearance.restyle(self.win)
+        self.refresh()
+
+    def use_selected(self):
+        ids=self.history.selected_records()
+        if not ids:
+            messagebox.showinfo('Target history','Select one or more session records in History first.',parent=self.win);return
+        self.refresh(ids=tuple(ids),change_scope=True)
+
+    def use_all(self):
+        self.refresh(ids=None,change_scope=True)
+
+    def refresh(self,*,ids=None,change_scope=False):
+        try:
+            if self.history.app.session_id and not self.history.app.save_session():return
+            scope=ids if change_scope else self.scope_ids
+            report=self.archive.target_history(scope)
+        except Exception as exc:
+            messagebox.showerror('Target history',str(exc),parent=self.win);return
+        self.scope_ids=scope
+        self.report=report
+        self.grid.reload_icons()
+        self.render()
+
+    def render(self,*_):
+        if self.report is None:return
+        rows=filter_targets(self.report['rows'],*(v.get() for v in self.filters),include_unattributed=self.include.get())
+        selected=self.tree.selection()
+        previous=None
+        if selected and selected[0].isdigit() and int(selected[0])<len(self.visible):
+            previous=target_row_key(self.visible[int(selected[0])])
+        rows=sort_targets(rows,self.sort_column,self.sort_descending)
+        self.visible=rows
+        self.tree.delete(*self.tree.get_children())
+        for i,row in enumerate(rows):
+            self.tree.insert('','end',iid=str(i),values=(row['character'],row['target'] or 'Unattributed',
+                *(f"{row[k]:,}" for k in ('kills','xp','sp','adena')),len(row['sessions'])))
+        if previous is not None:
+            for i,row in enumerate(rows):
+                if target_row_key(row)==previous:
+                    self.tree.selection_set(str(i));self.tree.focus(str(i));self.tree.see(str(i))
+                    break
+        totals=visible_totals(rows)
+        report=self.report
+        scope='All history' if self.scope_ids is None else 'Selected sessions'
+        self.status.set(f"{scope} · {len(rows):,} rows · {report['sessions']:,} original sessions · {report['legacy_sessions']:,} without target capture · {report['saturated_sessions']:,} timeline limits reached. Matching rows: {totals['kills']:,} est. kills · {totals['xp']:,} XP · {totals['sp']:,} SP · {totals['adena']:,} Adena. Live target capture is not enabled.")
+        self.show_detail()
+
+    def sort_by(self,column):
+        if self.sort_column==column:self.sort_descending=not self.sort_descending
+        else:self.sort_column=column;self.sort_descending=column not in ('character','target')
+        self.render()
+
+    def show_detail(self,*_):
+        selection=self.tree.selection()
+        self.session_list.delete(0,'end');self.sessions=[]
+        if not selection:
+            self.detail.set('Select a target or unattributed row.');self.yield_summary.set('');self.loot_summary.set('')
+            self.loot_row=None;self.loot_key=None;self.loot_page=0;self.render_loot();return
+        index=int(selection[0])
+        if not 0<=index<len(self.visible):return
+        row=self.visible[index]
+        description=f"{row['character']} · {row['target'] or 'Unattributed'} · {row['observations']:,} confirmed target intervals · {row['reward_events']:,} personal reward events"
+        if row['target'] is None:
+            reasons=row['unattributed_reasons']
+            if reasons:
+                description+=" · "+'; '.join(f"{REASON_LABELS[k]}: {n:,}" for k,n in reasons.most_common())
+        self.detail.set(description)
+        metrics=comparison_metrics(row)
+        if row['target'] is None:self.yield_summary.set('Unattributed rewards have no enemy-specific yield.')
+        else:self.yield_summary.set(
+            f"Mean recorded XP: {comparison_text(metrics['xp'])} ({row['xp_samples']:,}/{row['kills']:,} reads) · "
+            f"Mean recorded SP: {comparison_text(metrics['sp'])} ({row['sp_samples']:,}/{row['kills']:,} reads) · "
+            f"Associated Adena / est. kill: {comparison_text(metrics['adena'])}")
+        loot=loot_yield_rows(row)
+        if loot:
+            name,qty,rate=loot[0]
+            self.loot_summary.set(f"{len(loot):,} distinct items · Most units: {name} × {qty:,}"+
+                                  (f" ({comparison_text(rate)} / est. kill)" if rate is not None else ''))
+        else:self.loot_summary.set('')
+        labels=self.report['session_labels']
+        self.sessions=sorted(row['sessions'],key=lambda key:(labels[key]['start'],key),reverse=True)
+        for key in self.sessions:
+            label=labels[key]
+            self.session_list.insert('end',f"{label['start'].replace('T',' ')} · {label['name']}")
+        key=target_row_key(row)
+        if key!=self.loot_key:self.loot_page=0
+        self.loot_key=key;self.loot_row=row
+        self.render_loot()
+
+    def reset_loot_page(self,*_):
+        self.loot_page=0
+        self.render_loot()
+
+    def move_loot_page(self,delta):
+        self.loot_page+=delta
+        self.render_loot()
+
+    def render_loot(self):
+        row=self.loot_row
+        data=tile_page(row['loot'] if row else {},self.loot_query.get(),self.loot_order.get(),self.loot_page)
+        self.loot_page=data['page']
+        self.loot_page_label.set(f"{data['matching']:,} items · {data['page']+1}/{data['pages']}")
+        self.loot_previous.configure(state='normal' if data['page']>0 else 'disabled')
+        self.loot_next.configure(state='normal' if data['page']+1<data['pages'] else 'disabled')
+        kills=row['kills'] if row and row['target'] is not None else None
+        self.grid.update_loot(dict(data['tiles']),kills=kills,order=self.loot_order.get())
+        self.loot_canvas.yview_moveto(0)
+
+    def locate_session(self,*_):
+        selected=self.session_list.curselection()
+        if not selected:return
+        self.history.clear_filters()
+        self.history.refresh(select=[self.sessions[selected[0]]])
+        self.history.win.winfo_toplevel().lift()

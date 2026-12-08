@@ -129,6 +129,17 @@ PAIRS={
 ("adena",9,169,"6dfdf5113bd29bba1cbea3e8de825b3da248a94f851bbdd148848ef2d9ab7907","8869d7131cf6b028600c21346ec8f864ca4184a33c04226713e463698a308e52"):"You have obtained 148 Adena.",
 ("adena",9,170,"23827e1a60533e2360ff33ff665f0d26026aa9b1919580c8d408a3a706fdf242","e786fccf3cc936c4cadfb0e632b595e7ffe209ef6e9eb5e23b636a7aa8d6d410"):"You have obtained 219 Adena.",
 ("item",9,273,"e182deee7e5b357509dd36265a272a71384f38dd914f5275043a897b3b2ed0bb","a2b77d6233ddc2ba6638a6b0879624b545b01d69515f6e086b42f00b1b2e9693"):"You have obtained Blue Diamond Necklace Gem.",
+# 0.63.52 07:48 UTC: ten distinct complete visually verified foregrounds.
+("xp",12,208,"2543ee50cdaa5c871f236cca5423396dffcd4189b85098af29c380c320090c12","6fa48e219583adbe4fa70a27090d2cbebd2bd50511d06a56dfb312f71bb860cf"):"You have acquired 692 XP and 33 SP.",
+("xp",12,208,"f97efad6dd33b0b0381102248438d9bc0a6583d6a01d52716a83f3fbf50698a8","f8f9f5d43a21be18984a51c2cc39bbf24e5b7324d463ede898121594cda6a0af"):"You have acquired 692 XP and 33 SP.",
+("shot",9,129,"329a3cc39a8d787857ba42dd1959cc8b473b59bef74a18fb3fd68ac2ef51aa1e","c74d4ec145243f6a9e400bd0bf7bfb97faff247d52c199379361f848626fea84"):"Use Soulshot: D Grade.",
+("shot",9,129,"5221000b1292274d151f368beb776323d8f55a4fd8e41aa01d2967bfb6a489e4","9ed7526809f5bf61de5346daa7b602390d51e0fac3df20e72788d882e9a4adb9"):"Use Soulshot: D Grade.",
+("shot",9,129,"616b7eee53e11b61852375d69edb6800bd28aaeee6e8bf6d2c1f2aee82fcb063","13f4bbc63fae552a8f989c7d72b121a2ef37a5814fdaa2ab02eec4ee76cd8d49"):"Use Soulshot: D Grade.",
+("shot",9,129,"8350a29bae164b56998262a98cd9b6e693039c0d9b2a6b7dc58524f597522c05","e0f1c6ce8d5924fc82b620cd5d3ccc1e5902b09239d5448ca6710c12221eb50b"):"Use Soulshot: D Grade.",
+("shot",9,129,"91cfe16a30f5783f413605e17f3136e69825995713a2f9814f908f3873d94d9e","0ce22f59a11ed3ae57d57b16ae2777da585f15082e555bc9daf17efacc6a9781"):"Use Soulshot: D Grade.",
+("item",9,273,"0212596078cc7d2308630d9db8865dff0825d7f10e57e18956a6ff83a452822b","2b6b8371b7067b79c906b8eeba63a0a7b29de9dcd53d93069523d2b704632b20"):"You have obtained Blue Diamond Necklace Gem.",
+("item",9,273,"2479065593fbfa5021bac4d6ac944a026bf0a73527e7d6b86d5ee96714170001","a2b77d6233ddc2ba6638a6b0879624b545b01d69515f6e086b42f00b1b2e9693"):"You have obtained Blue Diamond Necklace Gem.",
+("item",9,149,"26e0ee42fddcc523249d0ea4086ed4bc9aea934264569b06d1a31f60e60f30d5","53fcb69e0ccf5f5db571174dfdf627383e0307ed7e57f2a3ce0c3b7f14737f30"):"You have obtained Thread.",
 }
 # Exact complete Blessed descender pairs from edge-touching 16px rows only.
 BLESSED_EDGE_PAIRS=frozenset((k[3],k[4]) for k in PAIRS if k[:3]==('shot',12,190) and k[3] in {
@@ -147,7 +158,7 @@ def recognise(row,kind,*,_mask_for=None):
     if kind not in ('xp','adena','shot','item') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
     if not 14<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:return None
-    bounds=None;pair=[];shot_boundary=False;blessed_boundary=False
+    bounds=None;pair=[];shot_boundary=False;blessed_boundary=False;short_xp_boundary=False
     for t in ((235,245) if kind=='xp' else (180,195) if kind=='adena' else (230,250)):
         if kind=='item':
             r,g,b=row.transpose(2,0,1)
@@ -165,18 +176,21 @@ def recognise(row,kind,*,_mask_for=None):
         if bottom==row.shape[0]:
             edge=np.flatnonzero(mask[-1]).tolist()
             xp_edge=kind=='xp' and row.shape[0] in (16,17) and edge==[left+74]
+            short_xp_edge=(kind,h,w)==('xp',12,208) and row.shape[0]==14 and edge==[left+74]
+            if short_xp_edge:short_xp_boundary=True
             arrow_edge=(kind,h,w)==('adena',12,215) and row.shape[0]==17 and edge==[left+200,left+209]
             fang_edge=(kind,h,w)==('adena',12,193) and row.shape[0]==16 and edge==[left+186,left+187,left+188]
             necklace_edge=(kind,h,w)==('item',12,259) and row.shape[0]==16 and edge==[left+193,left+194]
             shot_edge=(kind,h,w)==('shot',12,139) and row.shape[0]==16 and edge==[left+32]
             blessed_edge=(kind,h,w)==('shot',12,190) and row.shape[0]==16 and edge==[left+79]
-            if not (xp_edge or arrow_edge or fang_edge or necklace_edge or shot_edge or blessed_edge):return None
+            if not (xp_edge or short_xp_edge or arrow_edge or fang_edge or necklace_edge or shot_edge or blessed_edge):return None
             if blessed_edge:blessed_boundary=True
             if shot_edge:shot_boundary=True
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
         # A paired witness cannot match if its first exact digest is absent.
         # On a possible match, preserve every high-mask and edge guard.
         if len(pair)==1 and (kind,h,w,pair[0]) not in LOW_WITNESSES:return None
+    if short_xp_boundary and tuple(pair)!=("2543ee50cdaa5c871f236cca5423396dffcd4189b85098af29c380c320090c12","6fa48e219583adbe4fa70a27090d2cbebd2bd50511d06a56dfb312f71bb860cf"):return None
     if shot_boundary and tuple(pair)!=("2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814","5b214d0be6403504acdabbf821d49f8cce940e3b13cf7ef03482e9b54d29a85e"):return None
     if blessed_boundary and tuple(pair) not in BLESSED_EDGE_PAIRS:return None
     return PAIRS.get((kind,h,w,*pair))

@@ -17,6 +17,8 @@ from session_pause import PauseGate
 from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message,native_suggestion
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from character_identity import clean_character
+from target_tracking import validate_tracking
+from target_calibration import preserve_calibration
 from live_statistics import LiveStatistics, live_periods
 from item_quantity import item_name_review_reason
 from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
@@ -34,7 +36,7 @@ from presentation_guard import PresentationGuard
 from worker_lifecycle import signal_end,discard_unread_jobs
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
-from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,DashboardLootSnapshot,set_text
+from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,DashboardLootSnapshot,DashboardSummaryCache,set_text
 from status_strip import StatusStrip
 from resource_monitor import ResourceMonitor
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
@@ -62,7 +64,7 @@ from vital_globes import globe_rectangles
 from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, MAIN_TOTALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
-from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, bottom_clipped
+from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, aligned_rows_reusing_baseline, bottom_clipped
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
@@ -1348,6 +1350,7 @@ class App(DiagnosticActions):
         self.party_members=[]; self.next_party_members=load_current_party(); self.party_periods=[];self.party_cache=None; self.kills=0; self.update_busy=False
         self.sp_anchor=None;self.sp_live=False
         self.session_character=None; self.session_character_changed=False
+        self.target_tracking=None;self.target_timeline=None
         self.archive=None; self.session_id=None; self.session_date=None; self.session_end=None; self.session_complete=None; self.history_window=None; self.last_archive_save=0; self.closing=False;self.reset_request=None
         self.pause_gate=PauseGate(self.pause_on_blur); self.position_win=None; self.reviews=ReviewQueue(); self.review_win=None; self.review_count=tk.StringVar(value="Review (0)"); self.saved=None; self.hud=None; self.api=None; self.hud_enabled=tk.BooleanVar(value=self.hud_config['visible'])
         try:
@@ -1665,6 +1668,8 @@ class App(DiagnosticActions):
         ttk.Label(content,text='Session tracking',style='Section.TLabel').pack(anchor='w')
         ttk.Label(content,text='Game binding and pause behaviour.',style='Muted.TLabel').pack(anchor='w',pady=(2,10))
         ttk.Button(content,text='View / edit bound areas',command=self.select).pack(anchor='w',pady=(0,8))
+        ttk.Button(content,text='Calibrate target frame (experimental)',command=lambda:self.select('target_frame')).pack(anchor='w',pady=(0,4))
+        ttk.Label(content,text='Save target geometry for testing. Live target capture is not enabled.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,8))
         ttk.Button(content,text='Chat recognition settings →',command=lambda:self.open_settings_section('Recognition'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
         ttk.Label(recognitionpage,text='Chat recognition',style='Section.TLabel').pack(anchor='w',pady=(0,5))
         calibration=ttk.Frame(recognitionpage);calibration.pack(fill='x',pady=(0,6))
@@ -1749,6 +1754,11 @@ class App(DiagnosticActions):
         ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var,command=self.change_ocr_evidence_preference).pack(anchor='w')
         ttk.Label(advancedpage,text='Optional: retains up to 44 sampled chat rows (including dedicated Sweeper samples) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
+        if TAHOMA_EXPERIMENT:
+            self.target_evidence_var=tk.BooleanVar(value=False)
+            ttk.Checkbutton(advancedpage,text='Collect target-frame evidence (next session; experimental)',variable=self.target_evidence_var).pack(anchor='w',pady=(8,0))
+            ttk.Label(advancedpage,text='Requires saved target calibration. Samples the selected crop at most once every two seconds while tracking a visible, focused game. No target OCR or kill attribution. Export before starting another session; no automatic upload.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+            ttk.Button(advancedpage,text='Export target evidence…',command=self.export_target_evidence).pack(anchor='w',pady=(4,0))
         self.evidence_snapshot_controls(advancedpage).pack(anchor='w',pady=(8,0))
         ttk.Label(advancedpage,text='Save recent retained OCR rows and resource samples directly to diagnostics. Full exports remain available.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
         ttk.Label(advancedpage,text='Diagnostic files',style='Section.TLabel').pack(anchor='w',pady=(12,4))
@@ -2082,6 +2092,7 @@ class App(DiagnosticActions):
         if not self.target or not self.region: return
         data=dict(schema=1,title=self.target.title,window_class=self.target.window_class,width=self.target.width,height=self.target.height,pitch=int(self.pitch.get()),region=dict(self.region))
         if self.hud and self.hud.preferred is not None:data['hud_position']=list(self.hud.preferred)
+        data=preserve_calibration(data,getattr(self,'saved',None))
         settings.save(data); self.saved=data
     def queue_hud_pause(self):
         # Native WndProc can be dispatched from inside Tcl/Tk. Never call Tk,
@@ -2217,10 +2228,12 @@ class App(DiagnosticActions):
         return True
     def record_monster_context(self,initial=False):
         if not hasattr(self,'monster_library') or not (self.running or initial):return
-        ctx=monsters.context(self.monster_library,self.monster_level(),not self.party_members,self.party_members,
-                             reduced_rewards=getattr(self,'session_reduced_rewards',False))
+        if not hasattr(self,'monster_context_cache'):self.monster_context_cache=monsters.LiveContextCache()
+        previous=self.monster_contexts[-1]['context'] if self.monster_contexts else None
+        ctx=self.monster_context_cache.changed(self.monster_library,self.monster_level(),not self.party_members,
+                                              self.party_members,getattr(self,'session_reduced_rewards',False),previous)
         # Store only state changes. Use capture timestamps for delayed OCR.
-        if not self.monster_contexts or self.monster_contexts[-1]['context']!=ctx:
+        if ctx is not None:
             self.monster_contexts.append(dict(at='' if initial else datetime.now().isoformat(timespec='microseconds'),context=ctx))
     def set_monster_library(self,lib):
         monsters.save(lib);self.monster_library=lib
@@ -2397,7 +2410,8 @@ class App(DiagnosticActions):
             if not previous or (target.hwnd,target.pid)!=(previous.hwnd,previous.pid):
                 if not messagebox.askyesno('Confirm game window',f'Use {target.title!r}? Confirm only if this is your Lineage 2 game.',parent=self.root):
                     self.finish_region_editor(False);return
-            regions=draft_regions(target,previous,self.region,self.player.config)
+            regions=draft_regions(target,previous,self.region,self.player.config,
+                                  (self.saved or {}).get('target_calibration'))
             def commit(t,r):
                 self.apply_bound_regions(t,r)
                 self.player.preview_regions(shot)
@@ -2467,6 +2481,7 @@ class App(DiagnosticActions):
         self.party_periods=[dict(at='',seconds=0,members=list(self.party_members))];self.party_cache=None
         self.lifecycle_ui(self.party_status.set,self.party_label('Session party',self.party_members))
         self.session_character=None; self.session_character_changed=False
+        self.target_tracking=None;self.target_timeline=None
         self.session_id=new_id(); self.session_date=now(); self.session_end=None; self.session_complete=None; self.last_archive_save=0
         self.reviews=ReviewQueue(); self.review_selected=None
         self.lifecycle_ui(self.clear_session_review_rows)
@@ -2503,6 +2518,7 @@ class App(DiagnosticActions):
         # Clear previous evidence before preparation so a failed new session
         # cannot export another session's evidence under its own metadata.
         self.ocr_evidence=None;self.ocr_evidence_saved=None;self.ocr_evidence_note=None
+        self.target_evidence_sampler=None
         self.ocr_exited=threading.Event()
         self._completed_chat_workers=set()
         try:
@@ -2519,6 +2535,13 @@ class App(DiagnosticActions):
             self.inbox.put(('done','capture'))
             self.stop()
             return
+        if TAHOMA_EXPERIMENT and getattr(self,'target_evidence_var',None) is not None and self.target_evidence_var.get():
+            try:
+                from target_evidence_sampler import TargetEvidenceSampler
+                self.target_evidence_sampler=TargetEvidenceSampler(self.target,(self.saved or {}).get('target_calibration'))
+            except Exception:
+                diagnostic('Target evidence setup unavailable',exc_info=True)
+                self.lifecycle_ui(self.append,'Target evidence unavailable — calibrate the target frame before starting a new session.')
         try:
             threading.Thread(target=self.worker,args=(self.jobs,),daemon=True,name='ChatOCR').start()
         except Exception:
@@ -2541,8 +2564,9 @@ class App(DiagnosticActions):
         revision=None; old=None; failures=0; last_active=None; last_status=None
         frames=0; batches=0; last_report=time.monotonic()
         alignment=None; last_alignment_check=0; state=None; old_rgb=None; clipped=False; obscured_since=None
-        last_rect=None
+        last_rect=None;old_context=None
         sweep_buffer=SweepCaptureBuffer()
+        target_sampler=getattr(self,'target_evidence_sampler',None)
         def enqueue_captured(entries):
             nonlocal batches
             dropped=False
@@ -2613,6 +2637,7 @@ class App(DiagnosticActions):
                     if last_rect is not None and rect!=last_rect:
                         enqueue_captured(sweep_buffer.flush())
                     last_rect=dict(rect)
+                    reused=False;mask_context=None
                     with performance.timed('chat_row_masks'):
                         rgb=np.asarray(shot)[:,:,:3][:,:,::-1]; colours=getattr(self,'session_colours',None)
                         if colours:
@@ -2629,12 +2654,14 @@ class App(DiagnosticActions):
                                     enqueue_captured(sweep_buffer.flush())
                                     if old_rgb is not None and old_rgb.shape==rgb.shape:
                                         old,_=aligned_rows(old_rgb,*measured[:2],colours)
-                                    else:old=None
+                                        old_context=(*measured[:2],tuple(colours.items()))
+                                    else:old=None;old_context=None
                                     failures=0;alignment=measured
                                     diagnostic('Chat row calibration: configured=%d detected=%d phase=%d confident=%s',pitch,*alignment)
                                 elif measured[2] and measured[:2]==alignment[:2]:alignment=measured
                                 clipped=bottom_clipped(rgb,*alignment[:2],colours)
-                            new,row_rgb=aligned_rows(rgb,*alignment[:2],colours)
+                            new,row_rgb,mask_context,reused=aligned_rows_reusing_baseline(
+                                rgb,*alignment[:2],colours,old_rgb,old,old_context)
                         else:
                             new=rows_of(rgb,pitch);row_rgb=rgb[:len(new)*pitch].reshape(len(new),pitch,rgb.shape[1],3)
                     # Commit only if the same unpaused revision is still current.
@@ -2646,6 +2673,7 @@ class App(DiagnosticActions):
                         now=time.monotonic()
                         if last_active is not None: self.active_seconds+=max(0,now-last_active)
                         last_active=now;frames+=1
+                        if colours:performance.record_chat_mask_frame(reused)
                         returning=obscured_since is not None;obscured_since=None
                         if returning and old is None:
                             self.inbox.put(('gap','Chat became visible again; a fresh baseline is required. Some rewards may have been missed.'))
@@ -2656,7 +2684,7 @@ class App(DiagnosticActions):
                             status('Chat bottom is clipped. Rebind the system-message panel and use Auto-fit chat, or include the full last line and a small margin. Tracking complete rows only.')
                         else:status(f'Tracking {target.title} — '+('focused only.' if pause_on_blur else 'visible chat, including in background.'))
                         if old is None:
-                            old=new;old_rgb=rgb.copy() if colours else None;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
+                            old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
                         else:
                             with performance.timed('chat_overlap'):shift=overlap(old,new)
                             if shift is None:
@@ -2664,7 +2692,7 @@ class App(DiagnosticActions):
                                 failures+=1;capture_state('SYNCING CHAT')
                                 if returning:failures=4
                                 if failures>=4:
-                                    self.inbox.put(('gap','No reliable row overlap; resynchronised without counting ambiguous lines.')); old=new;old_rgb=rgb.copy() if colours else None; failures=0
+                                    self.inbox.put(('gap','No reliable row overlap; resynchronised without counting ambiguous lines.')); old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context; failures=0
                             else:
                                 continuous=bool(colours and alignment and alignment[2] and not clipped and not returning and not failures)
                                 failures=0;capture_state('SESSION ACTIVE' if batches else 'CHAT READY')
@@ -2683,7 +2711,19 @@ class App(DiagnosticActions):
                                     if batches!=before:
                                         if shift and getattr(self,'ocr_evidence',None) is not None:self.ocr_evidence.frame(rgb,alignment,pitch)
                                         capture_state('SESSION ACTIVE')
-                                old=new;old_rgb=rgb.copy() if colours else None
+                                old=new;old_context=mask_context
+                                if not reused:old_rgb=rgb.copy() if colours else None
+                    if target_sampler is not None:
+                        try:
+                            evidence_tick=time.monotonic()
+                            if target_sampler.ready(evidence_tick):
+                                with performance.timed('target_evidence_poll'):
+                                    target_sampler.poll(api,target,s.monitors[0],
+                                        lambda r:np.asarray(s.grab(r))[:,:,:3][:,:,::-1],
+                                        gate,halt,evidence_tick,revision)
+                        except Exception:
+                            diagnostic('Target evidence sampler disabled after failure',exc_info=True)
+                            target_sampler=None
                     halt.wait(max(0,.05-(time.monotonic()-tick)))
         except Exception as e:
             diagnostic('capture exception',exc_info=True)
@@ -2996,8 +3036,10 @@ class App(DiagnosticActions):
         elif hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,0,0,0,0,0,0)
         if self.started is not None:
             if hasattr(self,'progress_ring'):self.progress_ring.update_metrics(widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
-            if hasattr(self,'cost_status'):set_text(self.cost_status,cost_summary(self.consumable_report,ad,dur))
-            if hasattr(self,'loot_status'):set_text(self.loot_status,loot_summary(self.loot_report,dur))
+            if hasattr(self,'cost_status') or hasattr(self,'loot_status'):
+                if not hasattr(self,'dashboard_summary_cache'):self.dashboard_summary_cache=DashboardSummaryCache()
+                if hasattr(self,'cost_status'):set_text(self.cost_status,self.dashboard_summary_cache.cost(self.consumable_report,ad,dur))
+                if hasattr(self,'loot_status'):set_text(self.loot_status,self.dashboard_summary_cache.loot(self.loot_report,dur))
             status=f'{"PAUSED  |  " if self.running and self.pause_gate.snapshot()[0] else ""}Active {int(dur)//3600:02}:{int(dur)%3600//60:02}:{int(dur)%60:02}  |  SP {sp:,}  |  Capture/OCR warnings {self.gaps}  |  Pending review {len(self.reviews.pending)}'
             extra=party_summary(self.current_party_report())
             if extra:status+='\n'+extra
@@ -3380,6 +3422,7 @@ class App(DiagnosticActions):
     def clear_deleted_session(self):
         # The stopped session can no longer be checkpointed or resurrected.
         self.session_character=None;self.session_character_changed=False
+        self.target_tracking=None;self.target_timeline=None
         self.session_id=None;self.session_date=None;self.session_end=None;self.session_complete=None
         self.started=None;self.ended=None;self.active_seconds=0;self.events=[];self.raw=[];self.totals.clear()
         self.sp_anchor=None;self.sp_live=False
@@ -3408,6 +3451,7 @@ class App(DiagnosticActions):
             staged=dict(session_id=id,session_date=d['start'],session_end=d['end'],
                 session_complete=d['complete'],active_seconds=d['seconds'],events=events,raw=raw,
                 session_character=clean_character(d.get('character')),session_character_changed=d.get('character_changed') is True,
+                target_tracking=validate_tracking(d.get('target_tracking')),target_timeline=None,
                 reviews=review_queue(d),totals=totals_for(events),gaps=d['gaps'],
                 session_prices=clean_prices(d.get('consumable_prices',{})),
                 session_loot_prices=clean_prices(d.get('loot_prices',{})),

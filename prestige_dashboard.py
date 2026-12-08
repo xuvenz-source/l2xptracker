@@ -61,6 +61,33 @@ class DashboardLootSnapshot:
         return self.value
 
 
+class DashboardSummaryCache:
+    """One exact formatted snapshot per summary; no report or event retention.
+
+    The caller still sets the widget on every presentation, so a failed
+    Tcl write can retry with the cached text. Recompute on any display
+    input or Decimal policy change, including in-place report corrections.
+    """
+    def __init__(self):
+        self._cost=None;self._loot=None
+
+    def cost(self,report,adena,seconds):
+        from consumable_costs import cost_summary
+        key=metric_key(report['cost'],report['unpriced'],adena,seconds)
+        if self._cost is None or self._cost[0]!=key:
+            self._cost=(key,cost_summary(report,adena,seconds))
+        return self._cost[1]
+
+    def loot(self,report,seconds):
+        from loot_values import loot_summary
+        key=metric_key(report['value'],report['unpriced'],report['party_value'],
+                       report['party_unpriced'],report.get('swept_qty',0),
+                       report.get('party_swept_qty',0),seconds)
+        if self._loot is None or self._loot[0]!=key:
+            self._loot=(key,loot_summary(report,seconds))
+        return self._loot[1]
+
+
 class PrestigeCards(ttk.Frame):
     def __init__(self,parent):
         super().__init__(parent);self.values=[];self.totals=[];self.labels=[];self.sigils=[];self.cards=[];self.columns=4;self.bind('<Configure>',self.reflow)

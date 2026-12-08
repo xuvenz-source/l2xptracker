@@ -271,3 +271,21 @@ class DiagnosticBundleTests(unittest.TestCase):
             self.assertNotIn('resource_monitor',observed)
             manifest=json.loads(z.read('manifest.json'))
             self.assertEqual(manifest['colours']['item'],'#00FF00')
+
+    def test_optional_target_evidence_is_detached_and_replayable(self):
+        from target_evidence import TargetEvidence,read_bundle_evidence
+        evidence=TargetEvidence()
+        frame=np.zeros((30,100,3),np.uint8)
+        region=dict(left=2,top=2,width=80,height=14)
+        evidence.record('2026-12-08T07:00:01',frame,region)
+        prepared=prepare_bundle(self.evidence,self.monitor,{},dict(performance={}),target_evidence=evidence)
+        frame.fill(255)
+        evidence.record('2026-12-08T07:00:03',frame,region)
+        path,counts=write_bundle(self.folder,prepared)
+        self.assertEqual(counts['target_samples'],1)
+        with zipfile.ZipFile(path) as z:
+            self.assertEqual(json.loads(z.read('manifest.json'))['bundle']['components']['target_evidence'],'target-evidence.zip')
+        samples=read_bundle_evidence(path)
+        self.assertEqual(len(samples),1)
+        self.assertEqual(int(samples[0][1].sum()),0)
+        self.assertEqual(evidence.count(),2)

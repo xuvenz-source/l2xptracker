@@ -101,11 +101,11 @@ class ChatAutoFitTests(unittest.TestCase):
 
     def test_alignment_keeps_nearest_ownership_for_bright_anchors(self):
         from unittest.mock import patch
-        from chat_style import pixel_masks
+        from chat_style import _pixel_ownership,palette_groups
         rgb=panel()
         rgb[rgb.any(axis=2)]=(176,155,121)
-        with patch('chat_style.pixel_masks',wraps=pixel_masks) as masks:
+        with patch('chat_style._pixel_ownership',wraps=_pixel_ownership) as masks:
             self.assertTrue(row_alignment(rgb,17,CUSTOM_COLOURS)[2])
             # The first pass must retain per-colour ownership; the fallback
             # full palette no longer needs a second nearest-colour pass.
-            masks.assert_called_once_with(rgb,CUSTOM_COLOURS,tolerance=30)
+            masks.assert_called_once_with(rgb,palette_groups(CUSTOM_COLOURS),30)

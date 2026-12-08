@@ -181,7 +181,7 @@ def _reference_masks(rgb,colours,tolerance=40):
 def palette_cache_summary():
     """Bounded static palette-plan counters; no colours or pixels exported."""
     result={}
-    for name,cache in (('ownership',_ownership_plan),('union',_union_plan)):
+    for name,cache in (('ownership',_ownership_plan),('union',_union_plan),('union_byte',_union_byte_plan)):
         info=cache.cache_info()
         result[name]=dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
     return result
@@ -216,6 +216,46 @@ def _union_plan(colours,tolerance):
     return tuple(result)
 
 
+@lru_cache(maxsize=32)
+def _union_byte_plan(colours,tolerance):
+    """Three 256-byte channel tables; no image data or approximate matching.
+
+    Each bit represents one unique configured colour. The intersection
+    identifies exact channel-range candidates. Remaining brightness and
+    chroma predicates still apply to the particular colour, not the union.
+    """
+    values=np.arange(256,dtype=np.int16)
+    table=np.zeros((3,256),np.uint8)
+    unconditional=0;residual=[]
+    for i,(colour,(_,bright,chroma)) in enumerate(zip(colours,_union_plan(colours,tolerance))):
+        bit=1<<i
+        target=tuple(int(colour[j:j+2],16) for j in (1,3,5))
+        for channel,value in enumerate(target):
+            table[channel,np.abs(values-value)<=tolerance] |= bit
+        if bright is None and chroma is None:unconditional |= bit
+        else:residual.append((bit,bright,chroma))
+    table.flags.writeable=False
+    return table,unconditional,tuple(residual)
+
+
+def _byte_palette_union(rgb,plan):
+    table,unconditional,residual=plan
+    channels=tuple(np.moveaxis(rgb,-1,0))
+    candidates=table[0,channels[0]]
+    candidates &= table[1,channels[1]]
+    candidates &= table[2,channels[2]]
+    result=(candidates&unconditional)!=0
+    for bit,bright,chroma in residual:
+        close=(candidates&bit)!=0
+        if not close.any():continue
+        if bright is not None:close &= (channels[0]>=bright)|(channels[1]>=bright)|(channels[2]>=bright)
+        if chroma is not None:
+            hi,lo,minimum=chroma
+            close &= np.subtract(channels[hi],channels[lo],dtype=np.int16)>=minimum
+        result |= close
+    return result
+
+
 def palette_union(rgb,colours,tolerance=40):
     """Exact palette union; reuse shared channel comparisons within a frame.
 
@@ -225,9 +265,15 @@ def palette_union(rgb,colours,tolerance=40):
     rgb=np.asarray(rgb)
     if rgb.dtype!=np.uint8 or rgb.ndim!=3 or rgb.shape[2]!=3 or not colours or not 0<=tolerance<=255:
         return np.logical_or.reduce(list(pixel_masks(rgb,colours,tolerance).values()))
+    unique=tuple(dict.fromkeys(colours.values()))
+    # Use the compact lookup only for the normal configured palette and
+    # ordinary integer capture tolerances. Single-colour and larger or
+    # unusual palettes retain the established comparison implementation.
+    if 2<=len(unique)<=8 and type(tolerance) is int and tolerance in (22,25,30,40,55):
+        return _byte_palette_union(rgb,_union_byte_plan(unique,tolerance))
     channels=tuple(np.moveaxis(rgb,-1,0))
     result=np.zeros(rgb.shape[:2],dtype=bool);cache={}
-    for checks,bright,chroma in _union_plan(tuple(dict.fromkeys(colours.values())),tolerance):
+    for checks,bright,chroma in _union_plan(unique,tolerance):
         close=None
         for key in checks:
             mask=cache.get(key)
@@ -285,6 +331,22 @@ def sparse_phase(centres,pitch):
     mid=np.median(fit-np.round((fit-fit[-1])/pitch)*pitch)
     return pitch,int(round((mid-pitch/2)%pitch))%pitch,False
 
+def bright_owner_mask(rgb,colours,bright):
+    """Select saturated anchor owners without allocating every owner mask."""
+    image=np.asarray(rgb);groups=palette_groups(colours)
+    if (image.dtype==np.uint8 and image.ndim==3 and image.shape[-1]==3
+            and 1<len(groups)<=255):
+        winner,_=_pixel_ownership(image,groups,30)
+        selected=np.zeros(256,dtype=bool)
+        for i,kinds in enumerate(groups.values()):
+            selected[i]=kinds in bright
+        return selected[winner]
+    masks=pixel_masks(rgb,colours,tolerance=30)
+    anchors=np.zeros(image.shape[:2],dtype=bool)
+    for kinds in bright:anchors |= masks[kinds]
+    return anchors
+
+
 def row_alignment(rgb,pitch,colours):
     """Infer line geometry from coloured text, or tightly matched full palette.
 
@@ -304,9 +366,7 @@ def row_alignment(rgb,pitch,colours):
     elif bright:
         # Mixed palettes still require nearest-colour ownership, including
         # non-anchor competitors. A union of bright colours alone is unsafe.
-        groups=pixel_masks(rgb,colours,tolerance=30)
-        anchors=np.zeros(rgb.shape[:2],dtype=bool)
-        for kinds in bright:anchors |= groups[kinds]
+        anchors=bright_owner_mask(rgb,colours,bright)
         centres=line_centres(anchors,pitch)
     else:
         # No saturated configured colours: the first fit cannot succeed.
@@ -345,12 +405,34 @@ def aligned_rows(rgb,pitch,phase,colours):
     complete rows are queued (overlap always retains at least two rows).
     The excluded bottom message can enter a complete row on the next scroll.
     """
+    rows=aligned_rgb_rows(rgb,pitch,phase)
+    cropped=rows.reshape(len(rows)*pitch,rgb.shape[1],3)
+    return styled_rows(cropped,pitch,colours,tolerance=25),rows
+
+
+def aligned_rgb_rows(rgb,pitch,phase):
+    """Same complete physical rows and top padding as aligned_rows."""
     start,end=row_bounds(len(rgb),pitch,phase)
     cropped=rgb[max(0,start):end]
     if start<0:cropped=np.pad(cropped,((-start,0),(0,0),(0,0)))
     n=len(cropped)//pitch
-    rows=cropped[:n*pitch].reshape(n,pitch,rgb.shape[1],3)
-    return styled_rows(cropped,pitch,colours,tolerance=25),rows
+    return cropped[:n*pitch].reshape(n,pitch,rgb.shape[1],3)
+
+
+def aligned_rows_reusing_baseline(rgb,pitch,phase,colours,old_rgb,old,old_context):
+    """Reuse only the exact committed RGB frame, lattice and ordered palette.
+
+    No hash, tolerance or inferred text equality. Masks remain capture-owned;
+    callers must never modify them in place. The caller still runs alignment,
+    clipping, overlap and the current capture revision checks independently.
+    """
+    context=(pitch,phase,tuple(colours.items()))
+    if (old is not None and old_rgb is not None and old_context==context
+            and old_rgb.shape==rgb.shape and old_rgb.dtype==rgb.dtype
+            and np.array_equal(old_rgb,rgb)):
+        return old,aligned_rgb_rows(old_rgb,pitch,phase),context,True
+    masks,rows=aligned_rows(rgb,pitch,phase,colours)
+    return masks,rows,context,False
 
 
 def fit_chat_panel(rgb,pitch,colours):

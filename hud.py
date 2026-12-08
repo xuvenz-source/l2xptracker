@@ -89,9 +89,11 @@ def adena_metric(adena,seconds,consumable_cost=None,unpriced_uses=0):
 
 class HudFrame:
     """One HUD tick's lazy shared data; never cache focus or geometry checks."""
-    def __init__(self):
+    def __init__(self,foreground_rejected=False):
         self._metrics=None
         self._desktop=None
+        # A negative group preflight is only a veto, never permission to show.
+        self.foreground_rejected=foreground_rejected
 
     def desktop(self,user32):
         if self._desktop is None:
@@ -692,7 +694,7 @@ class Hud:
 
     def update(self,api,target,chat,running,seconds,adena,xp,kills=0,paused=False,consumable_cost=None,unpriced_uses=0,widgets=None,protected=(),capture_state='SESSION ACTIVE',frame=None,vital_widgets=None):
         if not self.hwnd:return
-        if not running or not target or not api.usable(target.hwnd) or api.pid(target.hwnd)!=target.pid or api.foreground()!=target.hwnd:
+        if not running or not target or getattr(frame,'foreground_rejected',False) is True or not api.usable(target.hwnd) or api.pid(target.hwnd)!=target.pid or api.foreground()!=target.hwnd:
             if not running or (getattr(self,'placement',None) and self.placement['seen']):self.cancel_placement()
             self.hide();return
         geo=api.geometry(target.hwnd)

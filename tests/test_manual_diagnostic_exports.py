@@ -126,3 +126,30 @@ class ManualDiagnosticExportTests(unittest.TestCase):
                 self.assertEqual(app.ocr_evidence_metadata()['tesseract'],'5.5')
                 self.assertEqual(app.ocr_evidence_metadata()['tesseract'],'5.5')
             self.assertEqual(version.call_count,3)
+
+    def test_target_export_is_detached_and_requires_same_session(self):
+        from types import SimpleNamespace
+        from target_evidence import TargetEvidence,read_evidence
+        data=TargetEvidence()
+        frame=np.zeros((30,100,3),np.uint8)
+        region=dict(left=2,top=2,width=80,height=14)
+        data.record('2026-12-08T07:00:01',frame,region)
+        self.app.target_evidence_sampler=SimpleNamespace(evidence=data)
+        path=self.folder/'target.zip'
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_ui.filedialog.asksaveasfilename',return_value=str(path)),patch('diagnostic_ui.messagebox.showinfo'),patch('diagnostic_ui.threading.Thread') as thread:
+            self.app.export_target_evidence()
+            self.assertTrue(self.app.diagnostic_export_busy)
+            frame.fill(255)
+            data.record('2026-12-08T07:00:03',frame,region)
+            thread.call_args.kwargs['target']()
+            self.app.root.after.call_args.args[1]()
+            samples=read_evidence(path)
+            self.assertEqual(len(samples),1)
+            self.assertEqual(int(samples[0][1].sum()),0)
+        def confirm(*args,**kwargs):
+            self.app.target_evidence_sampler=SimpleNamespace(evidence=TargetEvidence())
+            return True
+        with patch('diagnostic_ui.messagebox.askokcancel',side_effect=confirm),patch('diagnostic_ui.messagebox.showinfo'),patch('diagnostic_ui.filedialog.asksaveasfilename') as picker,patch('diagnostic_ui.threading.Thread') as thread:
+            self.app.export_target_evidence()
+            picker.assert_not_called()
+            thread.assert_not_called()

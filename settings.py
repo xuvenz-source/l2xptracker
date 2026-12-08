@@ -25,6 +25,16 @@ def validate(data):
     # Optional fields must not invalidate an otherwise usable old calibration.
     if hud is not None and (not isinstance(hud,(list,tuple)) or len(hud)!=2 or any(type(x) is not int or x<0 for x in hud)):
         data=dict(data); data.pop('hud_position',None)
+    if 'target_calibration' in data:
+        from target_calibration import validate_calibration, matches_binding
+        data=dict(data)
+        try:
+            calibration=validate_calibration(data['target_calibration'])
+            if not matches_binding(calibration,data):
+                raise ValueError('Target calibration belongs to a different client')
+            data['target_calibration']=calibration
+        except ValueError:
+            data.pop('target_calibration',None)
     return data
 
 

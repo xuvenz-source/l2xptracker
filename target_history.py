@@ -1,0 +1,189 @@
+"""Read-only target attribution over unique original sessions.
+
+Personal XP/SP rewards are estimated kills, not observed deaths.
+A selected target is a temporal association, never exact kill proof.
+Adena/item attribution additionally needs a single preceding XP anchor
+inside the same confirmed interval, without a competing nearby XP event.
+All other personal rewards remain explicitly unattributed.
+"""
+from bisect import bisect_left,bisect_right
+from collections import Counter
+from datetime import datetime,timedelta
+from fractions import Fraction
+from character_identity import clean_character
+from target_tracking import stamp,validate_tracking
+
+LOOT_WINDOW=timedelta(seconds=2)
+
+def _amount(value):
+    return value if type(value) is int and value>=0 else 0
+
+def session_targets(session_id,data,*,audit=None):
+    tracking=validate_tracking(data.get('target_tracking'))
+    spans=tracking['spans'] if tracking else []
+    intervals=[(stamp(row['start']),stamp(row['end']),row['name']) for row in spans]
+    starts=[x[0] for x in intervals]
+    def interval(t):
+        i=bisect_right(starts,t)-1
+        # Boundary equality is intentionally ambiguous.
+        return i if i>=0 and starts[i]<t<intervals[i][1] else None
+    name=clean_character(data.get('character'))
+    mixed=data.get('character_changed') is True
+    character=None if mixed else name
+    character_key=('named',character.casefold()) if character else ('session',session_id)
+    label=character or ('Mixed character session' if mixed else 'Unidentified character')
+    rows={}
+    def row(target):
+        key=target.casefold() if target else None
+        if key not in rows:
+            rows[key]=dict(character=label,character_key=character_key,target=target,
+                           kills=0,xp=0,sp=0,adena=0,loot=Counter(),
+                           reward_events=0,observations=0,sessions={session_id},
+                           xp_samples=0,sp_samples=0,
+                           sources=Counter(),unattributed_reasons=Counter())
+        return rows[key]
+    for _,_,target in intervals:row(target)['observations']+=1
+    events=[]
+    for original_index,e in enumerate(data.get('events',())):
+        if len(e)!=7:raise ValueError('Invalid reward event')
+        if e[2].casefold()!='you' or e[1] not in ('xp','adena','item'):continue
+        try:t=stamp(e[0])
+        except ValueError:t=None
+        events.append((t,e,original_index))
+    # Keep every personal XP event as a competing anchor, even a partial
+    # or unattributable one. Never depend on OCR delivery order.
+    anchors=sorted((t,i) for i,(t,e,_) in enumerate(events) if t is not None and e[1]=='xp'
+                   and (e[4] is not None or e[5] is not None))
+    anchor_times=[t for t,_ in anchors]
+    untimed_xp=any(t is None and e[1]=='xp' and (e[4] is not None or e[5] is not None)
+                   for t,e,_ in events)
+    for i,(t,e,original_index) in enumerate(events):
+        _,kind,_,item,q,sp,_=e
+        if kind=='xp' and q is None and sp is None:continue
+        if kind!='xp' and (type(q) is not int or q<=0):continue
+        target=None;source='unattributed'
+        reason='invalid_timestamp' if t is None else ('no_tracking' if tracking is None else 'outside_interval')
+        at=interval(t) if t is not None else None
+        if kind=='xp' and at is not None:
+            target=intervals[at][2];source='target_associated_xp'
+        elif kind!='xp' and at is not None and untimed_xp:
+            reason='untimed_xp'
+        elif kind!='xp' and at is not None:
+            lower=t-LOOT_WINDOW if t>=datetime.min+LOOT_WINDOW else datetime.min
+            upper=t+LOOT_WINDOW if t<=datetime.max-LOOT_WINDOW else datetime.max
+            left=bisect_left(anchor_times,lower)
+            right=bisect_right(anchor_times,upper)
+            reason='no_nearby_xp' if right==left else 'competing_xp'
+            if right-left==1:
+                reward_time,anchor_index=anchors[left]
+                # Strictly after XP, within the same observed interval.
+                # Equal timestamps may represent one chat batch, not order.
+                reason='nonpreceding_xp' if reward_time>=t else 'different_interval'
+                if reward_time<t and interval(reward_time)==at:
+                    target=intervals[at][2];source='target_associated_loot'
+        result=row(target);result['reward_events']+=1;result['sources'][source]+=1
+        if target is None:result['unattributed_reasons'][reason]+=1
+        if audit is not None:
+            audit(dict(index=original_index,kind=kind,target=target,
+                       source=source,reason=reason if target is None else None))
+        if kind=='xp':
+            result['kills']+=1;result['xp']+=_amount(q);result['sp']+=_amount(sp)
+            result['xp_samples']+=type(q) is int and q>=0
+            result['sp_samples']+=type(sp) is int and sp>=0
+        elif kind=='adena':result['adena']+=q
+        else:result['loot'][item]+=q
+    return dict(rows=list(rows.values()),tracking_available=tracking is not None,
+                saturated=bool(tracking and tracking['saturated']))
+
+def aggregate_targets(originals):
+    """Stream (id, payload) pairs; ignore repeated original IDs."""
+    result={};seen=set();legacy=0;saturated=0
+    for session_id,data in originals:
+        if session_id in seen:continue
+        seen.add(session_id)
+        report=session_targets(session_id,data)
+        legacy+=not report['tracking_available'];saturated+=report['saturated']
+        for row in report['rows']:
+            key=(row['character_key'],row['target'].casefold() if row['target'] else None)
+            if key not in result:
+                result[key]=row
+                continue
+            total=result[key]
+            for field in ('kills','xp','sp','adena','reward_events','observations','xp_samples','sp_samples'):total[field]+=row[field]
+            total['loot'].update(row['loot']);total['sources'].update(row['sources'])
+            total['sessions'].update(row['sessions'])
+            total['unattributed_reasons'].update(row['unattributed_reasons'])
+    return dict(rows=sorted(result.values(),key=lambda r:(r['character'].casefold(),r['target'] is None,(r['target'] or '').casefold(),r['character_key'])),
+                sessions=len(seen),legacy_sessions=legacy,saturated_sessions=saturated)
+
+def filter_targets(rows,character='',target='',item='',include_unattributed=True):
+    """Case-insensitive substring filters, independently scoped."""
+    character=character.strip().casefold();target=target.strip().casefold();item=item.strip().casefold()
+    return [r for r in rows if (include_unattributed or r['target'] is not None)
+            and character in r['character'].casefold()
+            and target in (r['target'] or 'Unattributed').casefold()
+            and (not item or any(item in name.casefold() for name in r['loot']))]
+
+
+REASON_LABELS={
+    'invalid_timestamp':'Invalid timestamp',
+    'untimed_xp':'Personal XP/SP reward has invalid timestamp',
+    'no_tracking':'No target capture',
+    'outside_interval':'Outside confirmed target interval',
+    'no_nearby_xp':'No nearby personal XP/SP reward',
+    'competing_xp':'Multiple nearby XP/SP rewards',
+    'nonpreceding_xp':'XP/SP not strictly before loot',
+    'different_interval':'XP/SP in a different or unconfirmed interval',
+}
+
+
+def target_row_key(row):
+    return (row['character_key'],row['target'].casefold() if row['target'] else None)
+
+
+def sort_targets(rows, column='character', descending=False):
+    """Stable tie order and numeric sorting of counts; never mutate report."""
+    def base(r):
+        return (r['character'].casefold(),r['target'] is None,
+                (r['target'] or '').casefold(),r['character_key'])
+    def value(r):
+        if column=='character':return r['character'].casefold()
+        if column=='target':return (r['target'] or 'Unattributed').casefold()
+        if column=='sessions':return len(r['sessions'])
+        if column in ('kills','xp','sp','adena'):return r[column]
+        raise ValueError('Unknown target history sort')
+    return sorted(sorted(rows,key=base),key=value,reverse=descending)
+
+
+def visible_totals(rows):
+    """Totals over matching rows, not the entire archive or matched items only."""
+    return {key:sum(r[key] for r in rows) for key in ('kills','xp','sp','adena')}
+
+
+def comparison_metrics(row):
+    """Recorded yield, not a drop probability or verified kill rate.
+
+    Partial reward reads are excluded from the respective XP/SP means.
+    Adena per estimated kill uses all associated reward events; missing
+    attribution may reduce it. Unknown target rows have no enemy metrics.
+    """
+    if row['target'] is None:return dict(xp=None,sp=None,adena=None)
+    def ratio(value,count):
+        return Fraction(value,count) if count>0 else None
+    return dict(xp=ratio(row['xp'],row['xp_samples']),
+                sp=ratio(row['sp'],row['sp_samples']),
+                adena=ratio(row['adena'],row['kills']))
+
+
+def comparison_text(value):
+    if value is None:return '—'
+    # Integer arithmetic avoids converting large archive totals to float.
+    cents=round(value*100)
+    return f'{cents//100:,}.{cents%100:02d}'
+
+
+def loot_yield_rows(row):
+    """Exact item names and quantities; units per estimated kill, not drop rate."""
+    denom=row['kills'] if row['target'] is not None else 0
+    return [(name,qty,Fraction(qty,denom) if denom else None)
+            for name,qty in sorted(row['loot'].items(),key=lambda x:(-x[1],x[0].casefold(),x[0]))]

@@ -11,14 +11,15 @@ from settings import validate
 from copy import deepcopy
 import numpy as np
 from chat_style import fit_chat_panel
+from target_calibration import target_draft,calibration_from_draft
 
-LABELS={'chat':'Chat','level':'Level','percent':'Experience %','frame':'Player frame','name':'Character name'}
-COLOURS={'chat':'#42e8ed','level':'#ffd35b','percent':'#b9a0ff','frame':'#83dcb0','name':'#ffad92'}
+LABELS={'chat':'Chat','level':'Level','percent':'Experience %','frame':'Player frame','name':'Character name','target_frame':'Target frame','target_name':'Target name'}
+COLOURS={'chat':'#42e8ed','level':'#ffd35b','percent':'#b9a0ff','frame':'#83dcb0','name':'#ffad92','target_frame':'#f6a64d','target_name':'#ffe2a1'}
 
 def inside(r,w,h):
     return isinstance(r,dict) and all(type(r.get(k)) is int for k in ('left','top','width','height')) and min(r['left'],r['top'])>=0 and min(r['width'],r['height'])>=3 and r['left']+r['width']<=w and r['top']+r['height']<=h
 
-def draft_regions(target,previous,chat,status):
+def draft_regions(target,previous,chat,status,target_calibration=None):
     result={}
     if previous and previous.title==target.title and previous.window_class==target.window_class and inside(chat,target.width,target.height):
         result['chat']=dict(chat)
@@ -31,6 +32,7 @@ def draft_regions(target,previous,chat,status):
         if vitals is not None:
             result['vitals']=vitals
             if name_region_inside(status.get('name_region'),vitals['frame']):result['name']=dict(status['name_region'])
+    result.update(target_draft(target,target_calibration))
     return result
 
 def rect_from_points(a,b,w,h):
@@ -51,6 +53,8 @@ def verified_auto_reading(regions):
 def calibration_data(target,regions,pitch,old_status,hud_position=None):
     data=dict(schema=1,title=target.title,window_class=target.window_class,width=target.width,height=target.height,pitch=pitch,region=dict(regions.get('chat',{})))
     if hud_position is not None:data['hud_position']=list(hud_position)
+    target_config=calibration_from_draft(target,regions)
+    if target_config is not None:data['target_calibration']=target_config
     validate(data)
     for key in ('level','percent'):
         if key in regions and not inside(regions[key],target.width,target.height):raise ValueError(f'{LABELS[key]} must be inside the game and at least 3 × 3 pixels.')
@@ -75,10 +79,12 @@ class RegionEditor:
         self.info=tk.StringVar(master=win)
         header=ttk.Frame(win,padding=(10,6));header.pack(fill='x')
         ttk.Label(header,text='Edit bound areas',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(header,text='For chat, draw around the whole system-message panel (including its border), then click Auto-fit chat. Verify the fitted outline before saving. For player status, select Player frame, draw around the compact frame and click Auto-fit player; or select individual digits. Select Character name and draw around only the name within the fitted frame. Arrow keys nudge.',wraplength=760).pack(anchor='w',pady=(3,5))
+        ttk.Label(header,text='For chat, draw around the whole system-message panel (including its border), then click Auto-fit chat. Verify the fitted outline before saving. For player status, select Player frame, draw around the compact frame and click Auto-fit player; or select individual digits. Select Character name and draw around only the name within the fitted frame. For target setup, draw the full target frame and a tight name-only crop with blank margins. Live target capture is not enabled. Arrow keys nudge.',wraplength=760).pack(anchor='w',pady=(3,5))
         bar=ttk.Frame(header);bar.pack(fill='x')
-        for k,label in LABELS.items():
+        for k,label in list(LABELS.items())[:5]:
             ttk.Radiobutton(bar,text=label,value=k,variable=self.selected,command=self.draw).pack(side='left',padx=(0,8))
+        targets=ttk.Frame(header);targets.pack(fill='x',pady=(4,0))
+        self.target_controls(targets)
         for mode,label in [('move','Move'),('draw','Redraw / resize')]:
             ttk.Radiobutton(bar,text=label,value=mode,variable=self.mode,command=self.draw).pack(side='left',padx=4)
         ttk.Label(bar,text='Zoom:').pack(side='left',padx=(12,3))
@@ -106,6 +112,41 @@ class RegionEditor:
             self.canvas.bind('<'+key+'>',lambda e,x=dx,y=dy:self.nudge(x,y))
         win.bind('<Escape>',lambda e:self.cancel());win.protocol('WM_DELETE_WINDOW',self.cancel)
         app.appearance.restyle(win);self.render();win.grab_set();self.canvas.focus_set()
+    def target_controls(self,parent):
+        for k in ('target_frame','target_name'):
+            ttk.Radiobutton(parent,text=LABELS[k],value=k,variable=self.selected,
+                            command=self.draw).pack(side='left',padx=(0,6))
+        ttk.Button(parent,text='Export target evidence…',command=self.export_target_crop).pack(side='left',padx=4)
+        ttk.Label(parent,text='Experimental setup only').pack(side='left',padx=4)
+
+    def export_target_crop(self):
+        """Export a single replay-compatible native target crop, not the full client."""
+        try:
+            c=calibration_from_draft(self.target,self.regions)
+            if c is None:raise ValueError('Select both target rectangles first.')
+        except ValueError as e:self.info.set(str(e));return
+        r=c['frame'];x,y,w,h=(r[k] for k in ('left','top','width','height'))
+        path=filedialog.asksaveasfilename(parent=self.win,title='Save target frame evidence for diagnostics',
+            initialfile='l2-target-evidence.zip',defaultextension='.zip',
+            filetypes=[('Target evidence ZIP','*.zip'),('PNG image','*.png')])
+        if not path:return
+        try:
+            shot=self.shot.crop((x,y,x+w,y+h)).convert('RGB')
+            if path.lower().endswith('.png'):
+                shot.save(path,format='PNG')
+            else:
+                from target_evidence import TargetEvidence
+                from datetime import datetime,timedelta
+                evidence=TargetEvidence()
+                # Approximate frozen screenshot time, not export button time.
+                # This manual sample is not synchronized with reward events.
+                captured=(datetime.now()-timedelta(seconds=max(0,time.monotonic()-self.shot_time))).isoformat(timespec='microseconds')
+                if not evidence.record(captured,np.asarray(shot),c['name']):
+                    raise ValueError('Invalid target evidence crop.')
+                evidence.export(path)
+            self.info.set('Native target evidence saved. Review the crop before sharing.')
+        except (OSError,ValueError) as e:messagebox.showerror('Target evidence export',str(e),parent=self.win)
+
     def render(self,*_):
         self.drag=None
         self.scale={'Fit':self.fit,'100%':1,'200%':2}[self.zoom.get()]
@@ -233,6 +274,8 @@ class RegionEditor:
         key=self.selected.get();self.regions.pop(key,None)
         if key=='frame':
             self.regions.pop('vitals',None);self.regions.pop('name',None)
+        if key=='target_frame':
+            self.regions.pop('target_name',None);self.regions.pop('target_enabled',None)
         self.draw()
     def cancel(self):
         self.win.destroy();self.on_close(False)
@@ -258,7 +301,8 @@ class OverlayRegionEditor(RegionEditor):
             self.info=tk.StringVar(master=win)
             bar=surface.toolbar()
             row=ttk.Frame(bar);row.pack(fill='x')
-            for k,label in LABELS.items():ttk.Radiobutton(row,text=label,value=k,variable=self.selected,command=self.draw).pack(side='left',padx=3)
+            for k,label in list(LABELS.items())[:5]:ttk.Radiobutton(row,text=label,value=k,variable=self.selected,command=self.draw).pack(side='left',padx=3)
+            row=ttk.Frame(bar);row.pack(fill='x');self.target_controls(row)
             row=ttk.Frame(bar);row.pack(fill='x')
             for mode,label in [('move','Move'),('draw','Redraw / resize')]:ttk.Radiobutton(row,text=label,value=mode,variable=self.mode,command=self.draw).pack(side='left',padx=3)
             ttk.Button(row,text='Clear',command=self.clear).pack(side='right')
@@ -266,8 +310,8 @@ class OverlayRegionEditor(RegionEditor):
             ttk.Button(row,text='Auto-fit player',command=self.auto_fit_player).pack(side='right',padx=3)
             ttk.Button(row,text='Export XP crop…',command=self.export_xp_crop).pack(side='left',padx=3)
             ttk.Label(bar,textvariable=self.info,wraplength=440).pack(anchor='w',pady=3)
-            ttk.Label(bar,text='Draw around the system-message panel or compact player frame, then use its Auto-fit button.',wraplength=440).pack(anchor='w')
-            ttk.Label(bar,text='1/2/3/4 select · M/R move/redraw · arrows nudge · Tab hides toolbar').pack(anchor='w')
+            ttk.Label(bar,text='Auto-fit chat/player after drawing. For targets, draw the complete frame then its name only with blank margins. Live recognition is not enabled.',wraplength=440).pack(anchor='w')
+            ttk.Label(bar,text='1–7 select · M/R move/redraw · arrows nudge · Tab hides toolbar').pack(anchor='w')
             row=ttk.Frame(bar);row.pack(fill='x')
             ttk.Button(row,text='Cancel',command=self.cancel).pack(side='left')
             ttk.Button(row,text='Save areas',command=lambda:self.save(False)).pack(side='right',padx=3)
@@ -277,7 +321,7 @@ class OverlayRegionEditor(RegionEditor):
                 win.bind('<'+key+'>',lambda e,x=dx,y=dy:self.nudge(x,y))
             def choose(k):self.selected.set(k);self.draw()
             def mode(k):self.mode.set(k);self.draw()
-            for key,k in zip('12345',LABELS):win.bind(key,lambda e,k=k:choose(k))
+            for key,k in zip('1234567',LABELS):win.bind(key,lambda e,k=k:choose(k))
             win.bind('m',lambda e:mode('move'));win.bind('r',lambda e:mode('draw'))
             win.bind('<Escape>',lambda e:self.cancel());win.bind('<Return>',lambda e:self.save(bool(app.running)))
             win.protocol('WM_DELETE_WINDOW',self.cancel)

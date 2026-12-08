@@ -110,13 +110,13 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     return decode_masks_with_index(low,high,profile,max_gap,lookup)
 
 
-def decode_masks_with_index(low,high,profile,max_gap,lookup):
+def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None):
     """Strict search on already unpacked, validated exact word masks."""
     h,w=low.shape
     identical=low is high
     ink=low.any(0);strong=ink if identical else high.any(0)
     if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
-    t1,t2=THRESHOLDS[profile]
+    t1,t2=THRESHOLDS[profile] if thresholds is None else thresholds
     a=lookup(profile,t1,h);b=lookup(profile,t2,h)
     widths=sorted(a.keys() & b.keys())
     following=next_ink_columns(ink)

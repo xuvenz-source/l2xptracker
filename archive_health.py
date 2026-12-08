@@ -165,6 +165,10 @@ def inspect_archive(path):
                     issues['invalid_event_shape']+=1
                 elif not valid_review_state(data):
                     issues['invalid_review_state']+=1
+                if 'target_tracking' in data:
+                    from target_tracking import validate_tracking
+                    try:validate_tracking(data['target_tracking'])
+                    except (TypeError,ValueError):issues['invalid_target_tracking']+=1
                 if isinstance(data.get('raw'),list) and any(
                         not isinstance(row,list) or len(row)!=3 or any(not isinstance(v,str) for v in row)
                         for row in data['raw']):

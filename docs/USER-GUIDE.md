@@ -209,3 +209,85 @@ The capture-local fill reader also reuses each standard profile's
 column occupancy and geometry decision when production fill and
 diagnostics consume the same mask. Recognition geometry, thresholds,
 capture frequency and diagnostic retention are unchanged.
+
+### Stationary chat mask reuse (next experimental build)
+
+Configured chat capture can reuse the committed baseline mask when every
+RGB pixel, frame shape, dtype, aligned pitch/phase and ordered palette
+matches exactly. The current frame is still captured and validated;
+periodic alignment and clipping checks, ordinary overlap decisions,
+pending wrapped-message handling and capture revision guards remain
+unchanged. A changed frame rebuilds its mask normally. No text hash or
+approximate match can trigger reuse. The existing baseline is retained,
+rather than storing a new history of frames. Performance diagnostics
+include accepted configured capture counts and exact baseline reuse
+counts so the benefit can be measured under real gameplay. Moving
+backgrounds may prevent reuse, and comparing changed frames adds a
+small cost. This is not a change to capture frequency or recognition
+authority.
+
+### Chat palette membership efficiency (next experimental build)
+
+Changing configured chat frames use compact static channel lookup tables
+for the normal two-to-eight-colour palette and supported capture
+tolerances. These tables preserve the exact RGB channel-range membership
+tests, then apply any remaining brightness and chroma predicates to
+each eligible colour independently. They do not replace nearest-colour
+ownership in recognition or alignment. Mixed-palette alignment selects
+bright anchor owners directly from the existing nearest-owner map,
+including the original tie order and unassigned sentinel.
+
+The bounded table cache holds at most 32 immutable 768-byte channel
+tables plus small palette metadata; no captured pixels are cached in it.
+Unusual palettes and tolerance inputs retain the previous matcher.
+The existing palette diagnostics include cache use counts. Mask parity
+tests compare against both the previous union and nearest-owner
+reference. Local preprocessing benchmarks are not a measured Windows
+gameplay CPU saving; capture cadence and recognition rules are unchanged.
+
+### Dashboard summary reuse (next experimental build)
+
+The live dashboard retains only the last formatted cost summary and
+last formatted loot summary. Every displayed scalar, exact elapsed
+time, and Decimal formatting policy participates in the corresponding
+key. In-place price or quantity corrections invalidate the text without
+relying on the identity of the underlying report. The normal widget
+update still runs, so a failed display write remains retryable. This
+particularly targets repeated paused or unchanged presentation inputs;
+changing elapsed time still refreshes the rates normally. There is no
+new event-history copy, dashboard refresh throttling, or accounting
+change. The benefit in a live session remains to be measured.
+
+### HUD focus preflight and monster model reuse (next experimental build)
+
+An active multi-panel HUD group performs one initial foreground check.
+If already unfocused, its panels use their existing hide and input-cleanup
+paths without repeating native target queries. A positive preflight never
+authorizes display: every visible panel still validates target identity,
+geometry and focus before positioning and rechecks focus after showing.
+A focus regain during a rejected group poll is deferred until the next
+poll. Polling frequency, placement rules and native drag handling remain
+unchanged. The performance report counts active group polls and negative
+preflights, not individual avoided native calls or visible frames.
+
+The monster context recorder keeps a private, exact snapshot of the
+active reward-model inputs, including eligible learned claims, player
+level, party and reduced-reward state, and Decimal calculation policy.
+It checks those inputs even when a library was edited in place. Only
+changed contexts are detached into session history, using the existing
+timestamp rules. Reset and restored timelines remain independent of the
+cache. The matching model, reward accounting and learned observations
+are unchanged. The input key must still scan eligible library entries;
+actual net CPU savings depend on the workload.
+
+### Target history foundation (development)
+
+Open History > Target / kill tracker for the new searchable character
+and target report. It groups original sessions without double-counting
+merged reports. Existing sessions lack recorded target intervals, so
+their personal rewards are shown as unattributed. The inventory-style
+grid uses neutral placeholders unless you provide explicitly mapped
+local item artwork. Live target capture and calibration remain disabled
+until prospective evidence establishes safe recognition and attribution.
+See [Target tracking foundation](TARGET-TRACKING.md) for the capture
+contract, association rules and optional local icon manifest.

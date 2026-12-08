@@ -1,0 +1,112 @@
+import unittest,threading
+from unittest.mock import Mock,patch
+import numpy as np
+from window_focus import Target
+from session_pause import PauseGate
+from target_evidence_sampler import TargetEvidenceSampler
+
+
+class TargetEvidenceSamplerTests(unittest.TestCase):
+    def setUp(self):
+        self.target=Target(1,2,'L2',800,600,'Game')
+        self.cal=dict(schema=1,enabled=True,title='L2',window_class='Game',
+            width=800,height=600,frame=dict(left=10,top=10,width=100,height=30),
+            name=dict(left=2,top=2,width=80,height=14))
+        self.sampler=TargetEvidenceSampler(self.target,self.cal)
+        self.gate=PauseGate()
+        self.halt=threading.Event()
+        self.frame=np.zeros((30,100,3),np.uint8)
+        self.guard=Mock(return_value=self.frame)
+
+    def poll(self,now,revision=None):
+        if revision is None:revision=self.gate.snapshot()[1]
+        with patch('target_evidence_sampler.guarded_target_capture',self.guard):
+            return self.sampler.poll(None,self.target,{},None,self.gate,self.halt,now,revision,
+                lambda:'2026-12-08T07:00:01')
+
+    def test_sparse_collection_no_catchup_and_owned_snapshot(self):
+        self.assertTrue(self.poll(1))
+        self.assertFalse(self.poll(1.9))
+        self.assertTrue(self.poll(3))
+        self.assertTrue(self.poll(100))
+        self.assertFalse(self.poll(100.1))
+        self.assertEqual(self.guard.call_count,3)
+        self.frame.fill(255)
+        self.assertEqual(self.sampler.evidence.count(),3)
+        self.assertEqual(self.sampler.evidence.snapshot()['samples'][0][1][0],0)
+
+    def test_manual_pause_resume_and_stop(self):
+        self.gate.toggle()
+        self.assertFalse(self.poll(1))
+        self.guard.assert_not_called()
+        self.gate.toggle()
+        self.assertFalse(self.poll(2)) # policy-rejected attempt is also rate limited
+        self.assertTrue(self.poll(3))
+        self.halt.set()
+        self.assertFalse(self.poll(5))
+        self.guard.assert_called_once()
+
+    def test_revision_change_during_capture_discards_sample(self):
+        def grab(*args):
+            self.gate.toggle();self.gate.toggle()
+            return self.frame
+        self.guard.side_effect=grab
+        self.assertFalse(self.poll(1))
+        self.assertEqual(self.sampler.evidence.count(),0)
+
+    def test_rebind_even_same_target_retires_until_next_session(self):
+        self.gate.toggle()
+        self.gate.replace_binding(self.target,dict(left=0,top=0,width=100,height=100))
+        self.gate.toggle()
+        self.assertFalse(self.poll(1))
+        self.assertTrue(self.sampler.rebound)
+        self.guard.assert_not_called()
+
+    def test_failed_guard_does_not_affect_session(self):
+        self.guard.side_effect=RuntimeError('capture')
+        self.assertFalse(self.poll(1))
+        self.guard.side_effect=None
+        self.assertFalse(self.poll(2))
+        self.assertTrue(self.poll(3))
+        self.assertFalse(self.halt.is_set())
+        self.assertEqual(self.sampler.evidence.count(),1)
+
+    def test_disabled_or_mismatched_calibration_rejected(self):
+        for c in (None,dict(self.cal,enabled=False),dict(self.cal,width=900)):
+            with self.assertRaises(ValueError):TargetEvidenceSampler(self.target,c)
+
+    def test_not_due_avoids_capture_gate_and_native_work(self):
+        self.assertTrue(self.poll(1))
+        with patch.object(self.gate,'accepts',side_effect=AssertionError('not due')):
+            self.assertFalse(self.poll(1.5,0))
+        self.guard.assert_called_once()
+        self.assertEqual(self.sampler.evidence.summary(),dict(retained=1,raw_bytes=9000,dropped=0,unique_name_crops=1,duplicate_evictions=0))
+
+    def test_diagnostics_distinguish_empty_capture_and_guard_rejection(self):
+        self.guard.return_value=None
+        self.assertFalse(self.poll(1))
+        self.assertFalse(self.poll(1.5))
+        self.guard.return_value=self.frame
+        self.assertTrue(self.poll(3))
+        self.guard.side_effect=RuntimeError('grab')
+        self.assertFalse(self.poll(5))
+        self.guard.side_effect=None
+        self.gate.toggle()
+        self.assertFalse(self.poll(7))
+        report=self.sampler.diagnostics()
+        self.assertEqual({k:report[k] for k in ('attempts','accepted','guard_rejected','policy_rejected','errors')},
+            dict(attempts=4,accepted=1,guard_rejected=1,policy_rejected=1,errors=1))
+        self.assertEqual(report['retained'],1)
+        self.assertEqual(report['interval_seconds'],2.0)
+
+    def test_rebinding_reports_retirement_once(self):
+        self.gate.toggle()
+        self.gate.replace_binding(self.target,dict(left=0,top=0,width=100,height=100))
+        self.gate.toggle()
+        self.assertFalse(self.poll(1))
+        self.assertFalse(self.poll(10))
+        report=self.sampler.diagnostics()
+        self.assertTrue(report['retired'])
+        self.assertEqual(report['rebound'],1)
+        self.assertEqual(report['attempts'],1)
+        self.guard.assert_not_called()
