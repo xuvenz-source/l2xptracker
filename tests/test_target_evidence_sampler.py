@@ -144,3 +144,51 @@ class TargetEvidenceSamplerTests(unittest.TestCase):
         self.assertEqual(report['retained'],0)
         self.assertNotIn('title',report)
         self.assertNotIn('name',report)
+
+    def test_preparation_runs_outside_gate_and_publication_inside(self):
+        evidence=self.sampler.evidence
+        prepare=evidence._prepare;publish=evidence._publish
+        def checked_prepare(*args):
+            self.assertFalse(self.gate.lock.locked())
+            return prepare(*args)
+        def checked_publish(*args):
+            self.assertTrue(self.gate.lock.locked())
+            return publish(*args)
+        with patch.object(evidence,'_prepare',side_effect=checked_prepare),patch.object(
+                evidence,'_publish',side_effect=checked_publish):
+            self.assertTrue(self.poll(1))
+        self.assertEqual(evidence.count(),1)
+
+    def test_pause_resume_during_hashing_discards_prepared_frame(self):
+        evidence=self.sampler.evidence;prepare=evidence._prepare
+        def change_policy(*args):
+            result=prepare(*args)
+            self.assertFalse(self.gate.lock.locked())
+            self.gate.toggle();self.gate.toggle()
+            return result
+        with patch.object(evidence,'_prepare',side_effect=change_policy),patch.object(evidence,'_publish') as publish:
+            self.assertFalse(self.poll(1))
+            publish.assert_not_called()
+        self.assertEqual(evidence.count(),0)
+        self.assertEqual(self.sampler.diagnostics()['policy_rejected'],1)
+        self.assertTrue(self.poll(3))
+        self.assertEqual(evidence.snapshot()['samples'][0][0]['id'],1)
+
+    def test_stop_during_preparation_and_invalid_prepared_sample(self):
+        evidence=self.sampler.evidence;prepare=evidence._prepare
+        def stop(*args):
+            result=prepare(*args)
+            self.halt.set()
+            return result
+        with patch.object(evidence,'_prepare',side_effect=stop),patch.object(evidence,'_publish') as publish:
+            self.assertFalse(self.poll(1))
+            publish.assert_not_called()
+        self.halt.clear()
+        self.guard.return_value=np.zeros((3,4,3),np.uint8)
+        with patch.object(evidence,'_publish') as publish:
+            self.assertFalse(self.poll(3))
+            publish.assert_not_called()
+        report=self.sampler.diagnostics()
+        self.assertEqual(report['policy_rejected'],1)
+        self.assertEqual(report['record_rejected'],1)
+        self.assertEqual(report['retained'],0)
