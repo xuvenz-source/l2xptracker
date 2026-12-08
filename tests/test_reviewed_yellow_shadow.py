@@ -130,3 +130,25 @@ class ReviewedYellowShadowTests(unittest.TestCase):
                 'reviewed_yellow_shadow.name_candidate') as reader:
             self.assertIsNone(experimental.compare_reviewed_yellow_name(None,None))
             reader.assert_not_called()
+
+
+    def test_tracker_item_shadow_does_not_change_credited_result_or_ocr_count(self):
+        from unittest.mock import Mock
+        from tracker import configured_ocr_rows
+        from chat_style import CUSTOM_COLOURS
+        from experimental_tahoma import compare_reviewed_yellow_name
+        _,event,row,_,_=next(c for c in cases() if c[0]==12)
+        text='You have obtained '+event[2]+'.'
+        results=[]
+        for evidence in (None,Mock()):
+            with patch('tracker.tahoma_active',return_value=True),patch(
+                    'experimental_tahoma.active',return_value=True),patch(
+                    'experimental_tahoma.compare_reviewed_yellow_name',wraps=compare_reviewed_yellow_name) as shadow,patch(
+                    'tracker.single_ocr',return_value=text) as ocr,patch('experimental_tahoma.count'):
+                outcome=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True,evidence=evidence))
+                results.append((outcome,ocr.call_count))
+                if evidence is None:shadow.assert_not_called()
+                else:
+                    shadow.assert_called_once()
+                    self.assertTrue(callable(shadow.call_args.kwargs['_layout_for']))
+        self.assertEqual(results[0],results[1])
