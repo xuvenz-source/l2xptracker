@@ -70,3 +70,30 @@ class ChatBytePaletteTests(unittest.TestCase):
             palette_union(rgb,{'one':'#FFFFFF'},25)
             palette_union(rgb,{i:'#%02X1010'%i for i in range(9)},25)
             palette_union(rgb,CUSTOM_COLOURS,26)
+
+    def test_bright_alignment_owners_preserve_competition_and_ties(self):
+        from chat_style import bright_owner_mask,palette_groups,row_alignment
+        rng=np.random.default_rng(6353)
+        palettes=(CUSTOM_COLOURS,{'first':'#C06020','muted':'#A06040','duplicate':'#C06020'},
+                  {'muted':'#A06040','first':'#C06020'},
+                  {'one':'#FF00FF'},
+                  {i:'#%02X0000'%i for i in range(255)})
+        for palette in palettes:
+            bright=[k for colour,k in palette_groups(palette).items()
+                    if max(bytes.fromhex(colour[1:]))-min(bytes.fromhex(colour[1:]))>=120]
+            # Include pixels eligible for overlapping colours, first-entry
+            # tie breaking, unassigned pixels and a noncontiguous crop.
+            rgb=rng.integers(0,256,(81,101,3),dtype=np.uint8)
+            rgb[::2,::2]=(176,96,48)
+            def reference(image,colours,anchors):
+                masks=pixel_masks(image,colours,30)
+                result=np.zeros(image.shape[:2],bool)
+                for k in anchors:result |= masks[k]
+                return result
+            for image in (rgb,rgb[:,::2],rgb.astype(np.int16)):
+                np.testing.assert_array_equal(bright_owner_mask(image,palette,bright),
+                                              reference(image,palette,bright))
+                if len(palette)<10:
+                    with patch('chat_style.bright_owner_mask',side_effect=reference):
+                        expected=row_alignment(image,17,palette)
+                    self.assertEqual(row_alignment(image,17,palette),expected)
