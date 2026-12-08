@@ -903,6 +903,14 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     compare_item_context(row,shared_item[1][1],_layout_for=shared_layout_for)
                 except Exception:
                     diagnostic('Context item comparison failed; recognition unchanged',exc_info=True)
+            if (evidence is not None and use_templates and tahoma_active()
+                    and kind=='uncertain:consumable' and shot_mask_for is not None
+                    and shot_shadow is None):
+                try:
+                    from experimental_tahoma import compare_shot_tokens
+                    compare_shot_tokens(row,_mask_for=shot_mask_for)
+                except Exception:
+                    diagnostic('Blue token review comparison failed; recognition unchanged',exc_info=True)
             if shot_shadow is not None:
                 try:
                     from experimental_tahoma import count

@@ -286,3 +286,27 @@ def compare_item_context(row,pooled,*,_layout_for=None):
         else:count(prefix+('pooled_agree' if candidate==pooled else 'pooled_disagree'))
     except Exception:
         count(prefix+'error')
+
+
+_SHOT_TOKEN_REASONS=frozenset(('verified','unsupported_profile','geometry','non_nested','boundary',
+                              'no_common_segmentation','ambiguous_segmentation'))
+_SHOT_LAYOUT_REASONS=frozenset(('layout','word_bounds','unresolved','grammar','candidate'))
+
+def compare_shot_tokens(row,*,_mask_for=None):
+    """Observe fixed token reasons only for an evidence-enabled withheld row."""
+    if not active():return
+    prefix='shot_token_review_'
+    try:
+        from shared_consumable import strict_shot_token_audit,_blue_layout
+        from performance_stats import performance
+        with performance.timed('recognition_shot_token_shadow'):
+            layout=_blue_layout(row,_mask_for=_mask_for)
+            candidate,reason,tokens=strict_shot_token_audit(row,_layout_for=lambda:layout)
+        count(prefix+('candidate' if candidate is not None else 'abstain'))
+        count(prefix+'reason_'+(reason if reason in _SHOT_LAYOUT_REASONS else 'unknown'))
+        # Only bounded positional labels; neither grade spelling nor
+        # arbitrary decoded characters become diagnostic counter keys.
+        for i,(_,why) in enumerate(tokens[:8]):
+            count(prefix+'position_'+str(i)+'_'+(why if why in _SHOT_TOKEN_REASONS else 'unknown'))
+    except Exception:
+        count(prefix+'error')

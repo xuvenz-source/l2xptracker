@@ -94,3 +94,16 @@ reward crediting. No proposed context decoder is authorized in the live
 pipeline. The added word-boundary audit describes deltas without aligning
 or repairing either threshold. Structural negatives are synthetic and
 separate from captured observations.
+
+## Evidence-gated live comparisons (0.63.55 development)
+
+On the existing experimental evidence path only, an uncertain personal
+singular green item with a pooled candidate and no strict verification is
+compared with the context-prefix reader. It reports pooled agreement,
+disagreement or abstention with fixed reasons, not independent accuracy.
+An uncertain calibrated blue consumable with no pooled candidate receives
+a strict token audit, with fixed layout and token-position reason counts.
+Both run after credit/review decisions; neither supplies a result to the
+tracker or requests OCR. Timers separately measure their overhead.
+No comparison is added on the ordinary non-evidence path. Historical
+replay imports are kept outside the small shared contextual reader.
