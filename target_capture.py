@@ -2,7 +2,7 @@
 
 Only call submit with already validated client-relative capture pixels.
 The capture owner must interrupt on window loss, selection, pause, target
-crop changes during OCR, or policy changes. No automatic polling here.
+or policy changes; changed crops submitted during OCR invalidate the result. No automatic polling here.
 """
 import math,queue,threading
 from target_tracking import TargetTimeline,canonical,clean_target,name_crop,read_target_name,MAX_GAP_SECONDS
@@ -12,7 +12,7 @@ class TargetCaptureWorker:
         self.timeline=timeline if timeline is not None else TargetTimeline()
         self.reader=reader
         self.results=queue.SimpleQueue()
-        self.busy=False;self.epoch=0;self.key=None
+        self.busy=False;self.epoch=0;self.key=None;self.busy_identity=None
 
     def interrupt(self):
         self.epoch+=1;self.key=None;self.timeline.interrupt()
@@ -22,7 +22,7 @@ class TargetCaptureWorker:
         """Consume at most one worker result; never backfill stale contexts."""
         try:epoch,token,captured,started,name=self.results.get_nowait()
         except queue.Empty:return False
-        self.busy=False
+        self.busy=False;self.busy_identity=None
         if (key is None or token!=key or token!=self.key or epoch!=self.epoch
                 or not math.isfinite(now) or not 0<=now-started<=MAX_GAP_SECONDS):
             self.interrupt();return False
@@ -39,14 +39,17 @@ class TargetCaptureWorker:
         crop=name_crop(rgb,region)
         if crop is None:
             self.interrupt();return False
-        if self.busy:return False
+        identity=(crop.shape,crop.tobytes())
+        if self.busy:
+            if identity!=self.busy_identity:self.interrupt()
+            return False
         epoch=self.epoch;reader=self.reader
-        self.busy=True
+        self.busy=True;self.busy_identity=identity
         def work():
             try:name=clean_target(reader(crop))
             except Exception:name=None
             finally:self.results.put((epoch,key,captured,capture_time,name))
         try:threading.Thread(target=work,daemon=True).start()
         except Exception:
-            self.busy=False;self.interrupt();return False
+            self.busy=False;self.busy_identity=None;self.interrupt();return False
         return True
