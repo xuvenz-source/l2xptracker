@@ -113,3 +113,16 @@ class TargetTimeline:
 
     def snapshot(self):
         return [dict(row) for row in self.spans]
+
+    def archive_data(self):
+        return dict(schema=SCHEMA,spans=self.snapshot(),saturated=self.saturated)
+
+
+def validate_tracking(value):
+    """Missing field is a legacy session, never a fabricated empty capture."""
+    if value is None:return None
+    if (not isinstance(value,dict) or set(value)!={'schema','spans','saturated'}
+            or type(value['schema']) is not int or value['schema']!=SCHEMA
+            or type(value['saturated']) is not bool):
+        raise ValueError('Unsupported target tracking data')
+    return dict(schema=SCHEMA,spans=validate_spans(value['spans']),saturated=value['saturated'])
