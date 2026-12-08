@@ -3594,9 +3594,28 @@ def portable_self_test(report):
             copied.save('smoke','Smoke test',dict(record,seconds=120))
             if copied.summary('smoke')['seconds']!=120 or archive.summary('smoke')['seconds']!=60:
                 raise RuntimeError('Archive backup write isolation smoke test failed')
+        # Exercise lazy runtime-only comparison modules in the frozen app,
+        # rather than trusting source imports or bundling the training tools.
+        reviewed_indexes=False
+        if BUILD_CHANNEL=='experimental':
+            from reviewed_yellow_shadow import DIGITS,NAMES,numeric_index,name_index,numeric_candidate,name_candidate
+            from reviewed_colour_shadow import RECORDS,colour_index,blue_candidate,green_candidate
+            from paired_glyphs import profile_index
+            checks=[('adena',180,9,label,w,bits,numeric_index()) for label,w,bits,_ in DIGITS]
+            checks.extend(('adena',t,12,label,w,bits,name_index(t)) for t,label,w,bits,_ in NAMES)
+            checks.extend((p,t,h,label,w,bits,colour_index(p,t)) for p,t,h,label,w,bits,_ in RECORDS)
+            for profile,t,h,label,w,bits,index in checks:
+                key=bytes.fromhex(bits)
+                baseline=profile_index(profile,t,h).get(w,{}).get(key)
+                if index[w][key]!=(baseline if baseline is not None else {label}):
+                    raise RuntimeError('Frozen reviewed glyph index mismatch')
+            blank=np.zeros((19,345,3),dtype=np.uint8)
+            if any(reader(blank)[0] is not None for reader in (numeric_candidate,name_candidate,blue_candidate,green_candidate)):
+                raise RuntimeError('Frozen reviewed glyph blank control failed')
+            reviewed_indexes=True
         with mss.mss() as capture:
             if not capture.monitors: raise RuntimeError('Screen capture unavailable')
-        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'archive_backup': True,'archive_lease': True,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
+        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'archive_backup': True,'archive_lease': True,'reviewed_indexes':reviewed_indexes,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
         return 0
     except Exception as exc:
         output.write_text(json.dumps({'ok': False, 'error': repr(exc)}, indent=2), encoding='utf-8')
