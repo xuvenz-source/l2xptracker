@@ -258,3 +258,31 @@ def compare_paired_reward(row,kind,expected,*,_mask_for=None):
             count(expanded_prefix+('unconfirmed' if expected is None else 'agree' if candidate==expected else 'disagree'))
     except Exception:
         count(expanded_prefix+'error')
+
+
+_ITEM_CONTEXT_REASONS=frozenset(('profile','layout','word_count','grammar')+
+    tuple(role+'_'+reason for role in ('context','name') for reason in
+          ('unsupported_profile','geometry','non_nested','boundary','no_common_segmentation',
+           'ambiguous_segmentation','independent_ambiguous','independent_missing',
+           'independent_conflict','not_contextual')))
+
+def compare_item_context(row,pooled,*,_layout_for=None):
+    """Aggregate agreement with a non-authorizing pooled candidate.
+
+    Called only on evidence-enabled uncertain green singular personal
+    acquisitions. Even agreement is not independently verified truth.
+    No candidate, name, or amount enters the counters or return value.
+    """
+    if not active():return
+    prefix='context_item_review_'
+    try:
+        from contextual_words import personal_item_context_details
+        from performance_stats import performance
+        with performance.timed('recognition_context_item_shadow'):
+            candidate,reason=personal_item_context_details(row,_layout_for=_layout_for)
+        if candidate is None:
+            count(prefix+'abstain')
+            count(prefix+'reason_'+(reason if reason in _ITEM_CONTEXT_REASONS else 'unknown'))
+        else:count(prefix+('pooled_agree' if candidate==pooled else 'pooled_disagree'))
+    except Exception:
+        count(prefix+'error')

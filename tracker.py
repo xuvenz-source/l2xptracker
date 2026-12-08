@@ -891,6 +891,18 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     count(prefix+'ocr_'+shadow_ocr_outcome(shared_item,reads))
                 except Exception:
                     diagnostic('Strict item outcome comparison failed; existing recognition unchanged',exc_info=True)
+            # Observe the new prefix-only reader on unresolved personal
+            # green singular acquisitions, after all credit decisions.
+            if (evidence is not None and use_templates and tahoma_active()
+                    and kind=='uncertain:item' and shared_kind=='item'
+                    and shared_item is not None and shared_item[1][0]=='implicit'
+                    and shared_item[1][1][0]=='You' and shared_item[1][1][2]==1
+                    and strict_item is None):
+                try:
+                    from experimental_tahoma import compare_item_context
+                    compare_item_context(row,shared_item[1][1],_layout_for=shared_layout_for)
+                except Exception:
+                    diagnostic('Context item comparison failed; recognition unchanged',exc_info=True)
             if shot_shadow is not None:
                 try:
                     from experimental_tahoma import count

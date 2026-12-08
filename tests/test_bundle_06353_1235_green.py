@@ -70,3 +70,50 @@ class Bundle06353GreenTests(unittest.TestCase):
             self.assertEqual(tokens[1]['gap']['low']['status'],'verified')
             self.assertEqual(tokens[1]['gap']['high']['status'],'verified')
             self.assertEqual(tokens[-1]['expected'],'Charcoal.')
+
+    def test_context_shadow_observes_review_only_with_no_event_or_ocr_change(self):
+        from unittest.mock import patch,Mock
+        from tracker import configured_ocr_rows
+        from chat_style import CUSTOM_COLOURS
+        from performance_stats import PerformanceStats
+        from contextual_words import personal_item_context_details
+        for number,name,reads,row,_,_ in cases():
+            if number not in (1,2):continue
+            stats=PerformanceStats()
+            with patch('tracker.tahoma_active',return_value=True),patch('experimental_tahoma.active',return_value=True),patch(
+                    'contextual_words.personal_item_context_details',wraps=personal_item_context_details) as context,patch(
+                    'tracker.single_ocr',side_effect=reads) as ocr:
+                baseline=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+                context.assert_not_called()
+                calls=ocr.call_count
+            self.assertEqual(baseline[0][0],'uncertain:item')
+            with patch('tracker.tahoma_active',return_value=True),patch('experimental_tahoma.active',return_value=True),patch(
+                    'contextual_words.personal_item_context_details',wraps=personal_item_context_details) as context,patch(
+                    'performance_stats.performance',stats),patch('experimental_tahoma.count') as count,patch(
+                    'tracker.single_ocr',side_effect=reads) as ocr:
+                actual=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True,evidence=Mock()))
+                context.assert_called_once()
+                count.assert_any_call('context_item_review_pooled_agree')
+                self.assertEqual(ocr.call_count,calls)
+            self.assertEqual(actual,baseline)
+            self.assertEqual(stats.report()['operations']['recognition_context_item_shadow']['calls'],1)
+
+    def test_context_shadow_counter_labels_are_bounded_and_errors_are_isolated(self):
+        from unittest.mock import patch
+        from experimental_tahoma import compare_item_context
+        _,name,_,row,_,_=next(cases())
+        pooled=('You',name,1)
+        for result,labels in (
+                ((None,'arbitrary private value'),('context_item_review_abstain','context_item_review_reason_unknown')),
+                ((('You','Wrong',1),'candidate'),('context_item_review_pooled_disagree',))):
+            with patch('experimental_tahoma.active',return_value=True),patch(
+                    'experimental_tahoma.count') as count,patch('contextual_words.personal_item_context_details',return_value=result):
+                self.assertIsNone(compare_item_context(row,pooled))
+                self.assertEqual([c.args[0] for c in count.call_args_list],list(labels))
+        with patch('experimental_tahoma.active',return_value=True),patch('experimental_tahoma.count') as count,patch(
+                'contextual_words.personal_item_context_details',side_effect=RuntimeError('fixture')):
+            self.assertIsNone(compare_item_context(row,pooled))
+            count.assert_called_once_with('context_item_review_error')
+        with patch('experimental_tahoma.active',return_value=False),patch('contextual_words.personal_item_context_details') as read:
+            self.assertIsNone(compare_item_context(row,pooled))
+            read.assert_not_called()
