@@ -4,13 +4,13 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 from diagnostic_ui import DiagnosticActions
-from chat_style import CUSTOM_COLOURS,pixel_masks,palette_union,_ownership_plan,_union_plan
+from chat_style import CUSTOM_COLOURS,pixel_masks,palette_union,_ownership_plan,_union_plan,_union_byte_plan
 from ornate_globe import _move_bar_layer,with_move_bar
 from vital_globes import _paint_rectangles,globe_paint_rectangles
 
 class CacheDiagnosticsTests(unittest.TestCase):
     def test_full_report_observes_new_caches_without_rendering_or_mask_work(self):
-        caches=(_ownership_plan,_union_plan,_move_bar_layer,_paint_rectangles)
+        caches=(_ownership_plan,_union_plan,_union_byte_plan,_move_bar_layer,_paint_rectangles)
         for cache in caches:
             cache.cache_clear()
             self.addCleanup(cache.cache_clear)
