@@ -236,3 +236,84 @@ class DiagnosticZipReplayTests(unittest.TestCase):
                     self.assertEqual(row['matched_votes'],0)
                     self.assertFalse(strict_ok(result))
                     self.assertNotIn('unrecognised private config',json.dumps(result))
+
+    def test_independent_semantics_distinguish_wrong_complete_and_partial_credit(self):
+        from replay_diagnostic_zip import compare_label
+        label=dict(state='reward',event=['xp','You','XP / SP',559,25])
+        def check(results):
+            return compare_label(label,results,tracker.parse,tracker.parse_xp_resolution)
+        self.assertEqual(check([('line','You have acquired 559 XP and 25 SP.')]),'correct')
+        self.assertEqual(check([('line','You have acquired 559 XP and 24 SP.')]),'wrong_credit')
+        self.assertEqual(check([('xp_partial','You have acquired 559 XP; SP unknown. [SP conflict: previous votes]')]),'correct_partial')
+        self.assertEqual(check([('xp_partial','You have acquired 459 XP; SP unknown. [SP conflict: previous votes]')]),'wrong_credit')
+        self.assertEqual(check([('uncertain:xp','review')]),'reward_withheld')
+        self.assertEqual(check([('line','You have acquired 559 XP and 25 SP.')]*2),'multiple_credits')
+        for state,expected in (('non_reward','false_credit'),('unreadable','unreadable_credited')):
+            self.assertEqual(compare_label(dict(state=state,event=None),
+                [('line','You have earned 128 Adena.')],tracker.parse,tracker.parse_xp_resolution),expected)
+
+    def test_independent_labels_are_archive_bound_and_do_not_expose_events(self):
+        import hashlib
+        from replay_diagnostic_zip import load_labels
+        from replay_diagnostic_zip import ACCEPTED,PARTIAL
+        # Retention order prioritises problematic rows, not accepted rows.
+        accepted=next(s for s in self.manifest['samples'] if s['kind'] in ACCEPTED+PARTIAL)
+        doc=dict(schema=1,sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(),labels={
+            accepted['folder']:dict(state='non_reward',event=None)})
+        result=replay_archive(self.path,tahoma=True,labels=doc)
+        self.assertEqual(result['independent_counts'],{'false_credit':1,'unlabelled':1})
+        self.assertTrue(strict_ok(result)) # old output parity is NOT correctness
+        self.assertNotIn(accepted['text'],json.dumps(result))
+        with self.assertRaises(ValueError):
+            replay_archive(self.path,tahoma=True,labels=dict(doc,sha256='0'*64))
+        with self.assertRaises(ValueError):
+            replay_archive(self.path,tahoma=True,labels=dict(doc,labels={'row-999':None}))
+        path=self.root/'labels.json'
+        path.write_text('{"schema":1,"schema":1}',encoding='utf-8')
+        with self.assertRaises(ValueError):load_labels(path)
+
+    def test_invalid_labels_reject_boolean_counts_and_incomplete_ground_truth(self):
+        from replay_diagnostic_zip import validate_labels
+        for event in (['adena','You','Adena',True,0],
+                      ['xp','You','XP / SP',100,None],
+                      ['item','You','Thread',0,0]):
+            doc=dict(schema=1,sha256='digest',labels={'row-01':dict(state='reward',event=event)})
+            with self.assertRaises(ValueError):validate_labels(doc,'digest',['row-01'])
+
+    def test_independent_label_does_not_turn_incomplete_replay_into_withheld_reward(self):
+        import hashlib
+        def remove_vote(name,data):
+            return None if name==self.pass_name else data
+        broken=self.rewrite('missing-prepared-image.zip',remove_vote)
+        doc=dict(schema=1,sha256=hashlib.sha256(broken.read_bytes()).hexdigest(),labels={
+            self.ocr_sample['folder']:dict(state='non_reward',event=None)})
+        result=replay_archive(broken,tahoma=True,labels=doc)
+        self.assertEqual(result['independent_counts'],{'replay_unavailable':1,'unlabelled':1})
+        self.assertFalse(strict_ok(result))
+
+    def test_independent_safety_gate_requires_full_coverage_and_preserves_abstentions(self):
+        from replay_diagnostic_zip import independent_ok
+        safe=('correct','correct_partial','reward_withheld','non_reward_withheld','unreadable_withheld')
+        for status in safe:
+            self.assertTrue(independent_ok(dict(rows=1,details=[dict(independent_status=status)])))
+        for status in ('wrong_credit','false_credit','multiple_credits','unparseable_credit',
+                       'unreadable_credited','replay_unavailable','unlabelled'):
+            self.assertFalse(independent_ok(dict(rows=1,details=[dict(independent_status=status)])))
+        self.assertFalse(independent_ok(dict(rows=0,details=[])))
+        self.assertFalse(independent_ok(dict(rows=1,details=[dict(status='same_event')])))
+        self.assertFalse(independent_ok(dict(rows=2,details=[dict(independent_status='correct')])))
+
+    def test_independent_safety_cli_requires_labels_and_fails_false_credit(self):
+        import hashlib
+        from unittest.mock import patch
+        from replay_diagnostic_zip import main,ACCEPTED,PARTIAL
+        accepted=next(s for s in self.manifest['samples'] if s['kind'] in ACCEPTED+PARTIAL)
+        doc=dict(schema=1,sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(),
+                 labels={s['folder']:dict(state='non_reward',event=None) for s in self.manifest['samples']})
+        path=self.root/'reviewed.json'
+        path.write_text(json.dumps(doc),encoding='utf-8')
+        args=[str(self.path),'--tahoma','on','--require-reviewed-safety']
+        with patch('sys.stderr'):
+            with self.assertRaises(SystemExit):main(args)
+        with patch('builtins.print'):
+            self.assertEqual(main(args+['--labels',str(path)]),1)

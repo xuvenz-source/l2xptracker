@@ -5,7 +5,7 @@ from pathlib import Path
 from copy import deepcopy
 from ocr_evidence import OcrEvidence
 from diagnostic_json import write_zip_report
-from resource_monitor import INTERVAL,SPIKE_CPU,STATES,OCR_ACTIVITY,MemoryEndpoints,VITAL_ACTIVITY,GuiResourceEndpoints,GUI_RESOURCE_COLUMNS,detached_records
+from resource_monitor import INTERVAL,SPIKE_CPU,STATES,OCR_ACTIVITY,MemoryEndpoints,VITAL_ACTIVITY,GuiResourceEndpoints,GUI_RESOURCE_COLUMNS,detach_resource_data
 from version import VERSION,BUILD_CHANNEL
 
 WINDOWS=(5,15,30)
@@ -96,13 +96,16 @@ def recent_resources(monitor,start,end,*,summarize=True):
     # Resource polling and export both run on the UI thread. Copy only the
     # retained records in the selected window, never the lifetime summary.
     def rows(source):
-        return detached_records(row for row in source if in_window(row.get('at'),start,end))
-    samples=rows(monitor.samples)
-    spikes=rows(monitor.spikes);delays=rows(monitor.delays);jumps=rows(monitor.ram_jumps)
+        return [row for row in source if in_window(row.get('at'),start,end)]
+    # One memo for all selected records: detail rows can share nested
+    # counters with ordinary samples. Keep aliases inside the detached
+    # payload, but never share mutable data with the recorder.
+    samples,spikes,delays,jumps=detach_resource_data([
+        rows(monitor.samples),rows(monitor.spikes),rows(monitor.delays),rows(monitor.ram_jumps)])
     if not (samples or spikes or delays or jumps):return None
     report=dict(schema=1,version=VERSION,scope='Retained resource records with interval endpoints inside the snapshot window; intervals may begin earlier. Tracker process only; OCR subprocesses excluded. Operation timings may overlap.',
                 window_start=start.isoformat(),window_end=end.isoformat(),logical_cpus=monitor.logical_cpus,
-                recording_enabled=monitor.enabled,interval_target_ms=500,ocr_activity_columns=list(OCR_ACTIVITY),
+                recording_enabled=monitor.enabled,interval_target_ms=round(INTERVAL*1000),spike_threshold_core_pct=SPIKE_CPU,ocr_activity_columns=list(OCR_ACTIVITY),
                 vital_activity_columns=list(VITAL_ACTIVITY),gui_resource_columns=list(GUI_RESOURCE_COLUMNS),samples=samples,recent_spikes=spikes,recent_delays=delays,recent_ram_jumps=jumps,
                 retained_samples=len(samples),
                 retained_event_counts=dict(spikes=len(spikes),delays=len(delays),ram_jumps=len(jumps)))

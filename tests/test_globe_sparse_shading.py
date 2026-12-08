@@ -88,3 +88,22 @@ class GlobeSparseShadingTests(unittest.TestCase):
                     with self.subTest(d=d,kind=kind,steps=steps):
                         self.assertEqual(liquid_layer(kind,d,steps).tobytes(),
                                          previous_scanline_liquid(kind,d,steps).tobytes())
+
+    def test_indexed_partial_fill_matches_immediate_previous_shader(self):
+        from benchmark_hud import previous_boolean_liquid
+        for d in (80,113,180,240):
+            for kind in ('hp','mp'):
+                for steps in (1,7,17,31,32,49,50,51,89):
+                    with self.subTest(d=d,kind=kind,steps=steps):
+                        self.assertEqual(liquid_layer.__wrapped__(kind,d,steps).tobytes(),
+                                         previous_boolean_liquid(kind,d,steps).tobytes())
+
+    def test_sparse_coordinates_only_used_within_measured_low_fill_range(self):
+        from unittest.mock import patch
+        from ornate_globe import glass_reflection,INDEXED_FILL_MAX
+        self.assertEqual(INDEXED_FILL_MAX,31)
+        glass_reflection(80)
+        for steps,expected in ((0,0),(1,1),(31,1),(32,0),(50,0),(100,0)):
+            with self.subTest(steps=steps),patch('ornate_globe.np.nonzero',wraps=np.nonzero) as sparse:
+                liquid_layer.__wrapped__('hp',80,steps)
+                self.assertEqual(sparse.call_count,expected)

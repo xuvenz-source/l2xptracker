@@ -363,3 +363,51 @@ and must be evaluated on independent real sessions before any live use.
 See [TARGET-LIVE-TEST.md](TARGET-LIVE-TEST.md) for the evidence-only test
 sequence, independent holdout procedure, privacy and capture-safety checks.
 This is the next validation milestone, not an attribution release gate pass.
+
+Legacy and empty-timeline history now streams personal events without
+allocating an event list or sorting XP anchors. Invalid timestamp reasons,
+partial rewards, original audit indices and totals are retained. Sessions
+with observed intervals continue using the existing conservative temporal
+index. This reduces avoidable history allocations, not live capture cost.
+
+Target history searches coalesce keystrokes over a 120 ms UI-only delay.
+Sort, scope and explicit refresh remain immediate. Identical visible table
+projections avoid native tree rebuilds, while current row detail data is
+still refreshed. Pending callbacks are cancelled on window destruction.
+
+Selected-target detail now calculates the loot overview in one pass,
+without sorting the full loot collection or creating every yield ratio.
+Original-session list rows are retained when their identity/text projection
+is unchanged; a selected original is restored by identity on a changed
+list for the same target. Explicit archive refresh remains authoritative.
+
+Local artwork imports can normalize a user-provided static PNG (up to
+256×256 and 1 MiB), discard metadata and commit a content-addressed image
+before atomically updating the local manifest. Existing invalid or
+ambiguous mappings require manual repair rather than silent replacement.
+No extracted game assets or inferred IDs. A failed manifest write can
+leave an unreferenced image but retains previous mappings. Intended for a
+single local UI writer.
+
+In Target history, right-click an item square to choose local PNG artwork
+for that exact displayed item name. Cancellation has no effect; successful
+import reloads only the icon mapping and loot display, not the archive.
+Windows UI testing is still needed. No artwork is bundled automatically.
+
+The offline target profile bounds both unique threshold shapes (1024)
+and distinct shape/label bindings (2048). Repeated identical training
+bindings consume no extra capacity. A limit violation is atomic and
+permanently saturates the profile, clearing its exact-result cache and
+withholding all subsequent recognition. Conflicting labels are never
+silently discarded to make an ambiguous glyph appear verified.
+
+Closing target history now removes its own Tcl variable traces, cancels
+pending searches, releases the owner's reference and drops retained archive
+projections and decoded icon cache. Destroy events for descendants do not
+trigger cleanup, and a replacement window is never detached accidentally.
+This removes a retention path; no live process-memory saving is claimed.
+
+The temporal attribution index now retains only sorted XP/SP timestamps,
+not duplicate timestamp/index tuples and a second list. Equal timestamps
+remain separate competing anchors, invalid timestamps still prevent loot
+attribution, and original audit order is unchanged.

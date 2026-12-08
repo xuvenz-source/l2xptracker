@@ -160,3 +160,122 @@ class TargetHistoryTests(unittest.TestCase):
         rows={r['target']:r for r in session_targets('a',data)['rows']}
         self.assertEqual(comparison_text(comparison_metrics(rows['Bloody Bee'])['xp']),'0.00')
         self.assertEqual(comparison_metrics(rows['Ant']),dict(xp=None,sp=None,adena=None))
+
+    def test_no_intervals_streams_without_temporal_index_and_keeps_audit(self):
+        from unittest.mock import patch
+        for legacy in (True,False):
+            data=sample()
+            if legacy:data.pop('target_tracking')
+            else:data['target_tracking']['spans']=[]
+            data['events'].extend([('bad','xp','You','XP / SP',3,None,''),
+                                  ('bad','item','You','Bone',2,None,''),
+                                  xp(5,None,None),loot(5,'Ignored',0)])
+            decisions=[]
+            with patch('target_history.bisect_right',side_effect=AssertionError('No interval lookup')),patch(
+                    'target_history.bisect_left',side_effect=AssertionError('No XP index lookup')):
+                report=session_targets('a',data,audit=decisions.append)
+            self.assertEqual(len(report['rows']),1)
+            row=report['rows'][0]
+            self.assertIsNone(row['target'])
+            self.assertEqual((row['kills'],row['xp'],row['sp'],row['adena']),(7,3203,147,123))
+            self.assertEqual(row['loot'],{'Thread':6,'Charcoal':3,'Gem':1,'Bone':3})
+            reason='no_tracking' if legacy else 'outside_interval'
+            self.assertEqual(row['unattributed_reasons'],{reason:12,'invalid_timestamp':2})
+            self.assertEqual([v['index'] for v in decisions],[0,1,2,5,6,7,8,9,10,11,12,13,14,15])
+            self.assertEqual(report['tracking_available'],not legacy)
+
+    def test_table_projection_distinguishes_identical_labels_but_not_hidden_details(self):
+        from target_history import table_projection
+        a=aggregate_targets([('a',sample()),('b',sample('hero'))])['rows']
+        before=table_projection(a)
+        a[0]['loot']['New item']=1
+        self.assertEqual(table_projection(a),before)
+        a[0]['xp']+=1
+        self.assertNotEqual(table_projection(a),before)
+        mixed=aggregate_targets([('a',sample(mixed=True)),('b',sample(mixed=True))])['rows']
+        self.assertEqual(len(set(k for k,_ in table_projection(mixed))),len(mixed))
+
+    def test_filter_callbacks_coalesce_and_destroy_cancels_own_jobs(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.win=Mock();w.filter_job=w.loot_job=None
+        w.render=Mock();w.reset_loot_page=Mock()
+        w.win.after.side_effect=['a','b','c']
+        w.schedule_filter();w.schedule_filter();w.schedule_loot()
+        w.win.after_cancel.assert_called_once_with('a')
+        w.win.after.assert_any_call(120,w.render)
+        w.on_destroy(SimpleNamespace(widget=Mock()))
+        self.assertEqual(w.filter_job,'b')
+        w.on_destroy(SimpleNamespace(widget=w.win))
+        self.assertIsNone(w.filter_job);self.assertIsNone(w.loot_job)
+        self.assertEqual([c.args[0] for c in w.win.after_cancel.call_args_list],['a','b','c'])
+
+    def test_loot_overview_matches_sorted_yield_for_ties_and_unknown_targets(self):
+        from target_history import loot_overview
+        for row in aggregate_targets([('a',sample())])['rows']:
+            row['loot'].update({'a':12,'A':12,'B':12})
+            expected=loot_yield_rows(row)
+            self.assertEqual(loot_overview(row),(len(expected),expected[0]))
+            row['loot'].clear()
+            self.assertEqual(loot_overview(row),(0,None))
+
+    def test_unchanged_session_detail_skips_native_rebuild_and_preserves_selection(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        from target_history import session_projection
+        row=aggregate_targets([('a',sample()),('b',sample())])['rows'][0]
+        labels={key:dict(start=t(0),name='Same') for key in ('a','b')}
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.report=dict(session_labels=labels);w.sessions=[]
+        w.session_projection=();w.session_row_key=None;w.session_list=Mock()
+        w.session_list.curselection.return_value=()
+        w.update_sessions(row)
+        self.assertEqual(w.sessions,['b','a'])
+        self.assertEqual(len(set(k for k,_ in session_projection(row,labels))),2)
+        w.session_list.reset_mock();w.session_list.curselection.return_value=(1,)
+        w.update_sessions(row)
+        w.session_list.delete.assert_not_called()
+        labels['a']['start']=t(1)
+        w.update_sessions(row)
+        self.assertEqual(w.sessions,['a','b'])
+        w.session_list.selection_set.assert_called_once_with(0)
+        w.update_sessions(None)
+        self.assertEqual(w.sessions,[])
+
+    def test_target_window_destroy_releases_owned_traces_and_large_references(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.win=Mock();w.history=Mock();w.history.target_history_window=w
+        w.filter_job=w.loot_job=None
+        first,second=Mock(),Mock()
+        w.filter_traces=[(first,'trace1'),(second,'trace2')]
+        w.report={'rows':[1]};w.visible=[1];w.sessions=['a']
+        w.loot_row={'loot':{'Thread':2}};w.table_projection=(1,)
+        w.session_projection=(2,);w.grid=Mock();w.grid.icons.cache={'a':object()}
+        w.on_destroy(SimpleNamespace(widget=Mock()))
+        first.trace_remove.assert_not_called()
+        w.on_destroy(SimpleNamespace(widget=w.win))
+        first.trace_remove.assert_called_once_with('write','trace1')
+        second.trace_remove.assert_called_once_with('write','trace2')
+        self.assertIsNone(w.history.target_history_window)
+        self.assertIsNone(w.report);self.assertIsNone(w.loot_row)
+        self.assertEqual(w.visible,[]);self.assertEqual(w.sessions,[])
+        self.assertEqual(w.grid.icons.cache,{})
+        replacement=object();w.history.target_history_window=replacement
+        w.on_destroy(SimpleNamespace(widget=w.win))
+        first.trace_remove.assert_called_once()
+        self.assertIs(w.history.target_history_window,replacement)
+
+    def test_timestamp_only_anchor_index_preserves_duplicate_and_out_of_order_events(self):
+        data=sample()
+        data['events']=[loot(3,'Thread'),xp(2),xp(2),loot(18,'Bone'),xp(17),loot(17,'Gem')]
+        decisions=[]
+        rows={r['target']:r for r in session_targets('a',data,audit=decisions.append)['rows']}
+        self.assertEqual(rows[None]['loot']['Thread'],1)
+        self.assertEqual(decisions[0]['reason'],'competing_xp')
+        self.assertEqual([d['index'] for d in decisions],list(range(6)))
+        # The timestamp equality guard still rejects simultaneous rewards.
+        self.assertEqual(decisions[-1]['reason'],'nonpreceding_xp')
+        self.assertEqual(decisions[3]['source'],'target_associated_loot')

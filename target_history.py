@@ -43,27 +43,40 @@ def session_targets(session_id,data,*,audit=None):
                            sources=Counter(),unattributed_reasons=Counter())
         return rows[key]
     for _,_,target in intervals:row(target)['observations']+=1
-    events=[]
-    for original_index,e in enumerate(data.get('events',())):
-        if len(e)!=7:raise ValueError('Invalid reward event')
-        if e[2].casefold()!='you' or e[1] not in ('xp','adena','item'):continue
-        try:t=stamp(e[0])
-        except ValueError:t=None
-        events.append((t,e,original_index))
-    # Keep every personal XP event as a competing anchor, even a partial
-    # or unattributable one. Never depend on OCR delivery order.
-    anchors=sorted((t,i) for i,(t,e,_) in enumerate(events) if t is not None and e[1]=='xp'
-                   and (e[4] is not None or e[5] is not None))
-    anchor_times=[t for t,_ in anchors]
-    untimed_xp=any(t is None and e[1]=='xp' and (e[4] is not None or e[5] is not None)
-                   for t,e,_ in events)
-    for i,(t,e,original_index) in enumerate(events):
+    def personal_events():
+        for original_index,e in enumerate(data.get('events',())):
+            if len(e)!=7:raise ValueError('Invalid reward event')
+            if e[2].casefold()!='you' or e[1] not in ('xp','adena','item'):continue
+            try:t=stamp(e[0])
+            except ValueError:t=None
+            yield t,e,original_index
+
+    if intervals:
+        # Keep every personal XP event as a competing anchor, even a partial
+        # or unattributable one. Never depend on OCR delivery order.
+        events=list(personal_events())
+        anchor_times=[];untimed_xp=False
+        for t,e,_ in events:
+            if e[1]!='xp' or (e[4] is None and e[5] is None):continue
+            if t is None:untimed_xp=True
+            else:anchor_times.append(t)
+        # Only timestamps participate in the ambiguity search. Preserve
+        # duplicates as distinct anchors; the unused index is not needed.
+        anchor_times.sort()
+    else:
+        # Legacy and empty-timeline sessions have no eligible target,
+        # so allocating event copies or sorting XP anchors cannot help.
+        # Keep timestamp validation and original audit order unchanged.
+        events=personal_events()
+        anchor_times=()
+        untimed_xp=False
+    for t,e,original_index in events:
         _,kind,_,item,q,sp,_=e
         if kind=='xp' and q is None and sp is None:continue
         if kind!='xp' and (type(q) is not int or q<=0):continue
         target=None;source='unattributed'
         reason='invalid_timestamp' if t is None else ('no_tracking' if tracking is None else 'outside_interval')
-        at=interval(t) if t is not None else None
+        at=interval(t) if intervals and t is not None else None
         if kind=='xp' and at is not None:
             target=intervals[at][2];source='target_associated_xp'
         elif kind!='xp' and at is not None and untimed_xp:
@@ -75,7 +88,7 @@ def session_targets(session_id,data,*,audit=None):
             right=bisect_right(anchor_times,upper)
             reason='no_nearby_xp' if right==left else 'competing_xp'
             if right-left==1:
-                reward_time,anchor_index=anchors[left]
+                reward_time=anchor_times[left]
                 # Strictly after XP, within the same observed interval.
                 # Equal timestamps may represent one chat batch, not order.
                 reason='nonpreceding_xp' if reward_time>=t else 'different_interval'
@@ -187,3 +200,26 @@ def loot_yield_rows(row):
     denom=row['kills'] if row['target'] is not None else 0
     return [(name,qty,Fraction(qty,denom) if denom else None)
             for name,qty in sorted(row['loot'].items(),key=lambda x:(-x[1],x[0].casefold(),x[0]))]
+
+
+def table_projection(rows):
+    """Exact visible values and identity; no archive payload retained."""
+    return tuple((target_row_key(row), (row['character'],row['target'] or 'Unattributed',
+                *(f"{row[k]:,}" for k in ('kills','xp','sp','adena')),len(row['sessions'])))
+                 for row in rows)
+
+
+def loot_overview(row):
+    """Exact top quantity and count without sorting or building all yield ratios."""
+    loot=row['loot']
+    if not loot:return 0,None
+    name,qty=min(loot.items(),key=lambda x:(-x[1],x[0].casefold(),x[0]))
+    denom=row['kills'] if row['target'] is not None else 0
+    return len(loot),(name,qty,Fraction(qty,denom) if denom else None)
+
+
+def session_projection(row,labels):
+    """One display snapshot, including identities when labels coincide."""
+    if row is None:return ()
+    ids=sorted(row['sessions'],key=lambda key:(labels[key]['start'],key),reverse=True)
+    return tuple((key,f"{labels[key]['start'].replace('T',' ')} · {labels[key]['name']}") for key in ids)

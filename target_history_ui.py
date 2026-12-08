@@ -1,9 +1,9 @@
 """On-demand, read-only target history; no automatic archive scan per UI tick."""
 import tkinter as tk
-from tkinter import ttk,messagebox
-from inventory_tiles import ItemIcons,LootTileGrid,tile_page
+from tkinter import ttk,messagebox,filedialog
+from inventory_tiles import ItemIcons,LootTileGrid,tile_page,import_item_icon
 from settings import settings_path
-from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_yield_rows
+from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection
 from scroll_ui import table_scroll
 
 class TargetHistoryWindow:
@@ -13,6 +13,9 @@ class TargetHistoryWindow:
         self.win.title('Target history & kill tracker — experimental')
         self.win.geometry('1000x680');self.win.minsize(760,520)
         self.report=None;self.visible=[];self.sessions=[]
+        self.table_projection=None;self.filter_job=None;self.loot_job=None
+        self.session_projection=();self.session_row_key=None
+        self.win.bind('<Destroy>',self.on_destroy,add='+')
         self.sort_column='character';self.sort_descending=False
         self.scope_ids=None
         self.loot_page=0;self.loot_key=None;self.loot_row=None
@@ -23,13 +26,13 @@ class TargetHistoryWindow:
         ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
         ttk.Label(self.win,text='Estimated kills = personal XP/SP reward events. Target associations are not confirmed enemy deaths.',wraplength=900).pack(anchor='w',padx=10)
         filters=ttk.Frame(self.win,padding=(10,6));filters.pack(fill='x')
-        self.filters=[]
+        self.filters=[];self.filter_traces=[]
         for label in ('Character','Target','Loot item'):
             ttk.Label(filters,text=label).pack(side='left')
             var=tk.StringVar(master=self.win);self.filters.append(var)
             entry=ttk.Entry(filters,textvariable=var,width=17)
             entry.pack(side='left',fill='x',expand=True,padx=(4,10))
-            var.trace_add('write',self.render)
+            self.filter_traces.append((var,var.trace_add('write',self.schedule_filter)))
         self.include=tk.BooleanVar(master=self.win,value=True)
         ttk.Checkbutton(filters,text='Unattributed',variable=self.include,command=self.render).pack(side='left')
         self.status=tk.StringVar(master=self.win,value='')
@@ -55,6 +58,7 @@ class TargetHistoryWindow:
         self.session_list.bind('<Double-1>',self.locate_session)
         loot_frame=ttk.Frame(details);details.add(loot_frame,weight=2)
         ttk.Label(loot_frame,text='Personal item drops').pack(anchor='w')
+        ttk.Label(loot_frame,text='Right-click an item square to assign local PNG artwork.',style='Muted.TLabel',wraplength=450).pack(anchor='w')
         self.loot_summary=tk.StringVar(master=self.win,value='')
         ttk.Label(loot_frame,textvariable=self.loot_summary,wraplength=450).pack(anchor='w')
         loot_controls=ttk.Frame(loot_frame);loot_controls.pack(fill='x',pady=3)
@@ -65,7 +69,7 @@ class TargetHistoryWindow:
         order=ttk.Combobox(loot_controls,textvariable=self.loot_order,values=('quantity','name'),state='readonly',width=9)
         order.pack(side='left',padx=2)
         order.bind('<<ComboboxSelected>>',self.reset_loot_page)
-        self.loot_query.trace_add('write',self.reset_loot_page)
+        self.filter_traces.append((self.loot_query,self.loot_query.trace_add('write',self.schedule_loot)))
         page_controls=ttk.Frame(loot_frame);page_controls.pack(fill='x')
         self.loot_previous=ttk.Button(page_controls,text='‹ Previous',command=lambda:self.move_loot_page(-1))
         self.loot_previous.pack(side='left')
@@ -77,13 +81,50 @@ class TargetHistoryWindow:
         self.loot_canvas=cv
         scroll=ttk.Scrollbar(loot_frame,orient='vertical',command=cv.yview)
         cv.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');cv.pack(fill='both',expand=True)
-        self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')))
+        self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')),on_icon_import=self.assign_icon)
         window=cv.create_window(0,0,anchor='nw',window=self.grid)
         self.grid.bind('<Configure>',lambda e:cv.configure(scrollregion=cv.bbox('all')))
         cv.bind('<Configure>',lambda e:cv.itemconfigure(window,width=e.width))
         self.tree.bind('<<TreeviewSelect>>',self.show_detail)
         if hasattr(history.app,'appearance'):history.app.appearance.restyle(self.win)
         self.refresh()
+
+    def cancel_job(self,name):
+        job=getattr(self,name,None)
+        if job is not None:
+            setattr(self,name,None)
+            self.win.after_cancel(job)
+
+    def on_destroy(self,event):
+        if event.widget is not self.win:return
+        for name in ('filter_job','loot_job'):
+            try:self.cancel_job(name)
+            except tk.TclError:pass
+        # Tk variable traces retain bound methods even after widget
+        # destruction. Release only our own traces and owner reference.
+        traces=getattr(self,'filter_traces',[])
+        self.filter_traces=[]
+        for variable,token in traces:
+            try:variable.trace_remove('write',token)
+            except tk.TclError:pass
+        history=getattr(self,'history',None)
+        if getattr(history,'target_history_window',None) is self:
+            history.target_history_window=None
+        # Release potentially large archive projections and PIL images
+        # even if an external reference to the closed window remains.
+        self.report=None;self.visible=[];self.sessions=[]
+        self.table_projection=None;self.session_projection=()
+        self.loot_row=None
+        grid=getattr(self,'grid',None)
+        if grid is not None:grid.icons.cache.clear()
+
+    def schedule_filter(self,*_):
+        self.cancel_job('filter_job')
+        self.filter_job=self.win.after(120,self.render)
+
+    def schedule_loot(self,*_):
+        self.cancel_job('loot_job')
+        self.loot_job=self.win.after(120,self.reset_loot_page)
 
     def use_selected(self):
         ids=self.history.selected_records()
@@ -107,6 +148,7 @@ class TargetHistoryWindow:
         self.render()
 
     def render(self,*_):
+        self.cancel_job('filter_job')
         if self.report is None:return
         rows=filter_targets(self.report['rows'],*(v.get() for v in self.filters),include_unattributed=self.include.get())
         selected=self.tree.selection()
@@ -114,16 +156,18 @@ class TargetHistoryWindow:
         if selected and selected[0].isdigit() and int(selected[0])<len(self.visible):
             previous=target_row_key(self.visible[int(selected[0])])
         rows=sort_targets(rows,self.sort_column,self.sort_descending)
+        projection=table_projection(rows)
         self.visible=rows
-        self.tree.delete(*self.tree.get_children())
-        for i,row in enumerate(rows):
-            self.tree.insert('','end',iid=str(i),values=(row['character'],row['target'] or 'Unattributed',
-                *(f"{row[k]:,}" for k in ('kills','xp','sp','adena')),len(row['sessions'])))
-        if previous is not None:
-            for i,row in enumerate(rows):
-                if target_row_key(row)==previous:
-                    self.tree.selection_set(str(i));self.tree.focus(str(i));self.tree.see(str(i))
-                    break
+        if projection!=self.table_projection:
+            self.tree.delete(*self.tree.get_children())
+            for i,(_,values) in enumerate(projection):
+                self.tree.insert('','end',iid=str(i),values=values)
+            self.table_projection=projection
+            if previous is not None:
+                for i,(key,_) in enumerate(projection):
+                    if key==previous:
+                        self.tree.selection_set(str(i));self.tree.focus(str(i));self.tree.see(str(i))
+                        break
         totals=visible_totals(rows)
         report=self.report
         scope='All history' if self.scope_ids is None else 'Selected sessions'
@@ -137,8 +181,8 @@ class TargetHistoryWindow:
 
     def show_detail(self,*_):
         selection=self.tree.selection()
-        self.session_list.delete(0,'end');self.sessions=[]
         if not selection:
+            self.update_sessions(None)
             self.detail.set('Select a target or unattributed row.');self.yield_summary.set('');self.loot_summary.set('')
             self.loot_row=None;self.loot_key=None;self.loot_page=0;self.render_loot();return
         index=int(selection[0])
@@ -156,23 +200,34 @@ class TargetHistoryWindow:
             f"Mean recorded XP: {comparison_text(metrics['xp'])} ({row['xp_samples']:,}/{row['kills']:,} reads) · "
             f"Mean recorded SP: {comparison_text(metrics['sp'])} ({row['sp_samples']:,}/{row['kills']:,} reads) · "
             f"Associated Adena / est. kill: {comparison_text(metrics['adena'])}")
-        loot=loot_yield_rows(row)
-        if loot:
-            name,qty,rate=loot[0]
-            self.loot_summary.set(f"{len(loot):,} distinct items · Most units: {name} × {qty:,}"+
+        item_count,top=loot_overview(row)
+        if top:
+            name,qty,rate=top
+            self.loot_summary.set(f"{item_count:,} distinct items · Most units: {name} × {qty:,}"+
                                   (f" ({comparison_text(rate)} / est. kill)" if rate is not None else ''))
         else:self.loot_summary.set('')
-        labels=self.report['session_labels']
-        self.sessions=sorted(row['sessions'],key=lambda key:(labels[key]['start'],key),reverse=True)
-        for key in self.sessions:
-            label=labels[key]
-            self.session_list.insert('end',f"{label['start'].replace('T',' ')} · {label['name']}")
+        self.update_sessions(row)
         key=target_row_key(row)
         if key!=self.loot_key:self.loot_page=0
         self.loot_key=key;self.loot_row=row
         self.render_loot()
 
+    def update_sessions(self,row):
+        key=target_row_key(row) if row is not None else None
+        projection=session_projection(row,self.report['session_labels'])
+        if key==self.session_row_key and projection==self.session_projection:return
+        selected=self.session_list.curselection()
+        previous=self.sessions[selected[0]] if key==self.session_row_key and selected and selected[0]<len(self.sessions) else None
+        self.session_list.delete(0,'end')
+        self.sessions=[identity for identity,_ in projection]
+        for _,label in projection:self.session_list.insert('end',label)
+        if previous in self.sessions:
+            index=self.sessions.index(previous)
+            self.session_list.selection_set(index);self.session_list.see(index)
+        self.session_projection=projection;self.session_row_key=key
+
     def reset_loot_page(self,*_):
+        self.cancel_job('loot_job')
         self.loot_page=0
         self.render_loot()
 
@@ -181,6 +236,7 @@ class TargetHistoryWindow:
         self.render_loot()
 
     def render_loot(self):
+        self.cancel_job('loot_job')
         row=self.loot_row
         data=tile_page(row['loot'] if row else {},self.loot_query.get(),self.loot_order.get(),self.loot_page)
         self.loot_page=data['page']
@@ -188,8 +244,24 @@ class TargetHistoryWindow:
         self.loot_previous.configure(state='normal' if data['page']>0 else 'disabled')
         self.loot_next.configure(state='normal' if data['page']+1<data['pages'] else 'disabled')
         kills=row['kills'] if row and row['target'] is not None else None
-        self.grid.update_loot(dict(data['tiles']),kills=kills,order=self.loot_order.get())
+        self.grid.update_page(data['tiles'],kills=kills)
         self.loot_canvas.yview_moveto(0)
+
+    def assign_icon(self,name):
+        # Bind the actual displayed item, not the filtered index or guessed ID.
+        if self.loot_row is None or name not in self.loot_row['loot']:return
+        from PIL import Image
+        path=filedialog.askopenfilename(parent=self.win,title=f'Choose artwork for {name}',
+                                        filetypes=[('PNG artwork','*.png')])
+        if not path:return
+        try:
+            if not self.win.winfo_exists():return
+            if self.loot_row is None or name not in self.loot_row['loot']:return
+            import_item_icon(self.grid.icons.root,name,path)
+            self.grid.reload_icons()
+            self.render_loot()
+        except (OSError,ValueError,RuntimeError,Image.DecompressionBombError) as exc:
+            messagebox.showerror('Item artwork',str(exc),parent=self.win)
 
     def locate_session(self,*_):
         selected=self.session_list.curselection()

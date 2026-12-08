@@ -490,3 +490,16 @@ class EvidenceSnapshotTests(unittest.TestCase):
         report['native_misses']['hp'][0]['thresholds'][0]['packed_hex']='changed'
         self.assertEqual(recent['thresholds'][0]['packed_hex'],'01')
         self.assertEqual(vital.native_miss_report()['history']['hp'],[old,recent])
+
+    def test_recent_resources_detaches_shared_nested_data_once(self):
+        from evidence_snapshot import recent_resources
+        self.resources()
+        result=recent_resources(self.monitor,NOW-timedelta(minutes=5),NOW,summarize=False)
+        sample=result['samples'][0];spike=result['recent_spikes'][0]
+        original=self.monitor.samples[-1]
+        self.assertIs(sample['ocr_completed'],spike['ocr_completed'])
+        self.assertIsNot(sample['ocr_completed'],original['ocr_completed'])
+        original['ocr_completed'][0]=999
+        self.assertNotEqual(sample['ocr_completed'][0],999)
+        self.assertEqual(result['spike_threshold_core_pct'],30.0)
+        self.assertEqual(result['interval_target_ms'],500)

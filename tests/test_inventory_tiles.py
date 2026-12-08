@@ -92,3 +92,115 @@ class InventoryTileTests(unittest.TestCase):
         self.assertIsNone(item_yield_text(7,0))
         self.assertIsNone(item_yield_text(7,None))
         self.assertEqual(item_yield_text(10**30,1),f'{10**30:,}.00 / est. kill')
+
+    def test_import_normalizes_png_and_replaces_only_selected_mapping(self):
+        from inventory_tiles import import_item_icon
+        from PIL.PngImagePlugin import PngInfo
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'icons';source=Path(tmp)/'source.png'
+            info=PngInfo();info.add_text('private','not retained')
+            Image.new('RGBA',(16,8),(255,0,0,128)).save(source,pnginfo=info)
+            first=import_item_icon(root,'Thread',source)
+            second=import_item_icon(root,'Bone',source)
+            self.assertEqual(first,second)
+            with Image.open(first) as image:
+                self.assertNotIn('private',image.info)
+                self.assertEqual(image.getpixel((0,0)),(255,0,0,128))
+            Image.new('RGBA',(8,8),(0,255,0,255)).save(source)
+            third=import_item_icon(root,' thread ',source)
+            self.assertNotEqual(first,third)
+            icons=ItemIcons(root)
+            self.assertEqual(icons.image('Thread').getpixel((0,0)),(0,255,0,255))
+            self.assertEqual(icons.image('Bone').getpixel((0,8)),(255,0,0,128))
+
+    def test_import_refuses_ambiguous_manifest_without_overwrite(self):
+        from inventory_tiles import import_item_icon
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);source=root/'source.png'
+            Image.new('RGBA',(8,8)).save(source)
+            manifest=root/'manifest.json'
+            old=b'{"Thread":"a.png"," thread ":"b.png"}'
+            manifest.write_bytes(old)
+            with self.assertRaises(ValueError):import_item_icon(root,'Gem',source)
+            self.assertEqual(manifest.read_bytes(),old)
+            self.assertEqual(sorted(x.name for x in root.iterdir()),['manifest.json','source.png'])
+
+    def test_failed_manifest_publication_preserves_previous_mapping(self):
+        from inventory_tiles import import_item_icon
+        from unittest.mock import patch
+        import inventory_tiles
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);source=root/'source.png'
+            Image.new('RGBA',(8,8),(1,2,3,255)).save(source)
+            import_item_icon(root,'Thread',source)
+            manifest=root/'manifest.json';before=manifest.read_bytes()
+            Image.new('RGBA',(8,8),(3,2,1,255)).save(source)
+            original=inventory_tiles.os.replace
+            def fail(source,destination):
+                # The importer resolves the root; Windows temporary paths
+                # may differ from their canonical spelling. Match the actual
+                # publication target, not an unresolved path alias.
+                if Path(destination).name=='manifest.json':raise OSError('disk')
+                original(source,destination)
+            with patch('inventory_tiles.os.replace',side_effect=fail):
+                with self.assertRaises(OSError):import_item_icon(root,'Thread',source)
+            self.assertEqual(manifest.read_bytes(),before)
+            self.assertFalse(list(root.glob('.item-icon-*.tmp')))
+            self.assertEqual(ItemIcons(root).image('Thread').getpixel((0,0)),(1,2,3,255))
+
+    def test_import_callback_cancels_or_updates_only_current_item(self):
+        from unittest.mock import Mock,patch
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.win=Mock();w.win.winfo_exists.return_value=True
+        w.loot_row=dict(loot={'Thread':3});w.grid=Mock();w.grid.icons.root=Path('local-icons')
+        w.render_loot=Mock()
+        with patch('target_history_ui.filedialog.askopenfilename',side_effect=['','source.png']) as picker,patch(
+                'target_history_ui.import_item_icon') as importer:
+            w.assign_icon('Unknown')
+            picker.assert_not_called()
+            w.assign_icon('Thread')
+            importer.assert_not_called()
+            w.assign_icon('Thread')
+            importer.assert_called_once_with(Path('local-icons'),'Thread','source.png')
+            w.grid.reload_icons.assert_called_once_with()
+            w.render_loot.assert_called_once_with()
+
+    def test_bounded_reader_rejects_disguised_and_animated_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            first=Image.new('RGBA',(8,8),(1,2,3,255))
+            second=Image.new('RGBA',(8,8),(3,2,1,255))
+            first.convert('RGB').save(root/'fake.png',format='JPEG')
+            first.save(root/'animation.png',save_all=True,append_images=[second],duration=100,loop=0)
+            (root/'manifest.json').write_text(json.dumps({'Fake':'fake.png','Animated':'animation.png'}))
+            icons=ItemIcons(root)
+            self.assertIsNone(icons.image('Fake'))
+            self.assertIsNone(icons.image('Animated'))
+            self.assertFalse(icons.cache)
+
+    def test_filtered_page_matches_original_sorting_for_all_orders_and_pages(self):
+        import random
+        rng=random.Random(917)
+        loot={f'{prefix}{i:03}':rng.randrange(1,30) for prefix in ('Item ','item ','Gem ') for i in range(100)}
+        loot.update({'':1,None:2,'invalid':True,'zero':0})
+        for query in ('','iTeM','gem 0','missing'):
+            for order in ('name','quantity'):
+                expected=[r for r in loot_tiles(loot) if query.casefold() in r[0].casefold()]
+                if order=='quantity':expected.sort(key=lambda r:(-r[1],r[0].casefold(),r[0]))
+                for requested in (-1,0,1,3,999):
+                    page=tile_page(loot,query,order,requested,page_size=13)
+                    index=max(0,min(max(1,(len(expected)+12)//13)-1,requested))
+                    self.assertEqual(page['tiles'],tuple(expected[index*13:(index+1)*13]))
+                    self.assertEqual(page['matching'],len(expected))
+
+    def test_preordered_page_does_not_sort_again_and_skips_unchanged_widgets(self):
+        from unittest.mock import Mock,patch
+        from inventory_tiles import LootTileGrid
+        grid=LootTileGrid.__new__(LootTileGrid)
+        grid.drawn=True;grid.tiles=(('Thread',5),('Bone',2));grid.kills=4
+        grid.winfo_children=Mock(side_effect=AssertionError('unchanged page rebuilt'))
+        with patch('inventory_tiles.tile_page',side_effect=AssertionError('page sorted again')):
+            grid.update_page(grid.tiles,kills=4)
+        grid.winfo_children.assert_not_called()
+        with self.assertRaises(ValueError):grid.update_page(tuple(('Item',1) for _ in range(PAGE_SIZE+1)))

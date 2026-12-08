@@ -2519,6 +2519,7 @@ class App(DiagnosticActions):
         # cannot export another session's evidence under its own metadata.
         self.ocr_evidence=None;self.ocr_evidence_saved=None;self.ocr_evidence_note=None
         self.target_evidence_sampler=None
+        self.target_evidence_setup='session_preparation_failed' if TAHOMA_EXPERIMENT else 'unsupported_channel'
         self.ocr_exited=threading.Event()
         self._completed_chat_workers=set()
         try:
@@ -2535,12 +2536,16 @@ class App(DiagnosticActions):
             self.inbox.put(('done','capture'))
             self.stop()
             return
-        if TAHOMA_EXPERIMENT and getattr(self,'target_evidence_var',None) is not None and self.target_evidence_var.get():
+        if TAHOMA_EXPERIMENT:
             try:
-                from target_evidence_sampler import TargetEvidenceSampler
-                self.target_evidence_sampler=TargetEvidenceSampler(self.target,(self.saved or {}).get('target_calibration'))
+                from target_evidence_sampler import prepare_target_sampler
+                requested=bool(getattr(self,'target_evidence_var',None) is not None and self.target_evidence_var.get())
+                self.target_evidence_sampler,self.target_evidence_setup=prepare_target_sampler(
+                    self.target,(self.saved or {}).get('target_calibration'),requested)
             except Exception:
+                self.target_evidence_setup='setup_error'
                 diagnostic('Target evidence setup unavailable',exc_info=True)
+            if self.target_evidence_setup not in ('configured','not_requested'):
                 self.lifecycle_ui(self.append,'Target evidence unavailable — calibrate the target frame before starting a new session.')
         try:
             threading.Thread(target=self.worker,args=(self.jobs,),daemon=True,name='ChatOCR').start()
@@ -2723,6 +2728,7 @@ class App(DiagnosticActions):
                                         gate,halt,evidence_tick,revision)
                         except Exception:
                             diagnostic('Target evidence sampler disabled after failure',exc_info=True)
+                            self.target_evidence_setup='poll_disabled_after_error'
                             target_sampler=None
                     halt.wait(max(0,.05-(time.monotonic()-tick)))
         except Exception as e:

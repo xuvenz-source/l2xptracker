@@ -22,16 +22,23 @@ def diagnostic_memory(operation):
     These are endpoint observations, not peak allocation or leak detection.
     The memory query must never interfere with the export.
     """
-    from status_telemetry import working_set
+    from status_telemetry import working_set,gui_resources
     def sample():
-        try:return working_set()
-        except Exception:return None
+        try:ram=working_set()
+        except Exception:ram=None
+        try:
+            handles=gui_resources()
+            gdi,user=handles
+            gdi=gdi if type(gdi) is int and gdi>=0 else None
+            user=user if type(user) is int and user>=0 else None
+        except Exception:gdi=user=None
+        return ram,gdi,user
     before=sample()
     try:
         with performance.timed(operation):yield
     finally:
         after=sample()
-        diagnostic('Diagnostic stage %s: working set before=%s after=%s bytes',operation,before,after)
+        diagnostic('Diagnostic stage %s: working set before=%s after=%s bytes; GDI before=%s after=%s; USER before=%s after=%s',operation,before[0],after[0],before[1],after[1],before[2],after[2])
 
 
 class DiagnosticActions:
@@ -105,7 +112,10 @@ class DiagnosticActions:
             classic_globe_paint_cache=paint_cache_summary(),
             capture_palette_caches=palette_cache_summary())
         sampler=getattr(self,'target_evidence_sampler',None)
-        if sampler is not None:report['target_evidence']=sampler.diagnostics()
+        setup=getattr(self,'target_evidence_setup',None)
+        if setup is not None or sampler is not None:
+            from target_evidence_sampler import target_sampler_report
+            report['target_evidence']=target_sampler_report(sampler,setup or 'configured')
         monitor=getattr(self,'resource_monitor',None)
         if include_resources and monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
         return report

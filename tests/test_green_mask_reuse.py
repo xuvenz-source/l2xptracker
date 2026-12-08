@@ -50,3 +50,21 @@ class GreenMaskReuseTests(unittest.TestCase):
         self.assertFalse(a(230)[5,8]);self.assertTrue(b(230)[5,8])
         self.assertTrue(((first[:,:,1]>=230)&(first[:,:,0]<100)&(first[:,:,2]<100))[5,8])
         with self.assertRaises(ValueError):a(229)
+
+    def test_green_threshold_reuse_preserves_high_first_and_low_first_paths(self):
+        rng=np.random.default_rng(831)
+        for row in (rng.integers(0,256,(19,345,3),dtype=np.uint8),
+                    np.full((19,345,3),(89,249,89),dtype=np.uint8)):
+            for pixels in (row,row[:,::-1]):
+                r,g,b=pixels.transpose(2,0,1)
+                expected={t:(g>=t)&(r<90)&(b<90) for t in (230,250)}
+                for order in ((230,250),(250,230),(250,),(230,)):
+                    read=chat_native.green_mask_reader(pixels)
+                    for threshold in order:
+                        result=read(threshold)
+                        np.testing.assert_array_equal(result,expected[threshold])
+                        self.assertIs(result,read(threshold))
+                    if len(order)==2:
+                        self.assertFalse(np.any(read(250)&~read(230)))
+                        np.testing.assert_array_equal(read(230),expected[230])
+                        self.assertFalse(np.shares_memory(read(230),read(250)))

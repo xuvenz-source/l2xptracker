@@ -123,3 +123,30 @@ class VitalArchiveReplayTests(unittest.TestCase):
         empty=np.zeros((12,155),bool)
         self.assertEqual(dark_geometry_comparison([empty],(0,226))[0]['status'],'abstained')
         self.assertEqual(dark_geometry_comparison([empty],None)[0]['status'],'numeric_unavailable')
+
+    def test_profile_geometry_audit_is_separate_from_established_endpoint(self):
+        result=replay_report(self.report)
+        missing,control=result['details']
+        self.assertEqual(missing['status'],'endpoint_abstained')
+        self.assertEqual(control['status'],'compatible')
+        for row in (missing,control):
+            audit=row['profile_geometry_audit']
+            self.assertEqual([p['profile'] for p in audit['profiles']],['production','moderate','relaxed'])
+            self.assertEqual(audit['profiles'][0]['estimate'],row['production'])
+        self.assertEqual(missing['profile_geometry_audit']['profiles'][0]['anchor_rows'],0)
+        self.assertEqual(missing['profile_geometry_audit']['weaker_pair']['reason'],'weak_anchor')
+
+    def test_band_audit_handles_blank_and_full_controls_without_inventing_endpoint(self):
+        from replay_vital_evidence import profile_geometry_audit
+        blank=np.zeros((10,155),bool)
+        full=np.ones_like(blank)
+        audit=profile_geometry_audit([blank,blank,blank],None)['band_observation']
+        self.assertTrue(audit['production_empty'])
+        self.assertEqual(audit['moderate_nonempty_rows'],0)
+        self.assertIsNone(audit['moderate_last_column_exclusive'])
+        self.assertIsNone(audit['relaxed_pixels_after_moderate_end'])
+        audit=profile_geometry_audit([full,full,full],(100,100))['band_observation']
+        self.assertFalse(audit['production_empty'])
+        self.assertEqual(audit['moderate_nonempty_rows'],10)
+        self.assertEqual(audit['moderate_last_column_exclusive'],155)
+        self.assertEqual(audit['relaxed_pixels_after_moderate_end'],0)

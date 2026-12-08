@@ -126,6 +126,39 @@ def dark_geometry_comparison(masks,pair):
     return result
 
 
+def profile_geometry_audit(masks,pair):
+    """Explain anchor/endpoint limits without changing any live estimate."""
+    result=[]
+    for label,mask in zip(('production','moderate','relaxed'),masks[:3]):
+        h,w=mask.shape
+        active=np.flatnonzero(mask[:,:8].sum(1)>=4)
+        xs=np.flatnonzero(mask.sum(0)>=max(2,round(h*.3)))
+        estimate=_fill_from_mask(mask)
+        result.append(dict(profile=label,anchor_rows=len(active),required_anchor_rows=max(5,(3*h+4)//5),
+            anchor_contiguous=bool(len(active) and active[-1]-active[0]+1==len(active)),
+            qualifying_columns=len(xs),first_column=int(xs[0]) if len(xs) else None,
+            last_column=int(xs[-1]) if len(xs) else None,
+            maximum_gap=int(np.diff(xs).max()) if len(xs)>1 else None,
+            estimate=estimate,compatible=compatible_pair(pair,estimate)))
+    weaker,reason=paired_endpoint_fraction(*masks[1:3])
+    # Describe a narrow moderate-colour band separately from relaxed
+    # background extensions. This is an observation, not a recovery rule.
+    production,moderate,relaxed=masks[:3]
+    rows=np.flatnonzero(moderate.any(1))
+    cols=np.flatnonzero(moderate.any(0))
+    end=int(cols[-1])+1 if len(cols) else None
+    relaxed_tail=int(relaxed[:,end:].sum()) if end is not None else None
+    tail_in_band=int(relaxed[rows,end:].sum()) if end is not None else None
+    band=dict(production_empty=not bool(production.any()),moderate_nonempty_rows=len(rows),
+              moderate_rows_contiguous=bool(len(rows) and rows[-1]-rows[0]+1==len(rows)),
+              moderate_last_column_exclusive=end,
+              moderate_max_gap=int(np.diff(cols).max()) if len(cols)>1 else None,
+              relaxed_pixels_after_moderate_end=relaxed_tail,
+              relaxed_pixels_after_end_in_moderate_rows=tail_in_band)
+    return dict(profiles=result,band_observation=band,weaker_pair=dict(estimate=weaker,reason=reason,
+                    compatible=compatible_pair(pair,weaker)),
+                scope='Offline geometry only; weaker paired masks and individual estimates have no live authority.')
+
 def replay_report(report,*,recent=False):
     results=[];seen=set();claims={};counts=Counter();dark_counts=Counter()
     for category,kind,row in observations(report,recent=recent):
@@ -163,6 +196,7 @@ def replay_report(report,*,recent=False):
                     result['dark_geometry_comparison']=dark_geometry_comparison(masks[3:],pair)
                     for item in result['dark_geometry_comparison']:
                         dark_counts[category,kind,item['profile'],item['status'],item['near_full_incompatible']]+=1
+                result['profile_geometry_audit']=profile_geometry_audit(masks,pair)
                 result['duplicate']=key in seen;seen.add(key)
                 claims.setdefault(identity,set()).add(pair)
         except (ValueError,TypeError,KeyError,AttributeError,OverflowError):

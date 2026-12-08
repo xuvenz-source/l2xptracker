@@ -7,6 +7,7 @@ exactly. Never substitute votes based on text, a row label, or image similarity.
 import argparse
 from collections import Counter
 import io
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -134,7 +135,76 @@ def compare_outcome(old_kind,old_text,results,parse):
     if kind==old_kind and text==old_text:return 'same_review'
     return 'partial_or_review_changed'
 
-def replay_sample(archive,sample,colours,templates,tahoma):
+def validate_labels(document,digest,folders):
+    """Independent semantic labels tied to the exact reviewed archive bytes."""
+    if (not isinstance(document,dict) or set(document)!={'schema','sha256','labels'}
+            or type(document['schema']) is not int or document['schema']!=1
+            or document['sha256']!=digest or not isinstance(document['labels'],dict)
+            or set(document['labels'])-set(folders)):
+        raise ValueError('Labels do not match reviewed evidence archive')
+    for label in document['labels'].values():
+        if label is None:continue
+        if not isinstance(label,dict) or set(label)!={'state','event'}:
+            raise ValueError('Invalid independent label')
+        state,event=label['state'],label['event']
+        if state not in ('reward','non_reward','unreadable'):
+            raise ValueError('Invalid independent label state')
+        if state!='reward':
+            if event is not None:raise ValueError('Only reward labels contain event fields')
+            continue
+        if (not isinstance(event,list) or len(event)!=5
+                or event[0] not in ('xp','adena','item','consumable')
+                or any(not isinstance(v,str) or not 1<=len(v)<=256 or v!=v.strip() for v in event[:3])
+                or any(type(n) is not int or not 0<=n<=10**15 for n in event[3:])):
+            raise ValueError('Invalid independent reward event')
+        kind,actor,item,qty,sp=event
+        if (kind=='xp' and (actor!='You' or item!='XP / SP')
+                or kind!='xp' and (sp!=0 or qty<=0)
+                or kind=='adena' and item!='Adena'
+                or kind=='consumable' and (actor!='You' or qty!=1)):
+            raise ValueError('Invalid independent reward semantics')
+    return document['labels']
+
+
+def compare_label(label,results,parse,parse_resolution):
+    """Classify actual credited fields, independent of previous OCR outcomes."""
+    if label is None:return 'unlabelled'
+    events=[]
+    for kind,text in results:
+        if kind in PARTIAL or kind=='xp_recovered':event=parse_resolution(kind,text)
+        elif kind in ACCEPTED:event=parse(text)
+        else:continue
+        if event is None:return 'unparseable_credit'
+        events.append(event)
+    if label['state']=='unreadable':
+        return 'unreadable_credited' if events else 'unreadable_withheld'
+    if label['state']=='non_reward':
+        return 'false_credit' if events else 'non_reward_withheld'
+    if not events:return 'reward_withheld'
+    if len(events)!=1:return 'multiple_credits'
+    expected=tuple(label['event']);actual=events[0]
+    if actual==expected:return 'correct'
+    if actual[:3]==expected[:3] and actual[0]=='xp':
+        if (any(v is None for v in actual[3:])
+                and any(v is not None for v in actual[3:])
+                and all(v is None or v==e for v,e in zip(actual[3:],expected[3:]))):
+            return 'correct_partial'
+    return 'wrong_credit'
+
+
+def load_labels(path):
+    path=Path(path)
+    if not 0<path.stat().st_size<=256*1024:raise ValueError('Unsupported label file size')
+    def unique(pairs):
+        result={}
+        for k,v in pairs:
+            if k in result:raise ValueError('Duplicate independent label key')
+            result[k]=v
+        return result
+    return json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=unique)
+
+
+def replay_sample(archive,sample,colours,templates,tahoma,*,label=None):
     import tracker
     import experimental_tahoma
     row_id=sample.get('folder')
@@ -142,6 +212,7 @@ def replay_sample(archive,sample,colours,templates,tahoma):
     known_kind=isinstance(old_kind,str) and old_kind in ACCEPTED+PARTIAL+REVIEWS
     result=dict(row=row_id,previous_kind=old_kind if known_kind else None,requested_ocr=0,matched_votes=0,
                 recorded_votes=0,unused_votes=0,matched_numeric_votes=0,matched_profile_votes=0,matched_legacy_votes=0)
+    if label is not None:result['independent_status']='replay_unavailable'
     try:
         if not known_kind or not isinstance(old_text,str) or len(old_text)>65536:
             raise ValueError('Invalid diagnostic outcome')
@@ -179,6 +250,7 @@ def replay_sample(archive,sample,colours,templates,tahoma):
             outcomes=list(tracker.configured_ocr_rows(rows,colours,use_templates=templates,evidence=EvidenceSink()))
         result['status']=compare_outcome(old_kind,old_text,outcomes,tracker.parse)
         result['new_kinds']=[kind for kind,_ in outcomes]
+        if label is not None:result['independent_status']=compare_label(label,outcomes,tracker.parse,tracker.parse_xp_resolution)
     except ReplayStop as stop:
         result['status']=stop.reason
     except (KeyError,ValueError,OSError,TypeError,zipfile.BadZipFile,Image.DecompressionBombError):
@@ -189,14 +261,17 @@ def replay_sample(archive,sample,colours,templates,tahoma):
     return result
 
 
-def replay_archive(path,*,tahoma):
+def replay_archive(path,*,tahoma,labels=None):
     """Return privacy-minimized row-level outcomes and bounded aggregate counts."""
     from chat_style import validate_colours
     from version import VERSION
     if type(tahoma) is not bool:raise ValueError('Choose Tahoma on or off explicitly')
     path=Path(path)
     if not 0<path.stat().st_size<=MAX_ARCHIVE:raise ValueError('Unsupported diagnostic archive size')
-    with zipfile.ZipFile(path) as archive:
+    with path.open('rb') as source,zipfile.ZipFile(source) as archive:
+        digest=None
+        if labels is not None:
+            source.seek(0);digest=hashlib.file_digest(source,'sha256').hexdigest()
         members=archive.infolist()
         names=[info.filename for info in members]
         if len(names)>MAX_MEMBERS or len(set(names))!=len(names):
@@ -209,20 +284,25 @@ def replay_archive(path,*,tahoma):
         folders=[s.get('folder') for s in samples]
         if not all(isinstance(f,str) and re.fullmatch(r'row-[0-9]{2,3}',f) for f in folders) or len(set(folders))!=len(folders):
             raise ValueError('Invalid or duplicate row folders')
+        reviewed=validate_labels(labels,digest,folders) if labels is not None else {}
         if samples:
             colours=validate_colours(manifest.get('colours'))
             templates=manifest.get('templates')
             if type(templates) is not bool:raise ValueError('Missing recorded template setting')
-            results=[replay_sample(archive,s,colours,templates,tahoma) for s in samples]
+            results=[replay_sample(archive,s,colours,templates,tahoma,label=reviewed.get(s['folder'])) for s in samples]
         else:
             templates=None;results=[]
     source_version=manifest.get('version')
     if not isinstance(source_version,str) or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,3}',source_version):
         source_version=None
-    return dict(schema=1,source_version=source_version,decoder_version=VERSION,
+    report=dict(schema=1,source_version=source_version,decoder_version=VERSION,
                 templates=templates,tahoma=tahoma,rows=len(results),
                 scope='Recorded prior outcomes, not independent ground truth. No actual Tesseract, game capture, reward recording or archive extraction. Votes reused only on exact prepared input/resampling parity, including fixed isolated numeric retries. New preparation profiles must also match the requested OCR path. Historical manifests without profiles rely on current fixed call path and recorded order; matched legacy votes are counted separately. Fewer requests may leave unused votes. Changed accepted events require visual review.',
                 counts=dict(Counter(r['status'] for r in results)),details=results)
+    if labels is not None:
+        report['independent_counts']=dict(Counter(r.get('independent_status','unlabelled') for r in results))
+        report['independent_scope']='Manually reviewed labels, not prior recognition. Missing/unreadable labels are not proof of accuracy; incomplete replay is unavailable. Names and amounts are omitted from output.'
+    return report
 
 
 def strict_ok(report):
@@ -233,17 +313,36 @@ def strict_ok(report):
     return report['rows']>0 and all(r['status'] in allowed for r in report['details'])
 
 
+def independent_ok(report):
+    """Optional safety gate for a fully independently reviewed cohort.
+
+    Withheld rewards and unreadable withheld rows are safe abstentions,
+    not accuracy successes. An absent label or incomplete replay fails
+    this gate rather than making the comparison look cleaner.
+    """
+    allowed={'correct','correct_partial','reward_withheld','non_reward_withheld','unreadable_withheld'}
+    details=report.get('details',[])
+    return (bool(details) and report.get('rows')==len(details)
+            and all(row.get('independent_status') in allowed for row in details))
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive',type=Path)
     parser.add_argument('--tahoma',choices=('on','off'),required=True,help='Explicit comparison setting; old exports do not record it reliably')
     parser.add_argument('--strict',action='store_true',help='Exit nonzero on incomplete replay or changed previously accepted event')
+    parser.add_argument('--labels',type=Path,help='Optional independent semantic labels bound to exact ZIP SHA-256')
+    parser.add_argument('--require-reviewed-safety',action='store_true',
+                        help='Require all rows independently labelled, replayable and without incorrect credits; abstentions permitted')
     args=parser.parse_args(argv)
-    try:report=replay_archive(args.archive,tahoma=args.tahoma=='on')
+    if args.require_reviewed_safety and args.labels is None:
+        parser.error('--require-reviewed-safety requires --labels')
+    try:report=replay_archive(args.archive,tahoma=args.tahoma=='on',labels=load_labels(args.labels) if args.labels else None)
     except (OSError,ValueError,KeyError,zipfile.BadZipFile):
         parser.exit(2,'Invalid or unsupported diagnostic archive.\n')
     print(json.dumps(report,indent=2))
-    return 1 if args.strict and not strict_ok(report) else 0
+    return int((args.strict and not strict_ok(report)) or
+               (args.require_reviewed_safety and not independent_ok(report)))
 
 
 if __name__=='__main__':

@@ -100,3 +100,35 @@ def run_gap_audit():
                 cases=len(cases),details=[dict(source=s,profile=p,expected=e,
                       baseline=audit_pair(lo,hi,p,e,profile_index),
                       expanded=audit_pair(lo,hi,p,e,expanded)) for s,p,e,lo,hi in cases])
+
+
+def audit_personal_item(row,profile,transcript):
+    """Locate strict word failures in a visually labelled personal item row.
+
+    The label only scores the decoder and locates review spans. It cannot
+    supply missing glyphs, select a candidate, or authorize live credit.
+    """
+    from shared_item import _aligned_item_layout, _singular_line
+    from item_quantity import claim
+    from paired_glyphs import paired_word_details
+    if not isinstance(transcript,str) or not 1<=len(transcript)<=256:
+        return dict(status='reference_grammar',tokens=[])
+    parsed=claim(transcript)
+    if parsed[1] is None or _singular_line(profile,(transcript,parsed)) is None:
+        return dict(status='reference_grammar',tokens=[])
+    geometry=_aligned_item_layout(row,profile)
+    if geometry is None:return dict(status='layout',tokens=[])
+    low,high,spans=geometry
+    expected=transcript.split()
+    if len(spans)!=len(expected):return dict(status='reference_layout',tokens=[])
+    tokens=[]
+    for i,((a,b),word) in enumerate(zip(spans,expected)):
+        lo,hi=low[:,a:b],high[:,a:b]
+        value,reason=paired_word_details(lo,hi,profile)
+        status='verified' if value==word else 'abstained' if value is None else 'conflicting'
+        entry=dict(position=i,role='prefix' if i<3 else 'item_name',
+                   status=status,reason=reason,expected=word)
+        if status!='verified':entry['gap']=audit_pair(lo,hi,profile,word,profile_index)
+        tokens.append(entry)
+    return dict(status='verified' if all(t['status']=='verified' for t in tokens) else 'unresolved',
+                tokens=tokens)

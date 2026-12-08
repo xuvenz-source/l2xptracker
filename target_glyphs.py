@@ -14,6 +14,7 @@ from target_tracking import target_name_masks,clean_target
 
 THRESHOLDS=(160,190)
 MAX_SHAPES=1024
+MAX_LABEL_BINDINGS=2048
 CACHE_LIMIT=128
 
 
@@ -36,6 +37,7 @@ class TargetGlyphProfile:
     def __init__(self):
         self.index={}
         self.shapes=0
+        self.label_bindings=0
         self.saturated=False
         self.cache=OrderedDict()
         self.cache_hits=0
@@ -84,13 +86,19 @@ class TargetGlyphProfile:
             raise ValueError('Groups do not cover independently labelled name')
         fresh={(t,h,w,b) for t,h,w,b,_ in additions
                if b not in self.lookup(None,t,h).get(w,{})}
-        if self.saturated or self.shapes+len(fresh)>MAX_SHAPES:
+        # Distinct shape count alone cannot bound conflicting labels for
+        # an already known shape. Count unique bindings before mutation.
+        fresh_bindings={(t,h,w,b,label) for t,h,w,b,label in additions
+                        if label not in self.lookup(None,t,h).get(w,{}).get(b,())}
+        if (self.saturated or self.shapes+len(fresh)>MAX_SHAPES
+                or self.label_bindings+len(fresh_bindings)>MAX_LABEL_BINDINGS):
             self.saturated=True
             self.cache.clear()
             return False
         for t,h,w,b,label in additions:
             self.index.setdefault((t,h),{}).setdefault(w,{}).setdefault(b,set()).add(label)
         self.shapes+=len(fresh)
+        self.label_bindings+=len(fresh_bindings)
         # Even a duplicate shape can acquire a conflicting label.
         self.cache.clear()
         return True

@@ -1,0 +1,63 @@
+# Independently reviewed chat replay
+
+The existing replay tool checks preservation of previous accepted events,
+not whether the previous recognition was correct. Optional independent
+labels allow visual reviewers to evaluate the candidate's actual credited
+semantics separately. This works with the original OCR ZIP or full
+diagnostic bundle (both contain the chat manifest and rows).
+
+Prepare a local JSON file:
+
+```json
+{"schema":1,"sha256":"<SHA-256 of exact ZIP bytes>","labels":{
+  "row-01":{"state":"reward","event":["adena","You","Adena",128,0]},
+  "row-02":{"state":"reward","event":["xp","You","XP / SP",559,25]},
+  "row-03":{"state":"non_reward","event":null},
+  "row-04":{"state":"unreadable","event":null},
+  "row-05":null
+}}
+```
+
+These are illustrative labels, not observations. Manually transcribe the
+raw pixels, never copy previous OCR output as ground truth. Use exact item
+and actor names, full amounts, and zero SP for non-XP events. Omit or leave
+null any unreviewed row. If a reward cannot be independently transcribed
+in full, use unreadable rather than inventing digits.
+
+Run `python replay_diagnostic_zip.py evidence.zip --tahoma on --labels reviewed.json`.
+The report separates prior-output preservation from independently correct,
+partial-correct, wrong, false, withheld, multiple, unreadable and
+replay-unavailable outcomes. No names or reward values are added to output.
+The existing --strict switch remains a prior-credit preservation check,
+not an independent correctness gate. No automatic corpus training or
+live recognition changes are made.
+
+## 0.63.53 reviewed cohort
+
+`tests/fixtures/reviewed_chat_06353_1235.json` contains the 24 visually
+reviewed personal reward/action labels from the 20261208T123538504211Z
+bundle, including the 5 withheld rows. The exact archive SHA-256 binds
+these labels to the original user-held ZIP; no screenshots, OCR votes,
+full diagnostic archive, character identifiers, or backgrounds are
+committed. Soulshot labels use canonical activation semantics, not
+units consumed. These are selected retained examples, not a measured
+session accuracy rate or a training corpus. Replay requires the original
+archive; results on the candidate have not yet been observed.
+
+The optional `--require-reviewed-safety` flag requires `--labels` and a
+complete reviewed cohort. Incorrect, false, multiple or unparseable
+credits, credits on unreadable rows, missing labels and unavailable
+replays fail the gate. Correct partial credits and abstentions are allowed,
+so a passing safety gate is not a recall or overall accuracy guarantee.
+Combine with `--strict` to also preserve previously accepted credits.
+
+The 0.63.53 green foreground audit in Windows CI run 48072336302 found
+both disputed Charcoal item names strictly verified. Their shared context
+word `have` had independently verified low/high spellings but no common
+paired segmentation. The third Charcoal sample also had a `have` failure
+(a low-threshold `v` review gap). Blue Diamond Necklace Gem had additional
+low-threshold `B` and `G` review gaps. These are review leads, not new
+glyph labels. No context word is exempted from verification and no
+special-case item recovery is authorized. A regression test records the
+specific two disputed rows' current blocker; revise the expectation only
+when a validated decoder change resolves it.

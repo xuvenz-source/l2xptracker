@@ -110,3 +110,37 @@ class TargetEvidenceSamplerTests(unittest.TestCase):
         self.assertEqual(report['rebound'],1)
         self.assertEqual(report['attempts'],1)
         self.guard.assert_not_called()
+
+    def test_target_poll_timer_is_registered_and_visible_to_resource_recorder(self):
+        from performance_stats import PerformanceStats
+        from resource_monitor import ResourceMonitor
+        stats=PerformanceStats();monitor=ResourceMonitor(True)
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:None,gui=lambda:(None,None))
+        stats.record('target_evidence_poll',.02,cpu=.01)
+        monitor.poll(stats,{},wall=.5,cpu=.2,memory=lambda:None,gui=lambda:(None,None))
+        operation=stats.operation('target_evidence_poll')
+        self.assertEqual(operation['calls'],1)
+        self.assertEqual(operation['total_thread_cpu_ms'],10)
+        self.assertEqual(monitor.report()['peak']['top_operations'],
+                         [dict(operation='target_evidence_poll',cpu_ms=10.,calls=1)])
+
+    def test_setup_diagnostics_distinguish_opt_out_calibration_and_binding(self):
+        from target_evidence_sampler import prepare_target_sampler,target_sampler_report
+        for cal,requested,target,reason in (
+                (None,False,self.target,'not_requested'),
+                (None,True,self.target,'missing_calibration'),
+                ({},True,self.target,'invalid_calibration'),
+                (dict(self.cal,enabled=False),True,self.target,'calibration_disabled'),
+                (dict(self.cal,width=900),True,self.target,'binding_mismatch'),
+                (self.cal,True,None,'binding_unavailable')):
+            sampler,state=prepare_target_sampler(target,cal,requested)
+            self.assertIsNone(sampler)
+            self.assertEqual(state,reason)
+            self.assertEqual(target_sampler_report(sampler,state),dict(setup_state=reason,retained=0))
+        sampler,state=prepare_target_sampler(self.target,self.cal,True)
+        report=target_sampler_report(sampler,state)
+        self.assertEqual(report['setup_state'],'configured')
+        self.assertEqual(report['attempts'],0)
+        self.assertEqual(report['retained'],0)
+        self.assertNotIn('title',report)
+        self.assertNotIn('name',report)

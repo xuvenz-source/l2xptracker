@@ -239,6 +239,100 @@ def vital_fill_benchmark(count=1000):
     return results
 
 
+def previous_boolean_liquid(kind,d,steps):
+    # Exact pre-0.63.54 boolean-mask implementation.
+    import numpy as np
+    from PIL import Image
+    from ornate_globe import art_layers,glass_reflection,liquid_scanlines,liquid_wave_scanline
+    x,y,r,base,alpha,cavity,gloss=art_layers(d)
+    # Allocate the final RGBA array once. The RGB view replaces the old
+    # full-size RGB copy followed by a second RGB+alpha stack allocation.
+    rgba=np.empty((*base.shape[:2],4),dtype=np.uint8)
+    rgb=rgba[:,:,:3];rgb[:]=base;rgba[:,:,3]=alpha
+    rows,cols,patch=glass_reflection(d)
+    rgb[rows,cols]=patch
+    if steps==0:
+        return Image.fromarray(rgba,'RGBA')
+    # Keep unchanged metal/glass pixels in the original uint8 image.
+    # The previous float32 assignment was a precision boundary; preserve
+    # it before edge and reflection calculations, then quantize only once.
+    if steps is None:
+        liquid=cavity
+        colour=(base[liquid].astype(np.float32)*.77+np.array((13,13,15))).astype(np.float32)
+    elif steps>0:
+        # Fill height is proportional to the measured fraction, not guessed
+        # from text. At full and empty the wave never leaves a false gap.
+        surface=.784-1.568*steps/100
+        # The horizontal wave is identical on every row. Broadcast one
+        # scanline rather than evaluating sine across the supersampled grid.
+        if steps<100:
+            wave=liquid_wave_scanline(d)*min(1,steps/10,(100-steps)/10)
+            liquid=cavity & (y>=surface+wave)
+        else:
+            # A full globe has no surface edge or wave.
+            liquid=cavity
+        # Shade only the pixels that will actually be copied into the
+        # liquid. Keep the original arithmetic order and precision, but
+        # avoid allocating full-image RGB float arrays for empty glass.
+        # The horizontal hotspot term and vertical depth/hotspot terms
+        # depend on just one coordinate. Evaluate their original float32
+        # arithmetic on scanlines, then gather only the filled pixels.
+        # Keep exp of the summed terms (not a product of exponentials).
+        # This preserves the rounding order of the previous shader.
+        horizontal,hp_gradient,mp_gradient=liquid_scanlines(d)
+        vertical=((y[:,0]-surface-.13)/.35)**2
+        hotspot=np.exp(-(np.broadcast_to(horizontal[None,:],liquid.shape)[liquid]
+                         +np.broadcast_to(vertical[:,None],liquid.shape)[liquid]))
+        lr=r[liquid]
+        if kind=='hp':gradient=hp_gradient;highlight=np.array((95,66,51))
+        else:gradient=mp_gradient;highlight=np.array((81,146,120))
+        # Gather only the liquid pixels from the cached exact gradient;
+        # the per-fill hotspot and original precision remain unchanged.
+        colour=np.broadcast_to(gradient[:,None,:],(*liquid.shape,3))[liquid]
+        colour+=hotspot[...,None]*highlight
+        colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
+        colour=colour.astype(np.float32)
+        if steps<100:
+            edge=(y<surface+wave+.012)[liquid]
+            colour[edge]=colour[edge]*.82+np.array((30,25,23))
+    else:
+        raise ValueError('Invalid fill steps')
+    # Reflection overlaps some liquid pixels. Blend there before converting
+    # to bytes, then blend the remaining reflection over the original base.
+    weights=gloss[liquid]
+    selected=weights>0
+    patch=colour[selected]
+    colour[selected]=patch+(255-patch)*weights[selected,None]
+    np.clip(colour,0,255,out=colour)
+    rgb[liquid]=colour.astype(np.uint8)
+    # The static reflection is already present outside the liquid. The
+    # shaded liquid assignment above overwrites the overlapping pixels.
+    return Image.fromarray(rgba,'RGBA')
+
+
+def partial_fill_index_benchmark(count=8):
+    """Same-run exact previous boolean vs indexed partial-fill shading."""
+    from ornate_globe import art_layers,INDEXED_FILL_MAX
+    results=[]
+    for d in (80,120,240):
+        art_layers(d)
+        for kind in ('hp','mp'):
+            for steps in (1,17,31,32,50,51,89):
+                args=(kind,d,steps)
+                fns=(previous_boolean_liquid,liquid_layer.__wrapped__)
+                assert fns[0](*args).tobytes()==fns[1](*args).tobytes()
+                samples=[[],[]]
+                for i in range(count):
+                    for j in ((0,1) if i%2==0 else (1,0)):
+                        start=time.perf_counter();fns[j](*args)
+                        samples[j].append((time.perf_counter()-start)*1000)
+                before,after=map(median,samples)
+                results.append(dict(diameter=d,kind=kind,steps=steps,indexed=steps<=INDEXED_FILL_MAX,
+                    previous_ms=round(before,3),candidate_ms=round(after,3),
+                    reduction_pct=round(100*(1-after/before),2),identical=True))
+    return results
+
+
 def run(count=12):
     results=[]
     for d in (80,120,240):
@@ -267,7 +361,7 @@ def run(count=12):
                 render_globe(kind,d,fraction,f'{round(fraction*100)}%')
                 times.append((time.perf_counter()-start)*1000)
             changing.append(dict(diameter=d,kind=kind,median_ms=round(median(times),3),frames=count))
-    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),overview_forecasts=forecast_benchmark(),shader=shader_benchmark(),scanline_shader=scanline_benchmark(),vital_fill=vital_fill_benchmark())
+    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),overview_forecasts=forecast_benchmark(),shader=shader_benchmark(),scanline_shader=scanline_benchmark(),partial_fill_index=partial_fill_index_benchmark(),vital_fill=vital_fill_benchmark())
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()

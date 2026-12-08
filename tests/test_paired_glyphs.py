@@ -143,3 +143,23 @@ class ProfilePairedTests(unittest.TestCase):
             lookup.reset_mock()
             self.assertIsNone(partial_word_pattern(word[:8],word[:8],'item'))
             lookup.assert_not_called()
+
+    def test_common_label_matches_previous_intersection_for_every_small_label_set(self):
+        from itertools import combinations
+        from paired_glyphs import common_label
+        labels=('A','B','AB','1')
+        sets=[set(v) for n in range(len(labels)+1) for v in combinations(labels,n)]
+        for one in sets:
+            for two in sets:
+                common=one & two
+                expected=(min(common),len(one)!=1 or one!=two) if common else None
+                self.assertEqual(common_label(one,two),expected)
+
+    def test_singleton_glyph_match_avoids_set_intersection_without_weakening_conflicts(self):
+        from paired_glyphs import common_label
+        class NoIntersection(set):
+            def __and__(self,other):raise AssertionError('unnecessary intersection')
+        self.assertEqual(common_label(NoIntersection({'A'}),{'A'}),('A',False))
+        self.assertEqual(common_label(NoIntersection({'A'}),{'A','B'}),('A',True))
+        self.assertEqual(common_label(NoIntersection({'A','B'}),{'B'}),('B',True))
+        self.assertIsNone(common_label(NoIntersection({'A'}),{'B'}))

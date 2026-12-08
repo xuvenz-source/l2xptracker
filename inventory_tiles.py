@@ -4,7 +4,7 @@ No external lookups, guessed item IDs, or extracted game assets. User-owned
 PNG icons can be supplied through a local manifest. Missing/invalid artwork
 always has a neutral fallback with the full item name and exact quantity.
 """
-import json
+import json,hashlib,io,os,tempfile
 from pathlib import Path
 from collections import OrderedDict
 import tkinter as tk
@@ -13,6 +13,8 @@ from tkinter import ttk
 ICON_SIZE=32
 CACHE_LIMIT=128
 PAGE_SIZE=48
+MANIFEST_LIMIT=256*1024
+ICON_FILE_LIMIT=1024*1024
 
 def loot_tiles(loot):
     valid=((name,qty) for name,qty in loot.items()
@@ -23,13 +25,15 @@ def tile_page(loot,query='',order='name',page=0,*,page_size=PAGE_SIZE):
     """Bounded display slice, exact quantities, deterministic sorting."""
     if order not in ('name','quantity'):raise ValueError('Unknown item sort')
     if type(page_size) is not int or not 1<=page_size<=PAGE_SIZE:raise ValueError('Invalid page size')
-    rows=loot_tiles(loot)
     needle=query.strip().casefold()
-    if needle:rows=tuple(r for r in rows if needle in r[0].casefold())
-    if order=='quantity':rows=tuple(sorted(rows,key=lambda r:(-r[1],r[0].casefold(),r[0])))
+    rows=[(name,qty) for name,qty in loot.items()
+          if isinstance(name,str) and name.strip() and type(qty) is int and qty>0
+          and (not needle or needle in name.casefold())]
+    key=(lambda r:(-r[1],r[0].casefold(),r[0])) if order=='quantity' else (lambda r:(r[0].casefold(),r[0]))
+    rows.sort(key=key)
     pages=max(1,(len(rows)+page_size-1)//page_size)
     page=max(0,min(pages-1,int(page)))
-    return dict(tiles=rows[page*page_size:(page+1)*page_size],page=page,
+    return dict(tiles=tuple(rows[page*page_size:(page+1)*page_size]),page=page,
                 pages=pages,matching=len(rows))
 
 
@@ -47,6 +51,82 @@ class _ManifestPairs(list):
     """Preserve duplicate JSON object keys so ambiguity is not lost."""
 
 
+def _safe_filename(file):
+    return (isinstance(file,str) and bool(file) and Path(file).name==file
+            and not any(c in file for c in '/\\\\:') and file.lower().endswith('.png'))
+
+
+def _read_bounded(path,limit):
+    with Path(path).open('rb') as source:data=source.read(limit+1)
+    if not 0<len(data)<=limit:raise ValueError('Unsupported artwork or manifest size')
+    return data
+
+
+def _atomic_bytes(path,data):
+    fd,name=tempfile.mkstemp(prefix='.item-icon-',suffix='.tmp',dir=path.parent)
+    temp=Path(name)
+    try:
+        with os.fdopen(fd,'wb') as target:
+            target.write(data);target.flush();os.fsync(target.fileno())
+        os.replace(temp,path)
+    finally:temp.unlink(missing_ok=True)
+
+
+def _editable_manifest(root):
+    path=root/'manifest.json'
+    if path.is_symlink():raise ValueError('Icon manifest must be a local regular file')
+    if not path.exists():return {}
+    if not path.is_file():raise ValueError('Invalid icon manifest')
+    raw=json.loads(_read_bounded(path,MANIFEST_LIMIT).decode('utf-8'),object_pairs_hook=_ManifestPairs)
+    if not isinstance(raw,_ManifestPairs):raise ValueError('Invalid icon manifest')
+    result={};seen=set()
+    for name,file in raw:
+        if (not isinstance(name,str) or not name.strip() or len(name)>256
+                or icon_key(name) in seen or not _safe_filename(file)):
+            raise ValueError('Resolve invalid or ambiguous icon mappings before editing')
+        seen.add(icon_key(name));result[name]=file
+    return result
+
+
+def import_item_icon(root,name,source):
+    """Import user-provided PNG pixels, not game files or inferred item IDs.
+
+    Single UI writer; existing ambiguous manifests are never rewritten.
+    A content-addressed image is committed before the atomic manifest.
+    A failed manifest write may leave an unused image, but no broken mapping.
+    """
+    from PIL import Image
+    if not isinstance(name,str) or not name.strip() or len(name)>256:raise ValueError('Invalid item name')
+    raw=_read_bounded(source,ICON_FILE_LIMIT)
+    with Image.open(io.BytesIO(raw),formats=['PNG']) as image:
+        if image.format!='PNG' or not 1<=image.width<=256 or not 1<=image.height<=256:
+            raise ValueError('Choose a PNG no larger than 256 × 256 pixels')
+        if getattr(image,'n_frames',1)!=1:raise ValueError('Animated artwork is unsupported')
+        rgba=image.convert('RGBA')
+        # New image discards metadata, EXIF and embedded profiles.
+        clean=Image.frombytes('RGBA',rgba.size,rgba.tobytes())
+        output=io.BytesIO();clean.save(output,format='PNG')
+    data=output.getvalue()
+    if len(data)>ICON_FILE_LIMIT:raise ValueError('Encoded artwork exceeds size limit')
+    root=Path(root).resolve();root.mkdir(parents=True,exist_ok=True)
+    mapping=_editable_manifest(root)
+    name_key=icon_key(name)
+    previous=next((k for k in mapping if icon_key(k)==name_key),None)
+    if previous is not None:del mapping[previous]
+    file='icon-'+hashlib.sha256(data).hexdigest()+'.png'
+    mapping[name]=file
+    manifest=(json.dumps(mapping,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode('utf-8')
+    if len(manifest)>MANIFEST_LIMIT:raise ValueError('Icon manifest exceeds size limit')
+    destination=root/file
+    if destination.is_symlink():raise ValueError('Unsafe icon destination')
+    if destination.exists():
+        if not destination.is_file() or _read_bounded(destination,ICON_FILE_LIMIT)!=data:
+            raise ValueError('Existing icon content does not match its identity')
+    else:_atomic_bytes(destination,data)
+    _atomic_bytes(root/'manifest.json',manifest)
+    return destination
+
+
 class ItemIcons:
     def __init__(self,root):
         self.root=Path(root).resolve()
@@ -58,8 +138,8 @@ class ItemIcons:
         self.mapping.clear();self.cache.clear()
         try:
             path=self.root/'manifest.json'
-            if path.stat().st_size>256*1024:return
-            raw=json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=_ManifestPairs)
+            if path.is_symlink() or not path.is_file():return
+            raw=json.loads(_read_bounded(path,MANIFEST_LIMIT).decode('utf-8'),object_pairs_hook=_ManifestPairs)
             if not isinstance(raw,_ManifestPairs):return
             for name,file in raw:
                 if not isinstance(name,str) or not name.strip():continue
@@ -70,8 +150,7 @@ class ItemIcons:
                     self.mapping[key]=None
                     continue
                 # Only simple local filenames; no nested paths or traversal.
-                if (not isinstance(file,str) or Path(file).name!=file
-                        or '/' in file or '\\' in file or not file.lower().endswith('.png')):
+                if not _safe_filename(file):
                     self.mapping[key]=None
                     continue
                 self.mapping[key]=file
@@ -84,13 +163,14 @@ class ItemIcons:
         if not file:return None
         try:
             path=(self.root/file).resolve()
-            if path.parent!=self.root or path.stat().st_size>1024*1024:return None
+            if path.parent!=self.root or not path.is_file():return None
             stat=path.stat()
+            if not 0<stat.st_size<=ICON_FILE_LIMIT:return None
             key=(path,stat.st_mtime_ns,stat.st_size)
             if key in self.cache:
                 self.cache.move_to_end(key);return self.cache[key].copy()
-            with Image.open(path) as src:
-                if src.format!='PNG' or not 1<=src.width<=256 or not 1<=src.height<=256:return None
+            with Image.open(io.BytesIO(_read_bounded(path,ICON_FILE_LIMIT)),formats=['PNG']) as src:
+                if src.format!='PNG' or not 1<=src.width<=256 or not 1<=src.height<=256 or getattr(src,'n_frames',1)!=1:return None
                 rgba=src.convert('RGBA')
                 scale=ICON_SIZE/max(rgba.size)
                 size=tuple(max(1,round(n*scale)) for n in rgba.size)
@@ -105,18 +185,22 @@ class ItemIcons:
 
 class LootTileGrid(ttk.Frame):
     """Inventory-like artwork and count overlay; names remain visible."""
-    def __init__(self,parent,icons=None,columns=3):
+    def __init__(self,parent,icons=None,columns=3,on_icon_import=None):
         super().__init__(parent)
         self.icons=icons;self.columns=max(1,int(columns));self.tiles=();self.photos=[]
-        self.drawn=False
+        self.drawn=False;self.on_icon_import=on_icon_import
 
     def reload_icons(self):
         if self.icons is not None:self.icons.reload()
         self.drawn=False
 
     def update_loot(self,loot,*,kills=None,order='name'):
+        self.update_page(tile_page(loot,order=order)['tiles'],kills=kills)
+
+    def update_page(self,tiles,*,kills=None):
+        """Draw an already validated, ordered and bounded display page."""
         from PIL import ImageTk
-        tiles=tile_page(loot,order=order)['tiles']
+        if not isinstance(tiles,tuple) or len(tiles)>PAGE_SIZE:raise ValueError('Invalid loot page')
         if self.drawn and self.tiles==tiles and self.kills==kills:return
         self.drawn=False
         for child in self.winfo_children():child.destroy()
@@ -128,6 +212,8 @@ class LootTileGrid(ttk.Frame):
             tile.grid(row=i//self.columns,column=i%self.columns,sticky='nsew')
             icon=tk.Canvas(tile,width=42,height=42,bg='#252932',highlightbackground='#6b6251',highlightthickness=1)
             icon.pack(anchor='w')
+            if self.on_icon_import is not None:
+                icon.bind('<Button-3>',lambda event,item=name:self.on_icon_import(item))
             image=self.icons.image(name) if self.icons else None
             if image is not None:
                 photo=ImageTk.PhotoImage(image,master=icon)

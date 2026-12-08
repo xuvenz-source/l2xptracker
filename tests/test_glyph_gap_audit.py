@@ -71,3 +71,11 @@ class GlyphGapAuditTests(unittest.TestCase):
         self.assertEqual(result['cases'],3)
         self.assertEqual({x['expected'] for x in result['details']},{'You','obtained','Ore.'})
         self.assertEqual(run_gap_audit(),result)
+
+    def test_personal_item_audit_rejects_invalid_reference_and_blank_geometry(self):
+        from glyph_gap_audit import audit_personal_item
+        row=np.zeros((19,345,3),np.uint8)
+        for text in (None,'garbage','Other has earned Charcoal.','You have obtained 2 Thread.','You have earned 128 Adena.'):
+            self.assertEqual(audit_personal_item(row,'item',text)['status'],'reference_grammar')
+        self.assertEqual(audit_personal_item(row,'item','You have obtained Thread.'),
+                         dict(status='layout',tokens=[]))
