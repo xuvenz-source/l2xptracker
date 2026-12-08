@@ -317,3 +317,30 @@ class DiagnosticZipReplayTests(unittest.TestCase):
             with self.assertRaises(SystemExit):main(args)
         with patch('builtins.print'):
             self.assertEqual(main(args+['--labels',str(path)]),1)
+
+    def test_native_audit_requires_bound_labels_but_not_recorded_ocr_images(self):
+        from reviewed_native_audit import audit_archive
+        import hashlib
+        doc=dict(schema=1,sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(),
+                 labels={s['folder']:dict(state='reward',event=['adena','You','Adena',123,0])
+                         for s in self.manifest['samples']})
+        with patch('tracker.pytesseract.image_to_string',side_effect=AssertionError('live OCR')),patch(
+                'reviewed_native_audit.numeric_comparison',return_value={'native':'abstained'}) as compare:
+            report=audit_archive(self.path,doc)
+            self.assertEqual(report['rows'],2)
+            self.assertEqual(compare.call_count,2)
+            self.assertTrue(all(r['status']=='compared' for r in report['details']))
+            changed=self.rewrite('without-ocr.zip',lambda name,data:None if name==self.pass_name else data)
+            with self.assertRaises(ValueError):audit_archive(changed,doc)
+            doc['sha256']=hashlib.sha256(changed.read_bytes()).hexdigest()
+            self.assertEqual(audit_archive(changed,doc),report)
+
+    def test_native_audit_marks_missing_raw_unavailable_and_omits_unlabelled_rows(self):
+        from reviewed_native_audit import audit_archive
+        import hashlib
+        folder=self.ocr_sample['folder']
+        changed=self.rewrite('without-raw.zip',lambda name,data:None if name==folder+'/raw.png' else data)
+        doc=dict(schema=1,sha256=hashlib.sha256(changed.read_bytes()).hexdigest(),
+                 labels={folder:dict(state='reward',event=['adena','You','Adena',123,0])})
+        report=audit_archive(changed,doc)
+        self.assertEqual({r['status'] for r in report['details']},{'unavailable','unlabelled'})
