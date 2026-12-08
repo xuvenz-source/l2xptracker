@@ -17,7 +17,7 @@ class PerformanceStats:
         self.recognition={k:0 for k in ENGINES};self.ocr_fallback_rows=0
         self._operation_cache={}
         self.unread_batches=0;self.unread_rows=0
-        self.chat_mask_reused=0
+        self.chat_mask_reused=0;self.chat_mask_frames=0
         self.vital_conflict_attempts=0;self.vital_conflict_skipped_calls=0
         self.vital_outcomes=dict.fromkeys(VITAL_OUTCOMES,0)
         self.vital_pass_audit={name:dict.fromkeys(VITAL_PASS_OUTCOMES,0) for name in VITAL_PASSES}
@@ -81,9 +81,10 @@ class PerformanceStats:
     def record_unread_capture(self,batches,rows):
         if type(batches) is int and type(rows) is int and 0<batches<=rows:
             with self.lock:self.unread_batches+=batches;self.unread_rows+=rows
-    def record_chat_mask_reuse(self):
-        """Count only revision-accepted captures reusing exact baseline masks."""
-        with self.lock:self.chat_mask_reused+=1
+    def record_chat_mask_frame(self,reused):
+        """Denominator and reuse count for revision-accepted configured captures."""
+        with self.lock:
+            self.chat_mask_frames+=1;self.chat_mask_reused+=bool(reused)
     def record_ui_message(self):
         with self.lock:self.ui_messages+=1
     @staticmethod
@@ -135,7 +136,7 @@ class PerformanceStats:
                     data[k]=(list(v),count,self.errors[k],self.wall_seconds[k],self.cpu_seconds[k],self.cpu_samples[k])
             peak=self.queue_peak;inbox_peak=self.inbox_peak;dropped_batches=self.dropped_batches;dropped_rows=self.dropped_rows;ui_messages=self.ui_messages
             unread_batches=self.unread_batches;unread_rows=self.unread_rows
-            chat_mask_reused=self.chat_mask_reused
+            chat_mask_reused=self.chat_mask_reused;chat_mask_frames=self.chat_mask_frames
             recognition=dict(self.recognition);fallback=self.ocr_fallback_rows
             vital_conflicts=self.vital_conflict_attempts;vital_skips=self.vital_conflict_skipped_calls
             vital_outcomes=dict(self.vital_outcomes)
@@ -150,6 +151,6 @@ class PerformanceStats:
                     if self.counts[k]==values[1]:
                         self._operation_cache[k]=(values[1],dict(out[k]))
         out={k:out[k] for k in NAMES}
-        return dict(scope='Current process, latest 256 wall-clock latency samples per operation; totals are lifetime. Thread CPU excludes child processes and waiting, and nested timers overlap: do not sum them. Queue depth counts batches, not rows.',operations=out,recognition=dict(scope='Configured chat pipeline: emitted row outcomes, not session rewards; fallback includes ignored rows and recovery.',outcomes=recognition,ocr_fallback_rows=fallback),vital_fallback=dict(scope='Lifetime fallback attempts with two distinct fill-compatible pairs; skipped calls are only unused alternate OCR passes.',conflicting_attempts=vital_conflicts,alternate_calls_skipped=vital_skips,outcomes=vital_outcomes,completed_attempts=sum(vital_outcomes.values()),outcome_scope='Completed fallback decisions with known fill; excludes worker exceptions and calls without fill. No image or text retained.',input_audit=dict(scope='Comparison only: exact mask, dimensions, scale and PSM identity per completed attempt. Repeated inputs are not proven redundant calls; no OCR votes were skipped. Same-input conflicts include fill-incompatible parsed pairs.',**vital_inputs),pass_audit=dict(scope='Per preprocessing pass on completed fallback attempts. Compatible means parseable and fill-compatible, not independently verified. Runtime errors include timeouts. No raw readings or images retained.',passes=vital_passes)),chat_mask_reuse=dict(accepted_exact_baseline_reuses=chat_mask_reused,scope='Accepted configured-palette captures reusing the exact committed RGB baseline and lattice. Alignment, clipping and overlap checks remain active. Not OCR votes or total capture attempts.'),chat_queue_peak_batches=peak,ui_inbox_peak_messages=inbox_peak,chat_queue_dropped_batches=dropped_batches,chat_queue_dropped_rows=dropped_rows,chat_queue_unread_batches=unread_batches,chat_queue_unread_rows=unread_rows,ui_messages_processed=ui_messages)
+        return dict(scope='Current process, latest 256 wall-clock latency samples per operation; totals are lifetime. Thread CPU excludes child processes and waiting, and nested timers overlap: do not sum them. Queue depth counts batches, not rows.',operations=out,recognition=dict(scope='Configured chat pipeline: emitted row outcomes, not session rewards; fallback includes ignored rows and recovery.',outcomes=recognition,ocr_fallback_rows=fallback),vital_fallback=dict(scope='Lifetime fallback attempts with two distinct fill-compatible pairs; skipped calls are only unused alternate OCR passes.',conflicting_attempts=vital_conflicts,alternate_calls_skipped=vital_skips,outcomes=vital_outcomes,completed_attempts=sum(vital_outcomes.values()),outcome_scope='Completed fallback decisions with known fill; excludes worker exceptions and calls without fill. No image or text retained.',input_audit=dict(scope='Comparison only: exact mask, dimensions, scale and PSM identity per completed attempt. Repeated inputs are not proven redundant calls; no OCR votes were skipped. Same-input conflicts include fill-incompatible parsed pairs.',**vital_inputs),pass_audit=dict(scope='Per preprocessing pass on completed fallback attempts. Compatible means parseable and fill-compatible, not independently verified. Runtime errors include timeouts. No raw readings or images retained.',passes=vital_passes)),chat_mask_reuse=dict(accepted_configured_captures=chat_mask_frames,accepted_exact_baseline_reuses=chat_mask_reused,scope='Accepted configured-palette captures reusing the exact committed RGB baseline and lattice. Alignment, clipping and overlap checks remain active. Not OCR votes or total capture attempts.'),chat_queue_peak_batches=peak,ui_inbox_peak_messages=inbox_peak,chat_queue_dropped_batches=dropped_batches,chat_queue_dropped_rows=dropped_rows,chat_queue_unread_batches=unread_batches,chat_queue_unread_rows=unread_rows,ui_messages_processed=ui_messages)
 
 performance=PerformanceStats()
