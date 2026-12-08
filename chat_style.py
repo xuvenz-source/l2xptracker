@@ -345,12 +345,34 @@ def aligned_rows(rgb,pitch,phase,colours):
     complete rows are queued (overlap always retains at least two rows).
     The excluded bottom message can enter a complete row on the next scroll.
     """
+    rows=aligned_rgb_rows(rgb,pitch,phase)
+    cropped=rows.reshape(-1,rgb.shape[1],3)
+    return styled_rows(cropped,pitch,colours,tolerance=25),rows
+
+
+def aligned_rgb_rows(rgb,pitch,phase):
+    """Same complete physical rows and top padding as aligned_rows."""
     start,end=row_bounds(len(rgb),pitch,phase)
     cropped=rgb[max(0,start):end]
     if start<0:cropped=np.pad(cropped,((-start,0),(0,0),(0,0)))
     n=len(cropped)//pitch
-    rows=cropped[:n*pitch].reshape(n,pitch,rgb.shape[1],3)
-    return styled_rows(cropped,pitch,colours,tolerance=25),rows
+    return cropped[:n*pitch].reshape(n,pitch,rgb.shape[1],3)
+
+
+def aligned_rows_reusing_baseline(rgb,pitch,phase,colours,old_rgb,old,old_context):
+    """Reuse only the exact committed RGB frame, lattice and ordered palette.
+
+    No hash, tolerance or inferred text equality. Masks remain capture-owned;
+    callers must never modify them in place. The caller still runs alignment,
+    clipping, overlap and the current capture revision checks independently.
+    """
+    context=(pitch,phase,tuple(colours.items()))
+    if (old is not None and old_rgb is not None and old_context==context
+            and old_rgb.shape==rgb.shape and old_rgb.dtype==rgb.dtype
+            and np.array_equal(old_rgb,rgb)):
+        return old,aligned_rgb_rows(old_rgb,pitch,phase),context,True
+    masks,rows=aligned_rows(rgb,pitch,phase,colours)
+    return masks,rows,context,False
 
 
 def fit_chat_panel(rgb,pitch,colours):
