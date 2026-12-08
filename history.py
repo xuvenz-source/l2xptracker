@@ -15,6 +15,7 @@ from loot_values import loot_report
 from monster_library import history_counts
 from performance_stats import performance
 from character_identity import clean_character
+from target_tracking import TargetTimeline,validate_tracking
 
 AUTO_CHARACTER_DESTINATION='@character'
 
@@ -50,7 +51,7 @@ def count_kills(events):
 
 
 def snapshot(app):
-    return dict(start=app.session_date, end=app.session_end or now(), seconds=app.active_seconds,
+    result=dict(start=app.session_date, end=app.session_end or now(), seconds=app.active_seconds,
                 character=clean_character(getattr(app,'session_character',None)),
                 character_changed=getattr(app,'session_character_changed',False) is True,
                 events=app.events, raw=app.raw, gaps=app.gaps, party_members=list(getattr(app,'party_members',[])),
@@ -61,6 +62,11 @@ def snapshot(app):
                 loot_prices=clean_prices(getattr(app,'session_loot_prices',{})),
                 reviews=[asdict(r) for r in app.reviews.pending.values()],
                 next_review=app.reviews.next_id, complete=app.session_complete if app.session_complete is not None else not(app.running or app.pending))
+    recorder=vars(app).get('target_timeline')
+    stored=vars(app).get('target_tracking')
+    tracking=recorder.archive_data() if isinstance(recorder,TargetTimeline) else validate_tracking(stored)
+    if tracking is not None:result['target_tracking']=tracking
+    return result
 
 
 def review_queue(data):
@@ -146,6 +152,18 @@ class Archive:
     def record(self,id):
         """Load only the selected session, never unrelated event histories."""
         with self.db() as db:return self._record(db,id)
+
+    def target_history(self,ids=None):
+        """On-demand read-only target index; merged sources count only once."""
+        from target_history import aggregate_targets
+        with self.db() as db:
+            db.execute('BEGIN')
+            if ids is None:
+                rows=db.execute("SELECT id,data FROM sessions WHERE kind='original' ORDER BY id")
+                return aggregate_targets((i,json.loads(raw)) for i,raw in rows)
+            records=self._session_records(db,structure_only=True)
+            sources=self.sources(ids,records)
+            return aggregate_targets((i,self._record(db,i)['data']) for i in sources)
 
     def _report_records(self,id):
         """Read one report and its unique originals in a consistent transaction."""
