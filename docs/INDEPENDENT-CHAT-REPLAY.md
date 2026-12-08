@@ -259,3 +259,45 @@ All original indexes remain immutable. Neither experiment adds a
 live glyph, changes reward accounting, or establishes independently
 measured gameplay recovery. New combined tests are required before
 promoting any observed shape to a prospective live policy.
+
+## Reviewed yellow shape shadow follow-up
+
+Windows workflow 48121449838 on 52-commit head 99444b6 passed 2074
+tests with two skips. Four isolated lower-threshold nine-row digit
+shapes (0 twice, 8, 9) recover all four training rows 01, 03, 04, 06;
+the original paired reader already recovered 02 and 05. All six
+withheld cash rows now have correct candidates in training replay
+(490 Adena), but all four leave-one-row-out trials still abstain.
+The fourteen other retained cash rows preserve their original results.
+The ten extra accepted cash comparison rows have seven correct
+paired candidates and three abstentions before and after the overlay.
+This is not a live recovery rate or independent generalization result.
+
+The full manually annotated name experiment adds sixteen
+threshold-specific single-character records and recovers rows 07,
+12 and 13 with the context-only prefix comparison; row 15 remains
+unreadable. Red-only training does not recover either held colour
+row. Neither new corpus is eligible for ordinary reward authority.
+
+The fixed reviewed_yellow_shadow module contains only the proven
+training records and immutable copies of affected baseline indexes.
+It is not a runtime training module. Numeric additions are limited
+to the nine-row yellow 180 threshold and numeric slots; name additions
+are limited to twelve-row yellow name slots at 180/195. Conflicts
+in a later baseline corpus never get overwritten. Context-only
+comparison uses the original acquisition prefix index. The offline
+numeric training gate additionally rejects complete upper-token
+spelling ambiguity even when individual isolated glyphs are unique.
+
+The experimental diagnostics invoke the digit shadow only after a
+strict number_no_common_segmentation result, reusing cached geometry.
+The name shadow runs after the final accounting decision only on
+evidence-enabled exact yellow acquisitions, when the existing strict
+item result is unavailable and the row is an uncertain item or accepted
+personal singular item. Reuse the existing item layout or cached reward
+masks. Both paths count fixed agree/disagree/unconfirmed/abstain/error
+outcomes; they do not expose candidate values as event results and do
+not invoke OCR. Existing recognition, validation, quantity and event
+rules remain unchanged. Extra comparison time is measured separately.
+No claim of net runtime improvement or independent recognition accuracy
+is made until a new recording and combined CI are available.
