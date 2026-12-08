@@ -83,6 +83,14 @@ class FillTrackReader:
     def __init__(self,bar,kind):
         self.bar=bar;self.kind=kind
         self._channels=None;self._masks={};self._geometry={};self._endpoint=None
+        self._identity=None
+
+    def identity(self):
+        """One exact immutable crop key, shared by the two fill estimators."""
+        if self._identity is None:
+            bar=self.bar
+            self._identity=(bar.shape,bar.dtype.str,bar.tobytes())
+        return self._identity
 
     def channels(self):
         if self._channels is None:self._channels=_fill_colour_channels(self.bar,self.kind)
