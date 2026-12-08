@@ -333,3 +333,14 @@ retirement. Due attempts including policy rejection consume the two-second
 budget. No additional native checks, screenshot data or OCR are required
 for these counters. Snapshot counts can be slightly asynchronous during
 active capture; use a stopped session for final evidence accounting.
+
+## Pre-label evidence quality audit
+
+Run `python target_evidence_audit.py evidence.zip` (or add --bundle).
+This reports crop dimensions, native ink heights, empty/solid thresholds,
+edge clipping, strong-boundary mismatch, supported geometry candidates,
+duplicate name pixels and retained-sample gaps. It does not invoke OCR
+or infer target presence from empty text. This helps decide whether the
+first live captures require revised geometry, thresholds or baseline
+height support before spending time labelling. Retained-sample gaps are
+not capture failures: sampling is sparse and retention may evict frames.
