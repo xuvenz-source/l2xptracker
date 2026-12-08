@@ -317,3 +317,11 @@ associated item shows units per estimated kill, not a drop probability.
 Unattributed rows and zero estimated kills have no yield denominator.
 No official game artwork has been added. The visual layout requires
 Windows review.
+
+Native target profiles cache at most 128 exact packed low/high name masks
+(including abstentions). The cache is process-local, cleared on every
+training change or saturation, never stores RGB or persists to archives.
+An optional --compare-ocr flag measures the existing Tesseract reader
+separately on the same independent holdout, including disagreement,
+reader errors and elapsed offline time. It never substitutes OCR output
+for the native result or claims a live performance gain.

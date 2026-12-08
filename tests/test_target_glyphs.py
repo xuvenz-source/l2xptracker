@@ -63,3 +63,26 @@ class TargetGlyphTests(unittest.TestCase):
             self.assertFalse(p.learn(image(A,gap(1),B),'AB',[('A',0,3),('B',4,7)]))
         self.assertIsNone(p.read(image(A,gap(1),B)))
         self.assertIsNone(prepared_name(np.zeros((13,30,3),np.uint8)))
+
+    def test_exact_cache_reuses_only_masks_and_invalidates_conflicts(self):
+        p=TargetGlyphProfile();rgb=image(A,gap(1),B)
+        p.learn(rgb,'AB',[('A',0,3),('B',4,7)])
+        with patch.object(p,'_decode',wraps=p._decode) as decode:
+            self.assertEqual(p.read(rgb),'AB')
+            shifted=np.pad(rgb,((1,0),(0,1),(0,0)))
+            self.assertEqual(p.read(shifted),'AB')
+            decode.assert_called_once()
+            self.assertEqual(p.cache_summary()['hits'],1)
+            p.learn(rgb,'CB',[('C',0,3),('B',4,7)])
+            self.assertEqual(p.cache_summary()['entries'],0)
+            self.assertIsNone(p.read(rgb))
+            self.assertEqual(decode.call_count,2)
+
+    def test_negative_cache_bounded_and_cleared_after_learning(self):
+        p=TargetGlyphProfile()
+        with patch('target_glyphs.CACHE_LIMIT',2):
+            for n in (1,2,3):self.assertIsNone(p.read(image(A,gap(n),B)))
+            self.assertEqual(p.cache_summary()['entries'],2)
+        p.learn(image(A,gap(1),B),'AB',[('A',0,3),('B',4,7)])
+        self.assertEqual(p.cache_summary()['entries'],0)
+        self.assertEqual(p.read(image(A,gap(3),B)),'AB')

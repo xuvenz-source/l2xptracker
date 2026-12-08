@@ -6,6 +6,7 @@ labels AND manually verified native group boundaries; no synthetic fonts,
 fuzzy repair, runtime learning or live authorization.
 """
 import re
+from collections import OrderedDict
 import numpy as np
 from glyph_core import ink_bounds,column_spans
 from paired_glyphs import decode_masks_with_index
@@ -13,6 +14,7 @@ from target_tracking import target_name_masks,clean_target
 
 THRESHOLDS=(160,190)
 MAX_SHAPES=1024
+CACHE_LIMIT=128
 
 
 def prepared_name(rgb):
@@ -35,6 +37,8 @@ class TargetGlyphProfile:
         self.index={}
         self.shapes=0
         self.saturated=False
+        self.cache=OrderedDict()
+        self.cache_hits=0
 
     def lookup(self,profile,threshold,height):
         return self.index.get((threshold,height),{})
@@ -82,10 +86,13 @@ class TargetGlyphProfile:
                if b not in self.lookup(None,t,h).get(w,{})}
         if self.saturated or self.shapes+len(fresh)>MAX_SHAPES:
             self.saturated=True
+            self.cache.clear()
             return False
         for t,h,w,b,label in additions:
             self.index.setdefault((t,h),{}).setdefault(w,{}).setdefault(b,set()).add(label)
         self.shapes+=len(fresh)
+        # Even a duplicate shape can acquire a conflicting label.
+        self.cache.clear()
         return True
 
     def read_details(self,rgb):
@@ -93,6 +100,16 @@ class TargetGlyphProfile:
         prepared=prepared_name(rgb)
         if prepared is None:return None,'geometry'
         low,high,_=prepared
+        key=(low.shape,np.packbits(low).tobytes(),np.packbits(high).tobytes())
+        if key in self.cache:
+            self.cache_hits+=1;self.cache.move_to_end(key)
+            return self.cache[key]
+        result=self._decode(low,high)
+        self.cache[key]=result
+        if len(self.cache)>CACHE_LIMIT:self.cache.popitem(last=False)
+        return result
+
+    def _decode(self,low,high):
         xs=np.flatnonzero(low.any(0))
         spans=column_spans(xs,4)
         if any(b-c>9 for (_,c),(b,_) in zip(spans,spans[1:])):
@@ -109,6 +126,9 @@ class TargetGlyphProfile:
 
     def read(self,rgb):
         return self.read_details(rgb)[0]
+
+    def cache_summary(self):
+        return dict(entries=len(self.cache),hits=self.cache_hits,limit=CACHE_LIMIT)
 
     def summary(self):
         conflicts=sum(len(labels)>1 for idx in self.index.values()

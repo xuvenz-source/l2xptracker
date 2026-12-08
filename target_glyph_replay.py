@@ -1,5 +1,5 @@
 """Train/evaluate isolated target glyphs from independently labelled evidence."""
-import argparse,hashlib,json
+import argparse,hashlib,json,time
 from collections import Counter
 from target_evidence import read_evidence,read_bundle_evidence
 from target_labels import load_labels,source_identity
@@ -16,7 +16,7 @@ def capture_identity(meta):
     return (meta['captured'],meta['sha256'])
 
 
-def evaluate(training,evaluation):
+def evaluate(training,evaluation,*,reference=None):
     """Inputs are independently validated (metadata, frame, label) triples.
 
     Reject shared captures, even when IDs differ; report exact name-crop
@@ -34,22 +34,45 @@ def evaluate(training,evaluation):
         if profile.learn(crop,label['name'],label['groups']):
             trained+=1;train_pixels.add(crop_identity(crop))
     counts=Counter();unseen=Counter();details=[]
+    native_seconds=0.0;reference_seconds=0.0;reference_counts=Counter();agreements=Counter()
     for meta,frame,label in test:
         crop=name_crop(frame,meta['name'])
         overlap=crop_identity(crop) in train_pixels
+        started=time.perf_counter()
         actual,reason=profile.read_details(crop)
+        native_seconds+=time.perf_counter()-started
         state=label['state'];expected=label['name']
         if state=='target':
             result='target_abstained' if actual is None else ('target_correct' if actual==expected else 'target_wrong')
         else:result=state+('_abstained' if actual is None else '_false_name')
         counts[result]+=1
         if not overlap:unseen[result]+=1
-        details.append(dict(id=meta['id'],state=state,expected=expected,actual=actual,
-                            reason=reason,result=result,seen_name_pixels=overlap))
-    return dict(training_labels=len(train),trained_samples=trained,evaluation_labels=len(test),
+        detail=dict(id=meta['id'],state=state,expected=expected,actual=actual,
+                    reason=reason,result=result,seen_name_pixels=overlap)
+        if reference is not None:
+            started=time.perf_counter()
+            try:other=clean_target(reference(crop));error=False
+            except Exception:other=None;error=True
+            reference_seconds+=time.perf_counter()-started
+            if error:ref_result='reader_error'
+            elif state=='target':ref_result='target_abstained' if other is None else ('target_correct' if other==expected else 'target_wrong')
+            else:ref_result=state+('_abstained' if other is None else '_false_name')
+            reference_counts[ref_result]+=1
+            agreement=('reference_error' if error else 'both_abstained' if actual is None and other is None
+                       else 'native_only' if other is None else 'reference_only' if actual is None
+                       else 'same_name' if actual==other else 'disagree')
+            agreements[agreement]+=1
+            detail.update(reference_actual=other,reference_result=ref_result,agreement=agreement)
+        details.append(detail)
+    report=dict(training_labels=len(train),trained_samples=trained,evaluation_labels=len(test),
                 exact_name_crop_overlap=sum(d['seen_name_pixels'] for d in details),
                 counts=dict(counts),unseen_name_crop_counts=dict(unseen),
-                profile=profile.summary(),details=details)
+                profile=profile.summary(),native_cache=profile.cache_summary(),details=details)
+    if reference is not None:
+        report['comparison']=dict(reference_counts=dict(reference_counts),agreement=dict(agreements),
+                                  native_seconds=native_seconds,reference_seconds=reference_seconds,
+                                  note='Offline elapsed time, including preprocessing/cache; not live CPU cost.')
+    return report
 
 
 def main():
@@ -58,12 +81,17 @@ def main():
     p.add_argument('evaluation_evidence');p.add_argument('evaluation_labels')
     p.add_argument('--training-bundle',action='store_true')
     p.add_argument('--evaluation-bundle',action='store_true')
+    p.add_argument('--compare-ocr',action='store_true',help='Run provisional Tesseract reader separately on the same holdout')
     a=p.parse_args()
     train=(read_bundle_evidence if a.training_bundle else read_evidence)(a.training_evidence)
     test=(read_bundle_evidence if a.evaluation_bundle else read_evidence)(a.evaluation_evidence)
     if source_identity(train)==source_identity(test):
         raise ValueError('Select different evidence recordings for training and evaluation')
-    print(json.dumps(evaluate(load_labels(train,a.training_labels),load_labels(test,a.evaluation_labels)),indent=2))
+    reference=None
+    if a.compare_ocr:
+        from target_tracking import read_target_name
+        reference=read_target_name
+    print(json.dumps(evaluate(load_labels(train,a.training_labels),load_labels(test,a.evaluation_labels),reference=reference),indent=2))
 
 
 if __name__=='__main__':main()

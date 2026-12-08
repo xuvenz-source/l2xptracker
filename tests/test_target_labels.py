@@ -59,3 +59,19 @@ class TargetLabelsTests(unittest.TestCase):
             doc=label_template(samples)
             doc['labels']['1'].update(state='no_target',name='AB')
             with self.assertRaises(ValueError):validated_labels(samples,doc)
+
+    def test_native_and_reference_results_remain_independent(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            train=sample(tmp,'a.zip',image(A,gap(1),B),1)
+            test=sample(tmp,'b.zip',image(B,gap(1),A),2)
+            a=label_template(train);a['labels']['1'].update(state='target',name='AB',groups=[['A',0,3],['B',4,7]])
+            b=label_template(test);b['labels']['1'].update(state='target',name='BA')
+            training=validated_labels(train,a);evaluation=validated_labels(test,b)
+            result=evaluate(training,evaluation,reference=Mock(return_value='AB'))
+            self.assertEqual(result['counts'],{'target_correct':1})
+            self.assertEqual(result['comparison']['reference_counts'],{'target_wrong':1})
+            self.assertEqual(result['comparison']['agreement'],{'disagree':1})
+            failed=evaluate(training,evaluation,reference=Mock(side_effect=RuntimeError('OCR')))
+            self.assertEqual(failed['counts'],{'target_correct':1})
+            self.assertEqual(failed['comparison']['agreement'],{'reference_error':1})
