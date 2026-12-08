@@ -247,3 +247,16 @@ background changes can defeat deduplication. No perceptual merging, OCR
 or new ZIP schema. The recent reserve is best effort under the byte limit.
 Manual evidence and existing default collectors retain FIFO behavior.
 Aggregate diagnostics distinguish unique pixel crops and duplicate evictions.
+
+## Offline target-presence baseline
+
+`TargetPresenceProfile` tests two independently selected, disjoint native
+frame anchors outside the name field. Both exact pixel signatures must
+match a labeled example jointly; unknown or conflicting signatures abstain.
+No guessed HP bar colors, absence from blank text, or majority override.
+The bounded profile fails closed on signature saturation. Replay uses
+separate source-qualified training/evaluation IDs, measures false presence,
+false absence and abstention, and rejects shared IDs. Real validation must
+hold out independent sessions, not only distinct IDs. This is a deliberately
+strict offline research baseline, not a live classifier; no actual game
+anchors are supplied or presumed reliable.
