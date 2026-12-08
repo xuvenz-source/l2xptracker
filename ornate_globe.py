@@ -151,6 +151,10 @@ def liquid_layer(kind,d,steps):
     # Keep unchanged metal/glass pixels in the original uint8 image.
     # The previous float32 assignment was a precision boundary; preserve
     # it before edge and reflection calculations, then quantize only once.
+    # Small/medium fills reuse one set of sparse coordinates rather than
+    # repeatedly scanning the full boolean grid. Large fills keep the
+    # previous mask path to avoid retaining large coordinate arrays.
+    coordinates=None
     if steps is None:
         liquid=cavity
         colour=(base[liquid].astype(np.float32)*.77+np.array((13,13,15))).astype(np.float32)
@@ -176,30 +180,37 @@ def liquid_layer(kind,d,steps):
         # This preserves the rounding order of the previous shader.
         horizontal,hp_gradient,mp_gradient=liquid_scanlines(d)
         vertical=((y[:,0]-surface-.13)/.35)**2
-        hotspot=np.exp(-(np.broadcast_to(horizontal[None,:],liquid.shape)[liquid]
-                         +np.broadcast_to(vertical[:,None],liquid.shape)[liquid]))
-        lr=r[liquid]
+        if steps<=50:
+            coordinates=np.nonzero(liquid)
+            rr,cc=coordinates
+            hotspot=np.exp(-(horizontal[cc]+vertical[rr]))
+            lr=r[coordinates]
+        else:
+            hotspot=np.exp(-(np.broadcast_to(horizontal[None,:],liquid.shape)[liquid]
+                             +np.broadcast_to(vertical[:,None],liquid.shape)[liquid]))
+            lr=r[liquid]
         if kind=='hp':gradient=hp_gradient;highlight=np.array((95,66,51))
         else:gradient=mp_gradient;highlight=np.array((81,146,120))
         # Gather only the liquid pixels from the cached exact gradient;
         # the per-fill hotspot and original precision remain unchanged.
-        colour=np.broadcast_to(gradient[:,None,:],(*liquid.shape,3))[liquid]
+        colour=gradient[rr] if coordinates is not None else np.broadcast_to(gradient[:,None,:],(*liquid.shape,3))[liquid]
         colour+=hotspot[...,None]*highlight
         colour*=np.clip(1.04-.18*(lr/.784)**2,.75,1.04)[...,None]
         colour=colour.astype(np.float32)
         if steps<100:
-            edge=(y<surface+wave+.012)[liquid]
+            edge=(y[:,0][rr]<(surface+wave+.012)[cc]) if coordinates is not None else (y<surface+wave+.012)[liquid]
             colour[edge]=colour[edge]*.82+np.array((30,25,23))
     else:
         raise ValueError('Invalid fill steps')
     # Reflection overlaps some liquid pixels. Blend there before converting
     # to bytes, then blend the remaining reflection over the original base.
-    weights=gloss[liquid]
+    selection=coordinates if coordinates is not None else liquid
+    weights=gloss[selection]
     selected=weights>0
     patch=colour[selected]
     colour[selected]=patch+(255-patch)*weights[selected,None]
     np.clip(colour,0,255,out=colour)
-    rgb[liquid]=colour.astype(np.uint8)
+    rgb[selection]=colour.astype(np.uint8)
     # The static reflection is already present outside the liquid. The
     # shaded liquid assignment above overwrites the overlapping pixels.
     return Image.fromarray(rgba,'RGBA')
