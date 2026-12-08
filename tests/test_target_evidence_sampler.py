@@ -110,3 +110,16 @@ class TargetEvidenceSamplerTests(unittest.TestCase):
         self.assertEqual(report['rebound'],1)
         self.assertEqual(report['attempts'],1)
         self.guard.assert_not_called()
+
+    def test_target_poll_timer_is_registered_and_visible_to_resource_recorder(self):
+        from performance_stats import PerformanceStats
+        from resource_monitor import ResourceMonitor
+        stats=PerformanceStats();monitor=ResourceMonitor(True)
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:None,gui=lambda:(None,None))
+        stats.record('target_evidence_poll',.02,cpu=.01)
+        monitor.poll(stats,{},wall=.5,cpu=.2,memory=lambda:None,gui=lambda:(None,None))
+        operation=stats.operation('target_evidence_poll')
+        self.assertEqual(operation['calls'],1)
+        self.assertEqual(operation['total_thread_cpu_ms'],10)
+        self.assertEqual(monitor.report()['peak']['top_operations'],
+                         [dict(operation='target_evidence_poll',cpu_ms=10.,calls=1)])

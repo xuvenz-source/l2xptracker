@@ -31,3 +31,9 @@ not prove unchanged intermediate state or equivalent workload.
 Either input may now be a full diagnostic ZIP instead of a standalone
 JSON. The comparator reads only the exact root resource member, validates
 archive/member bounds and duplicate names, and does not extract any files.
+
+The already-instrumented target evidence poll is registered in the
+bounded performance timer registry. Previously the timer name was missing,
+so its measurements were silently discarded. Future aggregate and spike
+reports can expose due-poll cost, including guarded capture and evidence
+retention, without adding a new timer invocation or sampling frequency.
