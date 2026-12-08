@@ -392,3 +392,45 @@ before invoking the reader. Report identical/distinct/unavailable
 threshold input masks separately by independently labelled state,
 without changing two-vote acceptance or scoring. This is offline
 replay only; prospective target calibration remains outstanding.
+
+## Vital current-crop cache and row extent research
+
+CI48126576817 passed on 90-commit head 0bf301d (2106 tests,
+two skips). FillTrackReader now lazily serializes one exact full
+bar identity per immutable frame; the production and endpoint caches
+share it. Endpoint cache lookup checks its own current crop identity,
+rather than relying on a preceding production fraction call. Reuse
+the retained production key object only when it equals that identity.
+Retain the existing bounded byte limit and clear-on-invalidation
+behavior; no fraction or recognition rule changes.
+
+The profile mask builds one owned boolean buffer and applies the
+remaining conjunctions in place. No shared colour channel, other
+mask, or original RGB crop is mutated. A local NumPy kernel check
+used 128 random RGB-derived HP channel sets at each size, nine
+alternating batches of 20 repeats; exact mask equality verified.
+Median milliseconds per 2560 masks, old -> new: 10x155 12.214 ->
+11.830; 12x155 13.298 -> 12.917; 26x512 33.749 -> 33.239.
+These are local microbenchmarks, not Windows monitor CPU measurements.
+A masked where= implementation was substantially slower and not used.
+
+Reopened the 1716 raw diagnostic bundle, all 33 retained vital
+observations. Row extent audit reports each row anchored by at
+least four of the leftmost eight columns; first segment ends before
+the first gap larger than bar height, with final ink extent reported
+separately. No numeric pair is consulted to choose a row or endpoint.
+For four missing HP observations the production mask has no anchored
+rows; moderate has three rows ending at column 9; relaxed has three
+rows ending at 41/41/44/45 respectively and two ending at 9.
+This is useful localization, not two-threshold confirmation.
+All four HP success controls contain relaxed-profile anchored-row
+extents reaching column 152 of 155. Detached-tail native HP cases
+have eight moderate rows ending at 116, one at 14, one at 9;
+the recorded digit ratios remain inconsistent with simply trimming
+to 116. Missing MP rows have six production rows ending at
+27/29/29/28 and two at 9. The existing endpoint policy already
+identifies those MP endpoints. Recorded native digit claims are not
+independent numerical truth. Do not promote a weaker colour rule.
+Tests pin the distributions on the retained exact masks and include
+synthetic detached-tail, buffer ownership, changed-crop cache, and
+cache bound cases. New combined CI pending.
