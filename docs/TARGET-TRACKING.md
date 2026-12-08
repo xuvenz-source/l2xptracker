@@ -144,3 +144,24 @@ chat persistence preserves valid target geometry only for the same
 title/class/client size. Export target crop writes only the chosen native
 frame to a user-selected PNG for manual review. Actual Windows layout and
 target appearance remain unverified.
+
+## Target evidence and independent name replay
+
+`TargetEvidence` retains at most 32 accepted native target-frame crops
+and 8 MiB raw RGB, with a sequence ID, capture timestamp, relative name
+rectangle and raw pixel SHA-256. Oldest samples are explicitly counted
+as dropped. Encoding is deferred until a detached atomic ZIP export.
+No full client image, window identity, settings, archive or network
+operation is part of this format. The collector is opt-in infrastructure;
+there is not yet an automatic target evidence export button or bundle
+integration.
+
+Replay with `python target_replay.py evidence.zip labels.json`. Labels are
+independent of OCR and keyed by numeric sample ID as a string:
+`{"1":{"state":"target","name":"Pincher"},"2":{"state":"no_target"},
+"3":{"state":"unreadable"}}`. Reviewers should inspect frames before
+labeling. Reports separate correct names, wrong names, target abstention,
+false names on absence/unreadable frames, reader errors and unlabeled
+samples. No synthetic labels or recognition accuracy claims are made.
+Replay validates bounded ZIP structure, geometry, PNG size/mode and
+pixel digests without extracting files.

@@ -1,0 +1,124 @@
+"""Opt-in local target-frame evidence; no uploads or desktop screenshots.
+
+Samples are bounded raw RGB crops, encoded only on explicit export. Labels
+are supplied independently by the reviewer, never by the recognizer.
+"""
+import hashlib,io,json,os,tempfile,zipfile
+from collections import deque
+from pathlib import Path
+import numpy as np
+from PIL import Image
+from target_tracking import canonical,name_crop
+
+MAX_SAMPLES=32
+MAX_BYTES=8*1024*1024
+MAX_FRAME_PIXELS=1024*256
+SCHEMA=1
+
+
+class TargetEvidence:
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.entries=deque()
+        self.bytes=0
+        self.sequence=0
+        self.dropped=0
+
+    def record(self,captured,frame,region):
+        """Store only validated frame and relative name crop coordinates."""
+        if (not isinstance(frame,np.ndarray) or frame.dtype!=np.uint8
+                or frame.ndim!=3 or frame.shape[2]!=3
+                or not 7<=frame.shape[0]<=256 or not 12<=frame.shape[1]<=1024
+                or frame.shape[0]*frame.shape[1]>MAX_FRAME_PIXELS):
+            return False
+        try:
+            captured=canonical(captured)
+            if name_crop(frame,region) is None:return False
+        except (TypeError,ValueError):return False
+        data=frame.tobytes()
+        self.sequence+=1
+        meta=dict(id=self.sequence,captured=captured,width=frame.shape[1],
+                  height=frame.shape[0],name={k:region[k] for k in ('left','top','width','height')},
+                  sha256=hashlib.sha256(data).hexdigest())
+        self.entries.append((meta,data));self.bytes+=len(data)
+        while len(self.entries)>MAX_SAMPLES or self.bytes>MAX_BYTES:
+            _,old=self.entries.popleft();self.bytes-=len(old);self.dropped+=1
+        return True
+
+    def snapshot(self):
+        from copy import deepcopy
+        return dict(schema=SCHEMA,dropped=self.dropped,samples=deepcopy(list(self.entries)))
+
+    def export(self,path):
+        write_evidence(path,self.snapshot())
+
+
+def write_evidence(path,snapshot):
+    """Atomic export of a detached snapshot. No private session/settings data."""
+    path=Path(path)
+    fd,tmp=tempfile.mkstemp(prefix='.target-evidence-',suffix='.tmp',dir=path.parent)
+    os.close(fd)
+    try:
+        manifest=dict(schema=SCHEMA,dropped=snapshot['dropped'],samples=[])
+        with zipfile.ZipFile(tmp,'w',compression=zipfile.ZIP_DEFLATED) as z:
+            for meta,data in snapshot['samples']:
+                filename=f"frame-{meta['id']:06d}.png"
+                image=Image.frombytes('RGB',(meta['width'],meta['height']),data)
+                out=io.BytesIO();image.save(out,format='PNG',compress_level=3)
+                z.writestr(filename,out.getvalue())
+                manifest['samples'].append(dict(meta,file=filename))
+            z.writestr('manifest.json',json.dumps(manifest,indent=2))
+        with zipfile.ZipFile(tmp) as z:
+            if z.testzip() is not None:raise OSError('Target evidence integrity check failed')
+        os.replace(tmp,path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def read_evidence(path):
+    """Strict bounded replay input, no extraction, no implicit trust in ZIP."""
+    with zipfile.ZipFile(path) as z:
+        infos=z.infolist()
+        if len(infos)>MAX_SAMPLES+1 or len({i.filename for i in infos})!=len(infos):
+            raise ValueError('Unexpected target evidence members')
+        if any(i.file_size>MAX_BYTES for i in infos):
+            raise ValueError('Target evidence member too large')
+        if sum(i.file_size for i in infos)>2*MAX_BYTES:
+            raise ValueError('Target evidence archive too large')
+        names={i.filename for i in infos}
+        if 'manifest.json' not in names or z.getinfo('manifest.json').file_size>64*1024:
+            raise ValueError('Missing or oversized target evidence manifest')
+        manifest=json.loads(z.read('manifest.json'))
+        if (not isinstance(manifest,dict) or set(manifest)!={'schema','dropped','samples'}
+                or type(manifest['schema']) is not int or manifest['schema']!=SCHEMA
+                or type(manifest['dropped']) is not int or manifest['dropped']<0
+                or not isinstance(manifest['samples'],list) or len(manifest['samples'])>MAX_SAMPLES):
+            raise ValueError('Invalid target evidence manifest')
+        seen={'manifest.json'};previous=0;total=0;samples=[]
+        for meta in manifest['samples']:
+            if (not isinstance(meta,dict) or set(meta)!={'id','captured','width','height','name','sha256','file'}
+                    or type(meta['id']) is not int or not previous<meta['id']<=10**12):
+                raise ValueError('Invalid target evidence sample')
+            previous=meta['id']
+            filename=f"frame-{previous:06d}.png"
+            w,h=meta['width'],meta['height']
+            if (meta['file']!=filename or filename in seen or filename not in names
+                    or type(w) is not int or type(h) is not int
+                    or not 12<=w<=1024 or not 7<=h<=256):
+                raise ValueError('Invalid target evidence dimensions or file')
+            total+=w*h*3
+            if total>MAX_BYTES:raise ValueError('Decoded target evidence too large')
+            canonical(meta['captured'])
+            with Image.open(io.BytesIO(z.read(filename))) as image:
+                if image.format!='PNG' or image.mode!='RGB' or image.size!=(w,h):
+                    raise ValueError('Invalid target evidence image')
+                frame=np.asarray(image).copy()
+            if hashlib.sha256(frame.tobytes()).hexdigest()!=meta['sha256']:
+                raise ValueError('Target frame digest mismatch')
+            if name_crop(frame,meta['name']) is None:
+                raise ValueError('Invalid target name crop')
+            seen.add(filename);samples.append((meta,frame))
+        if seen!=names:raise ValueError('Unexpected target evidence file')
+        return samples

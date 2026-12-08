@@ -1,0 +1,84 @@
+import json,tempfile,unittest,zipfile
+from pathlib import Path
+from unittest.mock import Mock,patch
+import numpy as np
+from target_evidence import TargetEvidence,read_evidence,MAX_SAMPLES
+from target_replay import replay
+
+
+class TargetEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.frame=np.zeros((30,100,3),np.uint8)
+        self.region=dict(left=2,top=2,width=80,height=14)
+        self.e=TargetEvidence()
+
+    def record(self):
+        return self.e.record('2026-12-08T07:00:01',self.frame,self.region)
+
+    def test_bounded_detached_raw_snapshots(self):
+        for i in range(MAX_SAMPLES+2):
+            self.frame.fill(i)
+            self.assertTrue(self.record())
+        self.assertEqual(self.e.dropped,2)
+        snap=self.e.snapshot()
+        self.assertEqual(snap['samples'][0][0]['id'],3)
+        self.frame.fill(255)
+        self.region['left']=6
+        self.assertEqual(snap['samples'][0][1][0],2)
+        snap['samples'][0][0]['name']['left']=8
+        self.assertEqual(self.e.snapshot()['samples'][0][0]['name']['left'],2)
+
+    def test_raw_byte_budget_and_invalid_input(self):
+        self.frame=np.zeros((256,1024,3),np.uint8)
+        for _ in range(20):self.assertTrue(self.record())
+        self.assertLessEqual(self.e.bytes,8*1024*1024)
+        self.assertGreater(self.e.dropped,0)
+        self.frame=self.frame.astype(float)
+        self.assertFalse(self.record())
+        self.e.clear()
+        self.assertEqual(self.e.snapshot(),dict(schema=1,dropped=0,samples=[]))
+
+    def test_roundtrip_and_labeled_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'evidence.zip'
+            for i in range(7):
+                self.frame.fill(i);self.record()
+            self.e.export(path)
+            samples=read_evidence(path)
+            self.assertEqual(len(samples),7)
+            self.assertEqual(int(samples[4][1][0,0,0]),4)
+            labels={'1':dict(state='target',name='Pincher'),
+                    '2':dict(state='target',name='Pincher'),
+                    '3':dict(state='target',name='Pincher'),
+                    '4':dict(state='no_target'),'5':dict(state='unreadable'),
+                    '6':dict(state='target',name='Ant')}
+            reader=Mock(side_effect=['Pincher','Ant',None,'Ant',None,RuntimeError('OCR')])
+            result=replay(path,labels,reader)
+            self.assertEqual(result['counts'],dict(target_correct=1,target_wrong=1,target_abstained=1,
+                no_target_false_name=1,unreadable_abstained=1,reader_errors=1,unlabeled=1))
+            self.assertEqual(reader.call_args.args[0].shape,(14,80,3))
+            with self.assertRaises(ValueError):replay(path,{'8':dict(state='no_target')},reader)
+
+    def test_replay_rejects_digest_tampering_and_unexpected_members(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'evidence.zip';self.record();self.e.export(path)
+            with zipfile.ZipFile(path) as z:
+                manifest=json.loads(z.read('manifest.json'))
+                png=z.read('frame-000001.png')
+            manifest['samples'][0]['sha256']='0'*64
+            with zipfile.ZipFile(path,'w') as z:
+                z.writestr('manifest.json',json.dumps(manifest))
+                z.writestr('frame-000001.png',png)
+            with self.assertRaises(ValueError):read_evidence(path)
+            self.e.export(path)
+            with zipfile.ZipFile(path,'a') as z:z.writestr('../unexpected','x')
+            with self.assertRaises(ValueError):read_evidence(path)
+
+    def test_failed_atomic_export_preserves_existing_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'evidence.zip';path.write_bytes(b'old')
+            self.record()
+            with patch('target_evidence.os.replace',side_effect=OSError('locked')):
+                with self.assertRaises(OSError):self.e.export(path)
+            self.assertEqual(path.read_bytes(),b'old')
+            self.assertEqual(list(Path(tmp).iterdir()),[path])
