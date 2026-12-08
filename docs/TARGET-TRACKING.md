@@ -89,3 +89,16 @@ counts remain visible even when the overlay cannot fit the number.
   and delayed loot. Do not promote temporal association to exact kills.
 - Verify Windows history layout, keyboard navigation, scroll behavior,
   theme rendering, packaging, and legitimate game icon assets.
+
+## Guarded calibration adapter
+
+The optional settings field `target_calibration` (schema 1) holds an explicit
+enabled flag, saved title/class/client dimensions, a client-relative frame
+rectangle and a frame-relative name rectangle. Invalid or mismatched optional
+geometry is discarded without invalidating chat settings. The adapter is not
+called by the live scheduler yet. It requires foreground focus, current
+window identity, matching geometry, visible desktop bounds and a clear
+Z-order region before and after the grab, plus an unchanged session/policy
+revision. It returns owned RGB pixels or no evidence; the owner must interrupt
+the timeline on failure. The conservative Z-order check may reject some
+transparent overlays. No no-target classifier, setup UI or cadence is enabled.
