@@ -43,3 +43,10 @@ committed. Soulshot labels use canonical activation semantics, not
 units consumed. These are selected retained examples, not a measured
 session accuracy rate or a training corpus. Replay requires the original
 archive; results on the candidate have not yet been observed.
+
+The optional `--require-reviewed-safety` flag requires `--labels` and a
+complete reviewed cohort. Incorrect, false, multiple or unparseable
+credits, credits on unreadable rows, missing labels and unavailable
+replays fail the gate. Correct partial credits and abstentions are allowed,
+so a passing safety gate is not a recall or overall accuracy guarantee.
+Combine with `--strict` to also preserve previously accepted credits.

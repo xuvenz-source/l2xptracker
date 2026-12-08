@@ -313,18 +313,36 @@ def strict_ok(report):
     return report['rows']>0 and all(r['status'] in allowed for r in report['details'])
 
 
+def independent_ok(report):
+    """Optional safety gate for a fully independently reviewed cohort.
+
+    Withheld rewards and unreadable withheld rows are safe abstentions,
+    not accuracy successes. An absent label or incomplete replay fails
+    this gate rather than making the comparison look cleaner.
+    """
+    allowed={'correct','correct_partial','reward_withheld','non_reward_withheld','unreadable_withheld'}
+    details=report.get('details',[])
+    return (bool(details) and report.get('rows')==len(details)
+            and all(row.get('independent_status') in allowed for row in details))
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive',type=Path)
     parser.add_argument('--tahoma',choices=('on','off'),required=True,help='Explicit comparison setting; old exports do not record it reliably')
     parser.add_argument('--strict',action='store_true',help='Exit nonzero on incomplete replay or changed previously accepted event')
     parser.add_argument('--labels',type=Path,help='Optional independent semantic labels bound to exact ZIP SHA-256')
+    parser.add_argument('--require-reviewed-safety',action='store_true',
+                        help='Require all rows independently labelled, replayable and without incorrect credits; abstentions permitted')
     args=parser.parse_args(argv)
+    if args.require_reviewed_safety and args.labels is None:
+        parser.error('--require-reviewed-safety requires --labels')
     try:report=replay_archive(args.archive,tahoma=args.tahoma=='on',labels=load_labels(args.labels) if args.labels else None)
     except (OSError,ValueError,KeyError,zipfile.BadZipFile):
         parser.exit(2,'Invalid or unsupported diagnostic archive.\n')
     print(json.dumps(report,indent=2))
-    return 1 if args.strict and not strict_ok(report) else 0
+    return int((args.strict and not strict_ok(report)) or
+               (args.require_reviewed_safety and not independent_ok(report)))
 
 
 if __name__=='__main__':

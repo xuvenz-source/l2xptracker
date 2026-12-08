@@ -290,3 +290,30 @@ class DiagnosticZipReplayTests(unittest.TestCase):
         result=replay_archive(broken,tahoma=True,labels=doc)
         self.assertEqual(result['independent_counts'],{'replay_unavailable':1,'unlabelled':1})
         self.assertFalse(strict_ok(result))
+
+    def test_independent_safety_gate_requires_full_coverage_and_preserves_abstentions(self):
+        from replay_diagnostic_zip import independent_ok
+        safe=('correct','correct_partial','reward_withheld','non_reward_withheld','unreadable_withheld')
+        for status in safe:
+            self.assertTrue(independent_ok(dict(rows=1,details=[dict(independent_status=status)])))
+        for status in ('wrong_credit','false_credit','multiple_credits','unparseable_credit',
+                       'unreadable_credited','replay_unavailable','unlabelled'):
+            self.assertFalse(independent_ok(dict(rows=1,details=[dict(independent_status=status)])))
+        self.assertFalse(independent_ok(dict(rows=0,details=[])))
+        self.assertFalse(independent_ok(dict(rows=1,details=[dict(status='same_event')])))
+        self.assertFalse(independent_ok(dict(rows=2,details=[dict(independent_status='correct')])))
+
+    def test_independent_safety_cli_requires_labels_and_fails_false_credit(self):
+        import hashlib
+        from unittest.mock import patch
+        from replay_diagnostic_zip import main,ACCEPTED,PARTIAL
+        accepted=next(s for s in self.manifest['samples'] if s['kind'] in ACCEPTED+PARTIAL)
+        doc=dict(schema=1,sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(),
+                 labels={s['folder']:dict(state='non_reward',event=None) for s in self.manifest['samples']})
+        path=self.root/'reviewed.json'
+        path.write_text(json.dumps(doc),encoding='utf-8')
+        args=[str(self.path),'--tahoma','on','--require-reviewed-safety']
+        with patch('sys.stderr'):
+            with self.assertRaises(SystemExit):main(args)
+        with patch('builtins.print'):
+            self.assertEqual(main(args+['--labels',str(path)]),1)
