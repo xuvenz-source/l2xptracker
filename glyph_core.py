@@ -82,7 +82,7 @@ def next_ink_columns(ink):
     return following
 
 
-def distinct_spellings(mask,index,*,ordered_widths=False):
+def distinct_spellings(mask,index,*,ordered_widths=False,max_gap=3):
     """Return at most two distinct full-ink spellings.
 
     The legacy reader retains insertion order; the pooled reader uses
@@ -90,6 +90,7 @@ def distinct_spellings(mask,index,*,ordered_widths=False):
     Distinct spellings, not distinct paths, are the ambiguity criterion.
     The stricter profile-paired reader deliberately has its own criterion.
     """
+    if type(max_gap) is not int or max_gap not in (3,4):return ()
     if mask.ndim!=2 or mask.shape[0] not in (9,12) or not 1<=mask.shape[1]<=128:
         return ()
     ink=mask.any(0);end=len(ink)
@@ -109,7 +110,7 @@ def distinct_spellings(mask,index,*,ordered_widths=False):
             # Impossible gaps reject every label at this width. Avoid
             # packing them; memoized suffixes are shared across labels.
             nxt=following[stop]
-            if stop<end and not 1<=nxt-stop<=3:continue
+            if stop<end and not 1<=nxt-stop<=max_gap:continue
             labels=index[width].get(np.packbits(mask[:,start:stop]).tobytes(),())
             if not labels:continue
             tails=recurse(recurse,nxt)
