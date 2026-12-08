@@ -62,7 +62,7 @@ from vital_globes import globe_rectangles
 from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, MAIN_TOTALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
-from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, bottom_clipped
+from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, aligned_rows_reusing_baseline, bottom_clipped
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
@@ -2541,7 +2541,7 @@ class App(DiagnosticActions):
         revision=None; old=None; failures=0; last_active=None; last_status=None
         frames=0; batches=0; last_report=time.monotonic()
         alignment=None; last_alignment_check=0; state=None; old_rgb=None; clipped=False; obscured_since=None
-        last_rect=None
+        last_rect=None;old_context=None
         sweep_buffer=SweepCaptureBuffer()
         def enqueue_captured(entries):
             nonlocal batches
@@ -2613,6 +2613,7 @@ class App(DiagnosticActions):
                     if last_rect is not None and rect!=last_rect:
                         enqueue_captured(sweep_buffer.flush())
                     last_rect=dict(rect)
+                    reused=False;mask_context=None
                     with performance.timed('chat_row_masks'):
                         rgb=np.asarray(shot)[:,:,:3][:,:,::-1]; colours=getattr(self,'session_colours',None)
                         if colours:
@@ -2629,12 +2630,14 @@ class App(DiagnosticActions):
                                     enqueue_captured(sweep_buffer.flush())
                                     if old_rgb is not None and old_rgb.shape==rgb.shape:
                                         old,_=aligned_rows(old_rgb,*measured[:2],colours)
-                                    else:old=None
+                                        old_context=(*measured[:2],tuple(colours.items()))
+                                    else:old=None;old_context=None
                                     failures=0;alignment=measured
                                     diagnostic('Chat row calibration: configured=%d detected=%d phase=%d confident=%s',pitch,*alignment)
                                 elif measured[2] and measured[:2]==alignment[:2]:alignment=measured
                                 clipped=bottom_clipped(rgb,*alignment[:2],colours)
-                            new,row_rgb=aligned_rows(rgb,*alignment[:2],colours)
+                            new,row_rgb,mask_context,reused=aligned_rows_reusing_baseline(
+                                rgb,*alignment[:2],colours,old_rgb,old,old_context)
                         else:
                             new=rows_of(rgb,pitch);row_rgb=rgb[:len(new)*pitch].reshape(len(new),pitch,rgb.shape[1],3)
                     # Commit only if the same unpaused revision is still current.
@@ -2646,6 +2649,7 @@ class App(DiagnosticActions):
                         now=time.monotonic()
                         if last_active is not None: self.active_seconds+=max(0,now-last_active)
                         last_active=now;frames+=1
+                        if reused:performance.record_chat_mask_reuse()
                         returning=obscured_since is not None;obscured_since=None
                         if returning and old is None:
                             self.inbox.put(('gap','Chat became visible again; a fresh baseline is required. Some rewards may have been missed.'))
@@ -2656,7 +2660,7 @@ class App(DiagnosticActions):
                             status('Chat bottom is clipped. Rebind the system-message panel and use Auto-fit chat, or include the full last line and a small margin. Tracking complete rows only.')
                         else:status(f'Tracking {target.title} — '+('focused only.' if pause_on_blur else 'visible chat, including in background.'))
                         if old is None:
-                            old=new;old_rgb=rgb.copy() if colours else None;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
+                            old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
                         else:
                             with performance.timed('chat_overlap'):shift=overlap(old,new)
                             if shift is None:
@@ -2664,7 +2668,7 @@ class App(DiagnosticActions):
                                 failures+=1;capture_state('SYNCING CHAT')
                                 if returning:failures=4
                                 if failures>=4:
-                                    self.inbox.put(('gap','No reliable row overlap; resynchronised without counting ambiguous lines.')); old=new;old_rgb=rgb.copy() if colours else None; failures=0
+                                    self.inbox.put(('gap','No reliable row overlap; resynchronised without counting ambiguous lines.')); old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context; failures=0
                             else:
                                 continuous=bool(colours and alignment and alignment[2] and not clipped and not returning and not failures)
                                 failures=0;capture_state('SESSION ACTIVE' if batches else 'CHAT READY')
@@ -2683,7 +2687,8 @@ class App(DiagnosticActions):
                                     if batches!=before:
                                         if shift and getattr(self,'ocr_evidence',None) is not None:self.ocr_evidence.frame(rgb,alignment,pitch)
                                         capture_state('SESSION ACTIVE')
-                                old=new;old_rgb=rgb.copy() if colours else None
+                                old=new;old_context=mask_context
+                                if not reused:old_rgb=rgb.copy() if colours else None
                     halt.wait(max(0,.05-(time.monotonic()-tick)))
         except Exception as e:
             diagnostic('capture exception',exc_info=True)
