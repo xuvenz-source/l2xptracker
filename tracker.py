@@ -903,6 +903,26 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     compare_item_context(row,shared_item[1][1],_layout_for=shared_layout_for)
                 except Exception:
                     diagnostic('Context item comparison failed; recognition unchanged',exc_info=True)
+            # Yellow singular acquisitions have a separate reviewed-shape
+            # shadow. Run only with evidence, exact calibrated colour, and
+            # a withheld item or accepted personal singular control. The
+            # earlier shared layout and reward masks are reused when present.
+            if (evidence is not None and use_templates and tahoma_active()
+                    and reward_kind=='adena' and strict_item is None
+                    and (kind=='uncertain:item' or
+                         kind in ('line','template_line') and event is not None
+                         and event[0]=='item' and event[1]=='You' and event[3]==1)):
+                try:
+                    from experimental_tahoma import compare_reviewed_yellow_name
+                    from shared_item import item_layout_reader
+                    layout_for=shared_layout_for
+                    if layout_for is None:
+                        layout_for=item_layout_reader(row,'adena',
+                            _masks_for=lambda:(reward_mask_for(v) for v in (180,195)))
+                    compare_reviewed_yellow_name(row,None if kind=='uncertain:item' else tuple(event[1:4]),
+                                                 _layout_for=layout_for)
+                except Exception:
+                    diagnostic('Reviewed yellow name comparison failed; recognition unchanged',exc_info=True)
             if (evidence is not None and use_templates and tahoma_active()
                     and kind=='uncertain:consumable' and shot_mask_for is not None
                     and shot_shadow is None):
