@@ -33,6 +33,7 @@ def reviewed_intervals(low,high,word,annotations):
     if masks is None:return (),reason
     lo,hi=masks
     if not isinstance(word,str) or not word or not word.isascii():return (),'label'
+    if not all(m[:,0].any() and m[:,-1].any() for m in masks):return (),'boundary'
     seen=set();stop=0;previous=-1;observed=[]
     for i,a,b in annotations:
         if (any(type(x) is not int for x in (i,a,b)) or not 0<=i<len(word)
@@ -45,7 +46,9 @@ def reviewed_intervals(low,high,word,annotations):
             return (),'touching_ink'
         if previous>=0 and i==previous+1 and (lo[:,stop:a].any() or not 1<=a-stop<=3):
             return (),'intervening_ink'
-        if i==0 and a!=0 or i==len(word)-1 and b!=lo.shape[1]:
+        if previous>=0 and i>previous+1 and not lo[:,stop:a].any():
+            return (),'intervening_ink'
+        if (i==0)!=(a==0) or (i==len(word)-1)!=(b==lo.shape[1]):
             return (),'boundary'
         seen.add(i);previous=i;stop=b
         observed.append((word[i],b-a,*(np.packbits(m[:,a:b]).tobytes() for m in masks)))
