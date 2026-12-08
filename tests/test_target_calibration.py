@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import Mock
 import numpy as np
-from target_calibration import validate_calibration, guarded_target_capture
+from target_calibration import (validate_calibration, guarded_target_capture,
+    target_draft,calibration_from_draft,preserve_calibration)
 from window_focus import Target
 from settings import validate
 
@@ -94,3 +95,25 @@ class TargetCalibrationTests(unittest.TestCase):
             self.assertIsNone(self.capture())
         self.grab.side_effect=RuntimeError('capture lost')
         self.assertIsNone(self.capture())
+
+    def test_editor_geometry_roundtrip_and_binding_change(self):
+        draft=target_draft(self.target,self.c)
+        self.assertEqual(draft['target_name']['left'],54)
+        self.assertEqual(draft['target_name']['top'],33)
+        self.assertEqual(calibration_from_draft(self.target,draft),self.c)
+        self.assertEqual(target_draft(Target(1,2,'Other',800,600,'Game'),self.c),{})
+        draft['target_name']['left']=49
+        with self.assertRaises(ValueError):calibration_from_draft(self.target,draft)
+        draft.pop('target_name')
+        with self.assertRaises(ValueError):calibration_from_draft(self.target,draft)
+        self.assertIsNone(calibration_from_draft(self.target,{}))
+
+    def test_ordinary_settings_save_preserves_only_matching_target_geometry(self):
+        binding=dict(title='Lineage II',window_class='Game',width=800,height=600)
+        saved=preserve_calibration(binding,{'target_calibration':self.c})
+        self.assertEqual(saved['target_calibration'],self.c)
+        saved['target_calibration']['name']['left']=10
+        self.assertEqual(self.c['name']['left'],4)
+        changed=dict(binding,width=900)
+        self.assertEqual(preserve_calibration(changed,saved),changed)
+        self.assertEqual(preserve_calibration(binding,{'target_calibration':{}}),binding)

@@ -131,3 +131,16 @@ files and edited manifests. Exact duplicate JSON keys and normalized name
 collisions are treated as ambiguous even when one entry is invalid. Icons
 retain their aspect ratio inside the 32px transparent square; item counts
 and display names remain unchanged.
+
+## Target setup in bound-area editor
+
+Settings > Tracking > Calibrate target frame opens the existing frozen
+client editor. Select Target frame and draw the full target panel, then
+Target name and draw the tight name-only field (include blank padding).
+Both preview and native-overlay editors support the fields. Save persists
+the geometry only; it does not start OCR. Clearing Target frame clears
+both fields. Incomplete/out-of-frame selections cannot be saved. Existing
+chat persistence preserves valid target geometry only for the same
+title/class/client size. Export target crop writes only the chosen native
+frame to a user-selected PNG for manual review. Actual Windows layout and
+target appearance remain unverified.

@@ -18,6 +18,7 @@ from review import ReviewQueue, ReviewGroups, candidates, review_fields, correct
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from character_identity import clean_character
 from target_tracking import validate_tracking
+from target_calibration import preserve_calibration
 from live_statistics import LiveStatistics, live_periods
 from item_quantity import item_name_review_reason
 from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
@@ -1667,6 +1668,8 @@ class App(DiagnosticActions):
         ttk.Label(content,text='Session tracking',style='Section.TLabel').pack(anchor='w')
         ttk.Label(content,text='Game binding and pause behaviour.',style='Muted.TLabel').pack(anchor='w',pady=(2,10))
         ttk.Button(content,text='View / edit bound areas',command=self.select).pack(anchor='w',pady=(0,8))
+        ttk.Button(content,text='Calibrate target frame (experimental)',command=lambda:self.select('target_frame')).pack(anchor='w',pady=(0,4))
+        ttk.Label(content,text='Save target geometry for testing. Live target capture is not enabled.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,8))
         ttk.Button(content,text='Chat recognition settings →',command=lambda:self.open_settings_section('Recognition'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
         ttk.Label(recognitionpage,text='Chat recognition',style='Section.TLabel').pack(anchor='w',pady=(0,5))
         calibration=ttk.Frame(recognitionpage);calibration.pack(fill='x',pady=(0,6))
@@ -2084,6 +2087,7 @@ class App(DiagnosticActions):
         if not self.target or not self.region: return
         data=dict(schema=1,title=self.target.title,window_class=self.target.window_class,width=self.target.width,height=self.target.height,pitch=int(self.pitch.get()),region=dict(self.region))
         if self.hud and self.hud.preferred is not None:data['hud_position']=list(self.hud.preferred)
+        data=preserve_calibration(data,getattr(self,'saved',None))
         settings.save(data); self.saved=data
     def queue_hud_pause(self):
         # Native WndProc can be dispatched from inside Tcl/Tk. Never call Tk,
@@ -2401,7 +2405,8 @@ class App(DiagnosticActions):
             if not previous or (target.hwnd,target.pid)!=(previous.hwnd,previous.pid):
                 if not messagebox.askyesno('Confirm game window',f'Use {target.title!r}? Confirm only if this is your Lineage 2 game.',parent=self.root):
                     self.finish_region_editor(False);return
-            regions=draft_regions(target,previous,self.region,self.player.config)
+            regions=draft_regions(target,previous,self.region,self.player.config,
+                                  (self.saved or {}).get('target_calibration'))
             def commit(t,r):
                 self.apply_bound_regions(t,r)
                 self.player.preview_regions(shot)

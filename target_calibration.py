@@ -76,3 +76,42 @@ def guarded_target_capture(api,target,calibration,desktop,grab,revision):
         # Native window queries and desktop capture can fail during a rebind.
         # Optional target evidence must never break ordinary reward capture.
         return None
+
+
+def target_draft(target,saved):
+    """Translate persisted frame-relative name to editor client coordinates."""
+    try:
+        c=validate_calibration(saved)
+        binding={k:getattr(target,k) for k in ('title','window_class','width','height')}
+        if not matches_binding(c,binding):return {}
+    except (ValueError,TypeError,AttributeError):
+        return {}
+    frame=c['frame']
+    name=dict(c['name'],left=frame['left']+c['name']['left'],
+              top=frame['top']+c['name']['top'])
+    return dict(target_frame=frame,target_name=name,target_enabled=c['enabled'])
+
+
+def calibration_from_draft(target,regions):
+    """Reject half-completed geometry; saving no pair clears calibration."""
+    frame=regions.get('target_frame')
+    name=regions.get('target_name')
+    if frame is None and name is None:return None
+    if frame is None or name is None:
+        raise ValueError('Select both Target frame and Target name, or clear the target frame.')
+    frame=_rect(frame,target.width,target.height,12,7,1024,256)
+    name=_rect(name,target.width,target.height,12,7,512,32)
+    local=dict(name,left=name['left']-frame['left'],top=name['top']-frame['top'])
+    return validate_calibration(dict(schema=1,enabled=regions.get('target_enabled',True),
+        title=target.title,window_class=target.window_class,width=target.width,
+        height=target.height,frame=frame,name=local))
+
+
+def preserve_calibration(data, previous):
+    """Retain valid optional target geometry on ordinary chat persistence."""
+    if not isinstance(previous,dict):return data
+    try:
+        c=validate_calibration(previous.get('target_calibration'))
+        if matches_binding(c,data):return dict(data,target_calibration=c)
+    except (ValueError,TypeError,KeyError):pass
+    return data
