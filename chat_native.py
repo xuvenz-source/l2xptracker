@@ -36,8 +36,16 @@ def reward_mask_reader(row,kind,*,_make=None):
     def read(threshold):
         if threshold not in allowed[kind]:raise ValueError('Unsupported reward threshold')
         if threshold not in cache:
-            cache[threshold]=(colour_mask(row,kind,threshold) if _make is None
-                              else _make(row,kind,threshold))
+            # Calibrated blue masks share red/green constraints. In the
+            # ordinary byte path a cached lower mask already proves them,
+            # and a stronger blue cutoff implies the same contrast guard.
+            if kind=='shot' and row.dtype==np.uint8 and _make is None:
+                lower=max((t for t in cache if t<threshold),default=None)
+                if lower is not None:cache[threshold]=cache[lower]&(row[:,:,2]>=threshold)
+                else:cache[threshold]=colour_mask(row,kind,threshold)
+            else:
+                cache[threshold]=(colour_mask(row,kind,threshold) if _make is None
+                                  else _make(row,kind,threshold))
         return cache[threshold]
     return read
 
