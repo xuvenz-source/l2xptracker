@@ -346,7 +346,7 @@ def aligned_rows(rgb,pitch,phase,colours):
     The excluded bottom message can enter a complete row on the next scroll.
     """
     rows=aligned_rgb_rows(rgb,pitch,phase)
-    cropped=rows.reshape(-1,rgb.shape[1],3)
+    cropped=rows.reshape(len(rows)*pitch,rgb.shape[1],3)
     return styled_rows(cropped,pitch,colours,tolerance=25),rows
 
 
