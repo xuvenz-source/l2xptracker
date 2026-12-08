@@ -17,6 +17,7 @@ from session_pause import PauseGate
 from review import ReviewQueue, ReviewGroups, candidates, review_fields, correction_message, effective_category, currency_message,native_suggestion
 from history import Archive, new_id, now, snapshot, totals_for, review_queue, rate
 from character_identity import clean_character
+from target_tracking import validate_tracking
 from live_statistics import LiveStatistics, live_periods
 from item_quantity import item_name_review_reason
 from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
@@ -1348,6 +1349,7 @@ class App(DiagnosticActions):
         self.party_members=[]; self.next_party_members=load_current_party(); self.party_periods=[];self.party_cache=None; self.kills=0; self.update_busy=False
         self.sp_anchor=None;self.sp_live=False
         self.session_character=None; self.session_character_changed=False
+        self.target_tracking=None;self.target_timeline=None
         self.archive=None; self.session_id=None; self.session_date=None; self.session_end=None; self.session_complete=None; self.history_window=None; self.last_archive_save=0; self.closing=False;self.reset_request=None
         self.pause_gate=PauseGate(self.pause_on_blur); self.position_win=None; self.reviews=ReviewQueue(); self.review_win=None; self.review_count=tk.StringVar(value="Review (0)"); self.saved=None; self.hud=None; self.api=None; self.hud_enabled=tk.BooleanVar(value=self.hud_config['visible'])
         try:
@@ -2469,6 +2471,7 @@ class App(DiagnosticActions):
         self.party_periods=[dict(at='',seconds=0,members=list(self.party_members))];self.party_cache=None
         self.lifecycle_ui(self.party_status.set,self.party_label('Session party',self.party_members))
         self.session_character=None; self.session_character_changed=False
+        self.target_tracking=None;self.target_timeline=None
         self.session_id=new_id(); self.session_date=now(); self.session_end=None; self.session_complete=None; self.last_archive_save=0
         self.reviews=ReviewQueue(); self.review_selected=None
         self.lifecycle_ui(self.clear_session_review_rows)
@@ -3389,6 +3392,7 @@ class App(DiagnosticActions):
     def clear_deleted_session(self):
         # The stopped session can no longer be checkpointed or resurrected.
         self.session_character=None;self.session_character_changed=False
+        self.target_tracking=None;self.target_timeline=None
         self.session_id=None;self.session_date=None;self.session_end=None;self.session_complete=None
         self.started=None;self.ended=None;self.active_seconds=0;self.events=[];self.raw=[];self.totals.clear()
         self.sp_anchor=None;self.sp_live=False
@@ -3417,6 +3421,7 @@ class App(DiagnosticActions):
             staged=dict(session_id=id,session_date=d['start'],session_end=d['end'],
                 session_complete=d['complete'],active_seconds=d['seconds'],events=events,raw=raw,
                 session_character=clean_character(d.get('character')),session_character_changed=d.get('character_changed') is True,
+                target_tracking=validate_tracking(d.get('target_tracking')),target_timeline=None,
                 reviews=review_queue(d),totals=totals_for(events),gaps=d['gaps'],
                 session_prices=clean_prices(d.get('consumable_prices',{})),
                 session_loot_prices=clean_prices(d.get('loot_prices',{})),
