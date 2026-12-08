@@ -1,18 +1,18 @@
 """Independent labels and conservative target-name replay metrics."""
 import argparse,json
 from collections import Counter
-from target_evidence import read_evidence
+from target_evidence import read_evidence,read_bundle_evidence
 from target_tracking import clean_target,name_crop,read_target_name
 
 
-def replay(path,labels,reader=read_target_name):
+def replay(path,labels,reader=read_target_name,*,bundle=False):
     """Labels: {sample_id: {'state': 'target|no_target|unreadable', 'name': ...}}.
 
     Unlabeled frames are reported separately; abstention is not a correct
     name read. A no-target label measures false name acceptance, not proof
     that the current reader has an absence classifier.
     """
-    samples=read_evidence(path)
+    samples=read_bundle_evidence(path) if bundle else read_evidence(path)
     if not isinstance(labels,dict):raise ValueError('Invalid target labels')
     ids={str(m['id']) for m,_ in samples}
     if set(labels)-ids:raise ValueError('Unknown target evidence label ID')
@@ -48,9 +48,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('evidence')
     parser.add_argument('labels',help='Independent JSON labels keyed by sample ID')
+    parser.add_argument('--bundle',action='store_true',help='Read target evidence embedded in a full diagnostic bundle')
     args=parser.parse_args()
     with open(args.labels,encoding='utf-8') as f:labels=json.load(f)
-    print(json.dumps(replay(args.evidence,labels),indent=2))
+    print(json.dumps(replay(args.evidence,labels,bundle=args.bundle),indent=2))
 
 
 if __name__=='__main__':main()

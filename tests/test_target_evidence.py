@@ -82,3 +82,16 @@ class TargetEvidenceTests(unittest.TestCase):
                 with self.assertRaises(OSError):self.e.export(path)
             self.assertEqual(path.read_bytes(),b'old')
             self.assertEqual(list(Path(tmp).iterdir()),[path])
+
+    def test_nested_bundle_replay_and_missing_component(self):
+        from target_evidence import evidence_zip_bytes,read_bundle_evidence
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'bundle.zip'
+            self.record()
+            with zipfile.ZipFile(path,'w') as z:
+                z.writestr('manifest.json','{}')
+            with self.assertRaises(ValueError):read_bundle_evidence(path)
+            with zipfile.ZipFile(path,'a') as z:
+                z.writestr('target-evidence.zip',evidence_zip_bytes(self.e.snapshot()))
+            result=replay(path,{'1':dict(state='target',name='Bee')},Mock(return_value='Bee'),bundle=True)
+            self.assertEqual(result['counts'],dict(target_correct=1))

@@ -231,3 +231,8 @@ the capture lock and native work. Aggregate Tahoma diagnostics expose only
 retained sample count, raw byte budget and eviction count; the full bundle
 includes the detached replay-compatible ZIP, and manual target exports
 require a ZIP filename and unchanged session ownership.
+
+The name replay CLI accepts `--bundle` for the embedded target component
+of a full diagnostic bundle, without extracting other files. Manual exports
+freeze the sample set before the background writer starts and recheck
+session ownership after both confirmation and filename selection.
