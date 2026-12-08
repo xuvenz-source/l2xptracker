@@ -255,12 +255,15 @@ class DiagnosticZipReplayTests(unittest.TestCase):
     def test_independent_labels_are_archive_bound_and_do_not_expose_events(self):
         import hashlib
         from replay_diagnostic_zip import load_labels
+        from replay_diagnostic_zip import ACCEPTED,PARTIAL
+        # Retention order prioritises problematic rows, not accepted rows.
+        accepted=next(s for s in self.manifest['samples'] if s['kind'] in ACCEPTED+PARTIAL)
         doc=dict(schema=1,sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(),labels={
-            self.manifest['samples'][0]['folder']:dict(state='non_reward',event=None)})
+            accepted['folder']:dict(state='non_reward',event=None)})
         result=replay_archive(self.path,tahoma=True,labels=doc)
         self.assertEqual(result['independent_counts'],{'false_credit':1,'unlabelled':1})
         self.assertTrue(strict_ok(result)) # old output parity is NOT correctness
-        self.assertNotIn(self.manifest['samples'][0]['text'],json.dumps(result))
+        self.assertNotIn(accepted['text'],json.dumps(result))
         with self.assertRaises(ValueError):
             replay_archive(self.path,tahoma=True,labels=dict(doc,sha256='0'*64))
         with self.assertRaises(ValueError):
@@ -276,3 +279,14 @@ class DiagnosticZipReplayTests(unittest.TestCase):
                       ['item','You','Thread',0,0]):
             doc=dict(schema=1,sha256='digest',labels={'row-01':dict(state='reward',event=event)})
             with self.assertRaises(ValueError):validate_labels(doc,'digest',['row-01'])
+
+    def test_independent_label_does_not_turn_incomplete_replay_into_withheld_reward(self):
+        import hashlib
+        def remove_vote(name,data):
+            return None if name==self.pass_name else data
+        broken=self.rewrite('missing-prepared-image.zip',remove_vote)
+        doc=dict(schema=1,sha256=hashlib.sha256(broken.read_bytes()).hexdigest(),labels={
+            self.ocr_sample['folder']:dict(state='non_reward',event=None)})
+        result=replay_archive(broken,tahoma=True,labels=doc)
+        self.assertEqual(result['independent_counts'],{'replay_unavailable':1,'unlabelled':1})
+        self.assertFalse(strict_ok(result))
