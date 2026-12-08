@@ -125,3 +125,21 @@ Wrapped, non-personal and unlabelled rows remain in the original row
 status counts, not candidate denominators. No new report keys depend on
 recognized text or reward values. These are selected evidence comparisons,
 not a live credit gate or a session accuracy estimate.
+
+## Threshold-specific word failure localization
+
+The offline native audit now describes each failed paired token for
+aligned green item and blue consumable rows. Strict successes require no
+additional search. Each failed token reports its position, prefix/body
+role and original paired reason, plus independent exact spelling status
+at each threshold (missing, unique or ambiguous). Two unique spellings
+are compared for agreement or conflict, without reporting either spelling.
+Missing or ambiguous spellings are not comparable. Structural failures
+remain structural failures; mismatched word bounds are never realigned.
+An unavailable aligned layout is represented by null rather than an
+empty failure list. This distinguishes incomplete threshold-specific
+coverage from different valid segmentation paths, without selecting a
+candidate, adding glyphs, or altering the live decoder. The independent
+search uses the existing exact word grammar of up to three blank columns;
+numeric reward slots are not part of this audit. The selected 0.63.54
+foreground fixtures and synthetic index controls exercise these paths.
