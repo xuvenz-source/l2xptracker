@@ -181,7 +181,7 @@ def _reference_masks(rgb,colours,tolerance=40):
 def palette_cache_summary():
     """Bounded static palette-plan counters; no colours or pixels exported."""
     result={}
-    for name,cache in (('ownership',_ownership_plan),('union',_union_plan)):
+    for name,cache in (('ownership',_ownership_plan),('union',_union_plan),('union_byte',_union_byte_plan)):
         info=cache.cache_info()
         result[name]=dict(hits=info.hits,misses=info.misses,entries=info.currsize,capacity=info.maxsize)
     return result
@@ -216,6 +216,46 @@ def _union_plan(colours,tolerance):
     return tuple(result)
 
 
+@lru_cache(maxsize=32)
+def _union_byte_plan(colours,tolerance):
+    """Three 256-byte channel tables; no image data or approximate matching.
+
+    Each bit represents one unique configured colour. The intersection
+    identifies exact channel-range candidates. Remaining brightness and
+    chroma predicates still apply to the particular colour, not the union.
+    """
+    values=np.arange(256,dtype=np.int16)
+    table=np.zeros((3,256),np.uint8)
+    unconditional=0;residual=[]
+    for i,(colour,(_,bright,chroma)) in enumerate(zip(colours,_union_plan(colours,tolerance))):
+        bit=1<<i
+        target=tuple(int(colour[j:j+2],16) for j in (1,3,5))
+        for channel,value in enumerate(target):
+            table[channel,np.abs(values-value)<=tolerance] |= bit
+        if bright is None and chroma is None:unconditional |= bit
+        else:residual.append((bit,bright,chroma))
+    table.flags.writeable=False
+    return table,unconditional,tuple(residual)
+
+
+def _byte_palette_union(rgb,plan):
+    table,unconditional,residual=plan
+    channels=tuple(np.moveaxis(rgb,-1,0))
+    candidates=table[0,channels[0]]
+    candidates &= table[1,channels[1]]
+    candidates &= table[2,channels[2]]
+    result=(candidates&unconditional)!=0
+    for bit,bright,chroma in residual:
+        close=(candidates&bit)!=0
+        if not close.any():continue
+        if bright is not None:close &= (channels[0]>=bright)|(channels[1]>=bright)|(channels[2]>=bright)
+        if chroma is not None:
+            hi,lo,minimum=chroma
+            close &= np.subtract(channels[hi],channels[lo],dtype=np.int16)>=minimum
+        result |= close
+    return result
+
+
 def palette_union(rgb,colours,tolerance=40):
     """Exact palette union; reuse shared channel comparisons within a frame.
 
@@ -225,9 +265,15 @@ def palette_union(rgb,colours,tolerance=40):
     rgb=np.asarray(rgb)
     if rgb.dtype!=np.uint8 or rgb.ndim!=3 or rgb.shape[2]!=3 or not colours or not 0<=tolerance<=255:
         return np.logical_or.reduce(list(pixel_masks(rgb,colours,tolerance).values()))
+    unique=tuple(dict.fromkeys(colours.values()))
+    # Use the compact lookup only for the normal configured palette and
+    # ordinary integer capture tolerances. Single-colour and larger or
+    # unusual palettes retain the established comparison implementation.
+    if 2<=len(unique)<=8 and type(tolerance) is int and tolerance in (22,25,30,40,55):
+        return _byte_palette_union(rgb,_union_byte_plan(unique,tolerance))
     channels=tuple(np.moveaxis(rgb,-1,0))
     result=np.zeros(rgb.shape[:2],dtype=bool);cache={}
-    for checks,bright,chroma in _union_plan(tuple(dict.fromkeys(colours.values())),tolerance):
+    for checks,bright,chroma in _union_plan(unique,tolerance):
         close=None
         for key in checks:
             mask=cache.get(key)
