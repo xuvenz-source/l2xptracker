@@ -98,7 +98,6 @@ class HudPair:
         # next poll. A positive preflight never replaces individual checks.
         rejected=bool(running and target and api.foreground()!=target.hwnd)
         if running and target:performance.record_hud_focus_frame(rejected)
-        geo=api.geometry(target.hwnd) if running and target and not rejected else None
         frame=HudFrame(foreground_rejected=rejected)
         panels=self.panels()
         # Hide disabled panels first, so stale rectangles never block placement.
@@ -120,11 +119,17 @@ class HudPair:
                         diagnostic('HUD inactive panel %s failed: %s',operation,self.panel_name(h),exc_info=True)
                         if first_error is None:first_error=exc
         if first_error is not None:raise first_error
+        # Group geometry is used solely for peer protection. A lone active
+        # panel with no visible peer needs only its own native geometry
+        # validation in Hud.update. Never reuse this as a positive guard.
+        active_count=sum(bool(active[h]) for h in panels)
+        peer_possible=active_count>1 or (active_count==1 and any(not active[h] and h.shown for h in panels))
+        geo=api.geometry(target.hwnd) if running and target and not rejected and peer_possible else None
         # Main controls get first placement priority. Each later panel protects
         # the rectangles already placed (and existing visible peer positions).
         for h in panels:
             if active[h]:
-                others=tuple(r for other in panels if other is not h for r in local_rect(other,geo))
+                others=tuple(r for other in panels if other is not h for r in local_rect(other,geo)) if geo else ()
                 if not self.panel_guard.run(self.panel_name(h),h.update,api,target,chat,True,*args,protected=(*protected,*others),frame=frame,**kwargs):
                     # A failed panel must not leave an overlay covering the game.
                     # If hiding fails, let the outer HUD handler fail closed.

@@ -250,3 +250,37 @@ class HudFrameTests(unittest.TestCase):
         self.assertEqual(report['foreground_rejections'],1)
         report['foreground_rejections']=99
         self.assertEqual(stats.report()['hud_focus_preflight']['foreground_rejections'],1)
+
+    def test_single_visible_panel_avoids_peer_geometry_but_keeps_native_checks(self):
+        primary,loot=(self.panel() for _ in range(2))
+        loot.shown=False
+        pair=HudPair(primary,loot)
+        pair.config=dict(show_xp=True,show_loot=False,show_vitals=False,vital_style='Bars',enabled=[])
+        api=Mock()
+        api.usable.return_value=True;api.pid.return_value=7;api.foreground.return_value=1
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        protected=({'left':0,'top':0,'width':5,'height':5},)
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=5):
+            pair.update(api,target,{},True,60,100,200,protected=protected)
+        api.geometry.assert_called_once_with(1)
+        api.usable.assert_called_once_with(1)
+        api.pid.assert_called_once_with(1)
+        self.assertEqual(api.foreground.call_count,3)
+        self.assertEqual(primary.protected_regions,protected)
+        primary.hide.assert_not_called()
+        loot.hide.assert_called_once_with()
+
+    def test_single_active_panel_still_protects_any_peer_left_visible(self):
+        primary,loot=(self.panel() for _ in range(2))
+        # A mocked cleanup that leaves a peer visible must not bypass its rect.
+        pair=HudPair(primary,loot)
+        pair.config=dict(show_xp=True,show_loot=False,show_vitals=False,vital_style='Bars',enabled=[])
+        api=Mock()
+        api.usable.return_value=True;api.pid.return_value=7;api.foreground.return_value=1
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=5):
+            pair.update(api,target,{},True,60,100,200)
+        self.assertEqual(api.geometry.call_count,2)
+        self.assertEqual(primary.protected_regions,({'left':20,'top':20,'width':100,'height':50},))
