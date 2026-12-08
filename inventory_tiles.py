@@ -4,7 +4,7 @@ No external lookups, guessed item IDs, or extracted game assets. User-owned
 PNG icons can be supplied through a local manifest. Missing/invalid artwork
 always has a neutral fallback with the full item name and exact quantity.
 """
-import json
+import json,hashlib,io,os,tempfile
 from pathlib import Path
 from collections import OrderedDict
 import tkinter as tk
@@ -13,6 +13,8 @@ from tkinter import ttk
 ICON_SIZE=32
 CACHE_LIMIT=128
 PAGE_SIZE=48
+MANIFEST_LIMIT=256*1024
+ICON_FILE_LIMIT=1024*1024
 
 def loot_tiles(loot):
     valid=((name,qty) for name,qty in loot.items()
@@ -47,6 +49,82 @@ class _ManifestPairs(list):
     """Preserve duplicate JSON object keys so ambiguity is not lost."""
 
 
+def _safe_filename(file):
+    return (isinstance(file,str) and bool(file) and Path(file).name==file
+            and not any(c in file for c in '/\\\\:') and file.lower().endswith('.png'))
+
+
+def _read_bounded(path,limit):
+    with Path(path).open('rb') as source:data=source.read(limit+1)
+    if not 0<len(data)<=limit:raise ValueError('Unsupported artwork or manifest size')
+    return data
+
+
+def _atomic_bytes(path,data):
+    fd,name=tempfile.mkstemp(prefix='.item-icon-',suffix='.tmp',dir=path.parent)
+    temp=Path(name)
+    try:
+        with os.fdopen(fd,'wb') as target:
+            target.write(data);target.flush();os.fsync(target.fileno())
+        os.replace(temp,path)
+    finally:temp.unlink(missing_ok=True)
+
+
+def _editable_manifest(root):
+    path=root/'manifest.json'
+    if path.is_symlink():raise ValueError('Icon manifest must be a local regular file')
+    if not path.exists():return {}
+    if not path.is_file():raise ValueError('Invalid icon manifest')
+    raw=json.loads(_read_bounded(path,MANIFEST_LIMIT).decode('utf-8'),object_pairs_hook=_ManifestPairs)
+    if not isinstance(raw,_ManifestPairs):raise ValueError('Invalid icon manifest')
+    result={};seen=set()
+    for name,file in raw:
+        if (not isinstance(name,str) or not name.strip() or len(name)>256
+                or icon_key(name) in seen or not _safe_filename(file)):
+            raise ValueError('Resolve invalid or ambiguous icon mappings before editing')
+        seen.add(icon_key(name));result[name]=file
+    return result
+
+
+def import_item_icon(root,name,source):
+    """Import user-provided PNG pixels, not game files or inferred item IDs.
+
+    Single UI writer; existing ambiguous manifests are never rewritten.
+    A content-addressed image is committed before the atomic manifest.
+    A failed manifest write may leave an unused image, but no broken mapping.
+    """
+    from PIL import Image
+    if not isinstance(name,str) or not name.strip() or len(name)>256:raise ValueError('Invalid item name')
+    raw=_read_bounded(source,ICON_FILE_LIMIT)
+    with Image.open(io.BytesIO(raw),formats=['PNG']) as image:
+        if image.format!='PNG' or not 1<=image.width<=256 or not 1<=image.height<=256:
+            raise ValueError('Choose a PNG no larger than 256 × 256 pixels')
+        if getattr(image,'n_frames',1)!=1:raise ValueError('Animated artwork is unsupported')
+        rgba=image.convert('RGBA')
+        # New image discards metadata, EXIF and embedded profiles.
+        clean=Image.frombytes('RGBA',rgba.size,rgba.tobytes())
+        output=io.BytesIO();clean.save(output,format='PNG')
+    data=output.getvalue()
+    if len(data)>ICON_FILE_LIMIT:raise ValueError('Encoded artwork exceeds size limit')
+    root=Path(root).resolve();root.mkdir(parents=True,exist_ok=True)
+    mapping=_editable_manifest(root)
+    name_key=icon_key(name)
+    previous=next((k for k in mapping if icon_key(k)==name_key),None)
+    if previous is not None:del mapping[previous]
+    file='icon-'+hashlib.sha256(data).hexdigest()+'.png'
+    mapping[name]=file
+    manifest=(json.dumps(mapping,ensure_ascii=False,indent=2,sort_keys=True)+'\\n').encode('utf-8')
+    if len(manifest)>MANIFEST_LIMIT:raise ValueError('Icon manifest exceeds size limit')
+    destination=root/file
+    if destination.is_symlink():raise ValueError('Unsafe icon destination')
+    if destination.exists():
+        if not destination.is_file() or _read_bounded(destination,ICON_FILE_LIMIT)!=data:
+            raise ValueError('Existing icon content does not match its identity')
+    else:_atomic_bytes(destination,data)
+    _atomic_bytes(root/'manifest.json',manifest)
+    return destination
+
+
 class ItemIcons:
     def __init__(self,root):
         self.root=Path(root).resolve()
@@ -58,7 +136,7 @@ class ItemIcons:
         self.mapping.clear();self.cache.clear()
         try:
             path=self.root/'manifest.json'
-            if path.stat().st_size>256*1024:return
+            if path.stat().st_size>MANIFEST_LIMIT:return
             raw=json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=_ManifestPairs)
             if not isinstance(raw,_ManifestPairs):return
             for name,file in raw:
@@ -70,8 +148,7 @@ class ItemIcons:
                     self.mapping[key]=None
                     continue
                 # Only simple local filenames; no nested paths or traversal.
-                if (not isinstance(file,str) or Path(file).name!=file
-                        or '/' in file or '\\' in file or not file.lower().endswith('.png')):
+                if not _safe_filename(file):
                     self.mapping[key]=None
                     continue
                 self.mapping[key]=file
@@ -84,7 +161,7 @@ class ItemIcons:
         if not file:return None
         try:
             path=(self.root/file).resolve()
-            if path.parent!=self.root or path.stat().st_size>1024*1024:return None
+            if path.parent!=self.root or path.stat().st_size>ICON_FILE_LIMIT:return None
             stat=path.stat()
             key=(path,stat.st_mtime_ns,stat.st_size)
             if key in self.cache:

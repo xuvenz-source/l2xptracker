@@ -92,3 +92,54 @@ class InventoryTileTests(unittest.TestCase):
         self.assertIsNone(item_yield_text(7,0))
         self.assertIsNone(item_yield_text(7,None))
         self.assertEqual(item_yield_text(10**30,1),f'{10**30:,}.00 / est. kill')
+
+    def test_import_normalizes_png_and_replaces_only_selected_mapping(self):
+        from inventory_tiles import import_item_icon
+        from PIL.PngImagePlugin import PngInfo
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'icons';source=Path(tmp)/'source.png'
+            info=PngInfo();info.add_text('private','not retained')
+            Image.new('RGBA',(16,8),(255,0,0,128)).save(source,pnginfo=info)
+            first=import_item_icon(root,'Thread',source)
+            second=import_item_icon(root,'Bone',source)
+            self.assertEqual(first,second)
+            with Image.open(first) as image:
+                self.assertNotIn('private',image.info)
+                self.assertEqual(image.getpixel((0,0)),(255,0,0,128))
+            Image.new('RGBA',(8,8),(0,255,0,255)).save(source)
+            third=import_item_icon(root,' thread ',source)
+            self.assertNotEqual(first,third)
+            icons=ItemIcons(root)
+            self.assertEqual(icons.image('Thread').getpixel((0,0)),(0,255,0,255))
+            self.assertEqual(icons.image('Bone').getpixel((0,8)),(255,0,0,128))
+
+    def test_import_refuses_ambiguous_manifest_without_overwrite(self):
+        from inventory_tiles import import_item_icon
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);source=root/'source.png'
+            Image.new('RGBA',(8,8)).save(source)
+            manifest=root/'manifest.json'
+            old=b'{"Thread":"a.png"," thread ":"b.png"}'
+            manifest.write_bytes(old)
+            with self.assertRaises(ValueError):import_item_icon(root,'Gem',source)
+            self.assertEqual(manifest.read_bytes(),old)
+            self.assertEqual(sorted(x.name for x in root.iterdir()),['manifest.json','source.png'])
+
+    def test_failed_manifest_publication_preserves_previous_mapping(self):
+        from inventory_tiles import import_item_icon
+        from unittest.mock import patch
+        import inventory_tiles
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);source=root/'source.png'
+            Image.new('RGBA',(8,8),(1,2,3,255)).save(source)
+            import_item_icon(root,'Thread',source)
+            manifest=root/'manifest.json';before=manifest.read_bytes()
+            Image.new('RGBA',(8,8),(3,2,1,255)).save(source)
+            original=inventory_tiles._atomic_bytes
+            def fail(path,data):
+                if path==manifest:raise OSError('disk')
+                original(path,data)
+            with patch('inventory_tiles._atomic_bytes',side_effect=fail):
+                with self.assertRaises(OSError):import_item_icon(root,'Thread',source)
+            self.assertEqual(manifest.read_bytes(),before)
+            self.assertEqual(ItemIcons(root).image('Thread').getpixel((0,0)),(1,2,3,255))

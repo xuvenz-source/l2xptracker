@@ -380,3 +380,11 @@ without sorting the full loot collection or creating every yield ratio.
 Original-session list rows are retained when their identity/text projection
 is unchanged; a selected original is restored by identity on a changed
 list for the same target. Explicit archive refresh remains authoritative.
+
+Local artwork imports can normalize a user-provided static PNG (up to
+256×256 and 1 MiB), discard metadata and commit a content-addressed image
+before atomically updating the local manifest. Existing invalid or
+ambiguous mappings require manual repair rather than silent replacement.
+No extracted game assets or inferred IDs. A failed manifest write can
+leave an unreferenced image but retains previous mappings. Intended for a
+single local UI writer.
