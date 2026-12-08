@@ -190,3 +190,15 @@ index. Labels are expected association names or null. Results distinguish
 wrong target, false association, missed association, correct association,
 correct abstention and unlabeled events. Synthetic tests exercise these
 outcomes; no gameplay accuracy is inferred from them.
+
+## Scheduling admission
+
+`TargetSchedule` is an offline caller-owned gate with a required explicit
+interval below the research continuity limit. It never starts a timer
+or chooses the live cadence. It dispatches at most one sample per due
+poll, never catches up missed ticks, and invalidates pending observations
+on revision changes, explicit interruptions, long polling gaps or clock
+discontinuities. An ineligible poll does not capture. Native capture
+still has to check the current revision, focus and region independently.
+Tests use a half-second interval only to verify the gate; this is not
+a proposed live OCR cadence or performance claim.
