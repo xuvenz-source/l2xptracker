@@ -3,12 +3,14 @@
 No OCR, private session data, live process access or writes to source reports.
 Comparisons are descriptive, not a controlled performance experiment.
 """
-import argparse,json,math
+import argparse,json,math,zipfile
 from collections import defaultdict
 from pathlib import Path
 
 MAX_REPORT_BYTES=32*1024*1024
 MAX_SAMPLES=7200
+MAX_BUNDLE_BYTES=128*1024*1024
+RESOURCE_MEMBER='l2-resource-diagnostics.json'
 
 def number(value):
     return type(value) in (float,int) and math.isfinite(value) and value>=0
@@ -18,8 +20,25 @@ def count(value):
 
 def load_report(path):
     path=Path(path)
-    if not 0<path.stat().st_size<=MAX_REPORT_BYTES:raise ValueError('Unsupported resource report size')
-    return json.loads(path.read_text(encoding='utf-8'))
+    size=path.stat().st_size
+    if path.suffix.lower()=='.zip':
+        if not 0<size<=MAX_BUNDLE_BYTES:raise ValueError('Unsupported diagnostic bundle size')
+        with zipfile.ZipFile(path) as archive:
+            entries=archive.infolist()
+            if len(entries)>1024 or len({i.filename for i in entries})!=len(entries):
+                raise ValueError('Invalid or duplicate diagnostic bundle members')
+            try:info=archive.getinfo(RESOURCE_MEMBER)
+            except KeyError:raise ValueError('Bundle has no resource diagnostics') from None
+            if info.is_dir() or info.flag_bits&1 or not 0<info.file_size<=MAX_REPORT_BYTES:
+                raise ValueError('Invalid resource report member')
+            with archive.open(info) as member:data=member.read(MAX_REPORT_BYTES+1)
+            if len(data)!=info.file_size or len(data)>MAX_REPORT_BYTES:
+                raise ValueError('Resource report member size mismatch')
+    else:
+        if not 0<size<=MAX_REPORT_BYTES:raise ValueError('Unsupported resource report size')
+        with path.open('rb') as source:data=source.read(MAX_REPORT_BYTES+1)
+        if len(data)>MAX_REPORT_BYTES:raise ValueError('Resource report exceeds limit')
+    return json.loads(data.decode('utf-8'))
 
 def summarize(report):
     if not isinstance(report,dict) or type(report.get('schema')) is not int or report['schema']!=1:
@@ -106,8 +125,11 @@ def compare(before,after):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('before');p.add_argument('after')
+    p.add_argument('before',help='Standalone resource JSON or full diagnostic ZIP')
+    p.add_argument('after',help='Standalone resource JSON or full diagnostic ZIP')
     args=p.parse_args()
-    print(json.dumps(compare(load_report(args.before),load_report(args.after)),indent=2))
+    try:result=compare(load_report(args.before),load_report(args.after))
+    except (OSError,ValueError,zipfile.BadZipFile,RuntimeError):p.exit(2,'Invalid or unsupported resource report or bundle.\n')
+    print(json.dumps(result,indent=2))
 
 if __name__=='__main__':main()

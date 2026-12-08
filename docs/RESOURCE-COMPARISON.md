@@ -27,3 +27,7 @@ excluded from the comparison; older reports remain comparable only as
 endpoint-unknown observations, with explicit denominators. No extra
 native measurements or change to sample cadence. Matching endpoints do
 not prove unchanged intermediate state or equivalent workload.
+
+Either input may now be a full diagnostic ZIP instead of a standalone
+JSON. The comparator reads only the exact root resource member, validates
+archive/member bounds and duplicate names, and does not extract any files.

@@ -92,3 +92,41 @@ class CompareResourceTests(unittest.TestCase):
         self.assertIsNone(monitor.poll(stats,dict(context,hud_enabled=False),wall=2,cpu=.1))
         row=monitor.poll(stats,dict(context,hud_enabled=False),wall=3,cpu=.2)
         self.assertIs(row['context_stable'],True)
+
+    def test_full_bundle_resource_member_matches_standalone_report(self):
+        import tempfile,json,zipfile
+        from pathlib import Path
+        from compare_resource_reports import load_report
+        from diagnostic_bundle import export_bundle
+        from resource_monitor import ResourceMonitor
+        from performance_stats import PerformanceStats
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        context=dict(state='tracking',capture_state='SESSION ACTIVE',hud_enabled=True,globes_configured=True)
+        monitor.poll(stats,context,wall=0,cpu=0)
+        monitor.poll(stats,context,wall=1,cpu=.1)
+        with tempfile.TemporaryDirectory() as root:
+            root=Path(root)
+            path=root/'resource.json';monitor.save(path)
+            bundle,_=export_bundle(root,None,monitor,{}, {})
+            self.assertEqual(load_report(path),load_report(bundle))
+            self.assertEqual(compare(load_report(path),load_report(bundle))['groups'][0]['average_core_pct_delta'],0)
+            missing=root/'missing.zip'
+            with zipfile.ZipFile(missing,'w') as archive:archive.writestr('elsewhere/resource.json','{}')
+            with self.assertRaises(ValueError):load_report(missing)
+
+    def test_duplicate_bundle_members_and_oversized_member_rejected(self):
+        import tempfile,zipfile,warnings
+        from pathlib import Path
+        from unittest.mock import patch
+        from compare_resource_reports import load_report,RESOURCE_MEMBER
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/'duplicate.zip'
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore',UserWarning)
+                with zipfile.ZipFile(path,'w') as archive:
+                    archive.writestr(RESOURCE_MEMBER,'{}')
+                    archive.writestr(RESOURCE_MEMBER,'{}')
+            with self.assertRaises(ValueError):load_report(path)
+            with zipfile.ZipFile(path,'w') as archive:archive.writestr(RESOURCE_MEMBER,' '*1024)
+            with patch('compare_resource_reports.MAX_REPORT_BYTES',100):
+                with self.assertRaises(ValueError):load_report(path)
