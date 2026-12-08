@@ -102,7 +102,18 @@ class FillTrackReader:
 
     def endpoint(self):
         if self._endpoint is None:
-            self._endpoint=paired_endpoint_fraction(*(self.mask(p) for p in FILL_PROFILES[self.kind][:2]))
+            strong,weak=FILL_PROFILES[self.kind][:2]
+            production=self.mask(strong)
+            # The two fixed profiles are nested by construction. If the
+            # first anchor fails, a moderate mask cannot change that
+            # reason. Defer its allocation on this common rejection path.
+            h,w=production.shape
+            if not 5<=h<=26 or not 65<=w<=512:
+                self._endpoint=(None,'geometry')
+            else:
+                active,reason=_endpoint_anchor(production)
+                if active is None:self._endpoint=(None,reason)
+                else:self._endpoint=_paired_endpoint_geometry(production,self.mask(weak),active)
         return self._endpoint
 
 
@@ -169,12 +180,25 @@ def paired_endpoint_fraction(production,moderate):
     h,w=production.shape
     if not 5<=h<=26 or not 65<=w<=512:return None,'geometry'
     if np.any(production & ~moderate):return None,'non_nested'
-    bands=[]
-    for mask in (production,moderate):
-        active=np.flatnonzero(mask[:,:8].sum(1)>=4)
-        if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
-        if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
-        bands.append(active)
+    active,reason=_endpoint_anchor(production)
+    if active is None:return None,reason
+    return _paired_endpoint_geometry(production,moderate,active)
+
+
+def _endpoint_anchor(mask):
+    h=mask.shape[0]
+    active=np.flatnonzero(mask[:,:8].sum(1)>=4)
+    if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
+    if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
+    return active,None
+
+
+def _paired_endpoint_geometry(production,moderate,first_anchor):
+    """Internal geometry after shape/nesting and first-anchor validation."""
+    h,w=production.shape
+    second,reason=_endpoint_anchor(moderate)
+    if second is None:return None,reason
+    bands=(first_anchor,second)
     endpoints=[]
     for mask,active,quorum in ((production,bands[0],1),(moderate,bands[1],2)):
         xs=np.flatnonzero(mask[int(active[0]):int(active[-1])+1].sum(0)>=quorum)
