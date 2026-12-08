@@ -543,12 +543,17 @@ class VitalMonitor:
                     success_controls_capacity_per_bar=FILL_CONTROL_BANDS,
                     **self.native_observation_history())
 
+    @staticmethod
+    def fill_identity(bar,reader=None):
+        if reader is not None and reader.bar is bar:return reader.identity()
+        return (bar.shape,bar.dtype.str,bar.tobytes())
+
     def fraction_for(self,k,bar,*,_reader=None):
         """Skip repeated fill decoding only for byte-identical full bar crops."""
         if bar.nbytes>FILL_CACHE_MAX_BYTES:
             self.fill_attempts.pop(k,None)
             return bar_fraction(bar,k,_reader=_reader)
-        identity=(bar.shape,bar.dtype.str,bar.tobytes())
+        identity=self.fill_identity(bar,_reader)
         previous=self.fill_attempts.get(k)
         if previous is not None and previous[0]==identity:return previous[1]
         fraction=bar_fraction(bar,k,_reader=_reader)
@@ -556,15 +561,17 @@ class VitalMonitor:
         return fraction
 
     def endpoint_fraction_for(self,k,bar,*,_reader=None):
-        """Cache only the current bounded full-bar identity, including abstentions."""
-        entry=self.fill_attempts.get(k)
-        if entry is None:
+        """Use this crop's exact identity, never assume a preceding fill call."""
+        if bar.nbytes>FILL_CACHE_MAX_BYTES:
             self.endpoint_attempts.pop(k,None)
             return endpoint_fraction_for_bar(bar,k,_reader=_reader)
-        identity=entry[0]
+        identity=self.fill_identity(bar,_reader)
         prior=self.endpoint_attempts.get(k)
         if prior is not None and prior[0]==identity:return prior[1]
         fraction=endpoint_fraction_for_bar(bar,k,_reader=_reader)
+        # Reuse the retained production key object where it matches.
+        entry=self.fill_attempts.get(k)
+        if entry is not None and entry[0]==identity:identity=entry[0]
         self.endpoint_attempts[k]=(identity,fraction)
         return fraction
 
