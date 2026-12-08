@@ -103,17 +103,7 @@ class FillTrackReader:
     def endpoint(self):
         if self._endpoint is None:
             strong,weak=FILL_PROFILES[self.kind][:2]
-            production=self.mask(strong)
-            # The two fixed profiles are nested by construction. If the
-            # first anchor fails, a moderate mask cannot change that
-            # reason. Defer its allocation on this common rejection path.
-            h,w=production.shape
-            if not 5<=h<=26 or not 65<=w<=512:
-                self._endpoint=(None,'geometry')
-            else:
-                active,reason=_endpoint_anchor(production)
-                if active is None:self._endpoint=(None,reason)
-                else:self._endpoint=_paired_endpoint_geometry(production,self.mask(weak),active)
+            self._endpoint=_fixed_endpoint_fraction(self.mask(strong),lambda:self.mask(weak))
         return self._endpoint
 
 
@@ -183,6 +173,15 @@ def paired_endpoint_fraction(production,moderate):
     active,reason=_endpoint_anchor(production)
     if active is None:return None,reason
     return _paired_endpoint_geometry(production,moderate,active)
+
+
+def _fixed_endpoint_fraction(production,moderate_for):
+    """One fixed-profile calculation, with lazy secondary mask allocation."""
+    h,w=production.shape
+    if not 5<=h<=26 or not 65<=w<=512:return None,'geometry'
+    active,reason=_endpoint_anchor(production)
+    if active is None:return None,reason
+    return _paired_endpoint_geometry(production,moderate_for(),active)
 
 
 def _endpoint_anchor(mask):
