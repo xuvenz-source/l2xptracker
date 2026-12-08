@@ -57,3 +57,16 @@ class Bundle06353GreenTests(unittest.TestCase):
                     self.assertEqual([t['expected'] for t in result['tokens']],transcript.split())
                     self.assertTrue(all(('gap' in t)==(t['status']!='verified') for t in result['tokens']))
                 print('06353 strict item audit',number,result)
+
+    def test_charcoal_dispute_is_context_segmentation_not_item_name(self):
+        from glyph_gap_audit import audit_personal_item
+        for number,name,reads,row,_,_ in cases():
+            if number not in (1,2):continue
+            result=audit_personal_item(row,'item','You have obtained Charcoal.')
+            tokens=result['tokens']
+            self.assertEqual([t['status'] for t in tokens],
+                             ['verified','abstained','verified','verified'])
+            self.assertEqual(tokens[1]['reason'],'no_common_segmentation')
+            self.assertEqual(tokens[1]['gap']['low']['status'],'verified')
+            self.assertEqual(tokens[1]['gap']['high']['status'],'verified')
+            self.assertEqual(tokens[-1]['expected'],'Charcoal.')

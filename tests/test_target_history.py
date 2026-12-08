@@ -270,7 +270,7 @@ class TargetHistoryTests(unittest.TestCase):
 
     def test_timestamp_only_anchor_index_preserves_duplicate_and_out_of_order_events(self):
         data=sample()
-        data['events']=[loot(3,'Thread'),xp(2),xp(2),loot(17,'Bone'),xp(16),loot(16,'Gem')]
+        data['events']=[loot(3,'Thread'),xp(2),xp(2),loot(18,'Bone'),xp(17),loot(17,'Gem')]
         decisions=[]
         rows={r['target']:r for r in session_targets('a',data,audit=decisions.append)['rows']}
         self.assertEqual(rows[None]['loot']['Thread'],1)

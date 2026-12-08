@@ -50,3 +50,14 @@ credits, credits on unreadable rows, missing labels and unavailable
 replays fail the gate. Correct partial credits and abstentions are allowed,
 so a passing safety gate is not a recall or overall accuracy guarantee.
 Combine with `--strict` to also preserve previously accepted credits.
+
+The 0.63.53 green foreground audit in Windows CI run 48072336302 found
+both disputed Charcoal item names strictly verified. Their shared context
+word `have` had independently verified low/high spellings but no common
+paired segmentation. The third Charcoal sample also had a `have` failure
+(a low-threshold `v` review gap). Blue Diamond Necklace Gem had additional
+low-threshold `B` and `G` review gaps. These are review leads, not new
+glyph labels. No context word is exempted from verification and no
+special-case item recovery is authorized. A regression test records the
+specific two disputed rows' current blocker; revise the expectation only
+when a validated decoder change resolves it.
