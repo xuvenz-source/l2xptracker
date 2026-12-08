@@ -38,7 +38,7 @@ def session_targets(session_id,data):
             rows[key]=dict(character=label,character_key=character_key,target=target,
                            kills=0,xp=0,sp=0,adena=0,loot=Counter(),
                            reward_events=0,observations=0,sessions={session_id},
-                           sources=Counter())
+                           sources=Counter(),unattributed_reasons=Counter())
         return rows[key]
     for _,_,target in intervals:row(target)['observations']+=1
     events=[]
@@ -58,19 +58,23 @@ def session_targets(session_id,data):
         if kind=='xp' and q is None and sp is None:continue
         if kind!='xp' and (type(q) is not int or q<=0):continue
         target=None;source='unattributed'
+        reason='invalid_timestamp' if t is None else ('no_tracking' if tracking is None else 'outside_interval')
         at=interval(t) if t is not None else None
         if kind=='xp' and at is not None:
             target=intervals[at][2];source='target_associated_xp'
         elif kind!='xp' and at is not None:
             left=bisect_left(anchor_times,t-LOOT_WINDOW)
             right=bisect_right(anchor_times,t+LOOT_WINDOW)
+            reason='no_nearby_xp' if right==left else 'competing_xp'
             if right-left==1:
                 reward_time,anchor_index=anchors[left]
                 # Strictly after XP, within the same observed interval.
                 # Equal timestamps may represent one chat batch, not order.
+                reason='nonpreceding_xp' if reward_time>=t else 'different_interval'
                 if reward_time<t and interval(reward_time)==at:
                     target=intervals[at][2];source='target_associated_loot'
         result=row(target);result['reward_events']+=1;result['sources'][source]+=1
+        if target is None:result['unattributed_reasons'][reason]+=1
         if kind=='xp':
             result['kills']+=1;result['xp']+=_amount(q);result['sp']+=_amount(sp)
         elif kind=='adena':result['adena']+=q
@@ -95,6 +99,7 @@ def aggregate_targets(originals):
             for field in ('kills','xp','sp','adena','reward_events','observations'):total[field]+=row[field]
             total['loot'].update(row['loot']);total['sources'].update(row['sources'])
             total['sessions'].update(row['sessions'])
+            total['unattributed_reasons'].update(row['unattributed_reasons'])
     return dict(rows=sorted(result.values(),key=lambda r:(r['character'].casefold(),r['target'] is None,(r['target'] or '').casefold(),r['character_key'])),
                 sessions=len(seen),legacy_sessions=legacy,saturated_sessions=saturated)
 
@@ -105,3 +110,37 @@ def filter_targets(rows,character='',target='',item='',include_unattributed=True
             and character in r['character'].casefold()
             and target in (r['target'] or 'Unattributed').casefold()
             and (not item or any(item in name.casefold() for name in r['loot']))]
+
+
+REASON_LABELS={
+    'invalid_timestamp':'Invalid timestamp',
+    'no_tracking':'No target capture',
+    'outside_interval':'Outside confirmed target interval',
+    'no_nearby_xp':'No nearby personal XP/SP reward',
+    'competing_xp':'Multiple nearby XP/SP rewards',
+    'nonpreceding_xp':'XP/SP not strictly before loot',
+    'different_interval':'XP/SP in a different or unconfirmed interval',
+}
+
+
+def target_row_key(row):
+    return (row['character_key'],row['target'].casefold() if row['target'] else None)
+
+
+def sort_targets(rows, column='character', descending=False):
+    """Stable tie order and numeric sorting of counts; never mutate report."""
+    def base(r):
+        return (r['character'].casefold(),r['target'] is None,
+                (r['target'] or '').casefold(),r['character_key'])
+    def value(r):
+        if column=='character':return r['character'].casefold()
+        if column=='target':return (r['target'] or 'Unattributed').casefold()
+        if column=='sessions':return len(r['sessions'])
+        if column in ('kills','xp','sp','adena'):return r[column]
+        raise ValueError('Unknown target history sort')
+    return sorted(sorted(rows,key=base),key=value,reverse=descending)
+
+
+def visible_totals(rows):
+    """Totals over matching rows, not the entire archive or matched items only."""
+    return {key:sum(r[key] for r in rows) for key in ('kills','xp','sp','adena')}

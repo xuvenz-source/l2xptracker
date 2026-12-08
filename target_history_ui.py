@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 from inventory_tiles import ItemIcons,LootTileGrid
 from settings import settings_path
-from target_history import filter_targets
+from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS
 from scroll_ui import table_scroll
 
 class TargetHistoryWindow:
@@ -13,6 +13,7 @@ class TargetHistoryWindow:
         self.win.title('Target history & kill tracker — experimental')
         self.win.geometry('1000x680');self.win.minsize(760,520)
         self.report=None;self.visible=[];self.sessions=[]
+        self.sort_column='character';self.sort_descending=False
         header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
         ttk.Label(header,text='Target history & kill tracker',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
@@ -34,7 +35,7 @@ class TargetHistoryWindow:
         columns=(('character','Character',160),('target','Target',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
         self.tree=ttk.Treeview(top,columns=[x[0] for x in columns],show='headings',selectmode='browse')
         for key,title,width in columns:
-            self.tree.heading(key,text=title);self.tree.column(key,width=width,minwidth=55,stretch=key in ('character','target'))
+            self.tree.heading(key,text=title,command=lambda k=key:self.sort_by(k));self.tree.column(key,width=width,minwidth=55,stretch=key in ('character','target'))
         table_scroll(top,self.tree)
         bottom=ttk.Frame(split);split.add(bottom,weight=2)
         self.detail=tk.StringVar(master=self.win,value='Select a target or unattributed row.')
@@ -71,22 +72,45 @@ class TargetHistoryWindow:
     def render(self,*_):
         if self.report is None:return
         rows=filter_targets(self.report['rows'],*(v.get() for v in self.filters),include_unattributed=self.include.get())
+        selected=self.tree.selection()
+        previous=None
+        if selected and selected[0].isdigit() and int(selected[0])<len(self.visible):
+            previous=target_row_key(self.visible[int(selected[0])])
+        rows=sort_targets(rows,self.sort_column,self.sort_descending)
         self.visible=rows
         self.tree.delete(*self.tree.get_children())
         for i,row in enumerate(rows):
             self.tree.insert('','end',iid=str(i),values=(row['character'],row['target'] or 'Unattributed',
                 *(f"{row[k]:,}" for k in ('kills','xp','sp','adena')),len(row['sessions'])))
+        if previous is not None:
+            for i,row in enumerate(rows):
+                if target_row_key(row)==previous:
+                    self.tree.selection_set(str(i));self.tree.focus(str(i));self.tree.see(str(i))
+                    break
+        totals=visible_totals(rows)
         report=self.report
-        self.status.set(f"{len(rows):,} rows · {report['sessions']:,} original sessions · {report['legacy_sessions']:,} without target capture · {report['saturated_sessions']:,} timeline limits reached. Live target capture is not enabled in this foundation build.")
+        self.status.set(f"{len(rows):,} rows · {report['sessions']:,} original sessions · {report['legacy_sessions']:,} without target capture · {report['saturated_sessions']:,} timeline limits reached. Matching rows: {totals['kills']:,} est. kills · {totals['xp']:,} XP · {totals['sp']:,} SP · {totals['adena']:,} Adena. Live target capture is not enabled.")
         self.show_detail()
+
+    def sort_by(self,column):
+        if self.sort_column==column:self.sort_descending=not self.sort_descending
+        else:self.sort_column=column;self.sort_descending=column not in ('character','target')
+        self.render()
 
     def show_detail(self,*_):
         selection=self.tree.selection()
         self.session_list.delete(0,'end');self.sessions=[]
         if not selection:
             self.detail.set('Select a target or unattributed row.');self.grid.update_loot({});return
-        row=self.visible[int(selection[0])]
-        self.detail.set(f"{row['character']} · {row['target'] or 'Unattributed'} · {row['observations']:,} confirmed target intervals · {row['reward_events']:,} personal reward events")
+        index=int(selection[0])
+        if not 0<=index<len(self.visible):return
+        row=self.visible[index]
+        description=f"{row['character']} · {row['target'] or 'Unattributed'} · {row['observations']:,} confirmed target intervals · {row['reward_events']:,} personal reward events"
+        if row['target'] is None:
+            reasons=row['unattributed_reasons']
+            if reasons:
+                description+=" · "+'; '.join(f"{REASON_LABELS[k]}: {n:,}" for k,n in reasons.most_common())
+        self.detail.set(description)
         labels=self.report['session_labels']
         self.sessions=sorted(row['sessions'],key=lambda key:(labels[key]['start'],key),reverse=True)
         for key in self.sessions:

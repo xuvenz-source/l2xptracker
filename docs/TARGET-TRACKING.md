@@ -115,3 +115,13 @@ pending work. No live timer, capture callback or archive assignment has
 been wired into the application. The eventual scheduler must sample often
 enough to observe target transitions and supply explicit interruption
 notifications between samples; this adapter cannot infer unobserved changes.
+
+## History explainability
+
+Unattributed rows retain a read-only reason breakdown (missing capture,
+invalid timestamp, outside interval, no nearby XP/SP, competing XP/SP,
+nonpreceding XP/SP, or different interval). The reason counts reconcile
+to unattributed reward event counts; association rules are unchanged.
+The history table supports numeric column sorting and retains a selected
+row across sorting/filter changes when it still matches. Matching-row
+totals include all rewards in those rows, not just the matching loot item.

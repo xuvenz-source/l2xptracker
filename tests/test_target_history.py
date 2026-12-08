@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from history import Archive,snapshot
 from review import ReviewQueue
 from target_tracking import TargetTimeline
-from target_history import session_targets,aggregate_targets,filter_targets
+from target_history import session_targets,aggregate_targets,filter_targets,sort_targets,visible_totals,target_row_key
 
 def t(s):return f'2026-12-08T07:00:{s:06.3f}'
 def xp(s,q=700,sp=35,who='You'):return (t(s),'xp',who,'XP / SP',q,sp,'')
@@ -90,3 +90,31 @@ class TargetHistoryTests(unittest.TestCase):
         self.assertNotEqual(saved,app.target_timeline.archive_data())
         app.target_timeline=None;app.target_tracking=saved
         self.assertEqual(snapshot(app)['target_tracking'],saved)
+
+    def test_unattributed_reasons_conserve_event_counts(self):
+        data=sample()
+        data['events']=[xp(2),loot(2,'Same'),loot(3,'Competing'),xp(4),
+                        loot(6.5,'No anchor'),xp(7),loot(8,'Boundary'),
+                        loot(8.5,'Wrong interval'),loot(13,'No XP'),
+                        ('bad','item','You','Bad timestamp',2,None,'')]
+        rows=session_targets('a',data)['rows']
+        unknown=next(r for r in rows if r['target'] is None)
+        self.assertEqual(sum(unknown['unattributed_reasons'].values()),unknown['reward_events'])
+        self.assertEqual(unknown['unattributed_reasons'],dict(invalid_timestamp=1,
+            outside_interval=2,different_interval=1,competing_xp=2,
+            no_nearby_xp=1,nonpreceding_xp=1))
+        legacy=sample();legacy.pop('target_tracking')
+        report=aggregate_targets([('a',legacy),('b',legacy)])
+        row=report['rows'][0]
+        self.assertEqual(row['unattributed_reasons'],{'no_tracking':row['reward_events']})
+
+    def test_numeric_sort_and_matching_totals_without_mutating_report(self):
+        report=aggregate_targets([('a',sample()),('b',sample('hero')),('c',sample('Other'))])
+        rows=report['rows'];before=list(rows)
+        ordered=sort_targets(rows,'kills',True)
+        self.assertEqual([r['kills'] for r in ordered],sorted((r['kills'] for r in rows),reverse=True))
+        self.assertEqual(rows,before)
+        matching=filter_targets(rows,'hero','bee','thread')
+        self.assertEqual(visible_totals(matching),dict(kills=6,xp=3600,sp=130,adena=246))
+        self.assertEqual(visible_totals([]),dict(kills=0,xp=0,sp=0,adena=0))
+        self.assertEqual(len(set(map(target_row_key,rows))),len(rows))
