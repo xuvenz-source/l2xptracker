@@ -209,3 +209,19 @@ The capture-local fill reader also reuses each standard profile's
 column occupancy and geometry decision when production fill and
 diagnostics consume the same mask. Recognition geometry, thresholds,
 capture frequency and diagnostic retention are unchanged.
+
+### Stationary chat mask reuse (next experimental build)
+
+Configured chat capture can reuse the committed baseline mask when every
+RGB pixel, frame shape, dtype, aligned pitch/phase and ordered palette
+matches exactly. The current frame is still captured and validated;
+periodic alignment and clipping checks, ordinary overlap decisions,
+pending wrapped-message handling and capture revision guards remain
+unchanged. A changed frame rebuilds its mask normally. No text hash or
+approximate match can trigger reuse. The existing baseline is retained,
+rather than storing a new history of frames. Performance diagnostics
+include accepted configured capture counts and exact baseline reuse
+counts so the benefit can be measured under real gameplay. Moving
+backgrounds may prevent reuse, and comparing changed frames adds a
+small cost. This is not a change to capture frequency or recognition
+authority.
