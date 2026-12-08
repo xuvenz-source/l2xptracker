@@ -64,3 +64,37 @@ class Bundle1716VitalTests(unittest.TestCase):
                 self.assertTrue(all(a['first_segment_compatible'] for a in audit))
             elif category=='native' and kind=='hp' and index==7:
                 self.assertFalse(any(a['first_segment_compatible'] for a in audit))
+
+    def test_row_endpoint_distribution_exposes_detached_tails_and_weak_dark_bands(self):
+        from replay_vital_evidence import row_endpoint_audit
+        for category,kind,index,pair,ends,endpoint,reason,fill,_ in cases():
+            audit=row_endpoint_audit(fill)
+            for mask,profile in zip(fill,audit):
+                self.assertEqual(profile['anchor_rows'],int(np.count_nonzero(mask[:,:8].sum(1)>=4)))
+                self.assertEqual(sum(v['rows'] for v in profile['first_segment_histogram']),profile['anchor_rows'])
+                for row in profile['rows']:
+                    self.assertLessEqual(row['first_segment_stop'],row['last_stop'])
+                    self.assertEqual(row['detached'],row['first_segment_stop']!=row['last_stop'])
+            if category=='native' and kind=='hp' and index==1:
+                self.assertEqual(audit[1]['first_segment_histogram'],
+                                 [dict(stop=9,rows=1),dict(stop=14,rows=1),dict(stop=116,rows=8)])
+                self.assertTrue(any(row['detached'] for profile in audit for row in profile['rows']))
+            if category=='missing' and kind=='hp':
+                self.assertEqual(audit[0]['anchor_rows'],0)
+                self.assertEqual(audit[1]['first_segment_histogram'],[dict(stop=9,rows=3)])
+                self.assertEqual(audit[2]['first_segment_histogram'],[dict(stop=9,rows=2),dict(stop=41,rows=3)])
+            if category=='missing' and kind=='mp':
+                self.assertEqual(audit[0]['first_segment_histogram'],[dict(stop=9,rows=2),dict(stop=27,rows=6)])
+
+    def test_row_audit_keeps_small_gaps_but_exposes_far_tail_and_unanchored_ink(self):
+        from replay_vital_evidence import row_endpoint_audit
+        mask=np.zeros((10,100),bool)
+        mask[1,:8]=True
+        mask[1,12:25]=True
+        mask[1,80:85]=True
+        mask[2,70:90]=True
+        audit=row_endpoint_audit([mask,mask,mask])
+        for profile in audit:
+            self.assertEqual(profile['rows'],[dict(row=1,first_segment_stop=25,last_stop=85,detached=True)])
+            self.assertEqual(profile['first_segment_histogram'],[dict(stop=25,rows=1)])
+        self.assertTrue(all(p['rows']==[] for p in row_endpoint_audit([np.zeros_like(mask)]*3)))
