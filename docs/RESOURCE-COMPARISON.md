@@ -37,3 +37,10 @@ bounded performance timer registry. Previously the timer name was missing,
 so its measurements were silently discarded. Future aggregate and spike
 reports can expose due-poll cost, including guarded capture and evidence
 retention, without adding a new timer invocation or sampling frequency.
+
+New recent-evidence snapshots include the recorder's sampling cadence and
+spike threshold so their embedded resource reports can be compared using
+the same tool. Selected timeline and event records are detached together
+with one memo to avoid duplicate copies of shared nested arrays. Reports
+remain independent of later recorder mutations. Old snapshots that lack
+sampling policy are not treated as having a known threshold.

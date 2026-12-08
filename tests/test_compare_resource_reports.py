@@ -130,3 +130,19 @@ class CompareResourceTests(unittest.TestCase):
             with zipfile.ZipFile(path,'w') as archive:archive.writestr(RESOURCE_MEMBER,' '*1024)
             with patch('compare_resource_reports.MAX_REPORT_BYTES',100):
                 with self.assertRaises(ValueError):load_report(path)
+
+    def test_recent_resource_snapshot_comparison_preserves_sampling_policy(self):
+        from datetime import datetime,timedelta,timezone
+        from evidence_snapshot import recent_resources
+        from resource_monitor import ResourceMonitor
+        from performance_stats import PerformanceStats
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        now=datetime(2026,12,8,12,0,tzinfo=timezone.utc)
+        context=dict(state='tracking',capture_state='SESSION ACTIVE',hud_enabled=True,globes_configured=True)
+        monitor.poll(stats,context,wall=0,cpu=0)
+        monitor.poll(stats,context,wall=1,cpu=.4,stamp=now.isoformat())
+        recent=recent_resources(monitor,now-timedelta(minutes=5),now)
+        comparison=compare(monitor.report(),recent)
+        self.assertTrue(comparison['same_spike_policy'])
+        self.assertEqual(comparison['groups'][0]['average_core_pct_delta'],0)
+        self.assertEqual(comparison['groups'][0]['spike_share_pp_delta'],0)
