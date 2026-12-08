@@ -56,7 +56,12 @@ def green_mask_reader(row):
         if threshold not in (230,250):raise ValueError('Unsupported green threshold')
         if threshold not in cache:
             r,g,b=row.transpose(2,0,1)
-            cache[threshold]=(g>=threshold)&(r<90)&(b<90)
+            # Within this immutable row the stronger mask is exactly the
+            # lower mask intersected with the stronger green threshold.
+            # A high-first caller still builds only the requested mask.
+            if threshold==250 and 230 in cache:
+                cache[threshold]=cache[230]&(g>=250)
+            else:cache[threshold]=(g>=threshold)&(r<90)&(b<90)
         return cache[threshold]
     return read
 
