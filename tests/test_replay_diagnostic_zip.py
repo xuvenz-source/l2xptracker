@@ -372,13 +372,13 @@ class DiagnosticZipReplayTests(unittest.TestCase):
     def test_native_summary_uses_fixed_profiles_and_no_untrusted_values(self):
         from reviewed_native_audit import comparison_summary
         rows=[dict(kind='xp',status='compared',comparison={'paired':'wrong','context_alternate':'correct'}),
-              dict(kind='shot',status='compared',comparison={'strict':'correct','paired_line':'private-value'}),
+              dict(kind='consumable',status='compared',comparison={'strict':'correct','paired_line':'private-value'}),
               dict(kind='private-kind',status='compared',comparison={'private-reader':'correct'}),
               dict(kind='item',status='unavailable',comparison={'strict':'correct'})]
         summary=comparison_summary(rows)
         self.assertEqual(comparison_summary([]),dict(readers=[],transitions=[]))
         self.assertNotIn('private',json.dumps(summary))
-        self.assertEqual([r['kind'] for r in summary['transitions']],['xp','item','shot'])
+        self.assertEqual([r['kind'] for r in summary['transitions']],['xp','item','consumable'])
         self.assertEqual(summary['transitions'][0]['counts'],[dict(baseline='wrong',alternate='correct',count=1)])
         self.assertEqual(summary['transitions'][1]['comparable'],0)
         self.assertEqual(summary['transitions'][2]['counts'],[dict(baseline='correct',alternate='unavailable',count=1)])
