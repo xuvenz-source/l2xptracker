@@ -42,3 +42,18 @@ class Bundle06353GreenTests(unittest.TestCase):
                     self.assertIsNone(corroborated(candidate,reads))
                 if candidate is not None:
                     self.assertEqual(candidate[1][1],('You',name,1))
+
+    def test_strict_token_audit_matches_complete_native_verification(self):
+        from glyph_gap_audit import audit_personal_item
+        from shared_item import strict_item_candidate
+        for number,name,reads,row,_,_ in cases():
+            with self.subTest(row=number):
+                transcript=f'You have obtained {name}.'
+                result=audit_personal_item(row,'item',transcript)
+                candidate=(transcript,('implicit',('You',name,1)))
+                self.assertEqual(result['status']=='verified',
+                                 strict_item_candidate(row,'item',candidate)==transcript)
+                if result['tokens']:
+                    self.assertEqual([t['expected'] for t in result['tokens']],transcript.split())
+                    self.assertTrue(all(('gap' in t)==(t['status']!='verified') for t in result['tokens']))
+                print('06353 strict item audit',number,result)
