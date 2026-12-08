@@ -46,3 +46,62 @@ def numeric_candidate(row,*,_geometry_for=None):
         words.append(value)
     match=PATTERNS['adena'].fullmatch(' '.join(words))
     return (tuple(map(int,match.groups())),'candidate') if match else (None,'grammar')
+
+# Exact 12-row name shapes observed in the four annotated badge rows.
+# The full training replay recovered three rows with context-only prefix
+# comparison. The Black first word was not annotated; it stays unknown.
+NAMES=(
+    (180,'C',6,'3d08208208103c0000',(7,)),
+    (180,'C',6,'3d18208208103c0000',(12,)),
+    (180,'C',6,'3d18208208113c0000',(13,15)),
+    (180,'B',6,'f228a2f21863f80000',(7,12)),
+    (180,'B',6,'f228a2f23863f80000',(15,)),
+    (180,'B',6,'f228a6f23863f80000',(13,)),
+    (180,'R',6,'f228a6f24922840000',(12,)),
+    (180,'R',6,'f228a6f249a28c0000',(7,)),
+    (195,'g',5,'001f18c6317842e0',(7,12)),
+    (195,'C',6,'3d08208208103c0000',(7,12,13,15)),
+    (195,'B',6,'f228a0f21863f00000',(7,)),
+    (195,'B',6,'f228a0f21863f80000',(12,)),
+    (195,'B',6,'f228a2f21863f80000',(15,)),
+    (195,'B',6,'f228a2f23863f80000',(13,)),
+    (195,'R',6,'f228a2f24922840000',(12,)),
+    (195,'R',6,'f228a6f24922840000',(7,)),
+)
+
+@lru_cache(maxsize=2)
+def name_index(threshold):
+    if threshold not in (180,195):raise ValueError('Unsupported yellow threshold')
+    original=profile_index('adena',threshold,12)
+    index={w:{bits:frozenset(labels) for bits,labels in bucket.items()} for w,bucket in original.items()}
+    for t,label,w,bits,_ in NAMES:
+        if t!=threshold:continue
+        bucket=index.setdefault(w,{})
+        key=bytes.fromhex(bits)
+        if key not in bucket:bucket[key]=frozenset((label,))
+    return MappingProxyType({w:MappingProxyType(bucket) for w,bucket in index.items()})
+
+def _name_lookup(profile,t,h):
+    if profile=='adena' and h==12:return name_index(t)
+    return profile_index(profile,t,h)
+
+def name_candidate(row,*,_layout_for=None):
+    """Compare exact yellow singular acquisition, never choose a credited name."""
+    from shared_item import _aligned_item_layout,_singular_line
+    from contextual_words import contextual_details
+    from item_quantity import claim
+    layout=_aligned_item_layout(row,'adena') if _layout_for is None else _layout_for()
+    if layout is None:return None,'layout'
+    low,high,spans=layout
+    if low.shape[0]!=12:return None,'height'
+    if not 4<=len(spans)<=20:return None,'word_count'
+    words=[]
+    for i,(a,b) in enumerate(spans):
+        lo,hi=low[:,a:b],high[:,a:b]
+        if i<3:value,reason=contextual_details(lo,hi,'adena')
+        else:value,reason=decode_masks_with_index(lo,hi,'adena',3,_name_lookup)
+        if value is None:return None,('context_' if i<3 else 'name_')+reason
+        words.append(value)
+    line=' '.join(words);parsed=claim(line)
+    if _singular_line('adena',(line,parsed)) is None:return None,'grammar'
+    return parsed[1],'candidate'
