@@ -326,6 +326,25 @@ def compare_item_context(row,pooled,*,_layout_for=None):
             count(prefix+'abstain')
             count(prefix+'reason_'+(reason if reason in _ITEM_CONTEXT_REASONS else 'unknown'))
         else:count(prefix+('pooled_agree' if candidate==pooled else 'pooled_disagree'))
+        if candidate is None and reason=='name_no_common_segmentation':
+            compare_reviewed_green_name(row,pooled,_layout_for=_layout_for)
+    except Exception:
+        count(prefix+'error')
+
+
+def compare_reviewed_green_name(row,pooled,*,_layout_for=None):
+    """Evidence-only retry; a pooled candidate is not independent truth."""
+    if not active():return
+    prefix='reviewed_green_name_'
+    try:
+        from reviewed_colour_shadow import green_candidate
+        from performance_stats import performance
+        with performance.timed('recognition_reviewed_green_name_shadow'):
+            value,reason=green_candidate(row,_layout_for=_layout_for)
+        if value is None:
+            count(prefix+'abstain')
+            count(prefix+'reason_'+(reason if reason in _ITEM_CONTEXT_REASONS or reason=='height' else 'unknown'))
+        else:count(prefix+('pooled_agree' if value==pooled else 'pooled_disagree'))
     except Exception:
         count(prefix+'error')
 
@@ -350,5 +369,29 @@ def compare_shot_tokens(row,*,_mask_for=None):
         # arbitrary decoded characters become diagnostic counter keys.
         for i,(_,why) in enumerate(tokens[:8]):
             count(prefix+'position_'+str(i)+'_'+(why if why in _SHOT_TOKEN_REASONS else 'unknown'))
+        # Only missing exact segmentation is a supported research retry.
+        # Never use an overlay to resolve ambiguity or mismatched bounds.
+        if (reason=='unresolved' and tokens and
+                all(why in ('verified','no_common_segmentation') for _,why in tokens) and
+                any(why=='no_common_segmentation' for _,why in tokens)):
+            compare_reviewed_blue(row,_layout_for=lambda:layout)
+    except Exception:
+        count(prefix+'error')
+
+
+def compare_reviewed_blue(row,*,_layout_for=None):
+    """Observe a withheld blue candidate, without changing shot accounting."""
+    if not active():return
+    prefix='reviewed_blue_'
+    try:
+        from reviewed_colour_shadow import blue_candidate
+        from performance_stats import performance
+        with performance.timed('recognition_reviewed_blue_shadow'):
+            value,reason=blue_candidate(row,_layout_for=_layout_for)
+        if value is None:
+            count(prefix+'abstain')
+            allowed=_SHOT_TOKEN_REASONS | _SHOT_LAYOUT_REASONS | {'height'}
+            count(prefix+'reason_'+(reason if reason in allowed else 'unknown'))
+        else:count(prefix+'unconfirmed')
     except Exception:
         count(prefix+'error')
