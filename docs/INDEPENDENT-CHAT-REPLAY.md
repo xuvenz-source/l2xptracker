@@ -169,3 +169,48 @@ Their synthetic RGB reconstruction is valid at those two thresholds
 only; do not treat it as full RGB or exact prepared OCR replay. Regression
 tests report the strict and context-alternate cash results and yellow
 item diagnostics without training or authorizing additional credits.
+
+## Numeric-threshold and vital geometry follow-up
+
+The Windows test workflow for the 34-commit candidate (48117543905)
+passed 2056 tests with two skips. On the reconstructed 180/195
+foregrounds, the paired and contextual numeric readers both correctly
+read withheld Adena rows 02 (81) and 05 (78), and both accepted controls
+16 and 25. Rows 01, 03, 04 and 06 abstain on numeric segmentation.
+The two correct withheld comparisons total 159 Adena; they are not
+end-to-end credits or a live recovery measurement. Yellow item
+comparisons abstain on strict name verification in all four badge
+fixtures; the pooled reader reads rows 13 and 15 correctly.
+
+The independent numeric threshold audit uses each original unique
+layout and exact profile index, with the same four-column numeric gap
+allowance already used by the paired reader. Ordinary word search
+retains its three-column default. Numeric reference labels score
+the result only. Missing, ambiguous and nonnumeric outputs remain
+distinct from correct/wrong readings. Equal independently decoded
+spellings with different boundaries do not qualify as paired
+verification. No candidate value is returned by this audit.
+
+The 17:16 bundle retained 8 HP and 8 MP fill-mismatch observations,
+4 missing-fill observations per bar and 9 success controls. Recorded
+paired endpoint estimates are compatible with the recorded numeric
+claims in 4/8 HP mismatches, 7/8 MP mismatches, 0/4 missing HP,
+4/4 missing MP and 9/9 controls. These are observation counts, not
+deduplicated or independently verified truth. Three HP observations
+share detached-tail geometry; the first anchored segment stops at
+116/155 and the last at 145/155. Trimming the tail would still not
+match the recorded 531/663 claim, so it is not a recovery rule.
+The 612/663 claim is also inconsistent with the measured 116/155
+endpoint. The MP disagreement example ends at columns 101 and 97
+under the existing respective threshold quorums. None of these
+comparisons relax the estimator or numeric compatibility gate.
+
+Seven exact fill/digit mask examples preserve the key failure modes
+and two controls. The packed payload is SHA-256 bound. Segment audit
+reports occupied groups at the original gap limit and first-segment
+residual to the recorded claim; no trimmed candidate is emitted.
+The live fixed-profile fill reader now defers allocating the moderate
+mask if the production anchor is already weak or split. Fixed
+thresholds guarantee nesting; the public arbitrary-mask validator
+continues to check nesting explicitly. Evidence export still produces
+all requested masks. No new endpoint or reward authority is added.
