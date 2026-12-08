@@ -1,0 +1,16 @@
+# Offline resource report comparison
+
+Run `python compare_resource_reports.py baseline.json candidate.json`
+with standalone resource diagnostic reports. The output compares only
+retained samples, separating interval state, capture state, HUD enabled
+and globe configuration. CPU means are weighted by interval length;
+mixed/invalid intervals are excluded and counted. Unmatched groups have
+no delta. Spike share is compared only under the same threshold and
+nominal cadence. Missing activity counters are reported separately from
+zero completed calls.
+
+Use this alongside lifetime summaries and the full recognition report.
+The retained window may represent only the end of a long session. State
+matching cannot ensure equal scene complexity, workload, hardware or
+capture rates. Process CPU excludes OCR children. No timing improvement
+or leak conclusion is implied by the comparison alone.
