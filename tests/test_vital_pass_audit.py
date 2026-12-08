@@ -111,3 +111,35 @@ class VitalPassAuditTests(unittest.TestCase):
             with patch('vitals.vital_masks',wraps=vital_masks) as original:
                 ocr_mask_inputs(bar,signature)
                 original.assert_called_once_with(bar)
+
+    def test_unwinnable_last_pass_abstains_and_reports_separate_outcome(self):
+        for last in ('58/187','100/187','bad',RuntimeError('timeout')):
+            votes=['100/187','bad','100/187','bad',last]
+            stats=PerformanceStats()
+            with patch('vitals.performance',stats),patch('pytesseract.image_to_string',side_effect=votes) as read:
+                self.assertIsNone(read_vital_pair(digits(),.31,short_circuit=True))
+                self.assertEqual(read.call_count,4)
+            report=stats.report()['vital_fallback']
+            self.assertEqual(report['outcomes']['insufficient_remaining_votes'],1)
+            self.assertEqual(report['unwinnable_calls_skipped'],1)
+            self.assertEqual(report['alternate_calls_skipped'],0)
+            self.assertEqual(report['completed_attempts'],1)
+            self.assertEqual(report['pass_audit']['passes']['luminance_175']['not_run'],1)
+            self.assertEqual(report['input_audit']['ocr_calls'],4)
+
+    def test_short_circuit_preserves_decision_for_every_five_vote_sequence(self):
+        from itertools import product
+        import numpy as np
+        from PIL import Image
+        mask=np.ones((12,10),bool)
+        image=Image.new('L',(1,1))
+        for votes in product(('58/187','59/187','100/187','bad'),repeat=5):
+            answers=[];calls=[]
+            for policy in (False,True):
+                stats=PerformanceStats()
+                with patch('vitals.performance',stats),patch('vitals.ocr_mask_inputs',return_value=((mask,)*5,(b'a',)*5)),patch('vitals.ImageOps.expand',return_value=image),patch('pytesseract.image_to_string',side_effect=votes) as read:
+                    answers.append(read_vital_pair(digits(),.31,short_circuit=policy))
+                    calls.append(read.call_count)
+            self.assertEqual(*answers)
+            self.assertLessEqual(calls[1],calls[0])
+            self.assertLessEqual(calls[0]-calls[1],1)

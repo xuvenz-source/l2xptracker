@@ -323,7 +323,7 @@ def ocr_mask_inputs(bar,signature=None):
     return masks,tuple(np.packbits(mask).tobytes() for mask in masks)
 
 
-def read_vital_pair(bar,fraction,*,signature=None):
+def read_vital_pair(bar,fraction,*,signature=None,short_circuit=False):
     """Use isolated white digits and require two matching, fill-checked reads."""
     if fraction is None:return None
     import pytesseract
@@ -400,6 +400,12 @@ def read_vital_pair(bar,fraction,*,signature=None):
         read(i+3)
         if len(counts)>1:
             performance.record_vital_conflict(1-i)
+            return finish(None)
+        if short_circuit and i==0 and not counts:
+            # One remaining read cannot produce two agreeing compatible
+            # votes. Distinguish the incomplete observation from a full
+            # five-pass fill mismatch or single-vote outcome.
+            performance.record_vital_outcome('insufficient_remaining_votes')
             return finish(None)
     answer=consensus(counts)
     outcome=('alternate_consensus' if answer is not None else

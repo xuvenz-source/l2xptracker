@@ -310,10 +310,13 @@ class VitalMonitor:
             if now-last<(RETRY_SECONDS if identity==previous else CHANGE_INTERVAL):
                 self.scheduler_gates[k]='rate_limit';continue
             self.ocr_busy.add(k);self.attempts[k]=(identity,now)
-            def read(token=key,stamp=stamp,k=k,bar=bar,fraction=fraction,signature=signature):
+            short_circuit=tahoma_active()
+            def read(token=key,stamp=stamp,k=k,bar=bar,fraction=fraction,signature=signature,short_circuit=short_circuit):
                 result=None
                 try:
-                    with performance.timed('vital_ocr'):result=read_vital_pair(bar,fraction,signature=signature)
+                    with performance.timed('vital_ocr'):
+                        if short_circuit:result=read_vital_pair(bar,fraction,signature=signature,short_circuit=True)
+                        else:result=read_vital_pair(bar,fraction,signature=signature)
                 except Exception:pass
                 finally:self.numbers.put((token,stamp,k,signature,fraction,result))
             try:
