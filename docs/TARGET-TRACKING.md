@@ -172,3 +172,21 @@ only revision-accepted frames. It clears the collector at session begin
 and counts collection failures separately; evidence failures do not
 change worker decisions. Manual editor ZIP exports are independently
 labelable single samples, not synchronized live farming traces.
+
+## Event-level attribution audit
+
+An optional audit callback emits one decision per included personal
+reward, with its original event index, reward type, associated target
+or abstention reason. This does not change stored rewards or normal
+aggregate output. If a personal XP/SP reward has an invalid timestamp,
+loot association abstains for that session because temporal competition
+cannot be ruled out. XP/SP totals and loot totals are still preserved.
+
+For independent temporal policy replay, run
+`python target_attribution_replay.py trace.json`. The trace contains
+capture-ordered observations (key, captured, name or explicit interrupt),
+original seven-field reward events and labels keyed by original event
+index. Labels are expected association names or null. Results distinguish
+wrong target, false association, missed association, correct association,
+correct abstention and unlabeled events. Synthetic tests exercise these
+outcomes; no gameplay accuracy is inferred from them.

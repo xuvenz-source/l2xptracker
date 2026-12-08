@@ -8,7 +8,7 @@ All other personal rewards remain explicitly unattributed.
 """
 from bisect import bisect_left,bisect_right
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime,timedelta
 from character_identity import clean_character
 from target_tracking import stamp,validate_tracking
 
@@ -17,7 +17,7 @@ LOOT_WINDOW=timedelta(seconds=2)
 def _amount(value):
     return value if type(value) is int and value>=0 else 0
 
-def session_targets(session_id,data):
+def session_targets(session_id,data,*,audit=None):
     tracking=validate_tracking(data.get('target_tracking'))
     spans=tracking['spans'] if tracking else []
     intervals=[(stamp(row['start']),stamp(row['end']),row['name']) for row in spans]
@@ -42,15 +42,15 @@ def session_targets(session_id,data):
         return rows[key]
     for _,_,target in intervals:row(target)['observations']+=1
     events=[]
-    for e in data.get('events',()):
+    for original_index,e in enumerate(data.get('events',())):
         if len(e)!=7:raise ValueError('Invalid reward event')
         if e[2].casefold()!='you' or e[1] not in ('xp','adena','item'):continue
         try:t=stamp(e[0])
         except ValueError:t=None
-        events.append((t,e))
+        events.append((t,e,original_index))
     # Keep every personal XP event as a competing anchor, even a partial
     # or unattributable one. Never depend on OCR delivery order.
-    anchors=sorted((t,i) for i,(t,e) in enumerate(events) if t is not None and e[1]=='xp'
+    anchors=sorted((t,i) for i,(t,e,_) in enumerate(events) if t is not None and e[1]=='xp'
                    and (e[4] is not None or e[5] is not None))
     anchor_times=[t for t,_ in anchors]
     for i,(t,e) in enumerate(events):
@@ -62,9 +62,13 @@ def session_targets(session_id,data):
         at=interval(t) if t is not None else None
         if kind=='xp' and at is not None:
             target=intervals[at][2];source='target_associated_xp'
+        elif kind!='xp' and at is not None and untimed_xp:
+            reason='untimed_xp'
         elif kind!='xp' and at is not None:
-            left=bisect_left(anchor_times,t-LOOT_WINDOW)
-            right=bisect_right(anchor_times,t+LOOT_WINDOW)
+            lower=t-LOOT_WINDOW if t>=datetime.min+LOOT_WINDOW else datetime.min
+            upper=t+LOOT_WINDOW if t<=datetime.max-LOOT_WINDOW else datetime.max
+            left=bisect_left(anchor_times,lower)
+            right=bisect_right(anchor_times,upper)
             reason='no_nearby_xp' if right==left else 'competing_xp'
             if right-left==1:
                 reward_time,anchor_index=anchors[left]
@@ -75,6 +79,9 @@ def session_targets(session_id,data):
                     target=intervals[at][2];source='target_associated_loot'
         result=row(target);result['reward_events']+=1;result['sources'][source]+=1
         if target is None:result['unattributed_reasons'][reason]+=1
+        if audit is not None:
+            audit(dict(index=original_index,kind=kind,target=target,
+                       source=source,reason=reason if target is None else None))
         if kind=='xp':
             result['kills']+=1;result['xp']+=_amount(q);result['sp']+=_amount(sp)
         elif kind=='adena':result['adena']+=q
@@ -114,6 +121,7 @@ def filter_targets(rows,character='',target='',item='',include_unattributed=True
 
 REASON_LABELS={
     'invalid_timestamp':'Invalid timestamp',
+    'untimed_xp':'Personal XP/SP reward has invalid timestamp',
     'no_tracking':'No target capture',
     'outside_interval':'Outside confirmed target interval',
     'no_nearby_xp':'No nearby personal XP/SP reward',

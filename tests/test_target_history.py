@@ -118,3 +118,26 @@ class TargetHistoryTests(unittest.TestCase):
         self.assertEqual(visible_totals(matching),dict(kills=6,xp=3600,sp=130,adena=246))
         self.assertEqual(visible_totals([]),dict(kills=0,xp=0,sp=0,adena=0))
         self.assertEqual(len(set(map(target_row_key,rows))),len(rows))
+
+    def test_untimed_xp_cannot_be_silently_excluded_from_loot_ambiguity(self):
+        data=sample()
+        data['events']=[xp(2),loot(3,'Thread'),
+                        ('bad','xp','You','XP / SP',1,None,'')]
+        decisions=[]
+        rows={r['target']:r for r in session_targets('a',data,audit=decisions.append)['rows']}
+        self.assertEqual(rows['Bloody Bee']['kills'],1)
+        self.assertEqual(rows[None]['loot'],{'Thread':1})
+        self.assertEqual(rows[None]['unattributed_reasons'],{'invalid_timestamp':1,'untimed_xp':1})
+        self.assertEqual([d['index'] for d in decisions],[0,1,2])
+        self.assertEqual(decisions[1]['reason'],'untimed_xp')
+        self.assertIsNone(decisions[1]['target'])
+
+    def test_audit_keeps_original_indices_and_does_not_change_totals(self):
+        data=sample()
+        decisions=[]
+        baseline=session_targets('a',data)
+        audited=session_targets('a',data,audit=decisions.append)
+        self.assertEqual(baseline,audited)
+        self.assertNotIn(3,[d['index'] for d in decisions]) # party item
+        self.assertNotIn(4,[d['index'] for d in decisions]) # consumable
+        self.assertEqual(len(decisions),sum(r['reward_events'] for r in baseline['rows']))
