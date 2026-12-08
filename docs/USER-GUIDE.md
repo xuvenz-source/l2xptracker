@@ -279,3 +279,15 @@ timestamp rules. Reset and restored timelines remain independent of the
 cache. The matching model, reward accounting and learned observations
 are unchanged. The input key must still scan eligible library entries;
 actual net CPU savings depend on the workload.
+
+### Target history foundation (development)
+
+Open History > Target / kill tracker for the new searchable character
+and target report. It groups original sessions without double-counting
+merged reports. Existing sessions lack recorded target intervals, so
+their personal rewards are shown as unattributed. The inventory-style
+grid uses neutral placeholders unless you provide explicitly mapped
+local item artwork. Live target capture and calibration remain disabled
+until prospective evidence establishes safe recognition and attribution.
+See [Target tracking foundation](TARGET-TRACKING.md) for the capture
+contract, association rules and optional local icon manifest.
