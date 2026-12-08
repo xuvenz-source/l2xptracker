@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 from inventory_tiles import ItemIcons,LootTileGrid
 from settings import settings_path
-from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS
+from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_yield_rows
 from scroll_ui import table_scroll
 
 class TargetHistoryWindow:
@@ -14,9 +14,12 @@ class TargetHistoryWindow:
         self.win.geometry('1000x680');self.win.minsize(760,520)
         self.report=None;self.visible=[];self.sessions=[]
         self.sort_column='character';self.sort_descending=False
+        self.scope_ids=None
         header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
         ttk.Label(header,text='Target history & kill tracker',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
+        ttk.Button(header,text='Selected sessions',command=self.use_selected).pack(side='right',padx=4)
+        ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
         ttk.Label(self.win,text='Estimated kills = personal XP/SP reward events. Target associations are not confirmed enemy deaths.',wraplength=900).pack(anchor='w',padx=10)
         filters=ttk.Frame(self.win,padding=(10,6));filters.pack(fill='x')
         self.filters=[]
@@ -40,6 +43,8 @@ class TargetHistoryWindow:
         bottom=ttk.Frame(split);split.add(bottom,weight=2)
         self.detail=tk.StringVar(master=self.win,value='Select a target or unattributed row.')
         ttk.Label(bottom,textvariable=self.detail,wraplength=900).pack(anchor='w')
+        self.yield_summary=tk.StringVar(master=self.win,value='')
+        ttk.Label(bottom,textvariable=self.yield_summary,wraplength=900,style='Muted.TLabel').pack(anchor='w',pady=(2,4))
         details=ttk.Panedwindow(bottom,orient='horizontal');details.pack(fill='both',expand=True)
         session_frame=ttk.Frame(details);details.add(session_frame,weight=1)
         ttk.Label(session_frame,text='Original sessions (double-click to locate)').pack(anchor='w')
@@ -49,6 +54,8 @@ class TargetHistoryWindow:
         self.session_list.bind('<Double-1>',self.locate_session)
         loot_frame=ttk.Frame(details);details.add(loot_frame,weight=2)
         ttk.Label(loot_frame,text='Personal item drops').pack(anchor='w')
+        self.loot_summary=tk.StringVar(master=self.win,value='')
+        ttk.Label(loot_frame,textvariable=self.loot_summary,wraplength=450).pack(anchor='w')
         cv=tk.Canvas(loot_frame,highlightthickness=0)
         scroll=ttk.Scrollbar(loot_frame,orient='vertical',command=cv.yview)
         cv.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');cv.pack(fill='both',expand=True)
@@ -60,12 +67,23 @@ class TargetHistoryWindow:
         if hasattr(history.app,'appearance'):history.app.appearance.restyle(self.win)
         self.refresh()
 
-    def refresh(self):
+    def use_selected(self):
+        ids=self.history.selected_records()
+        if not ids:
+            messagebox.showinfo('Target history','Select one or more session records in History first.',parent=self.win);return
+        self.refresh(ids=tuple(ids),change_scope=True)
+
+    def use_all(self):
+        self.refresh(ids=None,change_scope=True)
+
+    def refresh(self,*,ids=None,change_scope=False):
         try:
             if self.history.app.session_id and not self.history.app.save_session():return
-            report=self.archive.target_history()
+            scope=ids if change_scope else self.scope_ids
+            report=self.archive.target_history(scope)
         except Exception as exc:
             messagebox.showerror('Target history',str(exc),parent=self.win);return
+        self.scope_ids=scope
         self.report=report
         self.grid.reload_icons()
         self.render()
@@ -90,7 +108,8 @@ class TargetHistoryWindow:
                     break
         totals=visible_totals(rows)
         report=self.report
-        self.status.set(f"{len(rows):,} rows · {report['sessions']:,} original sessions · {report['legacy_sessions']:,} without target capture · {report['saturated_sessions']:,} timeline limits reached. Matching rows: {totals['kills']:,} est. kills · {totals['xp']:,} XP · {totals['sp']:,} SP · {totals['adena']:,} Adena. Live target capture is not enabled.")
+        scope='All history' if self.scope_ids is None else 'Selected sessions'
+        self.status.set(f"{scope} · {len(rows):,} rows · {report['sessions']:,} original sessions · {report['legacy_sessions']:,} without target capture · {report['saturated_sessions']:,} timeline limits reached. Matching rows: {totals['kills']:,} est. kills · {totals['xp']:,} XP · {totals['sp']:,} SP · {totals['adena']:,} Adena. Live target capture is not enabled.")
         self.show_detail()
 
     def sort_by(self,column):
@@ -102,7 +121,7 @@ class TargetHistoryWindow:
         selection=self.tree.selection()
         self.session_list.delete(0,'end');self.sessions=[]
         if not selection:
-            self.detail.set('Select a target or unattributed row.');self.grid.update_loot({});return
+            self.detail.set('Select a target or unattributed row.');self.yield_summary.set('');self.loot_summary.set('');self.grid.update_loot({});return
         index=int(selection[0])
         if not 0<=index<len(self.visible):return
         row=self.visible[index]
@@ -112,6 +131,18 @@ class TargetHistoryWindow:
             if reasons:
                 description+=" · "+'; '.join(f"{REASON_LABELS[k]}: {n:,}" for k,n in reasons.most_common())
         self.detail.set(description)
+        metrics=comparison_metrics(row)
+        if row['target'] is None:self.yield_summary.set('Unattributed rewards have no enemy-specific yield.')
+        else:self.yield_summary.set(
+            f"Mean recorded XP: {comparison_text(metrics['xp'])} ({row['xp_samples']:,}/{row['kills']:,} reads) · "
+            f"Mean recorded SP: {comparison_text(metrics['sp'])} ({row['sp_samples']:,}/{row['kills']:,} reads) · "
+            f"Associated Adena / est. kill: {comparison_text(metrics['adena'])}")
+        loot=loot_yield_rows(row)
+        if loot:
+            name,qty,rate=loot[0]
+            self.loot_summary.set(f"{len(loot):,} distinct items · Most units: {name} × {qty:,}"+
+                                  (f" ({comparison_text(rate)} / est. kill)" if rate is not None else ''))
+        else:self.loot_summary.set('')
         labels=self.report['session_labels']
         self.sessions=sorted(row['sessions'],key=lambda key:(labels[key]['start'],key),reverse=True)
         for key in self.sessions:

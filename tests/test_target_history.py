@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from history import Archive,snapshot
 from review import ReviewQueue
 from target_tracking import TargetTimeline
-from target_history import session_targets,aggregate_targets,filter_targets,sort_targets,visible_totals,target_row_key
+from target_history import session_targets,aggregate_targets,filter_targets,sort_targets,visible_totals,target_row_key,comparison_metrics,comparison_text,loot_yield_rows
 
 def t(s):return f'2026-12-08T07:00:{s:06.3f}'
 def xp(s,q=700,sp=35,who='You'):return (t(s),'xp',who,'XP / SP',q,sp,'')
@@ -141,3 +141,22 @@ class TargetHistoryTests(unittest.TestCase):
         self.assertNotIn(3,[d['index'] for d in decisions]) # party item
         self.assertNotIn(4,[d['index'] for d in decisions]) # consumable
         self.assertEqual(len(decisions),sum(r['reward_events'] for r in baseline['rows']))
+
+    def test_comparison_means_exclude_partial_reads_and_preserve_counts(self):
+        from fractions import Fraction
+        rows={r['target']:r for r in aggregate_targets([('a',sample()),('b',sample('hero'))])['rows']}
+        bee=rows['Bloody Bee'];ant=rows['Ant']
+        self.assertEqual((bee['kills'],bee['xp_samples'],bee['sp_samples']),(6,6,4))
+        self.assertEqual(comparison_metrics(bee),dict(xp=Fraction(600),sp=Fraction(65,2),adena=Fraction(41)))
+        self.assertEqual(comparison_metrics(ant),dict(xp=None,sp=Fraction(12),adena=Fraction(0)))
+        self.assertEqual(comparison_metrics(rows[None]),dict(xp=None,sp=None,adena=None))
+        self.assertEqual(loot_yield_rows(bee),[('Thread',8,Fraction(4,3))])
+        self.assertEqual(comparison_text(Fraction(4,3)),'1.33')
+        self.assertEqual(comparison_text(None),'—')
+        self.assertTrue(all(rate is None for _,_,rate in loot_yield_rows(rows[None])))
+
+    def test_observed_zero_is_not_missing_and_empty_enemy_has_no_mean(self):
+        data=sample();data['events']=[xp(2,0,None)]
+        rows={r['target']:r for r in session_targets('a',data)['rows']}
+        self.assertEqual(comparison_text(comparison_metrics(rows['Bloody Bee'])['xp']),'0.00')
+        self.assertEqual(comparison_metrics(rows['Ant']),dict(xp=None,sp=None,adena=None))

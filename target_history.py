@@ -9,6 +9,7 @@ All other personal rewards remain explicitly unattributed.
 from bisect import bisect_left,bisect_right
 from collections import Counter
 from datetime import datetime,timedelta
+from fractions import Fraction
 from character_identity import clean_character
 from target_tracking import stamp,validate_tracking
 
@@ -38,6 +39,7 @@ def session_targets(session_id,data,*,audit=None):
             rows[key]=dict(character=label,character_key=character_key,target=target,
                            kills=0,xp=0,sp=0,adena=0,loot=Counter(),
                            reward_events=0,observations=0,sessions={session_id},
+                           xp_samples=0,sp_samples=0,
                            sources=Counter(),unattributed_reasons=Counter())
         return rows[key]
     for _,_,target in intervals:row(target)['observations']+=1
@@ -86,6 +88,8 @@ def session_targets(session_id,data,*,audit=None):
                        source=source,reason=reason if target is None else None))
         if kind=='xp':
             result['kills']+=1;result['xp']+=_amount(q);result['sp']+=_amount(sp)
+            result['xp_samples']+=type(q) is int and q>=0
+            result['sp_samples']+=type(sp) is int and sp>=0
         elif kind=='adena':result['adena']+=q
         else:result['loot'][item]+=q
     return dict(rows=list(rows.values()),tracking_available=tracking is not None,
@@ -105,7 +109,7 @@ def aggregate_targets(originals):
                 result[key]=row
                 continue
             total=result[key]
-            for field in ('kills','xp','sp','adena','reward_events','observations'):total[field]+=row[field]
+            for field in ('kills','xp','sp','adena','reward_events','observations','xp_samples','sp_samples'):total[field]+=row[field]
             total['loot'].update(row['loot']);total['sources'].update(row['sources'])
             total['sessions'].update(row['sessions'])
             total['unattributed_reasons'].update(row['unattributed_reasons'])
@@ -154,3 +158,32 @@ def sort_targets(rows, column='character', descending=False):
 def visible_totals(rows):
     """Totals over matching rows, not the entire archive or matched items only."""
     return {key:sum(r[key] for r in rows) for key in ('kills','xp','sp','adena')}
+
+
+def comparison_metrics(row):
+    """Recorded yield, not a drop probability or verified kill rate.
+
+    Partial reward reads are excluded from the respective XP/SP means.
+    Adena per estimated kill uses all associated reward events; missing
+    attribution may reduce it. Unknown target rows have no enemy metrics.
+    """
+    if row['target'] is None:return dict(xp=None,sp=None,adena=None)
+    def ratio(value,count):
+        return Fraction(value,count) if count>0 else None
+    return dict(xp=ratio(row['xp'],row['xp_samples']),
+                sp=ratio(row['sp'],row['sp_samples']),
+                adena=ratio(row['adena'],row['kills']))
+
+
+def comparison_text(value):
+    if value is None:return '—'
+    # Integer arithmetic avoids converting large archive totals to float.
+    cents=round(value*100)
+    return f'{cents//100:,}.{cents%100:02d}'
+
+
+def loot_yield_rows(row):
+    """Exact item names and quantities; units per estimated kill, not drop rate."""
+    denom=row['kills'] if row['target'] is not None else 0
+    return [(name,qty,Fraction(qty,denom) if denom else None)
+            for name,qty in sorted(row['loot'].items(),key=lambda x:(-x[1],x[0].casefold(),x[0]))]

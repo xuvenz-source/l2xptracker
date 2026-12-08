@@ -260,3 +260,16 @@ false absence and abstention, and rejects shared IDs. Real validation must
 hold out independent sessions, not only distinct IDs. This is a deliberately
 strict offline research baseline, not a live classifier; no actual game
 anchors are supplied or presumed reliable.
+
+## Farming comparison details
+
+The kill tracker can switch between all original history and the
+currently selected session records in History (merged parents resolve
+to unique originals). Refresh retains that scope. Details show mean
+recorded XP/SP using the respective known-read counts, associated
+Adena per estimated kill, distinct item count and the most numerous
+item's units per estimated kill. Partial reads remain in the estimated
+kill count but not in the missing field's mean. Unattributed rows do
+not imply enemy yield, and zero observed values differ from no reads.
+These are recorded statistics, not true drop probabilities, verified
+kills or per-enemy farming duration estimates.
