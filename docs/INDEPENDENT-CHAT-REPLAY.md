@@ -301,3 +301,55 @@ not invoke OCR. Existing recognition, validation, quantity and event
 rules remain unchanged. Extra comparison time is measured separately.
 No claim of net runtime improvement or independent recognition accuracy
 is made until a new recording and combined CI are available.
+
+## Blue/green reviewed character follow-up and index consolidation
+
+Windows CI48122825694 on 63-commit head 80fb0a8 passed 2083 tests
+with two skips. Intermediate CI48124018401 passed 2086 tests with
+two skips on head e945651. The SHA-bound 1529/1555 foreground
+fixtures were reopened, including individual occupied columns at
+both thresholds. Partial manual annotations permit only complete
+character intervals with intact shared edges and blank neighbouring
+columns. Touching o/t in Soulshot, differing v bounds in Devotion,
+and other touching groups were omitted, not guessed. Later added
+gates reject misplaced word-edge labels and skipped absent glyphs.
+
+The six training rows provide 82 annotated character observations.
+Five new exact threshold-specific shapes, no conflicting observations:
+blue 230 S (row 02), blue 250 G (row 04), blue 250 s (rows 05/06),
+green 230 and 250 S (Animal Skin row 08). Strict blue replay now
+reads all four withheld training rows plus the previous control row
+09. Green context-only prefix plus exact names recovers Animal Skin
+and preserves the Animal Bone control. Necklace of Devotion Chain
+still abstains. Leave-one-row-out blue rows 05 and 06 recover; all
+other withheld rows still abstain. Shared recording background and
+repeated glyph shapes are not independent gameplay validation.
+
+reviewed_colour_shadow retains these five fixed records in isolated
+nine-row blue and green indexes; no runtime learning. The existing
+blue evidence review schedules a comparison only on unresolved
+strict token segmentation with no ambiguity or structural failure.
+The existing green context shadow retries only name_no_common_segmentation
+and compares with the nonauthorizing pooled candidate. Both reuse
+existing layout and are evidence-gated, separately timed, with fixed
+unconfirmed or pooled agreement counters. No event/OCR authority
+or changes to the original pooled and paired indexes.
+
+immutable_glyph_index consolidates frozen experimental indexes.
+Equal label sets share a single immutable object within each index;
+the source and additions are not retained as mutable buckets. It
+preserves insertion order, all base labels and ambiguity sets.
+Historical expansion uses union of conflicting labels; reviewed
+variants preserve an existing key instead. Tests compare the
+entire old historical expansion index to the new one for all eight
+profile/threshold/height combinations and count label object
+deduplication across experimental indexes. This is a structural
+memory improvement, not a measured working-set or runtime reduction.
+
+Independent labelled raw-row audit also scores the fixed reviewed
+yellow readers and reports same-row transitions from strict Adena
+and contextual yellow-name baselines, reusing exact geometry.
+Unavailable rows stay separate from abstentions. These offline
+comparisons are not limited to rows scheduled for live shadow work.
+The original training rows must not be counted as independent
+validation. Latest combined CI is required before release.
