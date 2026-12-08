@@ -58,3 +58,19 @@ class Bundle06353VitalsTests(unittest.TestCase):
             elif cohort=='history' and kind=='hp':
                 self.assertEqual(audit['weaker_pair']['reason'],'detached_tail')
                 self.assertTrue(audit['profiles'][1]['compatible'])
+
+    def test_missing_hp_has_empty_strong_mask_and_relaxed_tail_noise(self):
+        from replay_vital_evidence import profile_geometry_audit
+        count=0
+        for cohort,kind,index,pair,ends,endpoint,reason,colours,digits in cases():
+            if cohort!='missing_fill_history' or kind!='hp':continue
+            band=profile_geometry_audit(colours,pair)['band_observation']
+            self.assertTrue(band['production_empty'])
+            self.assertEqual(band['moderate_nonempty_rows'],3)
+            self.assertTrue(band['moderate_rows_contiguous'])
+            self.assertEqual(band['moderate_last_column_exclusive'],ends[1])
+            self.assertGreater(band['moderate_max_gap'],colours[0].shape[0])
+            self.assertGreater(band['relaxed_pixels_after_moderate_end'],0)
+            self.assertGreater(band['relaxed_pixels_after_end_in_moderate_rows'],0)
+            count+=1
+        self.assertEqual(count,2)

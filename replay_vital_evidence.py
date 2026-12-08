@@ -141,7 +141,21 @@ def profile_geometry_audit(masks,pair):
             maximum_gap=int(np.diff(xs).max()) if len(xs)>1 else None,
             estimate=estimate,compatible=compatible_pair(pair,estimate)))
     weaker,reason=paired_endpoint_fraction(*masks[1:3])
-    return dict(profiles=result,weaker_pair=dict(estimate=weaker,reason=reason,
+    # Describe a narrow moderate-colour band separately from relaxed
+    # background extensions. This is an observation, not a recovery rule.
+    production,moderate,relaxed=masks[:3]
+    rows=np.flatnonzero(moderate.any(1))
+    cols=np.flatnonzero(moderate.any(0))
+    end=int(cols[-1])+1 if len(cols) else None
+    relaxed_tail=int(relaxed[:,end:].sum()) if end is not None else None
+    tail_in_band=int(relaxed[rows,end:].sum()) if end is not None else None
+    band=dict(production_empty=not bool(production.any()),moderate_nonempty_rows=len(rows),
+              moderate_rows_contiguous=bool(len(rows) and rows[-1]-rows[0]+1==len(rows)),
+              moderate_last_column_exclusive=end,
+              moderate_max_gap=int(np.diff(cols).max()) if len(cols)>1 else None,
+              relaxed_pixels_after_moderate_end=relaxed_tail,
+              relaxed_pixels_after_end_in_moderate_rows=tail_in_band)
+    return dict(profiles=result,band_observation=band,weaker_pair=dict(estimate=weaker,reason=reason,
                     compatible=compatible_pair(pair,weaker)),
                 scope='Offline geometry only; weaker paired masks and individual estimates have no live authority.')
 
