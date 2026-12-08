@@ -338,7 +338,7 @@ def read_vital_pair(bar,fraction,*,signature=None,short_circuit=False):
         supporting=sum(answer is not None and answer in votes for votes in input_votes.values())
         conflict=any(len(votes)>1 for votes in input_votes.values())
         performance.record_vital_input_audit(calls,len(input_votes),supporting,answer is not None,conflict)
-        performance.record_vital_pass_audit(tuple(pass_outcomes))
+        performance.record_vital_pass_audit(tuple(pass_outcomes),accepted=answer is not None)
         return answer
     # Compute the exact keys once. Keep a prepared image only if it has
     # another scheduled use (including non-adjacent identical masks).

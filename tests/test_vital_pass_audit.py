@@ -143,3 +143,23 @@ class VitalPassAuditTests(unittest.TestCase):
             self.assertEqual(*answers)
             self.assertLessEqual(calls[1],calls[0])
             self.assertLessEqual(calls[0]-calls[1],1)
+
+    def test_joint_fallback_paths_distinguish_rescue_conflict_and_unwinnable(self):
+        stats=PerformanceStats()
+        cases=[
+            (['58/187']*3,False,(58,187)),
+            (['bad','bad','bad','58/187','58/187'],True,(58,187)),
+            (['58/187','bad','bad','bad','58/187'],True,(58,187)),
+            (['58/187','bad','bad','bad','59/187'],True,None),
+            (['bad']*5,True,None)]
+        for votes,policy,answer in cases:
+            with patch('vitals.performance',stats),patch('pytesseract.image_to_string',side_effect=votes):
+                self.assertEqual(read_vital_pair(digits(),.31,short_circuit=policy),answer)
+        report=stats.report()['vital_fallback']['pass_audit']
+        paths={(r['standard_compatible'],r['alternate_compatible'],r['calls'],r['accepted']):r['attempts']
+               for r in report['paths']}
+        self.assertEqual(paths,{(3,0,3,True):1,(0,2,5,True):1,(1,1,5,True):1,
+                                (1,1,5,False):1,(0,0,4,False):1})
+        self.assertEqual(sum(r['calls']*r['attempts'] for r in report['paths']),22)
+        report['paths'].clear()
+        self.assertEqual(len(stats.report()['vital_fallback']['pass_audit']['paths']),5)
