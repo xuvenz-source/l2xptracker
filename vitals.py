@@ -142,7 +142,9 @@ def anchored_band_fraction(mask):
     active=np.flatnonzero(mask[:,:8].sum(1)>=4)
     if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
     if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
-    columns=mask[active].sum(0)
+    # The anchor has already been proved contiguous. A slice avoids an
+    # advanced-indexing copy of the same rows.
+    columns=mask[int(active[0]):int(active[-1])+1].sum(0)
     qualifying=np.flatnonzero(columns>=max(2,round(len(active)*.3)))
     # Do not accept a detached island through the more permissive
     # historical 75-column gap limit. No interpolation of absent ink.
@@ -175,7 +177,7 @@ def paired_endpoint_fraction(production,moderate):
         bands.append(active)
     endpoints=[]
     for mask,active,quorum in ((production,bands[0],1),(moderate,bands[1],2)):
-        xs=np.flatnonzero(mask[active].sum(0)>=quorum)
+        xs=np.flatnonzero(mask[int(active[0]):int(active[-1])+1].sum(0)>=quorum)
         if not len(xs) or xs[0]>max(5,round(h*.5)):return None,'left_anchor_missing'
         end=int(xs[-1])+1
         # Comparison-only hypotheses, selected on the 0.63.49 cohort.

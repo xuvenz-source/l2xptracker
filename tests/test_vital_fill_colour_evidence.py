@@ -189,3 +189,35 @@ class FillColourEvidenceTests(unittest.TestCase):
         a.ocr_evidence=None
         m.tick(a,config,1,11)
         self.assertEqual(m.native_miss_report()['missing_fill_history'],{})
+
+    def test_contiguous_band_slice_matches_indexed_columns_and_endpoints(self):
+        from vitals import anchored_band_fraction,paired_endpoint_fraction,_fill_geometry
+        rng=np.random.default_rng(6355)
+        for h in (5,8,10,12,16,26):
+            for w in (65,155,512):
+                for _ in range(8):
+                    n=int(rng.integers(max(5,(3*h+4)//5),h+1))
+                    start=int(rng.integers(0,h-n+1));end=int(rng.integers(8,w+1))
+                    high=np.zeros((h,w),bool)
+                    high[start:start+n,:end]=True
+                    high[start:start+n,8:end]=rng.random((n,end-8))>.15
+                    low=high.copy()
+                    low[start:start+n,8:end]|=rng.random((n,end-8))>.7
+                    for mask in (high,low):
+                        active=np.flatnonzero(mask[:,:8].sum(1)>=4)
+                        columns=mask[active].sum(0)
+                        xs=np.flatnonzero(columns>=max(2,round(len(active)*.3)))
+                        expected=(None,'detached_tail') if len(xs)>1 and np.diff(xs).max()>2*len(active) else _fill_geometry(columns,len(active))
+                        self.assertEqual(anchored_band_fraction(mask),expected)
+                    endpoints=[];reason=None
+                    for mask,quorum in ((high,1),(low,2)):
+                        active=np.flatnonzero(mask[:,:8].sum(1)>=4)
+                        xs=np.flatnonzero(mask[active].sum(0)>=quorum)
+                        e=int(xs[-1])+1
+                        if len(xs)/e<.35:reason='sparse_endpoint';break
+                        if len(xs)>1 and np.diff(xs).max()>h:reason='detached_tail';break
+                        endpoints.append(e)
+                    if reason:expected=(None,reason)
+                    elif abs(endpoints[0]-endpoints[1])>1:expected=(None,'endpoint_disagreement')
+                    else:expected=(min(endpoints)/w,'candidate')
+                    self.assertEqual(paired_endpoint_fraction(high,low),expected)
