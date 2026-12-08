@@ -71,3 +71,10 @@ more images. If testing rebinding, export evidence first.
    correct attribution. Sparse two-second crops cannot prove kills.
 
 No gameplay samples or measured accuracy are available at this stage.
+
+Starting with the next candidate, the aggregate report records a target
+evidence setup state even when no sampler exists. This distinguishes an
+opt-out, missing/invalid/disabled calibration, mismatched binding, setup
+failure and a configured sampler with no accepted crops. The report
+contains no target/window identity or additional images. Setup state is
+latched at session start (except an exceptional poll disable).

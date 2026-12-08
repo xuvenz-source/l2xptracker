@@ -74,3 +74,23 @@ class TargetEvidenceSampler:
                 return self._record('accepted' if accepted else 'record_rejected')
         except Exception:
             return self._record('errors')
+
+
+def prepare_target_sampler(target,calibration,requested):
+    """Classify optional setup without exporting window identity or pixels."""
+    if not requested:return None,'not_requested'
+    if calibration is None:return None,'missing_calibration'
+    try:c=validate_calibration(calibration)
+    except (ValueError,TypeError):return None,'invalid_calibration'
+    if not c['enabled']:return None,'calibration_disabled'
+    try:
+        binding={k:getattr(target,k) for k in ('title','window_class','width','height')}
+        if not matches_binding(c,binding):return None,'binding_mismatch'
+    except (AttributeError,TypeError):return None,'binding_unavailable'
+    return TargetEvidenceSampler(target,c),'configured'
+
+
+def target_sampler_report(sampler,setup_state):
+    """Explicit absence is distinct from a configured sampler with zero crops."""
+    if sampler is None:return dict(setup_state=setup_state,retained=0)
+    return dict(sampler.diagnostics(),setup_state=setup_state)
