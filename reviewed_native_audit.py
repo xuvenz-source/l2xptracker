@@ -62,6 +62,48 @@ def shot_comparison(row,event):
                 paired_line=status(strict,expected),paired_reason=reason,
                 token_reasons=[dict(position=i,reason=why) for i,(_,why) in enumerate(tokens)])
 
+# Fixed reader names prevent report keys from depending on OCR text or labels.
+READERS={
+    'xp':('native','strict_large','paired','context_alternate'),
+    'adena':('native','strict_large','paired','context_alternate'),
+    'item':('pooled','strict','context_alternate'),
+    'shot':('pooled','strict','paired_line'),
+}
+BASELINES={
+    'xp':('paired','context_alternate'),
+    'adena':('paired','context_alternate'),
+    'item':('strict','context_alternate'),
+    'shot':('strict','paired_line'),
+}
+OUTCOMES=('correct','wrong','abstained','unavailable')
+
+def comparison_summary(rows):
+    """Count paired outcomes on the same labelled rows, not separate rates.
+
+    An unavailable image or missing reader result is not an abstention.
+    Never infer correctness from reader agreement or count a recovered
+    wrong candidate as a newly readable row.
+    """
+    readers=[];transitions=[]
+    for kind,names in READERS.items():
+        cohort=[r for r in rows if r.get('kind')==kind]
+        if not cohort:continue
+        def outcome(row,reader):
+            value=row.get('comparison',{}).get(reader) if row.get('status')=='compared' else None
+            return value if value in OUTCOMES else 'unavailable'
+        for name in names:
+            counts=Counter(outcome(r,name) for r in cohort)
+            readers.append(dict(kind=kind,reader=name,rows=len(cohort),
+                                **{key:counts[key] for key in OUTCOMES}))
+        baseline,alternate=BASELINES[kind]
+        pairs=Counter((outcome(r,baseline),outcome(r,alternate)) for r in cohort)
+        transitions.append(dict(kind=kind,baseline=baseline,alternate=alternate,
+                                rows=len(cohort),
+                                comparable=sum(n for (a,b),n in pairs.items() if 'unavailable' not in (a,b)),
+                                counts=[dict(baseline=a,alternate=b,count=pairs[a,b])
+                                        for a in OUTCOMES for b in OUTCOMES if pairs[a,b]]))
+    return dict(readers=readers,transitions=transitions)
+
 def audit_archive(path,labels):
     path=Path(path)
     if not 0<path.stat().st_size<=MAX_ARCHIVE:raise ValueError('Unsupported diagnostic archive size')
@@ -92,7 +134,8 @@ def audit_archive(path,labels):
             results.append(result)
     counts=Counter((r.get('kind','unclassified'),r['status']) for r in results)
     return dict(schema=1,scope='Independent semantic labels score candidate readers only. No credit authority, OCR votes, text, amounts, names or pixels in output.',
-                rows=len(results),counts=[dict(kind=k,status=s,count=n) for (k,s),n in sorted(counts.items())],details=results)
+                rows=len(results),counts=[dict(kind=k,status=s,count=n) for (k,s),n in sorted(counts.items())],
+                comparison_summary=comparison_summary(results),details=results)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
