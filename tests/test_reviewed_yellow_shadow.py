@@ -82,3 +82,51 @@ class ReviewedYellowShadowTests(unittest.TestCase):
                 experimental.compare_paired_reward(None,kind,None)
                 self.assertEqual(shadow.call_count,expected_calls)
                 if expected_calls:self.assertTrue(callable(shadow.call_args.kwargs['_geometry_for']))
+
+
+    def test_fixed_name_shapes_match_offline_observations_and_replay(self):
+        from reviewed_yellow_shadow import NAMES,name_index,name_candidate
+        from yellow_name_overlay import build_name_overlay,compare_name
+        from test_yellow_name_overlay import RED,BLUE,CROSS,BADGE
+        rows=[(i,event,row) for i,event,row,_,_ in cases() if i in (7,12,13,15)]
+        annotations=[(i,row,event[2],{**({0:RED} if i in (7,12) else {0:BLUE} if i==13 else {}),
+                                    1:CROSS,2:BADGE}) for i,event,row in rows]
+        saved={t:{w:{bits:set(labels) for bits,labels in bucket.items()}
+                  for w,bucket in profile_index('adena',t,12).items()} for t in (180,195)}
+        indexes,report=build_name_overlay(annotations)
+        self.assertEqual(set(NAMES),{(a['threshold'],a['label'],a['width'],a['packed_hex'],tuple(a['sources']))
+                                     for a in report['added']})
+        for t in (180,195):
+            self.assertEqual(name_index(t),indexes[t])
+            self.assertEqual(profile_index('adena',t,12),saved[t])
+        recovered=[]
+        for i,event,row in rows:
+            actual=name_candidate(row)
+            self.assertEqual(actual,compare_name(row,indexes,alternate_prefix=True))
+            if actual[0] is not None:
+                self.assertEqual(actual[0],tuple(event[1:4]))
+                recovered.append(i)
+        self.assertEqual(recovered,[7,12,13])
+
+    def test_name_shadow_is_role_scoped_and_non_authorizing(self):
+        import experimental_tahoma as experimental
+        candidate=('You','Red Cross Badge',1)
+        for expected,value,reason,outcome in (
+            (None,candidate,'candidate','unconfirmed'),
+            (candidate,candidate,'candidate','agree'),
+            (('You','Blue Cross Badge',1),candidate,'candidate','disagree'),
+            (None,None,'height','abstain'),
+            (None,None,'private name','abstain'),
+        ):
+            with patch.object(experimental,'active',return_value=True),patch.object(experimental,'count') as count,patch(
+                    'reviewed_yellow_shadow.name_candidate',return_value=(value,reason)) as reader:
+                layout=lambda:None
+                self.assertIsNone(experimental.compare_reviewed_yellow_name(None,expected,_layout_for=layout))
+                reader.assert_called_once_with(None,_layout_for=layout)
+                labels=[c.args[0] for c in count.call_args_list]
+                self.assertIn('reviewed_yellow_name_'+outcome,labels)
+                self.assertTrue(all('private name' not in label and 'Cross Badge' not in label for label in labels))
+        with patch.object(experimental,'active',return_value=False),patch(
+                'reviewed_yellow_shadow.name_candidate') as reader:
+            self.assertIsNone(experimental.compare_reviewed_yellow_name(None,None))
+            reader.assert_not_called()
