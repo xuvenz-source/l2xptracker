@@ -57,7 +57,12 @@ def item_profile_comparison(row,event,profile):
     from glyph_failure_audit import word_failures
     aligned=layout()
     failures=None if aligned is None else word_failures(*aligned,profile,prefix_count=3)
-    return dict(pooled=status(claim,expected),pooled_reason=reason,
+    reviewed={}
+    if profile=='adena':
+        from reviewed_yellow_shadow import name_candidate
+        expanded,expanded_reason=name_candidate(row,_layout_for=layout)
+        reviewed=dict(reviewed_yellow_name=status(expanded,expected),reviewed_yellow_name_reason=expanded_reason)
+    return dict(**reviewed,pooled=status(claim,expected),pooled_reason=reason,
                 strict=status(claim if strict is not None else None,expected),
                 context_alternate=status(alternate,expected),context_reason=why,
                 word_failures=failures)
@@ -67,10 +72,8 @@ def item_comparison(row,event):
     a reader based on the expected item name or a successful candidate."""
     green=item_profile_comparison(row,event,'item')
     yellow=item_profile_comparison(row,event,'adena')
-    from reviewed_yellow_shadow import name_candidate
-    expanded,reason=name_candidate(row)
-    return dict(green, reviewed_yellow_name=status(expanded,tuple(event[1:4])),
-                reviewed_yellow_name_reason=reason,
+    return dict(green, reviewed_yellow_name=yellow['reviewed_yellow_name'],
+                reviewed_yellow_name_reason=yellow['reviewed_yellow_name_reason'],
                 yellow_pooled=yellow['pooled'],yellow_strict=yellow['strict'],
                 yellow_context_alternate=yellow['context_alternate'],
                 yellow_profile=yellow)
