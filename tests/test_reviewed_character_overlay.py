@@ -34,6 +34,9 @@ class ReviewedCharacterOverlayTests(unittest.TestCase):
             (((0,0,3),(1,7,9)),'intervening_ink'),
             (((0,0,3),(0,4,6)),'annotation'),
             (((2,4,6),),'boundary'),
+            (((1,0,3),),'boundary'),
+            (((1,7,9),),'boundary'),
+            (((0,0,3),(2,4,6)),'intervening_ink'),
             (((0,0,3),(1,3,6)),'boundary')):
             self.assertEqual(reviewed_intervals(mask,mask,'abc',annotations),((),reason))
         high=mask.copy();high[:,2]=False
