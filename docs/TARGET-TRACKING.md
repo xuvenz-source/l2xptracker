@@ -374,3 +374,9 @@ Target history searches coalesce keystrokes over a 120 ms UI-only delay.
 Sort, scope and explicit refresh remain immediate. Identical visible table
 projections avoid native tree rebuilds, while current row detail data is
 still refreshed. Pending callbacks are cancelled on window destruction.
+
+Selected-target detail now calculates the loot overview in one pass,
+without sorting the full loot collection or creating every yield ratio.
+Original-session list rows are retained when their identity/text projection
+is unchanged; a selected original is restored by identity on a changed
+list for the same target. Explicit archive refresh remains authoritative.

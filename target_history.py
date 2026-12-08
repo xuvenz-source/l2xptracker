@@ -204,3 +204,19 @@ def table_projection(rows):
     return tuple((target_row_key(row), (row['character'],row['target'] or 'Unattributed',
                 *(f"{row[k]:,}" for k in ('kills','xp','sp','adena')),len(row['sessions'])))
                  for row in rows)
+
+
+def loot_overview(row):
+    """Exact top quantity and count without sorting or building all yield ratios."""
+    loot=row['loot']
+    if not loot:return 0,None
+    name,qty=min(loot.items(),key=lambda x:(-x[1],x[0].casefold(),x[0]))
+    denom=row['kills'] if row['target'] is not None else 0
+    return len(loot),(name,qty,Fraction(qty,denom) if denom else None)
+
+
+def session_projection(row,labels):
+    """One display snapshot, including identities when labels coincide."""
+    if row is None:return ()
+    ids=sorted(row['sessions'],key=lambda key:(labels[key]['start'],key),reverse=True)
+    return tuple((key,f"{labels[key]['start'].replace('T',' ')} · {labels[key]['name']}") for key in ids)

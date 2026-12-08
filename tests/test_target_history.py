@@ -210,3 +210,35 @@ class TargetHistoryTests(unittest.TestCase):
         w.on_destroy(SimpleNamespace(widget=w.win))
         self.assertIsNone(w.filter_job);self.assertIsNone(w.loot_job)
         self.assertEqual([c.args[0] for c in w.win.after_cancel.call_args_list],['a','b','c'])
+
+    def test_loot_overview_matches_sorted_yield_for_ties_and_unknown_targets(self):
+        from target_history import loot_overview
+        for row in aggregate_targets([('a',sample())])['rows']:
+            row['loot'].update({'a':12,'A':12,'B':12})
+            expected=loot_yield_rows(row)
+            self.assertEqual(loot_overview(row),(len(expected),expected[0]))
+            row['loot'].clear()
+            self.assertEqual(loot_overview(row),(0,None))
+
+    def test_unchanged_session_detail_skips_native_rebuild_and_preserves_selection(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        from target_history import session_projection
+        row=aggregate_targets([('a',sample()),('b',sample())])['rows'][0]
+        labels={key:dict(start=t(0),name='Same') for key in ('a','b')}
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.report=dict(session_labels=labels);w.sessions=[]
+        w.session_projection=();w.session_row_key=None;w.session_list=Mock()
+        w.session_list.curselection.return_value=()
+        w.update_sessions(row)
+        self.assertEqual(w.sessions,['b','a'])
+        self.assertEqual(len(set(k for k,_ in session_projection(row,labels))),2)
+        w.session_list.reset_mock();w.session_list.curselection.return_value=(1,)
+        w.update_sessions(row)
+        w.session_list.delete.assert_not_called()
+        labels['a']['start']=t(1)
+        w.update_sessions(row)
+        self.assertEqual(w.sessions,['a','b'])
+        w.session_list.selection_set.assert_called_once_with(0)
+        w.update_sessions(None)
+        self.assertEqual(w.sessions,[])

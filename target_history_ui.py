@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 from inventory_tiles import ItemIcons,LootTileGrid,tile_page
 from settings import settings_path
-from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_yield_rows,table_projection
+from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection
 from scroll_ui import table_scroll
 
 class TargetHistoryWindow:
@@ -14,6 +14,7 @@ class TargetHistoryWindow:
         self.win.geometry('1000x680');self.win.minsize(760,520)
         self.report=None;self.visible=[];self.sessions=[]
         self.table_projection=None;self.filter_job=None;self.loot_job=None
+        self.session_projection=();self.session_row_key=None
         self.win.bind('<Destroy>',self.on_destroy,add='+')
         self.sort_column='character';self.sort_descending=False
         self.scope_ids=None
@@ -162,8 +163,8 @@ class TargetHistoryWindow:
 
     def show_detail(self,*_):
         selection=self.tree.selection()
-        self.session_list.delete(0,'end');self.sessions=[]
         if not selection:
+            self.update_sessions(None)
             self.detail.set('Select a target or unattributed row.');self.yield_summary.set('');self.loot_summary.set('')
             self.loot_row=None;self.loot_key=None;self.loot_page=0;self.render_loot();return
         index=int(selection[0])
@@ -181,21 +182,31 @@ class TargetHistoryWindow:
             f"Mean recorded XP: {comparison_text(metrics['xp'])} ({row['xp_samples']:,}/{row['kills']:,} reads) · "
             f"Mean recorded SP: {comparison_text(metrics['sp'])} ({row['sp_samples']:,}/{row['kills']:,} reads) · "
             f"Associated Adena / est. kill: {comparison_text(metrics['adena'])}")
-        loot=loot_yield_rows(row)
-        if loot:
-            name,qty,rate=loot[0]
-            self.loot_summary.set(f"{len(loot):,} distinct items · Most units: {name} × {qty:,}"+
+        item_count,top=loot_overview(row)
+        if top:
+            name,qty,rate=top
+            self.loot_summary.set(f"{item_count:,} distinct items · Most units: {name} × {qty:,}"+
                                   (f" ({comparison_text(rate)} / est. kill)" if rate is not None else ''))
         else:self.loot_summary.set('')
-        labels=self.report['session_labels']
-        self.sessions=sorted(row['sessions'],key=lambda key:(labels[key]['start'],key),reverse=True)
-        for key in self.sessions:
-            label=labels[key]
-            self.session_list.insert('end',f"{label['start'].replace('T',' ')} · {label['name']}")
+        self.update_sessions(row)
         key=target_row_key(row)
         if key!=self.loot_key:self.loot_page=0
         self.loot_key=key;self.loot_row=row
         self.render_loot()
+
+    def update_sessions(self,row):
+        key=target_row_key(row) if row is not None else None
+        projection=session_projection(row,self.report['session_labels'])
+        if key==self.session_row_key and projection==self.session_projection:return
+        selected=self.session_list.curselection()
+        previous=self.sessions[selected[0]] if key==self.session_row_key and selected and selected[0]<len(self.sessions) else None
+        self.session_list.delete(0,'end')
+        self.sessions=[identity for identity,_ in projection]
+        for _,label in projection:self.session_list.insert('end',label)
+        if previous in self.sessions:
+            index=self.sessions.index(previous)
+            self.session_list.selection_set(index);self.session_list.see(index)
+        self.session_projection=projection;self.session_row_key=key
 
     def reset_loot_page(self,*_):
         self.cancel_job('loot_job')
