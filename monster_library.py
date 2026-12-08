@@ -114,6 +114,44 @@ def context(lib,level,solo,party_members=(),reduced_rewards=False):
     if reduced:result['reduced_rewards']=True
     return result
 
+class LiveContextCache:
+    """One private reward-model snapshot; never cache capture timestamps.
+
+    Build an exact input key from the active profiles and relevant learned
+    claims, not the library object's identity. In-place edits, changed
+    party membership, level, reduced rewards and Decimal policy must all
+    remain visible before the next event is classified. Return a detached
+    context only when the caller's timeline actually needs a new entry.
+    """
+    def __init__(self):
+        self.key=None;self.value=None
+
+    def changed(self,lib,level,solo,party_members,reduced_rewards,previous):
+        from decimal import getcontext
+        from copy import deepcopy
+        reduced=reduced_rewards is True
+        party=party_key(party_members) if not solo else ()
+        enabled=bool(lib['full_solo'] and solo and type(level) is int and not reduced)
+        party_enabled=bool(lib.get('party_matching') and party and type(level) is int and not reduced)
+        active=tuple(lib['active'])
+        profiles=tuple((k,lib['profiles'][k]['drop']['monster'],
+                        *(lib['profiles'][k][field] for field in ('level','xp','sp') if enabled))
+                       for k in active)
+        learned=()
+        if (enabled or party_enabled) and active:
+            wanted=set(active)
+            source=lib['learned'] if enabled else lib.get('party_learned',[])
+            learned=tuple((x['id'],x['xp'],x['sp']) for x in source
+                          if x['id'] in wanted and x['level']==level and (enabled or party_key(x['party'])==party))
+        ctx=getcontext()
+        key=(type(level),level,bool(solo),party,reduced,enabled,party_enabled,profiles,
+             lib.get('default'),learned,ctx.prec,ctx.rounding,ctx.Emin,ctx.Emax,ctx.clamp,tuple(ctx.traps.items()))
+        if self.key!=key:
+            value=context(lib,level,solo,party_members,reduced_rewards=reduced_rewards)
+            self.value=value;self.key=key
+        return deepcopy(self.value) if previous!=self.value else None
+
+
 def _context_timestamp(entry):return entry['at']
 
 def at_context(timeline,ts):
