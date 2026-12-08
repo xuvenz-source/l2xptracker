@@ -59,7 +59,8 @@ class CapturePaletteFastPathTests(unittest.TestCase):
 
     def test_only_mixed_palette_needs_nearest_colour_ownership(self):
         rgb=np.zeros((100,180,3),np.uint8)
-        with patch('chat_style.pixel_masks',wraps=pixel_masks) as ownership:
+        from chat_style import _pixel_ownership
+        with patch('chat_style._pixel_ownership',wraps=_pixel_ownership) as ownership:
             row_alignment(rgb,17,dict.fromkeys(CUSTOM_COLOURS,'#B09B79'))
             row_alignment(rgb,17,dict(xp='#FF00FF',item='#00FF00'))
             ownership.assert_not_called()
@@ -86,9 +87,9 @@ class CapturePaletteFastPathTests(unittest.TestCase):
         for key in actual:np.testing.assert_array_equal(actual[key],expected[key])
 
     def test_palette_cache_report_does_not_create_entries_or_expose_colours(self):
-        from chat_style import palette_cache_summary,_ownership_plan,_union_plan
-        _ownership_plan.cache_clear();_union_plan.cache_clear()
-        self.addCleanup(_ownership_plan.cache_clear);self.addCleanup(_union_plan.cache_clear)
+        from chat_style import palette_cache_summary,_ownership_plan,_union_plan,_union_byte_plan
+        _ownership_plan.cache_clear();_union_plan.cache_clear();_union_byte_plan.cache_clear()
+        self.addCleanup(_ownership_plan.cache_clear);self.addCleanup(_union_plan.cache_clear);self.addCleanup(_union_byte_plan.cache_clear)
         rgb=np.zeros((16,100,3),np.uint8)
         self.assertEqual(palette_cache_summary()['ownership']['entries'],0)
         pixel_masks(rgb,CUSTOM_COLOURS)
@@ -99,8 +100,10 @@ class CapturePaletteFastPathTests(unittest.TestCase):
         self.assertEqual(first['union']['entries'],1)
         pixel_masks(rgb,CUSTOM_COLOURS);palette_union(rgb,CUSTOM_COLOURS,25)
         next_report=palette_cache_summary()
+        self.assertEqual(first['union_byte']['entries'],1)
         for name in first:
-            self.assertEqual(next_report[name]['hits'],first[name]['hits']+1)
+            # A warm byte plan does not consult its underlying threshold plan.
+            self.assertEqual(next_report[name]['hits'],first[name]['hits']+(name!='union'))
             self.assertEqual(set(first[name]),{'hits','misses','entries','capacity'})
         first['union']['entries']=999
         self.assertEqual(palette_cache_summary()['union']['entries'],1)
