@@ -228,3 +228,25 @@ class HudFrameTests(unittest.TestCase):
         self.assertEqual(api.geometry.call_count,3)
         primary.hide.assert_not_called()
         loot.hide.assert_called_once_with()
+
+    def test_focus_preflight_telemetry_counts_groups_not_panels_and_excludes_inactive(self):
+        from performance_stats import PerformanceStats
+        stats=PerformanceStats()
+        primary,loot=(self.panel() for _ in range(2))
+        pair=HudPair(primary,loot)
+        pair.config=dict(show_xp=True,show_loot=True,show_vitals=False,vital_style='Bars',enabled=[])
+        api=Mock();api.foreground.return_value=2
+        api.usable.return_value=True;api.pid.return_value=7
+        api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        with patch('hud_pair.performance',stats),patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=5):
+            pair.update(api,target,{},False,60,100,200)
+            pair.update(api,None,{},True,60,100,200)
+            pair.update(api,target,{},True,60,100,200)
+            api.foreground.return_value=1
+            pair.update(api,target,{},True,60,100,200)
+        report=stats.report()['hud_focus_preflight']
+        self.assertEqual(report['active_group_polls'],2)
+        self.assertEqual(report['foreground_rejections'],1)
+        report['foreground_rejections']=99
+        self.assertEqual(stats.report()['hud_focus_preflight']['foreground_rejections'],1)
