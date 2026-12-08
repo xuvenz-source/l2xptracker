@@ -30,8 +30,8 @@ def word_layouts(mask,kind):
     return layouts
 
 
-def _reward_geometry(row,kind,*,_mask_for=None):
-    """Return shared masks and one common layout, or a fixed rejection reason."""
+def _reward_bodies(row,kind,*,_mask_for=None):
+    """Common colour, baseline and intact-row gates, before word segmentation."""
     if kind not in PATTERNS:return None,'unsupported_profile'
     if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
         return None,'geometry'
@@ -47,7 +47,15 @@ def _reward_geometry(row,kind,*,_mask_for=None):
     (y1,low),(y2,high)=bodies
     if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):
         return None,'threshold_geometry'
-    layouts=[word_layouts(mask,kind) for mask in (low,high)]
+    return (low,high),'bodies_verified'
+
+
+def _reward_geometry(row,kind,*,_mask_for=None):
+    """Return shared masks and one common layout, or a fixed rejection reason."""
+    bodies,reason=_reward_bodies(row,kind,_mask_for=_mask_for)
+    if bodies is None:return None,reason
+    low,high=bodies
+    layouts=[word_layouts(mask,kind) for mask in bodies]
     if not all(layouts):return None,'word_layout'
     if any(len(v)!=1 for v in layouts):return None,'ambiguous_word_layout'
     spans=layouts[0][0]
@@ -108,3 +116,23 @@ def audit_reward_tokens(row,kind,*,_geometry_for=None):
     return tuple(paired_word_details(low[:,a:b],high[:,a:b],kind,
                  max_gap=4 if _numeric_position(kind,i) else 3)
                  for i,(a,b) in enumerate(spans)),reason
+
+
+def word_boundary_audit(row,kind,*,_mask_for=None):
+    """Describe threshold boundary disagreement without realigning words.
+
+    Only report signed offsets for uniquely laid out corresponding words.
+    No decoded text or candidate amount is emitted. Geometry remains
+    subject to the original strict gate regardless of these offsets.
+    """
+    bodies,reason=_reward_bodies(row,kind,_mask_for=_mask_for)
+    if bodies is None:return dict(status=reason,positions=[])
+    layouts=[word_layouts(mask,kind) for mask in bodies]
+    if not all(layouts):return dict(status='word_layout',positions=[])
+    if any(len(v)!=1 for v in layouts):return dict(status='ambiguous_word_layout',positions=[])
+    lo,hi=(v[0] for v in layouts)
+    positions=[dict(position=i,role='number' if _numeric_position(kind,i) else 'context',
+                    start_delta=c-a,stop_delta=d-b,
+                    overlap=max(0,min(b,d)-max(a,c)))
+               for i,((a,b),(c,d)) in enumerate(zip(lo,hi))]
+    return dict(status='layout_verified' if lo==hi else 'word_bounds',positions=positions)

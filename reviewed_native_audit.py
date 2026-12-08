@@ -15,7 +15,7 @@ def status(value,expected):
 def numeric_comparison(row,kind,event):
     from chat_native import recognise,reward_mask_reader
     from numeric_templates import strict_reward
-    from paired_reward_glyphs import candidate_details,audit_reward_tokens,reward_geometry_reader
+    from paired_reward_glyphs import candidate_details,audit_reward_tokens,reward_geometry_reader,word_boundary_audit
     expected=(event[3],event[4]) if kind=='xp' else (event[3],)
     mask=reward_mask_reader(row,kind)
     native=recognise(row,kind,_mask_for=mask)
@@ -33,7 +33,8 @@ def numeric_comparison(row,kind,event):
             number_tokens.append(dict(position=pos,status=status(value,str(target)),reason=why))
     return dict(native=status(native,expected),strict_large=status(None if strict is None else strict[0],expected),
                 paired=status(paired,expected),paired_reason=reason,layout=layout,numeric_tokens=number_tokens,
-                context_alternate=status(alternate,expected),context_reason=alternate_reason)
+                context_alternate=status(alternate,expected),context_reason=alternate_reason,
+                boundary_audit=word_boundary_audit(row,kind,_mask_for=mask) if layout=='word_bounds' else None)
 
 def item_comparison(row,event):
     from shared_item import item_candidate_details,strict_item_candidate,item_layout_reader,item_mask_reader

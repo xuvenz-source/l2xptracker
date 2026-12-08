@@ -75,3 +75,34 @@ class Reviewed06354ForegroundTests(unittest.TestCase):
                 counts[kind]+=1
                 print('06354 paired item',source,index,'strict',status(strict,candidate[0]),'alternate',status(alternate,('You',label,1)),reason)
         self.assertEqual(counts,{'shot':5,'item':3})
+
+    def test_confirmed_numeric_results_and_boundary_disagreement_are_stable(self):
+        from paired_reward_glyphs import word_boundary_audit,candidate_details
+        expected={
+            ('1529',1):(None,(248,),'layout_verified'),
+            ('1529',3):((183,),(183,),'layout_verified'),
+            ('1555',2):((83,),(83,),'layout_verified'),
+            ('1555',3):((78,),(78,),'layout_verified'),
+            ('1555',4):(None,None,'word_bounds'),
+            ('1529',16):((77,),(77,),'layout_verified')}
+        seen=set()
+        for source,index,kind,label,row,_,_ in cases():
+            if kind!='adena':continue
+            key=(source,index);seen.add(key)
+            strict,alternate,geometry=expected[key]
+            self.assertEqual(candidate_details(row,kind)[0],strict)
+            self.assertEqual(reward_details(row,kind,alternate=True)[0],alternate)
+            audit=word_boundary_audit(row,kind)
+            self.assertEqual(audit['status'],geometry)
+            self.assertEqual(len(audit['positions']),5)
+            changed=[p for p in audit['positions'] if p['start_delta'] or p['stop_delta']]
+            self.assertEqual(bool(changed),geometry=='word_bounds')
+            if changed:print('06354 boundary audit',source,index,changed)
+        self.assertEqual(seen,set(expected))
+
+    def test_boundary_audit_preserves_edge_veto_without_offsets(self):
+        from paired_reward_glyphs import word_boundary_audit
+        for _,_,kind,_,row,_,_ in cases():
+            if kind!='adena':continue
+            changed=row.copy();changed[0,4]=(255,255,0)
+            self.assertEqual(word_boundary_audit(changed,kind),dict(status='edge_pixels',positions=[]))
