@@ -182,7 +182,7 @@ class FillSpatialEvidenceTests(unittest.TestCase):
                 self.assertEqual(bar_fraction(bar,kind),_fill_from_mask(expected))
 
     def test_paired_endpoint_rejects_unreliable_geometry(self):
-        from vitals import paired_endpoint_fraction
+        from vitals import paired_endpoint_fraction,_fixed_endpoint_fraction
         p=np.zeros((12,155),bool);p[3:11,1:9]=True
         m=p.copy();m[1:3,1:9]=True
         for mask in (p,m):
@@ -210,14 +210,14 @@ class FillSpatialEvidenceTests(unittest.TestCase):
         self.assertEqual(paired_endpoint_fraction(p,p[:,:154]),(None,'geometry'))
 
     def test_paired_endpoint_is_opt_in_diagnostic_only(self):
-        from vitals import paired_endpoint_fraction
+        from vitals import paired_endpoint_fraction,_fixed_endpoint_fraction
         from unittest.mock import patch
         bar=np.zeros((12,155,3),np.uint8)
         bar[3:11,1:9]=(0,20,180)
         bar[1:3,1:9]=(0,20,95)
         bar[8:11,17:25]=(0,20,180)
         original=bar_fraction(bar,'mp')
-        with patch('vitals.paired_endpoint_fraction',wraps=paired_endpoint_fraction) as compare:
+        with patch('vitals._fixed_endpoint_fraction',wraps=_fixed_endpoint_fraction) as compare:
             self.assertEqual(bar_fraction(bar,'mp'),original)
             compare.assert_not_called()
             report=fill_colour_evidence(bar,'mp')
@@ -302,7 +302,7 @@ class FillSpatialEvidenceTests(unittest.TestCase):
         self.assertNotIn('candidate_fraction',fill['dark_colour_comparison']['profiles'][0])
 
     def test_fill_reader_is_lazy_and_shared_paths_match_standalone_reports(self):
-        from vitals import FillTrackReader,FILL_PROFILES,_fill_colour_channels,_fill_profile_mask,endpoint_fraction_for_bar,paired_endpoint_fraction
+        from vitals import FillTrackReader,FILL_PROFILES,_fill_colour_channels,_fill_profile_mask,endpoint_fraction_for_bar,paired_endpoint_fraction,_fixed_endpoint_fraction
         from unittest.mock import patch
         rng=np.random.default_rng(6352)
         for kind in ('hp','mp'):
@@ -316,7 +316,7 @@ class FillSpatialEvidenceTests(unittest.TestCase):
                           fill_colour_evidence(bar,kind,include_dark_control=True))
                 with patch('vitals._fill_colour_channels',wraps=_fill_colour_channels) as channels,patch(
                         'vitals._fill_profile_mask',wraps=_fill_profile_mask) as masks,patch(
-                        'vitals.paired_endpoint_fraction',wraps=paired_endpoint_fraction) as endpoint:
+                        'vitals._fixed_endpoint_fraction',wraps=_fixed_endpoint_fraction) as endpoint:
                     reader=FillTrackReader(bar,kind)
                     channels.assert_not_called();masks.assert_not_called()
                     actual=(bar_fraction(bar,kind,_reader=reader),
