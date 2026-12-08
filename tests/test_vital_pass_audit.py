@@ -163,3 +163,32 @@ class VitalPassAuditTests(unittest.TestCase):
         self.assertEqual(sum(r['calls']*r['attempts'] for r in report['paths']),22)
         report['paths'].clear()
         self.assertEqual(len(stats.report()['vital_fallback']['pass_audit']['paths']),5)
+
+    def test_sparse_signature_avoids_luminance_without_changing_raw_identity(self):
+        import numpy as np
+        from vitals import vital_signature,_vital_center
+        bar=np.zeros((12,155,3),np.uint8)
+        bar[:,20:40]=(180,20,20)
+        with patch('vitals._vital_gray',side_effect=AssertionError('unnecessary luminance')):
+            for image in (bar,bar[:,::-1],bar.astype(np.int16)):
+                crop=_vital_center(image)
+                self.assertEqual(vital_signature(image),('raw',crop.shape,crop.tobytes()))
+
+    def test_signature_sparse_boundaries_match_original_any_mask_rule(self):
+        import numpy as np
+        from vitals import vital_signature,vital_masks,_vital_center
+        rng=np.random.default_rng(6355)
+        images=[digits(),np.zeros((12,155,3),np.uint8)]
+        for n in (0,19,20,21,100):
+            for intensity in (139,140,174,175,255):
+                image=np.zeros((12,100,3),np.uint8)
+                image.reshape(-1,3)[:n]=intensity
+                images.append(image)
+        images.extend(rng.integers(0,256,(12,w,3),dtype=np.uint8) for w in (37,99,100,101,155))
+        for image in images:
+            for view in (image,image[:,::-1],image.astype(np.int16),image.astype(float)+.5):
+                masks=vital_masks(view)
+                crop=_vital_center(view)
+                expected=(('raw',crop.shape,crop.tobytes()) if any(m.sum()<20 for m in masks) else
+                          (masks[0].shape,*(np.packbits(m).tobytes() for m in masks)))
+                self.assertEqual(vital_signature(view),expected)

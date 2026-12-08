@@ -268,36 +268,58 @@ def current_pair(fraction,seen_fraction,pair,age):
     if abs(fraction-seen_fraction)>.012 or abs(pair[0]/pair[1]-fraction)>.04:return None
     return pair
 
-def vital_masks(bar):
-    w=bar.shape[1];a=bar[:,max(0,w//2-50):min(w,w//2+50)]
-    if a.dtype==np.uint8:
-        r,g,b=a.transpose(2,0,1)
-        minimum=np.minimum(np.minimum(r,g),b)
-        # max >= min, so byte subtraction cannot wrap. Keep the same
-        # integer luminance formula (not PIL L); use two int32 work arrays.
-        neutral=np.maximum(np.maximum(r,g),b)
-        np.subtract(neutral,minimum,out=neutral)
+def _vital_center(bar):
+    w=bar.shape[1]
+    return bar[:,max(0,w//2-50):min(w,w//2+50)]
+
+
+def _vital_neutral_channels(a):
+    r,g,b=(a if a.dtype==np.uint8 else a.astype(np.int16)).transpose(2,0,1)
+    minimum=np.minimum(np.minimum(r,g),b)
+    neutral=np.maximum(np.maximum(r,g),b)
+    # Same signed/unsigned arithmetic as the previous mask builder.
+    np.subtract(neutral,minimum,out=neutral)
+    return r,g,b,minimum,neutral
+
+
+def _vital_gray(r,g,b):
+    if r.dtype==np.uint8:
+        # Integer luminance formula, not PIL L.
         gray=np.multiply(r,299,dtype=np.int32)
         work=np.multiply(g,587,dtype=np.int32)
         np.add(gray,work,out=gray)
         np.multiply(b,114,dtype=np.int32,out=work)
         np.add(gray,work,out=gray)
         np.floor_divide(gray,1000,out=gray)
-    else:
-        r,g,b=a.astype(np.int16).transpose(2,0,1)
-        minimum=np.minimum(np.minimum(r,g),b)
-        neutral=np.maximum(np.maximum(r,g),b)-minimum
-        gray=(r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
+        return gray
+    return (r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
+
+
+def vital_masks(bar):
+    r,g,b,minimum,neutral=_vital_neutral_channels(_vital_center(bar))
+    gray=_vital_gray(r,g,b)
     tight=neutral<=45;loose=neutral<=80
     return tuple((minimum>=t)&tight for t in (115,140,100))+tuple((gray>=t)&loose for t in (140,175))
 
+
 def vital_signature(bar):
-    """Identity of the exact OCR inputs, never fuzzy glyph similarity."""
-    masks=vital_masks(bar)
-    if any(m.sum()<20 for m in masks):
-        w=bar.shape[1];crop=bar[:,max(0,w//2-50):min(w,w//2+50)]
-        return ('raw',crop.shape,crop.tobytes())
-    return (masks[0].shape,*(np.packbits(m).tobytes() for m in masks))
+    """Identity of exact OCR inputs, with early sparse-key selection.
+
+    The strongest mask of each threshold family is a subset of every
+    weaker mask in that family. Its occupancy alone proves whether the
+    old any-mask-sparse rule applies. The actual OCR worker still builds
+    all requested masks on the raw path.
+    """
+    crop=_vital_center(bar)
+    r,g,b,minimum,neutral=_vital_neutral_channels(crop)
+    tight=neutral<=45
+    strong=(minimum>=140)&tight
+    if np.count_nonzero(strong)<20:return ('raw',crop.shape,crop.tobytes())
+    gray=_vital_gray(r,g,b);loose=neutral<=80
+    bright=(gray>=175)&loose
+    if np.count_nonzero(bright)<20:return ('raw',crop.shape,crop.tobytes())
+    masks=((minimum>=115)&tight,strong,(minimum>=100)&tight,(gray>=140)&loose,bright)
+    return (masks[0].shape,*(np.packbits(mask).tobytes() for mask in masks))
 
 def compatible_pair(pair,fraction):
     return pair is not None and fraction is not None and abs(pair[0]/pair[1]-fraction)<=.04
