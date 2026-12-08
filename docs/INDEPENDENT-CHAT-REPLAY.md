@@ -1,0 +1,33 @@
+# Independently reviewed chat replay
+
+The existing replay tool checks preservation of previous accepted events,
+not whether the previous recognition was correct. Optional independent
+labels allow visual reviewers to evaluate the candidate's actual credited
+semantics separately. This works with the original OCR ZIP or full
+diagnostic bundle (both contain the chat manifest and rows).
+
+Prepare a local JSON file:
+
+```json
+{"schema":1,"sha256":"<SHA-256 of exact ZIP bytes>","labels":{
+  "row-01":{"state":"reward","event":["adena","You","Adena",128,0]},
+  "row-02":{"state":"reward","event":["xp","You","XP / SP",559,25]},
+  "row-03":{"state":"non_reward","event":null},
+  "row-04":{"state":"unreadable","event":null},
+  "row-05":null
+}}
+```
+
+These are illustrative labels, not observations. Manually transcribe the
+raw pixels, never copy previous OCR output as ground truth. Use exact item
+and actor names, full amounts, and zero SP for non-XP events. Omit or leave
+null any unreviewed row. If a reward cannot be independently transcribed
+in full, use unreadable rather than inventing digits.
+
+Run `python replay_diagnostic_zip.py evidence.zip --tahoma on --labels reviewed.json`.
+The report separates prior-output preservation from independently correct,
+partial-correct, wrong, false, withheld, multiple, unreadable and
+replay-unavailable outcomes. No names or reward values are added to output.
+The existing --strict switch remains a prior-credit preservation check,
+not an independent correctness gate. No automatic corpus training or
+live recognition changes are made.

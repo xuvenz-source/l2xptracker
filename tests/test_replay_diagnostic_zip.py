@@ -236,3 +236,43 @@ class DiagnosticZipReplayTests(unittest.TestCase):
                     self.assertEqual(row['matched_votes'],0)
                     self.assertFalse(strict_ok(result))
                     self.assertNotIn('unrecognised private config',json.dumps(result))
+
+    def test_independent_semantics_distinguish_wrong_complete_and_partial_credit(self):
+        from replay_diagnostic_zip import compare_label
+        label=dict(state='reward',event=['xp','You','XP / SP',559,25])
+        def check(results):
+            return compare_label(label,results,tracker.parse,tracker.parse_xp_resolution)
+        self.assertEqual(check([('line','You have acquired 559 XP and 25 SP.')]),'correct')
+        self.assertEqual(check([('line','You have acquired 559 XP and 24 SP.')]),'wrong_credit')
+        self.assertEqual(check([('xp_partial','You have acquired 559 XP; SP unknown. [SP conflict: previous votes]')]),'correct_partial')
+        self.assertEqual(check([('xp_partial','You have acquired 459 XP; SP unknown. [SP conflict: previous votes]')]),'wrong_credit')
+        self.assertEqual(check([('uncertain:xp','review')]),'reward_withheld')
+        self.assertEqual(check([('line','You have acquired 559 XP and 25 SP.')]*2),'multiple_credits')
+        for state,expected in (('non_reward','false_credit'),('unreadable','unreadable_credited')):
+            self.assertEqual(compare_label(dict(state=state,event=None),
+                [('line','You have earned 128 Adena.')],tracker.parse,tracker.parse_xp_resolution),expected)
+
+    def test_independent_labels_are_archive_bound_and_do_not_expose_events(self):
+        import hashlib
+        from replay_diagnostic_zip import load_labels
+        doc=dict(schema=1,sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(),labels={
+            self.manifest['samples'][0]['folder']:dict(state='non_reward',event=None)})
+        result=replay_archive(self.path,tahoma=True,labels=doc)
+        self.assertEqual(result['independent_counts'],{'false_credit':1,'unlabelled':1})
+        self.assertTrue(strict_ok(result)) # old output parity is NOT correctness
+        self.assertNotIn(self.manifest['samples'][0]['text'],json.dumps(result))
+        with self.assertRaises(ValueError):
+            replay_archive(self.path,tahoma=True,labels=dict(doc,sha256='0'*64))
+        with self.assertRaises(ValueError):
+            replay_archive(self.path,tahoma=True,labels=dict(doc,labels={'row-999':None}))
+        path=self.root/'labels.json'
+        path.write_text('{"schema":1,"schema":1}',encoding='utf-8')
+        with self.assertRaises(ValueError):load_labels(path)
+
+    def test_invalid_labels_reject_boolean_counts_and_incomplete_ground_truth(self):
+        from replay_diagnostic_zip import validate_labels
+        for event in (['adena','You','Adena',True,0],
+                      ['xp','You','XP / SP',100,None],
+                      ['item','You','Thread',0,0]):
+            doc=dict(schema=1,sha256='digest',labels={'row-01':dict(state='reward',event=event)})
+            with self.assertRaises(ValueError):validate_labels(doc,'digest',['row-01'])
