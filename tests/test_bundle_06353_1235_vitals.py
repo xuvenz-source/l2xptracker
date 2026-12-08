@@ -47,3 +47,14 @@ class Bundle06353VitalsTests(unittest.TestCase):
                 self.assertEqual(paired_endpoint_fraction(*colours[1:]),(None,'weak_anchor'))
             if cohort=='history' and kind=='hp':
                 self.assertEqual(paired_endpoint_fraction(*colours[1:]),(None,'detached_tail'))
+
+    def test_audit_explains_new_weak_anchor_and_detached_tail_cases(self):
+        from replay_vital_evidence import profile_geometry_audit
+        for cohort,kind,index,pair,ends,endpoint,reason,colours,digits in cases():
+            audit=profile_geometry_audit(colours,pair)
+            if cohort=='missing_fill_history' and kind=='hp':
+                self.assertLess(audit['profiles'][0]['anchor_rows'],audit['profiles'][0]['required_anchor_rows'])
+                self.assertEqual(audit['weaker_pair']['reason'],'weak_anchor')
+            elif cohort=='history' and kind=='hp':
+                self.assertEqual(audit['weaker_pair']['reason'],'detached_tail')
+                self.assertTrue(audit['profiles'][1]['compatible'])
