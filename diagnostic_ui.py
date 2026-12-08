@@ -105,7 +105,7 @@ class DiagnosticActions:
             classic_globe_paint_cache=paint_cache_summary(),
             capture_palette_caches=palette_cache_summary())
         sampler=getattr(self,'target_evidence_sampler',None)
-        if sampler is not None:report['target_evidence']=sampler.evidence.summary()
+        if sampler is not None:report['target_evidence']=sampler.diagnostics()
         monitor=getattr(self,'resource_monitor',None)
         if include_resources and monitor is not None and monitor.count:report['resource_monitor']=monitor.report()
         return report

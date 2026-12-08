@@ -325,3 +325,11 @@ An optional --compare-ocr flag measures the existing Tesseract reader
 separately on the same independent holdout, including disagreement,
 reader errors and elapsed offline time. It never substitutes OCR output
 for the native result or claims a live performance gain.
+
+Target evidence diagnostics now distinguish due attempts, accepted crops,
+guard rejection (focus/visibility/geometry or other guarded failure),
+policy rejection, invalid records and exceptions, with explicit rebind
+retirement. Due attempts including policy rejection consume the two-second
+budget. No additional native checks, screenshot data or OCR are required
+for these counters. Snapshot counts can be slightly asynchronous during
+active capture; use a stopped session for final evidence accounting.

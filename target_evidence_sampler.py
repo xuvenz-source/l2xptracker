@@ -4,6 +4,8 @@ No OCR, target timeline, archive mutation, or new background worker.
 Sampling is intentionally sparse, not a continuous attribution trace.
 """
 from datetime import datetime
+from collections import Counter
+import threading
 from target_calibration import validate_calibration, matches_binding, guarded_target_capture
 from target_evidence import TargetEvidence
 from target_scheduler import valid_clock
@@ -21,6 +23,24 @@ class TargetEvidenceSampler:
         self.evidence=TargetEvidence(diverse=True)
         self.due=None
         self.rebound=False
+        self._lock=threading.Lock()
+        self._counts=Counter()
+
+    def _record(self,reason):
+        with self._lock:self._counts[reason]+=1
+        return reason=='accepted'
+
+    def diagnostics(self):
+        with self._lock:
+            counts={k:self._counts[k] for k in ('attempts','accepted','guard_rejected',
+                'policy_rejected','record_rejected','errors','rebound')}
+        return dict(counts,interval_seconds=EVIDENCE_INTERVAL,retired=bool(counts['rebound']),
+                    **self.evidence.summary())
+
+    def _retire(self):
+        if not self.rebound:
+            self.rebound=True
+            self._record('rebound')
 
     def ready(self,now):
         return not self.rebound and valid_clock(now) and (self.due is None or now>=self.due)
@@ -35,20 +55,22 @@ class TargetEvidenceSampler:
         if not self.ready(now):return False
         def current():
             with gate.lock:
-                if gate.binding is not None:self.rebound=True
+                if gate.binding is not None:self._retire()
                 if (self.rebound or halt.is_set() or not gate.accepts(revision)
                         or target!=self.target):return None
                 return revision
-        if current() is None:return False
         self.due=now+EVIDENCE_INTERVAL
+        self._record('attempts')
+        if current() is None:return self._record('policy_rejected')
         try:
             captured=(wall_stamp or (lambda:datetime.now().isoformat(timespec='microseconds')))()
             frame=guarded_target_capture(api,target,self.calibration,desktop,grab,current)
-            if frame is None:return False
+            if frame is None:return self._record('guard_rejected')
             # Serialize publication with pause/rebind; no screen access here.
             with gate.lock:
-                if gate.binding is not None:self.rebound=True
-                if self.rebound or halt.is_set() or not gate.accepts(revision):return False
-                return self.evidence.record(captured,frame,self.calibration['name'])
+                if gate.binding is not None:self._retire()
+                if self.rebound or halt.is_set() or not gate.accepts(revision):return self._record('policy_rejected')
+                accepted=self.evidence.record(captured,frame,self.calibration['name'])
+                return self._record('accepted' if accepted else 'record_rejected')
         except Exception:
-            return False
+            return self._record('errors')

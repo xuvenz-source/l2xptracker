@@ -40,7 +40,8 @@ class TargetEvidenceSamplerTests(unittest.TestCase):
         self.assertFalse(self.poll(1))
         self.guard.assert_not_called()
         self.gate.toggle()
-        self.assertTrue(self.poll(2))
+        self.assertFalse(self.poll(2)) # policy-rejected attempt is also rate limited
+        self.assertTrue(self.poll(3))
         self.halt.set()
         self.assertFalse(self.poll(5))
         self.guard.assert_called_once()
@@ -80,3 +81,32 @@ class TargetEvidenceSamplerTests(unittest.TestCase):
             self.assertFalse(self.poll(1.5,0))
         self.guard.assert_called_once()
         self.assertEqual(self.sampler.evidence.summary(),dict(retained=1,raw_bytes=9000,dropped=0,unique_name_crops=1,duplicate_evictions=0))
+
+    def test_diagnostics_distinguish_empty_capture_and_guard_rejection(self):
+        self.guard.return_value=None
+        self.assertFalse(self.poll(1))
+        self.assertFalse(self.poll(1.5))
+        self.guard.return_value=self.frame
+        self.assertTrue(self.poll(3))
+        self.guard.side_effect=RuntimeError('grab')
+        self.assertFalse(self.poll(5))
+        self.guard.side_effect=None
+        self.gate.toggle()
+        self.assertFalse(self.poll(7))
+        report=self.sampler.diagnostics()
+        self.assertEqual({k:report[k] for k in ('attempts','accepted','guard_rejected','policy_rejected','errors')},
+            dict(attempts=4,accepted=1,guard_rejected=1,policy_rejected=1,errors=1))
+        self.assertEqual(report['retained'],1)
+        self.assertEqual(report['interval_seconds'],2.0)
+
+    def test_rebinding_reports_retirement_once(self):
+        self.gate.toggle()
+        self.gate.replace_binding(self.target,dict(left=0,top=0,width=100,height=100))
+        self.gate.toggle()
+        self.assertFalse(self.poll(1))
+        self.assertFalse(self.poll(10))
+        report=self.sampler.diagnostics()
+        self.assertTrue(report['retired'])
+        self.assertEqual(report['rebound'],1)
+        self.assertEqual(report['attempts'],1)
+        self.guard.assert_not_called()
