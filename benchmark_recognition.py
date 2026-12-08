@@ -452,6 +452,44 @@ def glyph_composition_replay(iterations):
     return dict(scope='Known corpus character observations, overlapping captured replay fixtures and separately reported synthetic recombinations. Not held-out gameplay accuracy. Timing excludes capture, OCR and tracker UI; cold batch may reuse duplicate keys within a batch. Comparison only.',token_audit=captured_reward_token_replay(),historical_overlay=run_historical_overlay(),historical_batch2=run_batch2(),contextual_replay=run_context_replay(),expanded_shadow_benchmark=expanded_shadow_benchmark(iterations),glyph_gap_audit=run_gap_audit(),targeted_glyph_replay=run_targeted_replay(),independent_stack_replay=run_stack_replay(),bundle_06344_1339=run_bundle_replay(),bundle_gap_audit=run_fresh_gap_audit(),bundle_gap_followup=run_fresh_gap_audit(followup=True),bundle_06345_1536=run_bundle_1536(),snapshot_06345_1621_loot=run_snapshot_loot(),bundle_06345_1633=run_final_bundle(),**groups)
 
 
+def native_threshold_benchmark(iterations,*,row_count=256,repeats=5):
+    """Direct-vs-shared masks on identical synthetic RGB, alternating order."""
+    from chat_native import colour_mask,reward_mask_reader
+    rng=np.random.default_rng(6355)
+    rows=rng.integers(0,256,(row_count,19,345,3),dtype=np.uint8)
+    results=[]
+    for kind,thresholds in (
+            ('xp',(235,245)),('adena',(180,195)),('shot',(230,250)),
+            ('xp',(176,181,235,245)),('adena',(176,180,181,195)),
+            ('shot',(230,235,245,250,255))):
+        def original(row):
+            cache={}
+            def read(t):
+                if t not in cache:cache[t]=colour_mask(row,kind,t)
+                return cache[t]
+            return read
+        def current(row):return reward_mask_reader(row,kind)
+        def batch(factory):
+            for row in rows:
+                reader=factory(row)
+                for t in thresholds:reader(t)
+        for row in rows:
+            a,b=original(row),current(row)
+            for t in thresholds:
+                if not np.array_equal(a(t),b(t)):raise AssertionError('Native threshold parity')
+        times=[[],[]]
+        for i in range(repeats):
+            for mode in ((0,1) if i%2==0 else (1,0)):
+                started=time.perf_counter()
+                for _ in range(iterations):batch((original,current)[mode])
+                times[mode].append((time.perf_counter()-started)*1000/iterations)
+        results.append(dict(profile=kind,thresholds=list(thresholds),rows=row_count,
+            identical=True,baseline_batch_ms=round(float(np.median(times[0])),5),
+            optimized_batch_ms=round(float(np.median(times[1])),5)))
+    return dict(scope='Synthetic uint8 RGB, fresh row-local reader per row, exact same threshold requests; alternating median wall time. Excludes capture, glyph decoding and OCR. No timing assertion.',
+                results=results)
+
+
 def run(iterations=10):
     sys.path.insert(0,str(Path(__file__).parent/'tests'))
     from test_vital_digits import sample,SAMPLES
@@ -477,7 +515,7 @@ def run(iterations=10):
     return dict(version=VERSION,channel=BUILD_CHANNEL,generated_digit_counts=fonts,glyph_coverage=glyphs,
                 shared_glyph_inventory=inventory_summary(),paired_glyph_geometry=geometry_coverage_summary(),
                 notes=__doc__.strip(),vitals=replay(vital,recognise_vital_pair,vital_candidate,iterations),
-                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),column_spans=column_span_benchmark(iterations),legacy_colour_masks=legacy_colour_benchmark(iterations),capture_overlap=capture_overlap_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
+                chat=replay(chat,recognise,chat_candidate,iterations),small_rewards=small_reward_replay(iterations),capture_palette=capture_palette_benchmark(iterations),column_spans=column_span_benchmark(iterations),legacy_colour_masks=legacy_colour_benchmark(iterations),capture_overlap=capture_overlap_benchmark(iterations),packed_recognition=packed_recognition_benchmark(),native_threshold_masks=native_threshold_benchmark(iterations),exact_witness_gate=exact_witness_gate_benchmark(iterations),glyph_composition=glyph_composition_replay(iterations))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);p.add_argument('--iterations',type=int,default=10);a=p.parse_args()
