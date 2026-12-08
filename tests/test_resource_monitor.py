@@ -302,12 +302,13 @@ class ResourceMonitorTests(unittest.TestCase):
             stats.record_vital_outcome('standard_consensus')
             stats.record_vital_outcome('alternate_consensus')
             stats.record_vital_conflict(1)
+            stats.record_vital_outcome('insufficient_remaining_votes')
             row=m.poll(stats,{},wall=1,cpu=.1,memory=lambda:100)
             self.assertEqual(snap.call_count,2)
-        self.assertEqual(row['vital_activity'],[1,1,1,0,0,0,1])
+        self.assertEqual(row['vital_activity'],[1,1,1,0,0,0,1,1])
         self.assertEqual(m.report()['vital_activity_columns'],list(VITAL_ACTIVITY))
         reset=m.poll(PerformanceStats(),{},wall=2,cpu=.2,memory=lambda:100)
-        self.assertEqual(reset['vital_activity'],[None,None,None,0,0,0,None])
+        self.assertEqual(reset['vital_activity'],[None,None,None,0,0,0,None,None])
         self.assertIsInstance(stats.cpu_snapshot(),dict)
 
     def test_report_is_detached_from_live_resource_rows_and_peak_details(self):

@@ -441,7 +441,7 @@ class VitalResponsivenessTests(unittest.TestCase):
             self.assertEqual(after,{k:n+int(k==outcome) for k,n in before.items()})
         report=stats.report()['vital_fallback']
         self.assertEqual(report['completed_attempts'],6)
-        self.assertEqual(report['outcomes'],dict.fromkeys(VITAL_OUTCOMES,1))
+        self.assertEqual(report['outcomes'],dict(dict.fromkeys(VITAL_OUTCOMES,1),insufficient_remaining_votes=0))
         self.assertEqual(report['conflicting_attempts'],1)
         self.assertEqual(report['alternate_calls_skipped'],2)
         with patch('vitals.performance',stats):
