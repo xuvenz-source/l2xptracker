@@ -79,4 +79,4 @@ class TargetEvidenceSamplerTests(unittest.TestCase):
         with patch.object(self.gate,'accepts',side_effect=AssertionError('not due')):
             self.assertFalse(self.poll(1.5,0))
         self.guard.assert_called_once()
-        self.assertEqual(self.sampler.evidence.summary(),dict(retained=1,raw_bytes=9000,dropped=0))
+        self.assertEqual(self.sampler.evidence.summary(),dict(retained=1,raw_bytes=9000,dropped=0,unique_name_crops=1,duplicate_evictions=0))

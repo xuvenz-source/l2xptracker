@@ -95,3 +95,37 @@ class TargetEvidenceTests(unittest.TestCase):
                 z.writestr('target-evidence.zip',evidence_zip_bytes(self.e.snapshot()))
             result=replay(path,{'1':dict(state='target',name='Bee')},Mock(return_value='Bee'),bundle=True)
             self.assertEqual(result['counts'],dict(target_correct=1))
+
+    def test_diverse_retention_preserves_rare_name_pixels_and_recent_tail(self):
+        from target_evidence import RECENT_RESERVE
+        self.e=TargetEvidence(diverse=True)
+        self.frame.fill(12);self.record()
+        self.frame.fill(34);self.record()
+        for i in range(60):
+            self.frame.fill(0)
+            # Frame changes outside the name crop should not erase rare names.
+            self.frame[0,0]=i
+            self.record()
+        snap=self.e.snapshot()
+        ids=[meta['id'] for meta,_ in snap['samples']]
+        self.assertEqual(ids,sorted(ids))
+        self.assertIn(1,ids);self.assertIn(2,ids)
+        self.assertEqual(ids[-RECENT_RESERVE:],list(range(63-RECENT_RESERVE,63)))
+        self.assertEqual(len(ids),MAX_SAMPLES)
+        self.assertEqual(self.e.summary()['unique_name_crops'],3)
+        self.assertEqual(self.e.summary()['duplicate_evictions'],30)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'diverse.zip';self.e.export(path)
+            self.assertEqual([m['id'] for m,_ in read_evidence(path)],ids)
+
+    def test_diverse_retention_still_bounds_bytes_and_resets_metadata(self):
+        self.e=TargetEvidence(diverse=True)
+        self.frame=np.zeros((256,1024,3),np.uint8)
+        for i in range(40):
+            self.frame.fill(i%3)
+            self.record()
+        self.assertLessEqual(self.e.summary()['raw_bytes'],8*1024*1024)
+        self.assertEqual(len(self.e.identities),self.e.count())
+        self.e.clear()
+        self.assertEqual(self.e.summary(),dict(retained=0,raw_bytes=0,dropped=0,
+            unique_name_crops=0,duplicate_evictions=0))

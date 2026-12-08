@@ -18,7 +18,7 @@ class TargetEvidenceSampler:
         if not self.calibration['enabled'] or not matches_binding(self.calibration,binding):
             raise ValueError('Target calibration does not match session')
         self.target=target
-        self.evidence=TargetEvidence()
+        self.evidence=TargetEvidence(diverse=True)
         self.due=None
         self.rebound=False
 

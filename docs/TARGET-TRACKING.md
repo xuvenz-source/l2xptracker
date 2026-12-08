@@ -236,3 +236,14 @@ The name replay CLI accepts `--bundle` for the embedded target component
 of a full diagnostic bundle, without extracting other files. Manual exports
 freeze the sample set before the background writer starts and recheck
 session ownership after both confirmation and filename selection.
+
+## Evidence diversity retention
+
+Live evidence uses an optional exact name-crop diversity policy. When the
+32-frame or 8 MiB budget is exceeded, preferentially evict the oldest
+redundant name-pixel sample outside the latest eight captures; otherwise
+evict FIFO. Exact RGB crop shape/digest is not an enemy identity, and
+background changes can defeat deduplication. No perceptual merging, OCR
+or new ZIP schema. The recent reserve is best effort under the byte limit.
+Manual evidence and existing default collectors retain FIFO behavior.
+Aggregate diagnostics distinguish unique pixel crops and duplicate evictions.

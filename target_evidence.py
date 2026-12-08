@@ -4,26 +4,30 @@ Samples are bounded raw RGB crops, encoded only on explicit export. Labels
 are supplied independently by the reviewer, never by the recognizer.
 """
 import hashlib,io,json,os,tempfile,zipfile,threading
-from collections import deque
+from collections import deque,Counter
 from pathlib import Path
 import numpy as np
 from PIL import Image
 from target_tracking import canonical,name_crop
 
 MAX_SAMPLES=32
+RECENT_RESERVE=8
 MAX_BYTES=8*1024*1024
 MAX_FRAME_PIXELS=1024*256
 SCHEMA=1
 
 
 class TargetEvidence:
-    def __init__(self):
+    def __init__(self,*,diverse=False):
+        self.diverse=bool(diverse)
         self.lock=threading.Lock()
         self.clear()
 
     def clear(self):
         with self.lock:
             self.entries=deque()
+            self.identities={}
+            self.duplicate_evictions=0
             self.bytes=0
             self.sequence=0
             self.dropped=0
@@ -37,18 +41,42 @@ class TargetEvidence:
             return False
         try:
             captured=canonical(captured)
-            if name_crop(frame,region) is None:return False
+            crop=name_crop(frame,region)
+            if crop is None:return False
         except (TypeError,ValueError):return False
         data=frame.tobytes()
         meta=dict(captured=captured,width=frame.shape[1],
                   height=frame.shape[0],name={k:region[k] for k in ('left','top','width','height')},
                   sha256=hashlib.sha256(data).hexdigest())
+        identity=(crop.shape,hashlib.sha256(crop.tobytes()).digest()) if self.diverse else None
         with self.lock:
             self.sequence+=1;meta['id']=self.sequence
+            if self.diverse:self.identities[self.sequence]=identity
             self.entries.append((meta,data));self.bytes+=len(data)
             while len(self.entries)>MAX_SAMPLES or self.bytes>MAX_BYTES:
-                _,old=self.entries.popleft();self.bytes-=len(old);self.dropped+=1
+                self._evict()
         return True
+
+    def _evict(self):
+        """Keep a recent tail; preferentially evict redundant older name crops.
+
+        Caller holds lock. Exact native name pixels only, never a guessed
+        enemy identity or perceptual match. With all unique crops, use FIFO.
+        Under the byte cap the recent reserve may necessarily shrink.
+        """
+        index=0
+        if self.diverse:
+            counts=Counter(self.identities.values())
+            for i,(meta,_) in enumerate(self.entries):
+                if i>=len(self.entries)-RECENT_RESERVE:break
+                if counts[self.identities[meta['id']]]>1:
+                    index=i
+                    self.duplicate_evictions+=1
+                    break
+        meta,old=self.entries[index]
+        del self.entries[index]
+        self.identities.pop(meta['id'],None)
+        self.bytes-=len(old);self.dropped+=1
 
     def snapshot(self):
         from copy import deepcopy
@@ -60,7 +88,10 @@ class TargetEvidence:
         with self.lock:return len(self.entries)
 
     def summary(self):
-        with self.lock:return dict(retained=len(self.entries),raw_bytes=self.bytes,dropped=self.dropped)
+        with self.lock:
+            result=dict(retained=len(self.entries),raw_bytes=self.bytes,dropped=self.dropped)
+            if self.diverse:result.update(unique_name_crops=len(set(self.identities.values())),duplicate_evictions=self.duplicate_evictions)
+            return result
 
     def export(self,path):
         write_evidence(path,self.snapshot())
