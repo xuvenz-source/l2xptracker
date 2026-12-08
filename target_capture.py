@@ -7,6 +7,15 @@ or policy changes; changed crops submitted during OCR invalidate the result. No 
 import math,queue,threading
 from target_tracking import TargetTimeline,canonical,clean_target,name_crop,read_target_name,MAX_GAP_SECONDS
 
+def _fresh(capture_time,now):
+    try:
+        return (type(capture_time) in (int,float) and type(now) in (int,float)
+                and math.isfinite(capture_time) and math.isfinite(now)
+                and 0<=now-capture_time<=MAX_GAP_SECONDS)
+    except (ValueError,OverflowError):
+        return False
+
+
 class TargetCaptureWorker:
     def __init__(self,timeline=None,reader=read_target_name):
         self.timeline=timeline if timeline is not None else TargetTimeline()
@@ -24,7 +33,7 @@ class TargetCaptureWorker:
         except queue.Empty:return False
         self.busy=False;self.busy_identity=None
         if (key is None or token!=key or token!=self.key or epoch!=self.epoch
-                or not math.isfinite(now) or not 0<=now-started<=MAX_GAP_SECONDS):
+                or not _fresh(started,now)):
             self.interrupt();return False
         return self.timeline.observe(token,captured,name)
 
@@ -33,10 +42,13 @@ class TargetCaptureWorker:
         if key is None or key!=self.key:
             self.interrupt()
             self.key=key
-        if key is None or not all(math.isfinite(t) for t in (capture_time,now)) or not 0<=now-capture_time<=MAX_GAP_SECONDS:
+        if key is None or not _fresh(capture_time,now):
             self.interrupt();return False
-        captured=canonical(captured)
-        crop=name_crop(rgb,region)
+        try:
+            captured=canonical(captured)
+            crop=name_crop(rgb,region)
+        except (TypeError,ValueError,OverflowError):
+            self.interrupt();return False
         if crop is None:
             self.interrupt();return False
         identity=(crop.shape,crop.tobytes())

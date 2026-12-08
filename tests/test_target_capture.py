@@ -63,3 +63,29 @@ class TargetCaptureWorkerTests(unittest.TestCase):
             self.assertFalse(w.drain(self.key,2.1))
             self.assertFalse(w.busy)
             self.assertFalse(w.timeline.spans)
+
+    def test_malformed_capture_metadata_interrupts_pending_confirmation(self):
+        w=self.worker
+        with patch('target_capture.threading.Thread') as thread:
+            self.assertTrue(w.submit(self.key,t(1),1,1,self.rgb,self.region))
+            thread.call_args.kwargs['target']()
+            self.assertFalse(w.drain(self.key,1.1))
+            self.assertIsNotNone(w.timeline.pending)
+            for stamp,start,now in [(None,2,2),('invalid',2,2),(t(2),None,2),
+                                     (t(2),2,float('nan')),(t(2),True,2),
+                                     (t(2),3,2),(t(2),10**400,2)]:
+                self.assertFalse(w.submit(self.key,stamp,start,now,self.rgb,self.region))
+                self.assertIsNone(w.timeline.pending)
+            self.assertTrue(w.submit(self.key,t(3),3,3,self.rgb,self.region))
+            thread.call_args.kwargs['target']()
+            self.assertFalse(w.drain(self.key,3.1))
+            self.assertFalse(w.timeline.spans)
+
+    def test_invalid_drain_clock_releases_worker_and_interrupts(self):
+        w=self.worker
+        with patch('target_capture.threading.Thread') as thread:
+            self.assertTrue(w.submit(self.key,t(1),1,1,self.rgb,self.region))
+            thread.call_args.kwargs['target']()
+            self.assertFalse(w.drain(self.key,None))
+            self.assertFalse(w.busy)
+            self.assertIsNone(w.timeline.pending)
