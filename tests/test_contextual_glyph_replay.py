@@ -16,7 +16,7 @@ class ContextualGlyphReplayTests(unittest.TestCase):
                                ([('have','haye'),('have',)],(None,'independent_ambiguous')),
                                ([(),('have',)],(None,'independent_missing')),
                                ([('123',),('123',)],(None,'not_contextual'))):
-            with patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')),patch('paired_glyphs._anchor_context',return_value=ctx),patch('contextual_glyph_replay.distinct_spellings',side_effect=reads):
+            with patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')),patch('paired_glyphs._anchor_context',return_value=ctx),patch('contextual_words.distinct_spellings',side_effect=reads):
                 self.assertEqual(contextual_details(lo,hi,'adena'),expected)
 
     def test_strict_success_and_structural_failure_skip_alternate(self):
@@ -24,7 +24,7 @@ class ContextualGlyphReplayTests(unittest.TestCase):
         for output,expected in ((('have','verified'),('have','strict')),
                                 ((None,'boundary'),(None,'boundary')),
                                 ((None,'non_nested'),(None,'non_nested'))):
-            with patch('paired_glyphs.paired_word_details',return_value=output),patch('contextual_glyph_replay.distinct_spellings') as read:
+            with patch('paired_glyphs.paired_word_details',return_value=output),patch('contextual_words.distinct_spellings') as read:
                 self.assertEqual(contextual_details(lo,lo,'adena'),expected)
                 read.assert_not_called()
 
@@ -108,9 +108,9 @@ class ContextualGlyphReplayTests(unittest.TestCase):
         from contextual_glyph_replay import personal_item_context_details
         word=np.ones((9,2),bool)
         layout=lambda:(word,word,[(0,2)]*4)
-        with patch('contextual_glyph_replay.contextual_details',side_effect=[('You','strict'),('have','strict'),('obtained','strict')]) as context,patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')) as name:
+        with patch('contextual_words.contextual_details',side_effect=[('You','strict'),('have','strict'),('obtained','strict')]) as context,patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')) as name:
             self.assertEqual(personal_item_context_details(word,_layout_for=layout),(None,'name_no_common_segmentation'))
             self.assertEqual(context.call_count,3)
             name.assert_called_once()
-        with patch('contextual_glyph_replay.contextual_details',side_effect=[('You','strict'),('have','strict'),('obtained','strict')]),patch('paired_glyphs.paired_word_details',return_value=('2 Thread.','verified')):
+        with patch('contextual_words.contextual_details',side_effect=[('You','strict'),('have','strict'),('obtained','strict')]),patch('paired_glyphs.paired_word_details',return_value=('2 Thread.','verified')):
             self.assertEqual(personal_item_context_details(word,_layout_for=layout),(None,'grammar'))
