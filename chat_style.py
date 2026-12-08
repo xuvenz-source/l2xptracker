@@ -331,6 +331,22 @@ def sparse_phase(centres,pitch):
     mid=np.median(fit-np.round((fit-fit[-1])/pitch)*pitch)
     return pitch,int(round((mid-pitch/2)%pitch))%pitch,False
 
+def bright_owner_mask(rgb,colours,bright):
+    """Select saturated anchor owners without allocating every owner mask."""
+    image=np.asarray(rgb);groups=palette_groups(colours)
+    if (image.dtype==np.uint8 and image.ndim==3 and image.shape[-1]==3
+            and 1<len(groups)<=255):
+        winner,_=_pixel_ownership(image,groups,30)
+        selected=np.zeros(256,dtype=bool)
+        for i,kinds in enumerate(groups.values()):
+            selected[i]=kinds in bright
+        return selected[winner]
+    masks=pixel_masks(rgb,colours,tolerance=30)
+    anchors=np.zeros(image.shape[:2],dtype=bool)
+    for kinds in bright:anchors |= masks[kinds]
+    return anchors
+
+
 def row_alignment(rgb,pitch,colours):
     """Infer line geometry from coloured text, or tightly matched full palette.
 
@@ -350,9 +366,7 @@ def row_alignment(rgb,pitch,colours):
     elif bright:
         # Mixed palettes still require nearest-colour ownership, including
         # non-anchor competitors. A union of bright colours alone is unsafe.
-        groups=pixel_masks(rgb,colours,tolerance=30)
-        anchors=np.zeros(rgb.shape[:2],dtype=bool)
-        for kinds in bright:anchors |= groups[kinds]
+        anchors=bright_owner_mask(rgb,colours,bright)
         centres=line_centres(anchors,pitch)
     else:
         # No saturated configured colours: the first fit cannot succeed.
