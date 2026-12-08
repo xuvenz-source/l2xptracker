@@ -76,3 +76,21 @@ outcome categories and geometry reasons, not actual text or rewards.
 Do not use this report as a live acceptance gate or a session accuracy
 estimate. Both exact prepared-input replay and independent safety checks
 remain necessary when changing credit policy.
+
+### 0.63.54 selected foreground results
+
+Windows CI 48109749746 passed all 2038 tests (two skipped). In the
+selected exact-threshold reconstruction, strict paired recognition decoded
+183, 83 and 78 Adena; the context-only experiment additionally decoded
+248. The 81 Adena row still fails the word-boundary gate. Both correctly
+recognised amounts and unresolved rows are now pinned as regression
+expectations. Four withheld D-grade rows abstained: three at the
+`Soulshot:` token and one at the grade token. The accepted blue control
+strictly verified. Animal Bone recovered under the prefix-only experiment;
+Animal Skin and Necklace of Devotion Chain remained name-token failures.
+Two earlier Charcoal rows also recovered offline. This is a selected
+reconstruction, not independent session accuracy or actual end-to-end
+reward crediting. No proposed context decoder is authorized in the live
+pipeline. The added word-boundary audit describes deltas without aligning
+or repairing either threshold. Structural negatives are synthetic and
+separate from captured observations.

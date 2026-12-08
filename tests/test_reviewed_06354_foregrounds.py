@@ -106,3 +106,44 @@ class Reviewed06354ForegroundTests(unittest.TestCase):
             if kind!='adena':continue
             changed=row.copy();changed[0,4]=(255,255,0)
             self.assertEqual(word_boundary_audit(changed,kind),dict(status='edge_pixels',positions=[]))
+
+    def test_confirmed_item_and_shot_comparisons_preserve_specific_blockers(self):
+        expected_items={'Animal Bone':(('You','Animal Bone',1),'candidate'),
+                        'Animal Skin':(None,'name_no_common_segmentation'),
+                        'Necklace of Devotion Chain':(None,'name_no_common_segmentation')}
+        expected_shots={2:('verified','no_common_segmentation','verified'),
+                        4:('verified','verified','no_common_segmentation'),
+                        5:('verified','no_common_segmentation','verified'),
+                        6:('verified','no_common_segmentation','verified'),
+                        9:('verified','verified','verified')}
+        seen_items=set();seen_shots=set()
+        for source,index,kind,label,row,_,_ in cases():
+            if kind=='item':
+                seen_items.add(label)
+                self.assertEqual(personal_item_context_details(row),expected_items[label])
+            elif kind=='shot':
+                seen_shots.add(index)
+                strict,reason,tokens=strict_shot_token_audit(row)
+                self.assertEqual(tuple(why for _,why in tokens),expected_shots[index])
+                self.assertEqual(strict,'Use Soulshot: D Grade.' if index==9 else None)
+        self.assertEqual(seen_items,set(expected_items))
+        self.assertEqual(seen_shots,set(expected_shots))
+
+    def test_context_item_experiment_rejects_swapped_words_and_damaged_geometry(self):
+        from shared_item import _aligned_item_layout
+        for _,_,kind,_,row,_,_ in cases():
+            if kind!='item':continue
+            _,_,spans=_aligned_item_layout(row,'item')
+            order=list(range(len(spans)));order[0],order[1]=order[1],order[0]
+            chunks=[np.zeros((row.shape[0],4,3),row.dtype)]
+            for i,j in enumerate(order):
+                a,b=spans[j];chunks.append(row[:,a:b])
+                if i+1<len(order):
+                    gap=spans[i+1][0]-spans[i][1]
+                    chunks.append(np.zeros((row.shape[0],gap,3),row.dtype))
+            chunks.append(np.zeros((row.shape[0],4,3),row.dtype))
+            swapped=np.concatenate(chunks,axis=1)
+            edge=row.copy();edge[0,spans[0][0]]=(0,255,0)
+            wrong=row.copy();wrong[:,:,0]=wrong[:,:,1]
+            for bad in (swapped,edge,wrong,row[:,spans[0][0]:],np.zeros_like(row)):
+                self.assertIsNone(personal_item_context_details(bad)[0])
