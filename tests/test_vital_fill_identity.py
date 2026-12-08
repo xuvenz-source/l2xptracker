@@ -52,3 +52,25 @@ class VitalFillIdentityTests(unittest.TestCase):
             self.assertEqual(m.endpoint_fraction_for('hp',bar),endpoint_fraction_for_bar(bar,'hp'))
             self.assertNotIn('hp',m.fill_attempts)
             self.assertNotIn('hp',m.endpoint_attempts)
+
+    def test_profile_mask_buffers_are_owned_and_do_not_mutate_shared_channels(self):
+        from vitals import FILL_PROFILES,DARK_DIAGNOSTIC_PROFILES,_fill_colour_channels,_fill_profile_mask
+        rng=np.random.default_rng(6355)
+        raw=rng.integers(0,256,(12,310,3),dtype=np.uint8)
+        for crop in (raw[:,::2],raw[:,::-2],raw[:,::2].astype(np.int16)):
+            original=crop.copy()
+            for kind in ('hp','mp'):
+                channels=_fill_colour_channels(crop,kind)
+                saved=tuple(a.copy() for a in channels)
+                masks=[]
+                for profile in (*FILL_PROFILES[kind],*DARK_DIAGNOSTIC_PROFILES[kind]):
+                    c,a,b=channels;minimum,x,y=profile
+                    expected=(c>minimum)&(a>x)&(b>y)
+                    mask=_fill_profile_mask(channels,profile)
+                    np.testing.assert_array_equal(mask,expected)
+                    self.assertFalse(any(np.shares_memory(mask,v) for v in channels))
+                    self.assertFalse(any(np.shares_memory(mask,v) for v in masks))
+                    masks.append(mask)
+                masks[0].fill(False)
+                for a,b in zip(channels,saved):np.testing.assert_array_equal(a,b)
+                np.testing.assert_array_equal(crop,original)
