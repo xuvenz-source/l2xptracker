@@ -45,7 +45,9 @@ def summarize(report):
         capture=row.get('capture_state')
         hud=row.get('hud_enabled')
         globes=row.get('globes_configured')
-        if (state not in ('tracking','paused','idle') or not isinstance(capture,str)
+        # Actual idle/draining reports have no chat capture state.
+        if state in ('idle','draining') and capture is None:capture='NOT RUNNING'
+        if (state not in ('tracking','paused','idle','draining') or not isinstance(capture,str)
                 or type(hud) is not bool or type(globes) is not bool):
             invalid+=1;continue
         groups[(state,capture,hud,globes)].append(row)
@@ -61,7 +63,16 @@ def summarize(report):
                    and count(r['ocr_completed'][i])]
             activity[name]=dict(calls=sum(n for n,_ in valid),known_seconds=round(sum(s for _,s in valid),3),
                                 missing_samples=len(rows)-len(valid))
+        known_delays=[r['sampling_delayed'] for r in rows if type(r.get('sampling_delayed')) is bool]
+        queue=[r['queue_batches'] for r in rows if count(r.get('queue_batches'))]
+        memory=[r['ram_bytes'] for r in rows if count(r.get('ram_bytes'))]
+        from statistics import median
         result[key]=dict(samples=len(rows),seconds=round(seconds,3),average_core_pct=round(cpu,3),
+                         delayed_samples=sum(known_delays),delay_known_samples=len(known_delays),
+                         queue_known_samples=len(queue),queue_nonempty_samples=sum(v>0 for v in queue),
+                         queue_peak=max(queue,default=None),ram_known_samples=len(memory),
+                         ram_median_bytes=median(memory) if memory else None,
+                         ram_peak_bytes=max(memory,default=None),
                          peak_core_pct=max(r['cpu_core_pct'] for r in rows),
                          spike_samples=sum(known_spikes),spike_known_samples=len(known_spikes),
                          activity=activity)
@@ -84,7 +95,8 @@ def compare(before,after):
                 row['spike_share_pp_delta']=round(100*(new['spike_samples']/new['spike_known_samples']-
                     old['spike_samples']/old['spike_known_samples']),3)
         pairs.append(row)
-    return dict(before={k:v for k,v in a.items() if k!='groups'},
+    return dict(same_logical_cpu_count=type(a['logical_cpus']) is int and a['logical_cpus']>0 and a['logical_cpus']==b['logical_cpus'],
+                before={k:v for k,v in a.items() if k!='groups'},
                 after={k:v for k,v in b.items() if k!='groups'},
                 same_spike_policy=same_spike_policy,groups=pairs,
                 note='Retained intervals only; CPU excludes OCR subprocesses. Endpoint states do not prove identical workloads. Deltas are descriptive, not causal savings; missing activity is not zero.')

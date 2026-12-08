@@ -40,3 +40,23 @@ class CompareResourceTests(unittest.TestCase):
         self.assertEqual(len(r['groups']),2)
         self.assertTrue(all(x['average_core_pct_delta'] is None for x in r['groups']))
         with self.assertRaises(ValueError):summarize(dict(schema=True))
+
+    def test_real_monitor_idle_and_draining_null_capture_with_missing_readings(self):
+        from resource_monitor import ResourceMonitor
+        from performance_stats import PerformanceStats
+        monitor=ResourceMonitor(True);stats=PerformanceStats()
+        context=dict(state='idle',capture_state=None,hud_enabled=False,globes_configured=False,queue_batches=0)
+        monitor.poll(stats,context,wall=0,cpu=0,memory=lambda:None,gui=lambda:(None,None))
+        monitor.poll(stats,context,wall=.5,cpu=.01,memory=lambda:100,gui=lambda:(None,None))
+        monitor.poll(stats,context,wall=2,cpu=.02,memory=lambda:None,gui=lambda:(None,None))
+        draining=dict(context,state='draining',queue_batches=2)
+        monitor.poll(stats,draining,wall=2.5,cpu=.03,memory=lambda:200,gui=lambda:(None,None))
+        monitor.poll(stats,draining,wall=3,cpu=.04,memory=lambda:300,gui=lambda:(None,None))
+        result=summarize(monitor.report())
+        self.assertEqual(result['excluded_samples'],1)
+        idle=result['groups'][('idle','NOT RUNNING',False,False)]
+        self.assertEqual((idle['samples'],idle['ram_known_samples'],idle['ram_median_bytes']), (2,1,100))
+        self.assertEqual((idle['delayed_samples'],idle['delay_known_samples']),(1,2))
+        drain=result['groups'][('draining','NOT RUNNING',False,False)]
+        self.assertEqual((drain['queue_peak'],drain['queue_nonempty_samples']),(2,1))
+        self.assertTrue(compare(monitor.report(),monitor.report())['same_logical_cpu_count'])

@@ -14,3 +14,9 @@ The retained window may represent only the end of a long session. State
 matching cannot ensure equal scene complexity, workload, hardware or
 capture rates. Process CPU excludes OCR children. No timing improvement
 or leak conclusion is implied by the comparison alone.
+
+Idle and draining groups accept the recorder's actual null capture state;
+tracking/paused intervals with unknown capture are still excluded. Each
+group includes known/missing sample denominators for delay, queue and RAM
+observations, plus median and peak working set. A logical CPU count match
+is reported, but does not establish hardware or workload equivalence.
