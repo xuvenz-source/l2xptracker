@@ -73,7 +73,7 @@ NAMES=(
 def name_index(threshold):
     if threshold not in (180,195):raise ValueError('Unsupported yellow threshold')
     original=profile_index('adena',threshold,12)
-    index={w:{bits:frozenset(labels) for bits,labels in bucket.items()} for w,bucket in original.items()}
+    additions={}
     for t,label,w,bits,_ in NAMES:
         if t!=threshold:continue
         bucket=additions.setdefault(w,{})
