@@ -6,7 +6,7 @@ the additions out of the ordinary and pooled indexes until independent
 new gameplay supports them.
 """
 from functools import lru_cache
-from types import MappingProxyType
+from immutable_glyph_index import frozen_index
 from paired_glyphs import profile_index,decode_masks_with_index,paired_word_details
 from paired_reward_glyphs import _reward_geometry,PATTERNS,_numeric_position
 
@@ -18,13 +18,13 @@ DIGITS=(('0',5,'74a318c63370',6),('8',5,'74e3b74e3370',3),
 @lru_cache(maxsize=1)
 def numeric_index():
     original=profile_index('adena',180,9)
-    index={w:{bits:frozenset(labels) for bits,labels in bucket.items()} for w,bucket in original.items()}
+    additions={}
     for label,w,bits,_ in DIGITS:
         key=bytes.fromhex(bits)
-        bucket=index.setdefault(w,{})
+        bucket=additions.setdefault(w,{})
         # A later baseline corpus change must never overwrite a conflict.
         if key not in bucket:bucket[key]=frozenset((label,))
-    return MappingProxyType({w:MappingProxyType(bucket) for w,bucket in index.items()})
+    return frozen_index(original,additions,preserve_existing=True)
 
 def _lookup(profile,t,h):
     if (profile,t,h)==('adena',180,9):return numeric_index()
@@ -76,10 +76,10 @@ def name_index(threshold):
     index={w:{bits:frozenset(labels) for bits,labels in bucket.items()} for w,bucket in original.items()}
     for t,label,w,bits,_ in NAMES:
         if t!=threshold:continue
-        bucket=index.setdefault(w,{})
+        bucket=additions.setdefault(w,{})
         key=bytes.fromhex(bits)
         if key not in bucket:bucket[key]=frozenset((label,))
-    return MappingProxyType({w:MappingProxyType(bucket) for w,bucket in index.items()})
+    return frozen_index(original,additions,preserve_existing=True)
 
 def _name_lookup(profile,t,h):
     if profile=='adena' and h==12:return name_index(t)
