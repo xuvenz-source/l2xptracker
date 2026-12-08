@@ -178,3 +178,29 @@ class InventoryTileTests(unittest.TestCase):
             self.assertIsNone(icons.image('Fake'))
             self.assertIsNone(icons.image('Animated'))
             self.assertFalse(icons.cache)
+
+    def test_filtered_page_matches_original_sorting_for_all_orders_and_pages(self):
+        import random
+        rng=random.Random(917)
+        loot={f'{prefix}{i:03}':rng.randrange(1,30) for prefix in ('Item ','item ','Gem ') for i in range(100)}
+        loot.update({'':1,None:2,'invalid':True,'zero':0})
+        for query in ('','iTeM','gem 0','missing'):
+            for order in ('name','quantity'):
+                expected=[r for r in loot_tiles(loot) if query.casefold() in r[0].casefold()]
+                if order=='quantity':expected.sort(key=lambda r:(-r[1],r[0].casefold(),r[0]))
+                for requested in (-1,0,1,3,999):
+                    page=tile_page(loot,query,order,requested,page_size=13)
+                    index=max(0,min(max(1,(len(expected)+12)//13)-1,requested))
+                    self.assertEqual(page['tiles'],tuple(expected[index*13:(index+1)*13]))
+                    self.assertEqual(page['matching'],len(expected))
+
+    def test_preordered_page_does_not_sort_again_and_skips_unchanged_widgets(self):
+        from unittest.mock import Mock,patch
+        from inventory_tiles import LootTileGrid
+        grid=LootTileGrid.__new__(LootTileGrid)
+        grid.drawn=True;grid.tiles=(('Thread',5),('Bone',2));grid.kills=4
+        grid.winfo_children=Mock(side_effect=AssertionError('unchanged page rebuilt'))
+        with patch('inventory_tiles.tile_page',side_effect=AssertionError('page sorted again')):
+            grid.update_page(grid.tiles,kills=4)
+        grid.winfo_children.assert_not_called()
+        with self.assertRaises(ValueError):grid.update_page(tuple(('Item',1) for _ in range(PAGE_SIZE+1)))

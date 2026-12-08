@@ -227,7 +227,7 @@ class TargetHistoryWindow:
         self.loot_previous.configure(state='normal' if data['page']>0 else 'disabled')
         self.loot_next.configure(state='normal' if data['page']+1<data['pages'] else 'disabled')
         kills=row['kills'] if row and row['target'] is not None else None
-        self.grid.update_loot(dict(data['tiles']),kills=kills,order=self.loot_order.get())
+        self.grid.update_page(data['tiles'],kills=kills)
         self.loot_canvas.yview_moveto(0)
 
     def assign_icon(self,name):

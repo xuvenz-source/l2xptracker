@@ -25,13 +25,15 @@ def tile_page(loot,query='',order='name',page=0,*,page_size=PAGE_SIZE):
     """Bounded display slice, exact quantities, deterministic sorting."""
     if order not in ('name','quantity'):raise ValueError('Unknown item sort')
     if type(page_size) is not int or not 1<=page_size<=PAGE_SIZE:raise ValueError('Invalid page size')
-    rows=loot_tiles(loot)
     needle=query.strip().casefold()
-    if needle:rows=tuple(r for r in rows if needle in r[0].casefold())
-    if order=='quantity':rows=tuple(sorted(rows,key=lambda r:(-r[1],r[0].casefold(),r[0])))
+    rows=[(name,qty) for name,qty in loot.items()
+          if isinstance(name,str) and name.strip() and type(qty) is int and qty>0
+          and (not needle or needle in name.casefold())]
+    key=(lambda r:(-r[1],r[0].casefold(),r[0])) if order=='quantity' else (lambda r:(r[0].casefold(),r[0]))
+    rows.sort(key=key)
     pages=max(1,(len(rows)+page_size-1)//page_size)
     page=max(0,min(pages-1,int(page)))
-    return dict(tiles=rows[page*page_size:(page+1)*page_size],page=page,
+    return dict(tiles=tuple(rows[page*page_size:(page+1)*page_size]),page=page,
                 pages=pages,matching=len(rows))
 
 
@@ -193,8 +195,12 @@ class LootTileGrid(ttk.Frame):
         self.drawn=False
 
     def update_loot(self,loot,*,kills=None,order='name'):
+        self.update_page(tile_page(loot,order=order)['tiles'],kills=kills)
+
+    def update_page(self,tiles,*,kills=None):
+        """Draw an already validated, ordered and bounded display page."""
         from PIL import ImageTk
-        tiles=tile_page(loot,order=order)['tiles']
+        if not isinstance(tiles,tuple) or len(tiles)>PAGE_SIZE:raise ValueError('Invalid loot page')
         if self.drawn and self.tiles==tiles and self.kills==kills:return
         self.drawn=False
         for child in self.winfo_children():child.destroy()
