@@ -74,3 +74,31 @@ class LiveMonsterContextTests(unittest.TestCase):
                 actual=self.cache.changed(self.lib,19,True,(),False,initial)
                 self.assertEqual(actual,expected if expected!=initial else None)
                 calculate.assert_called_once()
+
+    def test_tracker_timeline_deduplicates_and_resets_without_rewriting_old_entries(self):
+        from types import SimpleNamespace
+        from tracker import App
+        app=SimpleNamespace(running=True,monster_library=self.lib,party_members=[],
+                            monster_contexts=[],monster_level=lambda:19)
+        App.record_monster_context(app,initial=True)
+        self.assertEqual(len(app.monster_contexts),1)
+        self.assertEqual(app.monster_contexts[0]['at'],'')
+        original=deepcopy(app.monster_contexts[0])
+        for _ in range(10):App.record_monster_context(app)
+        self.assertEqual(app.monster_contexts,[original])
+        self.lib['profiles']['a']['xp']=701
+        app.monster_level=lambda:20
+        App.record_monster_context(app)
+        self.assertEqual(len(app.monster_contexts),2)
+        self.assertEqual(app.monster_contexts[0],original)
+        self.assertTrue(app.monster_contexts[1]['at'])
+        self.assertEqual(app.monster_contexts[1]['context'],monsters.context(self.lib,20,True,[]))
+        app.monster_contexts=[]
+        App.record_monster_context(app,initial=True)
+        self.assertEqual(len(app.monster_contexts),1)
+        self.assertEqual(app.monster_contexts[0]['at'],'')
+        self.assertEqual(app.monster_contexts[0]['context'],monsters.context(self.lib,20,True,[]))
+        app.running=False
+        app.monster_level=lambda:21
+        App.record_monster_context(app)
+        self.assertEqual(len(app.monster_contexts),1)
