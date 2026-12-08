@@ -60,6 +60,7 @@ class HistoryWindow:
         header=ttk.Frame(self.win);header.pack(fill='x',padx=4,pady=(0,5))
         ttk.Label(header,text='Session history',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh,style='Compact.TButton').pack(side='right')
+        ttk.Button(header,text='Target / kill tracker',command=self.open_target_history,style='Compact.TButton').pack(side='right',padx=5)
         tools=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,5));tools.pack(fill='x',pady=(0,4))
         for title,cmd in [('New section',self.new_section),('New folder',self.new_folder),('Move to…',self.move_selected),('Rename…',self.rename),('Delete…',self.delete_selected),('New logs here…',self.choose_destination)]:
             ttk.Button(tools,text=title,command=cmd,style='Compact.TButton').pack(side='left',padx=(0,5))
@@ -113,6 +114,13 @@ class HistoryWindow:
         self.tree.bind('<Delete>',lambda e:self.delete_selected())
         self.tree.bind('<<TreeviewSelect>>',self.detail);self.refresh()
         if hasattr(app,'appearance'):app.appearance.restyle(self.win)
+    def open_target_history(self):
+        from target_history_ui import TargetHistoryWindow
+        current=getattr(self,'target_history_window',None)
+        if current is not None and current.win.winfo_exists():
+            current.win.lift();current.refresh();return
+        self.target_history_window=TargetHistoryWindow(self)
+
     def show_summary(self,*_):
         self.summary_text.configure(state='normal');self.summary_text.delete('1.0','end');self.summary_text.insert('1.0',self.details.get());self.summary_text.configure(state='disabled');self.summary_text.yview_moveto(0);self.schedule_summary_sync()
     def schedule_summary_sync(self):
