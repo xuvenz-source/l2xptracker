@@ -1,9 +1,39 @@
 """Independent labels and conservative target-name replay metrics."""
-import argparse,json
+import argparse,json,hashlib,re
 from collections import Counter
 from target_evidence import read_evidence,read_bundle_evidence
-from target_tracking import clean_target,name_crop,read_target_name
+from target_tracking import clean_target,name_crop,read_target_name,target_name_masks
 
+
+def _validated_labels(labels,samples):
+    if not isinstance(labels,dict):raise ValueError('Invalid target labels')
+    ids={str(m['id']) for m,_ in samples}
+    if set(labels)-ids:raise ValueError('Unknown target evidence label ID')
+    result={}
+    for key,label in labels.items():
+        if not isinstance(label,dict) or label.get('state') not in ('target','no_target','unreadable'):
+            raise ValueError('Invalid target evidence label')
+        state=label['state'];expected=None
+        if state=='target':
+            expected=clean_target(label.get('name'))
+            if expected is None:raise ValueError('Target label requires a valid name')
+        elif label.get('name') is not None:raise ValueError('Non-target labels cannot have a name')
+        result[key]=(state,expected)
+    return result
+
+def _bound_samples(path,document,bundle):
+    """Read the exact hashed archive descriptor, including embedded evidence."""
+    if (not isinstance(document,dict) or set(document)!={'schema','sha256','labels'}
+            or type(document['schema']) is not int or document['schema']!=1
+            or not isinstance(document['sha256'],str)
+            or not re.fullmatch('[0-9a-f]{64}',document['sha256'])):
+        raise ValueError('Invalid bound target label document')
+    with open(path,'rb') as source:
+        if hashlib.file_digest(source,'sha256').hexdigest()!=document['sha256']:
+            raise ValueError('Target label archive digest mismatch')
+        source.seek(0)
+        samples=read_bundle_evidence(source) if bundle else read_evidence(source)
+    return samples,document['labels']
 
 def replay(path,labels,reader=read_target_name,*,bundle=False):
     """Labels: {sample_id: {'state': 'target|no_target|unreadable', 'name': ...}}.
@@ -12,25 +42,25 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
     name read. A no-target label measures false name acceptance, not proof
     that the current reader has an absence classifier.
     """
-    samples=read_bundle_evidence(path) if bundle else read_evidence(path)
-    if not isinstance(labels,dict):raise ValueError('Invalid target labels')
-    ids={str(m['id']) for m,_ in samples}
-    if set(labels)-ids:raise ValueError('Unknown target evidence label ID')
-    counts=Counter();details=[]
+    bound=isinstance(labels,dict) and any(k in labels for k in ('schema','sha256','labels'))
+    if bound:samples,labels=_bound_samples(path,labels,bundle)
+    else:samples=read_bundle_evidence(path) if bundle else read_evidence(path)
+    labels=_validated_labels(labels,samples)
+    counts=Counter();details=[];threshold_counts=Counter()
     for meta,frame in samples:
         key=str(meta['id'])
         if key not in labels:
             counts['unlabeled']+=1;continue
-        label=labels[key]
-        if not isinstance(label,dict) or label.get('state') not in ('target','no_target','unreadable'):
-            raise ValueError('Invalid target evidence label')
-        state=label['state'];expected=None
-        if state=='target':
-            expected=clean_target(label.get('name'))
-            if expected is None:raise ValueError('Target label requires a valid name')
-        elif label.get('name') is not None:raise ValueError('Non-target labels cannot have a name')
+        state,expected=labels[key]
+        crop=name_crop(frame,meta['name'])
+        # The existing two OCR votes may receive identical prepared masks.
+        # This is a diagnostic observation, not a changed acceptance policy.
+        masks=target_name_masks(crop)
+        threshold_status=('unavailable' if masks is None else
+                          'identical' if (masks[0]==masks[1]).all() else 'distinct')
+        threshold_counts[state,threshold_status]+=1
         try:
-            actual=clean_target(reader(name_crop(frame,meta['name'])))
+            actual=clean_target(reader(crop))
         except Exception:
             counts['reader_errors']+=1
             details.append(dict(id=meta['id'],state=state,expected=expected,actual=None,result='reader_error'))
@@ -41,7 +71,8 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
             result=state+('_abstained' if actual is None else '_false_name')
         counts[result]+=1
         details.append(dict(id=meta['id'],state=state,expected=expected,actual=actual,result=result))
-    return dict(samples=len(samples),counts=dict(counts),details=details)
+    return dict(samples=len(samples),counts=dict(counts),details=details,label_binding='sha256' if bound else 'legacy_unbound',
+                threshold_inputs=[dict(state=s,status=t,count=n) for (s,t),n in sorted(threshold_counts.items())])
 
 
 def main():
