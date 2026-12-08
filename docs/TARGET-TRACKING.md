@@ -1,0 +1,91 @@
+# Target history and kill tracker: foundation
+
+This is an offline foundation, not a live target recognition release.
+Existing recognition, reward accounting, farming cadence and settings
+continue unchanged. The target frame screenshot is a design reference,
+not evidence that the provisional OCR thresholds work in-game.
+
+## Capture architecture
+
+1. Future setup selects the complete target frame and a tight, padded
+   name region within that frame. The crop is client-relative. Calibration
+   must be bound to the current game window identity and client size.
+2. The future scheduler must use the existing pre/post visibility, focus,
+   geometry and capture-revision guards. Never capture a covered window
+   or infer an enemy when a frame is unavailable.
+3. TargetCaptureWorker accepts one already-validated crop, owns its
+   pixels and performs provisional two-threshold name OCR. It rejects
+   expired or invalidated results and invalidates in-flight reads when a
+   submitted crop changes. The capture owner must interrupt on capture
+   failure, manual pause, session rollover, changed calibration and
+   lost binding. No polling or Tesseract work occurs until integrated.
+4. TargetTimeline requires two distinct, time-ordered agreeing captures.
+   It does not backdate confirmation. It extends only to the last
+   supported observation, and breaks continuity at an unknown read,
+   revision change, interruption or more than 2.5 seconds between
+   accepted observations. It does not distinguish no-target from
+   unreadable yet. The 2.5s research limit needs live validation.
+5. Store versioned target_tracking spans in the existing original-session
+   JSON. No database migration. Missing field means old/uninstrumented
+   session. A 50,000-span limit stops further attribution explicitly
+   instead of silently evicting earlier evidence.
+
+## Kill tracker and attribution
+
+History > Target / kill tracker opens a read-only archive-wide report.
+Filters search character, target and attributed item name independently.
+Selecting a row shows original sessions and inventory-style item counts.
+Double-click a session to locate it in the normal history tree.
+
+The report counts original sessions once even when merged reports overlap.
+Confirmed character names group case-insensitively; unidentified or mixed
+character sessions remain separate, never assigned to a guessed name.
+Old sessions show unattributed personal totals, not retroactive target
+recognition. Selecting an enemy is not evidence that it died.
+
+- Personal XP/SP events with at least one known value count as estimated
+  kills, consistent with existing session totals. An event strictly
+  inside an observed interval has a target association.
+- Adena/item events require a single preceding personal XP reward within
+  two seconds, inside the same observed interval, and no competing XP
+  event within two seconds on either side. Equal timestamps are
+  ambiguous. The model uses capture timestamps, not OCR delivery order.
+- Everything else remains unattributed. Party loot and consumable use
+  are excluded from this personal reward report. Missing XP/SP is not
+  invented. No exact-death claims, no new credits and no alterations to
+  authoritative session events. These temporal assumptions require
+  prospective gameplay validation, especially rapid kills, AoE, delayed
+  or manual pickup and changing targets.
+
+## Inventory tile assets
+
+The grid shows item name and complete exact count; small quantity
+overlays resemble inventory slots. Neutral placeholders are intentional.
+
+Optional local artwork lives beside settings.json in item-icons/.
+Create manifest.json mapping the exact display name to a simple local
+PNG filename, for example:
+
+    {"Thread":"thread.png","Blue Diamond Necklace Gem":"necklace-gem.png"}
+
+The names use whitespace/case normalization only. Ambiguous manifest
+entries and invalid/missing files fall back to placeholders. Do not
+supply unlicensed assets. No network fetching or automatic item-ID
+guessing. Images are capped at 256x256 source pixels and 1 MiB file
+size, resized to 32x32, and cached in a bounded 128-image LRU. Full
+counts remain visible even when the overlay cannot fit the number.
+
+## Gates before enabling live capture
+
+- Add opt-in calibration UI and capture ownership, including focus and
+  pause/rollover invalidation. Measure actual OCR worker cost and
+  choose a cadence with evidence; do not poll OCR at HUD refresh rate.
+- Collect labeled target crops with multiple enemies, name lengths,
+  backgrounds, no-target and unreadable states, target switching and
+  level/status decorations. Assess the provisional OCR thresholds.
+- Collect synchronized target transitions and XP/SP/Adena/loot events
+  with known outcomes. Establish false-association and abstention
+  rates. In particular, distinguish multiple same-name enemies, parties
+  and delayed loot. Do not promote temporal association to exact kills.
+- Verify Windows history layout, keyboard navigation, scroll behavior,
+  theme rendering, packaging, and legitimate game icon assets.
