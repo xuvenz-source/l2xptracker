@@ -267,3 +267,15 @@ class TargetHistoryTests(unittest.TestCase):
         w.on_destroy(SimpleNamespace(widget=w.win))
         first.trace_remove.assert_called_once()
         self.assertIs(w.history.target_history_window,replacement)
+
+    def test_timestamp_only_anchor_index_preserves_duplicate_and_out_of_order_events(self):
+        data=sample()
+        data['events']=[loot(3,'Thread'),xp(2),xp(2),loot(17,'Bone'),xp(16),loot(16,'Gem')]
+        decisions=[]
+        rows={r['target']:r for r in session_targets('a',data,audit=decisions.append)['rows']}
+        self.assertEqual(rows[None]['loot']['Thread'],1)
+        self.assertEqual(decisions[0]['reason'],'competing_xp')
+        self.assertEqual([d['index'] for d in decisions],list(range(6)))
+        # The timestamp equality guard still rejects simultaneous rewards.
+        self.assertEqual(decisions[-1]['reason'],'nonpreceding_xp')
+        self.assertEqual(decisions[3]['source'],'target_associated_loot')

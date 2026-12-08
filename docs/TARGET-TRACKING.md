@@ -406,3 +406,8 @@ pending searches, releases the owner's reference and drops retained archive
 projections and decoded icon cache. Destroy events for descendants do not
 trigger cleanup, and a replacement window is never detached accidentally.
 This removes a retention path; no live process-memory saving is claimed.
+
+The temporal attribution index now retains only sorted XP/SP timestamps,
+not duplicate timestamp/index tuples and a second list. Equal timestamps
+remain separate competing anchors, invalid timestamps still prevent loot
+attribution, and original audit order is unchanged.

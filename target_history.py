@@ -55,17 +55,20 @@ def session_targets(session_id,data,*,audit=None):
         # Keep every personal XP event as a competing anchor, even a partial
         # or unattributable one. Never depend on OCR delivery order.
         events=list(personal_events())
-        anchors=sorted((t,i) for i,(t,e,_) in enumerate(events) if t is not None and e[1]=='xp'
-                       and (e[4] is not None or e[5] is not None))
-        anchor_times=[t for t,_ in anchors]
-        untimed_xp=any(t is None and e[1]=='xp' and (e[4] is not None or e[5] is not None)
-                       for t,e,_ in events)
+        anchor_times=[];untimed_xp=False
+        for t,e,_ in events:
+            if e[1]!='xp' or (e[4] is None and e[5] is None):continue
+            if t is None:untimed_xp=True
+            else:anchor_times.append(t)
+        # Only timestamps participate in the ambiguity search. Preserve
+        # duplicates as distinct anchors; the unused index is not needed.
+        anchor_times.sort()
     else:
         # Legacy and empty-timeline sessions have no eligible target,
         # so allocating event copies or sorting XP anchors cannot help.
         # Keep timestamp validation and original audit order unchanged.
         events=personal_events()
-        anchors=anchor_times=()
+        anchor_times=()
         untimed_xp=False
     for t,e,original_index in events:
         _,kind,_,item,q,sp,_=e
@@ -85,7 +88,7 @@ def session_targets(session_id,data,*,audit=None):
             right=bisect_right(anchor_times,upper)
             reason='no_nearby_xp' if right==left else 'competing_xp'
             if right-left==1:
-                reward_time,anchor_index=anchors[left]
+                reward_time=anchor_times[left]
                 # Strictly after XP, within the same observed interval.
                 # Equal timestamps may represent one chat batch, not order.
                 reason='nonpreceding_xp' if reward_time>=t else 'different_interval'
