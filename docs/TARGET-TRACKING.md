@@ -363,3 +363,9 @@ and must be evaluated on independent real sessions before any live use.
 See [TARGET-LIVE-TEST.md](TARGET-LIVE-TEST.md) for the evidence-only test
 sequence, independent holdout procedure, privacy and capture-safety checks.
 This is the next validation milestone, not an attribution release gate pass.
+
+Legacy and empty-timeline history now streams personal events without
+allocating an event list or sorting XP anchors. Invalid timestamp reasons,
+partial rewards, original audit indices and totals are retained. Sessions
+with observed intervals continue using the existing conservative temporal
+index. This reduces avoidable history allocations, not live capture cost.

@@ -160,3 +160,26 @@ class TargetHistoryTests(unittest.TestCase):
         rows={r['target']:r for r in session_targets('a',data)['rows']}
         self.assertEqual(comparison_text(comparison_metrics(rows['Bloody Bee'])['xp']),'0.00')
         self.assertEqual(comparison_metrics(rows['Ant']),dict(xp=None,sp=None,adena=None))
+
+    def test_no_intervals_streams_without_temporal_index_and_keeps_audit(self):
+        from unittest.mock import patch
+        for legacy in (True,False):
+            data=sample()
+            if legacy:data.pop('target_tracking')
+            else:data['target_tracking']['spans']=[]
+            data['events'].extend([('bad','xp','You','XP / SP',3,None,''),
+                                  ('bad','item','You','Bone',2,None,''),
+                                  xp(5,None,None),loot(5,'Ignored',0)])
+            decisions=[]
+            with patch('target_history.bisect_right',side_effect=AssertionError('No interval lookup')),patch(
+                    'target_history.bisect_left',side_effect=AssertionError('No XP index lookup')):
+                report=session_targets('a',data,audit=decisions.append)
+            self.assertEqual(len(report['rows']),1)
+            row=report['rows'][0]
+            self.assertIsNone(row['target'])
+            self.assertEqual((row['kills'],row['xp'],row['sp'],row['adena']),(7,3203,147,123))
+            self.assertEqual(row['loot'],{'Thread':6,'Charcoal':3,'Gem':1,'Bone':3})
+            reason='no_tracking' if legacy else 'outside_interval'
+            self.assertEqual(row['unattributed_reasons'],{reason:12,'invalid_timestamp':2})
+            self.assertEqual([v['index'] for v in decisions],[0,1,2,5,6,7,8,9,10,11,12,13,14,15])
+            self.assertEqual(report['tracking_available'],not legacy)

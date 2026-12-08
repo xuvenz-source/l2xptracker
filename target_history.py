@@ -43,27 +43,37 @@ def session_targets(session_id,data,*,audit=None):
                            sources=Counter(),unattributed_reasons=Counter())
         return rows[key]
     for _,_,target in intervals:row(target)['observations']+=1
-    events=[]
-    for original_index,e in enumerate(data.get('events',())):
-        if len(e)!=7:raise ValueError('Invalid reward event')
-        if e[2].casefold()!='you' or e[1] not in ('xp','adena','item'):continue
-        try:t=stamp(e[0])
-        except ValueError:t=None
-        events.append((t,e,original_index))
-    # Keep every personal XP event as a competing anchor, even a partial
-    # or unattributable one. Never depend on OCR delivery order.
-    anchors=sorted((t,i) for i,(t,e,_) in enumerate(events) if t is not None and e[1]=='xp'
-                   and (e[4] is not None or e[5] is not None))
-    anchor_times=[t for t,_ in anchors]
-    untimed_xp=any(t is None and e[1]=='xp' and (e[4] is not None or e[5] is not None)
-                   for t,e,_ in events)
-    for i,(t,e,original_index) in enumerate(events):
+    def personal_events():
+        for original_index,e in enumerate(data.get('events',())):
+            if len(e)!=7:raise ValueError('Invalid reward event')
+            if e[2].casefold()!='you' or e[1] not in ('xp','adena','item'):continue
+            try:t=stamp(e[0])
+            except ValueError:t=None
+            yield t,e,original_index
+
+    if intervals:
+        # Keep every personal XP event as a competing anchor, even a partial
+        # or unattributable one. Never depend on OCR delivery order.
+        events=list(personal_events())
+        anchors=sorted((t,i) for i,(t,e,_) in enumerate(events) if t is not None and e[1]=='xp'
+                       and (e[4] is not None or e[5] is not None))
+        anchor_times=[t for t,_ in anchors]
+        untimed_xp=any(t is None and e[1]=='xp' and (e[4] is not None or e[5] is not None)
+                       for t,e,_ in events)
+    else:
+        # Legacy and empty-timeline sessions have no eligible target,
+        # so allocating event copies or sorting XP anchors cannot help.
+        # Keep timestamp validation and original audit order unchanged.
+        events=personal_events()
+        anchors=anchor_times=()
+        untimed_xp=False
+    for t,e,original_index in events:
         _,kind,_,item,q,sp,_=e
         if kind=='xp' and q is None and sp is None:continue
         if kind!='xp' and (type(q) is not int or q<=0):continue
         target=None;source='unattributed'
         reason='invalid_timestamp' if t is None else ('no_tracking' if tracking is None else 'outside_interval')
-        at=interval(t) if t is not None else None
+        at=interval(t) if intervals and t is not None else None
         if kind=='xp' and at is not None:
             target=intervals[at][2];source='target_associated_xp'
         elif kind!='xp' and at is not None and untimed_xp:
