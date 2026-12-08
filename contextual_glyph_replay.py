@@ -36,9 +36,9 @@ def contextual_details(low,high,profile):
         return None,'not_contextual'
     return one[0],'independent_agreement'
 
-def reward_details(row,profile,*,alternate=False):
+def reward_details(row,profile,*,alternate=False,_geometry_for=None):
     """Return numeric candidate, reason and every token's diagnostic result."""
-    geometry,reason=_reward_geometry(row,profile)
+    geometry,reason=_reward_geometry(row,profile) if _geometry_for is None else _geometry_for()
     if geometry is None:return None,reason,()
     low,high,spans=geometry
     tokens=[]
@@ -176,3 +176,28 @@ def run_context_replay():
                 synthetic_negatives={'previous':previous_negatives,'strict':strict_negatives,'alternate':alternate_negatives},
                 expansion_transitions={name:dict(Counter(a['outcome']+'->'+b['outcome']
                     for a,b in zip(previous[name]['details'],strict[name]['details']))) for name in strict})
+
+
+def personal_item_context_details(row,profile='item',*,_layout_for=None):
+    """Offline candidate: only the fixed acquisition prefix may use alternate
+    segmentation. Every item-name word remains strictly paired. No label
+    or previously recognized candidate participates in selecting text.
+    """
+    from shared_item import _aligned_item_layout,_singular_line
+    from item_quantity import claim
+    if profile not in ('item','adena'):return None,'profile'
+    layout=_aligned_item_layout(row,profile) if _layout_for is None else _layout_for()
+    if layout is None:return None,'layout'
+    low,high,spans=layout
+    if not 4<=len(spans)<=20:return None,'word_count'
+    words=[]
+    for i,(a,b) in enumerate(spans):
+        lo,hi=low[:,a:b],high[:,a:b]
+        value,reason=(contextual_details(lo,hi,profile) if i<3 else
+                      paired.paired_word_details(lo,hi,profile))
+        if value is None:return None,('context_' if i<3 else 'name_')+reason
+        words.append(value)
+    line=' '.join(words)
+    parsed=claim(line)
+    if _singular_line(profile,(line,parsed)) is None:return None,'grammar'
+    return parsed[1],'candidate'

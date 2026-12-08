@@ -91,3 +91,26 @@ class ContextualGlyphReplayTests(unittest.TestCase):
             self.assertEqual(set(result['by_variant']),{'swapped_context','word_in_numeric_slot',
                 'clipped_left','edge_ink','wrong_colour'})
             self.assertTrue(all(x=={'correct_reject':12} for x in result['by_variant'].values()))
+
+    def test_context_only_item_replay_recovers_both_disputed_charcoal_rows(self):
+        from contextual_glyph_replay import personal_item_context_details
+        from test_bundle_06353_1235_green import cases
+        from shared_item import strict_item_candidate
+        for number,name,reads,row,_,_ in cases():
+            with self.subTest(row=number):
+                result,reason=personal_item_context_details(row)
+                if result is not None:self.assertEqual(result,('You',name,1))
+                if number in (1,2):
+                    self.assertEqual((result,reason),(('You','Charcoal',1),'candidate'))
+                    self.assertIsNone(strict_item_candidate(row,'item',('You have obtained Charcoal.',('implicit',('You','Charcoal',1)))))
+
+    def test_item_context_alternate_cannot_supply_name_or_stack_quantity(self):
+        from contextual_glyph_replay import personal_item_context_details
+        word=np.ones((9,2),bool)
+        layout=lambda:(word,word,[(0,2)]*4)
+        with patch('contextual_glyph_replay.contextual_details',side_effect=[('You','strict'),('have','strict'),('obtained','strict')]) as context,patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')) as name:
+            self.assertEqual(personal_item_context_details(word,_layout_for=layout),(None,'name_no_common_segmentation'))
+            self.assertEqual(context.call_count,3)
+            name.assert_called_once()
+        with patch('contextual_glyph_replay.contextual_details',side_effect=[('You','strict'),('have','strict'),('obtained','strict')]),patch('paired_glyphs.paired_word_details',return_value=('2 Thread.','verified')):
+            self.assertEqual(personal_item_context_details(word,_layout_for=layout),(None,'grammar'))

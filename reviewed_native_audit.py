@@ -24,22 +24,30 @@ def numeric_comparison(row,kind,event):
     paired,reason=candidate_details(row,kind,_geometry_for=geometry)
     tokens,layout=audit_reward_tokens(row,kind,_geometry_for=geometry)
     positions=(3,6) if kind=='xp' else (3,)
+    from contextual_glyph_replay import reward_details
+    alternate,alternate_reason,_=reward_details(row,kind,alternate=True,_geometry_for=geometry)
     number_tokens=[]
     if tokens is not None:
         for pos,target in zip(positions,expected):
             value,why=tokens[pos]
             number_tokens.append(dict(position=pos,status=status(value,str(target)),reason=why))
     return dict(native=status(native,expected),strict_large=status(None if strict is None else strict[0],expected),
-                paired=status(paired,expected),paired_reason=reason,layout=layout,numeric_tokens=number_tokens)
+                paired=status(paired,expected),paired_reason=reason,layout=layout,numeric_tokens=number_tokens,
+                context_alternate=status(alternate,expected),context_reason=alternate_reason)
 
 def item_comparison(row,event):
-    from shared_item import item_candidate_details,strict_item_candidate
-    candidate,reason=item_candidate_details(row,'item')
+    from shared_item import item_candidate_details,strict_item_candidate,item_layout_reader,item_mask_reader
+    from contextual_glyph_replay import personal_item_context_details
+    masks=item_mask_reader(row,'item')
+    layout=item_layout_reader(row,'item',_masks_for=masks)
+    candidate,reason=item_candidate_details(row,'item',_masks_for=masks)
     expected=tuple(event[1:4])
     claim=None if candidate is None else candidate[1][1]
-    strict=strict_item_candidate(row,'item',candidate) if candidate is not None else None
+    strict=strict_item_candidate(row,'item',candidate,_layout_for=layout) if candidate is not None else None
+    alternate,why=personal_item_context_details(row,_layout_for=layout)
     return dict(pooled=status(claim,expected),pooled_reason=reason,
-                strict=status(claim if strict is not None else None,expected))
+                strict=status(claim if strict is not None else None,expected),
+                context_alternate=status(alternate,expected),context_reason=why)
 
 def shot_comparison(row,event):
     from shared_consumable import candidate_details
