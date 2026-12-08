@@ -120,7 +120,8 @@ def compare(row,profile,indexes,*,base=profile_index):
             # Blue Use prefix remains baseline-only as well.
             provider=base if profile=='consumable' and i==0 else lookup
             value,reason=decode_masks_with_index(lo[:,a:b],hi[:,a:b],profile,3,provider)
-        if value is None:return None,reason
+        if value is None:
+            return None,('context_' if i<3 else 'name_')+reason if profile=='item' else reason
         words.append(value)
     line=' '.join(words)
     if profile=='consumable':
