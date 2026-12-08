@@ -66,3 +66,16 @@ class NumericGlyphOverlayTests(unittest.TestCase):
             after=compare_reward(row,overlay)[0]
             self.assertTrue(after==before or after==expected,(source,before,after,expected))
         self.assertEqual(original,snapshot)
+
+    def test_joined_upper_shape_cannot_override_complete_spelling_ambiguity(self):
+        digit=np.ones((9,3),bool)
+        token=np.concatenate((digit,np.zeros((9,2),bool),digit),axis=1)
+        single=np.packbits(digit).tobytes();joined=np.packbits(token).tobytes()
+        upper={3:{single:{'8'}},8:{joined:{'86'}}}
+        self.assertEqual(isolated_digit_observations(token,token,'88',{},upper),
+                         ((),'upper_token_ambiguous'))
+        upper[8][joined]={'88'}
+        # Identical spelling by different paths is harmless at this
+        # training gate; the strict paired reader still rejects it.
+        self.assertEqual(isolated_digit_observations(token,token,'88',{},upper),
+                         (((3,single,'8'),(3,single,'8')),'proposed'))
