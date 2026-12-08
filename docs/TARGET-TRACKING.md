@@ -357,3 +357,9 @@ two frame-relative anchor rectangles, and optional bundle flags.
 It rejects shared captures and inconsistent frame/name geometry,
 reports false presence/absence/name and abstention separately,
 and must be evaluated on independent real sessions before any live use.
+
+## First prospective gameplay test
+
+See [TARGET-LIVE-TEST.md](TARGET-LIVE-TEST.md) for the evidence-only test
+sequence, independent holdout procedure, privacy and capture-safety checks.
+This is the next validation milestone, not an attribution release gate pass.
