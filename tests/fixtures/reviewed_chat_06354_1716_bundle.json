@@ -1,0 +1,276 @@
+{
+  "schema": 1,
+  "sha256": "1ecdd6573ee7db2a9e02dfc56ed9c79c05d3039d0b1975ca503077059333c382",
+  "labels": {
+    "row-01": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        89,
+        0
+      ]
+    },
+    "row-02": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        81,
+        0
+      ]
+    },
+    "row-03": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        82,
+        0
+      ]
+    },
+    "row-04": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        80,
+        0
+      ]
+    },
+    "row-05": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        78,
+        0
+      ]
+    },
+    "row-06": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        80,
+        0
+      ]
+    },
+    "row-07": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Red Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-08": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        226,
+        11
+      ]
+    },
+    "row-09": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-10": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-11": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        425,
+        21
+      ]
+    },
+    "row-12": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Red Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-13": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Blue Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-14": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Bronze Gaiters",
+        1,
+        0
+      ]
+    },
+    "row-15": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Black Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-16": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        64,
+        0
+      ]
+    },
+    "row-17": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        71,
+        0
+      ]
+    },
+    "row-18": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        104,
+        0
+      ]
+    },
+    "row-19": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        103,
+        0
+      ]
+    },
+    "row-20": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        57,
+        0
+      ]
+    },
+    "row-21": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        55,
+        0
+      ]
+    },
+    "row-22": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        116,
+        0
+      ]
+    },
+    "row-23": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        101,
+        0
+      ]
+    },
+    "row-24": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        70,
+        0
+      ]
+    },
+    "row-25": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        87,
+        0
+      ]
+    },
+    "row-26": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        79,
+        0
+      ]
+    },
+    "row-27": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        64,
+        0
+      ]
+    }
+  }
+}
