@@ -30,8 +30,8 @@ class TargetSchedule:
     def interrupt(self,now):
         self.owner.interrupt(now)
         self.key=None
-        self.due=None
-        self.last=None
+        # Keep the dispatch deadline across pause/rebind/error so rapid
+        # eligibility changes cannot bypass the global sampling budget.
         self.counts['interruptions']+=1
 
     def poll(self,key,now,sample):
@@ -41,12 +41,15 @@ class TargetSchedule:
         recheck the current revision before and after its native capture.
         """
         if not valid_clock(now):
-            self.interrupt(now);self.counts['invalid_clock']+=1;return False
+            self.interrupt(now);self.last=None;self.due=None
+            self.counts['invalid_clock']+=1;return False
         if self.last is not None and now<self.last:
-            self.interrupt(now);self.counts['invalid_clock']+=1;return False
+            self.interrupt(now);self.last=None;self.due=None
+            self.counts['invalid_clock']+=1;return False
         if key is None:
             # Drain old work even while ineligible; never dispatch captures.
             if self.key is not None or self.owner.worker.busy:self.interrupt(now)
+            self.last=now
             self.counts['ineligible']+=1
             return False
         if key!=self.key:

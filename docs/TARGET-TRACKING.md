@@ -202,3 +202,7 @@ discontinuities. An ineligible poll does not capture. Native capture
 still has to check the current revision, focus and region independently.
 Tests use a half-second interval only to verify the gate; this is not
 a proposed live OCR cadence or performance claim.
+
+Dispatch deadlines also survive pause/rebind and sample exceptions, so
+rapid eligibility changes cannot cause a capture burst. Invalid monotonic
+clock data explicitly resets the deadline and breaks continuity.
