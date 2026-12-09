@@ -221,8 +221,17 @@ class ProgressRing(ttk.Frame):
         ttk.Label(self,textvariable=self.eta,style='CardBody.TLabel').pack(fill='x',pady=(4,0))
     def update_metrics(self,level,percent,sp,eta):
         data=(str(level),str(percent),str(sp),str(eta))
-        if data==self.data:return
-        self.data=data;self.sp.set('Session SP   '+data[2]);self.eta.set('Next level   '+data[3]);self.redraw()
+        previous=self.data
+        pending=getattr(self,'_metric_redraw_pending',False)
+        if data==previous and not pending:return
+        # The canvas depends only on level/percent. SP and ETA are
+        # separate labels; don't recreate the ring for label-only changes.
+        self._metric_redraw_pending=True
+        self.data=data
+        if pending or data[2]!=previous[2]:self.sp.set('Session SP   '+data[2])
+        if pending or data[3]!=previous[3]:self.eta.set('Next level   '+data[3])
+        if pending or data[:2]!=previous[:2]:self.redraw()
+        self._metric_redraw_pending=False
     def redraw(self):
         p=self.appearance.palette;cv=self.canvas;cv.configure(background=p['panel']);cv.delete('all')
         w,h=cv.winfo_width(),cv.winfo_height()
@@ -283,7 +292,12 @@ class RateTrend(ttk.Frame):
             values=tuple(float(n)*3600/float(seconds) for n in (xp,sp,adena,loot,kills)) if self.extended else trend_values(seconds,xp,adena,kills)
             self.points.append((seconds,*values))
             self.points=[p for p in self.points if p[0]>=seconds-3600];changed=True
-        if changed:self.redraw()
+        if changed or getattr(self,'_sample_redraw_pending',False):
+            # Sampling state is authoritative for the chart. Retry a
+            # failed paint without appending a second point.
+            self._sample_redraw_pending=True
+            self.redraw()
+            self._sample_redraw_pending=False
     def redraw(self):
         p=self.appearance.palette;cv=self.canvas;cv.configure(background=p['panel']);cv.delete('all')
         self.plot=None
