@@ -257,3 +257,16 @@ class TargetEvidenceTests(unittest.TestCase):
                     z.writestr('manifest.json','{}');z.writestr('manifest.json','{}')
                     z.writestr('target-evidence.zip',evidence_zip_bytes(self.e.snapshot()))
             with self.assertRaisesRegex(ValueError,'duplicate'):read_bundle_evidence(path)
+
+
+    def test_target_manifest_duplicate_keys_are_rejected_before_image_decode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'evidence.zip';self.record();self.e.export(path)
+            with zipfile.ZipFile(path) as z:
+                members={n:z.read(n) for n in z.namelist()}
+            members['manifest.json']=members['manifest.json'].decode().replace('"schema": 1','"schema": 1, "schema": 1',1)
+            with zipfile.ZipFile(path,'w') as z:
+                for n,data in members.items():z.writestr(n,data)
+            with patch('target_evidence.Image.open') as image:
+                with self.assertRaisesRegex(ValueError,'Duplicate'):read_evidence(path)
+                image.assert_not_called()
