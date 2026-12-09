@@ -20,8 +20,9 @@ SCHEMA=1
 
 
 class TargetEvidence:
-    def __init__(self,*,diverse=False):
+    def __init__(self,*,diverse=False,preserve_frame_variants=False):
         self.diverse=bool(diverse)
+        self.preserve_frame_variants=bool(preserve_frame_variants) and self.diverse
         self.lock=threading.Lock()
         self.clear()
 
@@ -31,6 +32,8 @@ class TargetEvidence:
             self.identities={}
             self.recorded_at={}
             self.duplicate_evictions=0
+            self.frame_duplicate_evictions=0
+            self.frame_identities={}
             self.bytes=0
             self.sequence=0
             self.dropped=0
@@ -67,6 +70,9 @@ class TargetEvidence:
             self.sequence+=1;meta=dict(meta,id=self.sequence)
             self.recorded_at[self.sequence]=datetime.now(timezone.utc).isoformat()
             if self.diverse:self.identities[self.sequence]=identity
+            if self.preserve_frame_variants:
+                # Reuse the full RGB hash already required by the manifest.
+                self.frame_identities[self.sequence]=(identity,meta['width'],meta['height'],meta['sha256'])
             self.entries.append((meta,data));self.bytes+=len(data)
             while len(self.entries)>MAX_SAMPLES or self.bytes>MAX_BYTES:
                 self._evict()
@@ -76,21 +82,32 @@ class TargetEvidence:
         """Keep a recent tail; preferentially evict redundant older name crops.
 
         Caller holds lock. Exact native name pixels only, never a guessed
-        enemy identity or perceptual match. With all unique crops, use FIFO.
+        enemy identity or perceptual match. Optionally prefer an exact
+        full-frame duplicate within that class before a name-only duplicate.
+        With all unique crops, use FIFO.
         Under the byte cap the recent reserve may necessarily shrink.
         """
         index=0
         if self.diverse:
             counts=Counter(self.identities.values())
+            frames=Counter(self.frame_identities.values()) if self.preserve_frame_variants else None
+            duplicate=None
             for i,(meta,_) in enumerate(self.entries):
                 if i>=len(self.entries)-RECENT_RESERVE:break
-                if counts[self.identities[meta['id']]]>1:
-                    index=i
-                    self.duplicate_evictions+=1
-                    break
+                key=meta['id']
+                if counts[self.identities[key]]<=1:continue
+                if duplicate is None:duplicate=i
+                # Prefer an exact repeated whole frame over a distinct
+                # frame with the same name crop (e.g. bar progression).
+                if frames is not None and frames[self.frame_identities[key]]>1:
+                    duplicate=i;self.frame_duplicate_evictions+=1;break
+                if frames is None:break
+            if duplicate is not None:
+                index=duplicate;self.duplicate_evictions+=1
         meta,old=self.entries[index]
         del self.entries[index]
         self.identities.pop(meta['id'],None)
+        self.frame_identities.pop(meta['id'],None)
         self.recorded_at.pop(meta['id'],None)
         self.bytes-=len(old);self.dropped+=1
 
@@ -107,6 +124,8 @@ class TargetEvidence:
         with self.lock:
             result=dict(retained=len(self.entries),raw_bytes=self.bytes,dropped=self.dropped)
             if self.diverse:result.update(unique_name_crops=len(set(self.identities.values())),duplicate_evictions=self.duplicate_evictions)
+            if self.preserve_frame_variants:result.update(unique_frame_variants=len(set(self.frame_identities.values())),
+                frame_duplicate_evictions=self.frame_duplicate_evictions)
             return result
 
     def export(self,path):
