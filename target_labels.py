@@ -81,15 +81,21 @@ def train_label(profile,crop,label):
 
 
 def load_labels(samples,path):
-    path=Path(path)
-    if path.stat().st_size>256*1024:raise ValueError('Target label file too large')
+    return validated_labels(samples,read_label_document(path))
+
+
+def read_label_document(path):
+    """Bound the actual bytes read and reject duplicate keys at every level."""
+    with Path(path).open('rb') as source:
+        raw=source.read(256*1024+1)
+    if len(raw)>256*1024:raise ValueError('Target label file too large')
     def unique(pairs):
         result={}
         for k,v in pairs:
             if k in result:raise ValueError('Duplicate JSON label key')
             result[k]=v
         return result
-    return validated_labels(samples,json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=unique))
+    return json.loads(raw.decode('utf-8'),object_pairs_hook=unique)
 
 
 def review_image(meta,frame):
