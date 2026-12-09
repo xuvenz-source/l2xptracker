@@ -204,3 +204,71 @@ class InventoryTileTests(unittest.TestCase):
             grid.update_page(grid.tiles,kills=4)
         grid.winfo_children.assert_not_called()
         with self.assertRaises(ValueError):grid.update_page(tuple(('Item',1) for _ in range(PAGE_SIZE+1)))
+
+
+    def test_page_cache_reuses_order_and_detects_exact_value_changes(self):
+        from inventory_tiles import LootPageCache,_ordered_tiles
+        from unittest.mock import patch
+        loot={f'Item {i:03}':i+1 for i in range(125)}
+        cache=LootPageCache()
+        expected=[tile_page(loot,order='quantity',page=i) for i in range(3)]
+        with patch('inventory_tiles._ordered_tiles',wraps=_ordered_tiles) as sort:
+            for i in range(3):
+                self.assertEqual(cache.get(loot,order='quantity',page=i),expected[i])
+            sort.assert_called_once()
+            self.assertEqual(cache.get(dict(loot),order='quantity',page=0),expected[0])
+            sort.assert_called_once()
+            loot['Item 000']=200
+            self.assertEqual(cache.get(loot,order='quantity')['tiles'][0],('Item 000',200))
+            self.assertEqual(sort.call_count,2)
+            cache.get(loot,'ITEM 0',order='quantity')
+            self.assertEqual(sort.call_count,3)
+            cache.get(loot,' item 0 ',order='quantity',page=1)
+            self.assertEqual(sort.call_count,3)
+            cache.get(loot,'item 0',order='name')
+            self.assertEqual(sort.call_count,4)
+            cache.invalidate()
+            self.assertEqual(cache.rows,())
+            cache.get(loot,'item 0',order='name')
+            self.assertEqual(sort.call_count,5)
+
+    def test_page_cache_bounds_and_noncanonical_input_match_standalone(self):
+        from inventory_tiles import LootPageCache
+        cache=LootPageCache()
+        large={str(i):i+1 for i in range(cache.LIMIT+1)}
+        for loot in (large,{'Thread':True,'Ore':2,None:1}):
+            self.assertEqual(cache.get(loot,order='quantity',page=999),
+                             tile_page(loot,order='quantity',page=999))
+            self.assertIsNone(cache.key)
+            self.assertEqual(cache.rows,())
+        small={'Thread':1}
+        cache.get(small)
+        with self.assertRaises(ValueError):cache.get(small,order='invalid')
+        self.assertEqual(cache.get(small),tile_page(small))
+        with self.assertRaises(ValueError):cache.get(small,page_size=49)
+
+    def test_loot_page_scroll_resets_only_when_logical_page_changes(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.loot_job=None;w.loot_page=0;w.loot_key=('hero','bee')
+        w.loot_row=dict(loot={f'Item {i:03}':i+1 for i in range(100)},kills=3,target='Bee')
+        w.loot_query=Mock(get=Mock(return_value=''));w.loot_order=Mock(get=Mock(return_value='quantity'))
+        w.loot_page_label=Mock();w.loot_previous=Mock();w.loot_next=Mock()
+        w.grid=Mock();w.loot_canvas=Mock()
+        w.render_loot()
+        w.loot_canvas.yview_moveto.assert_called_once_with(0)
+        w.render_loot()
+        w.loot_row['loot']['Item 099']=150
+        w.render_loot()
+        w.loot_canvas.yview_moveto.assert_called_once()
+        w.move_loot_page(1)
+        self.assertEqual(w.loot_canvas.yview_moveto.call_count,2)
+        self.assertEqual(w.loot_page,1)
+        w.loot_query.get.return_value='Item 09'
+        w.reset_loot_page()
+        self.assertEqual(w.loot_canvas.yview_moveto.call_count,3)
+        self.assertEqual(w.loot_page,0)
+        w.loot_key=('hero','ant')
+        w.render_loot()
+        self.assertEqual(w.loot_canvas.yview_moveto.call_count,4)
