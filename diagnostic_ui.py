@@ -326,7 +326,13 @@ class DiagnosticActions:
 
     def manual_bundle_directory(self):
         """Normally use the automatic folder; allow recovery elsewhere."""
-        try:return evidence_directory()
+        try:
+            directory=evidence_directory()
+            # mkdir(exist_ok=True) can succeed on an existing read-only
+            # directory. Probe the same create permission as the writer.
+            import tempfile
+            with tempfile.TemporaryFile(dir=directory):pass
+            return directory
         except OSError:
             # An inaccessible portable folder must not make a failed
             # automatic save impossible to recover with the unified UI.
