@@ -71,3 +71,36 @@ class ReviewedColourShadowTests(unittest.TestCase):
                 self.assertTrue(count.call_args.args[0].endswith('_error'))
             with patch.object(e,'active',return_value=False),patch('reviewed_colour_shadow.'+path) as read:
                 self.assertIsNone(reader(*args));read.assert_not_called()
+
+    def test_offline_audit_scores_fixed_blue_and_green_readers(self):
+        from reviewed_native_audit import shot_comparison,item_comparison,reviewed_colour_summary
+        rows=[]
+        for source,p,row,transcript,_ in cohort():
+            if p=='consumable':
+                event=['consumable','You','Soulshot: D Grade',1,0]
+                comparison=shot_comparison(row,event)
+                reader='reviewed_blue'
+                expected='correct' if source[1] in (2,4,5,6,9) else 'abstained'
+            else:
+                event=['item','You',transcript[len('You have obtained '):-1],1,0]
+                comparison=item_comparison(row,event)
+                reader='reviewed_green_name'
+                expected='correct' if source==('1529',7) or source==('1529',8) else 'abstained'
+            self.assertEqual(comparison[reader],expected)
+            rows.append(dict(kind=event[0],status='compared',comparison=comparison))
+        summary=reviewed_colour_summary(rows)
+        self.assertEqual([r['kind'] for r in summary],['consumable','item'])
+        self.assertTrue(all(r['comparable']==r['rows'] for r in summary))
+        self.assertTrue(all(c['alternate']!='wrong' for r in summary for c in r['counts']))
+
+    def test_colour_summary_does_not_treat_missing_results_as_abstentions(self):
+        from reviewed_native_audit import reviewed_colour_summary
+        rows=[dict(kind='consumable',status='compared',comparison={'paired_line':'abstained','reviewed_blue':'correct'}),
+              dict(kind='consumable',status='compared',comparison={'paired_line':'correct','reviewed_blue':'unexpected'}),
+              dict(kind='item',status='unavailable',comparison={'reviewed_green_name':'correct'})]
+        blue,green=reviewed_colour_summary(rows)
+        self.assertEqual(blue['comparable'],1)
+        self.assertEqual(blue['counts'],[dict(baseline='correct',alternate='unavailable',count=1),
+                                        dict(baseline='abstained',alternate='correct',count=1)])
+        self.assertEqual(green['comparable'],0)
+        self.assertEqual(green['counts'],[dict(baseline='unavailable',alternate='unavailable',count=1)])
