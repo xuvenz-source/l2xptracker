@@ -483,7 +483,7 @@ class DiagnosticActions:
         minutes={'5 minutes':5,'15 minutes':15,'30 minutes':30}.get(self.snapshot_window.get(),5)
         with diagnostic_memory('evidence_snapshot_confirm'):
             confirmed=messagebox.askokcancel('Evidence snapshot',
-            f'Save retained OCR samples, resource readings and opted-in HP/MP masks recorded in the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
+            f'Save retained OCR samples, resource readings, opted-in HP/MP masks and target crops recorded in the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
         if not confirmed or not self.diagnostic_export_available():return
         try:
             with diagnostic_memory('evidence_snapshot_prepare'):
@@ -491,6 +491,8 @@ class DiagnosticActions:
                 metadata=self.ocr_evidence_metadata() if data is not None else {}
                 vital=getattr(getattr(self,'player',None),'vital_monitor',None)
                 extra={'vital':vital} if vital is not None else {}
+                sampler=getattr(self,'target_evidence_sampler',None)
+                if sampler is not None:extra['target_evidence']=sampler.evidence
                 prepared=prepare_snapshot(minutes,data,getattr(self,'resource_monitor',None),metadata,**extra)
                 directory=evidence_directory()
             self.start_diagnostic_export('Evidence snapshot','evidence_snapshot',write_snapshot,directory,prepared,'Full diagnostics and session evidence are unchanged.')
