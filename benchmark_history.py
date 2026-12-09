@@ -196,11 +196,33 @@ def run_backup_io(sessions=30,events=1000,repetitions=3):
                     direct_median_ms=round(statistics.median(times[1]),2),equal_session_data=True)
 
 
+def run_target_attribution(events=50000):
+    """Compare stored-sequence streaming with the single-pass buffered fallback."""
+    from datetime import datetime,timedelta
+    from target_history import session_targets
+    start=datetime(2026,12,9,12)
+    rows=[]
+    for i in range(events):
+        t=(start+timedelta(seconds=(i//4)*5,milliseconds=500 if i%4 else 0)).isoformat()
+        kind,item,qty,sp=(('xp','XP / SP',100,5),('adena','Adena',50,None),
+                          ('item','Thread',2,None),('item','Ore',1,None))[i%4]
+        rows.append((t,kind,'You',item,qty,sp,''))
+    data=dict(character='Hero',target_tracking=dict(schema=1,saturated=False,spans=[
+        dict(start=(start-timedelta(seconds=1)).isoformat(),
+             end=(start+timedelta(seconds=events*5)).isoformat(),name='Bee')]))
+    buffered,old=measured(lambda:session_targets('same',dict(data,events=iter(rows))))
+    streamed,new=measured(lambda:session_targets('same',dict(data,events=rows)))
+    if buffered!=streamed:raise AssertionError('Target attribution report parity failed')
+    return dict(scope='Synthetic target history; same current attribution policy, buffered iterable fallback versus stored sequence streaming. Excludes original event storage and UI; timing includes allocation tracing.',
+                events=events,buffered=old,streamed=new,identical=True)
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()
     result=run()
     result['archive_memory']=run_archive()
     result['group_validation']=run_group_validation()
     result['backup_io']=run_backup_io()
+    result['target_attribution']=run_target_attribution()
     s=json.dumps(result,indent=2);print(s)
     if a.output:a.output.write_text(s+'\n',encoding='utf-8')
