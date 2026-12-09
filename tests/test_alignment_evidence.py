@@ -31,3 +31,53 @@ class AlignmentEvidenceTests(unittest.TestCase):
                      (16,(17,0,True),(17,0,True),False,(1001,1001))):
             evidence.record_alignment(*args)
         self.assertEqual(evidence.alignment_report(),report)
+
+    def test_batch_adapter_stores_only_valid_fixed_geometry_and_detaches_export(self):
+        import numpy as np
+        from ocr_evidence import BatchEvidence,capture_batch_provenance
+        evidence=OcrEvidence()
+        context=('2026-12-09T10:00:00',16,(14,3,False),True,85,345)
+        row=np.zeros((14,345,3),np.uint8)
+        adapter=BatchEvidence(evidence,((2,context),))
+        adapter.record(row,('xp',),[],'xp_partial','fixture')
+        evidence.record(row,('xp',),[],'xp_partial','legacy')
+        entries,_=evidence.retained_entries()
+        batch=entries[0][2]['capture_batch']
+        self.assertEqual(batch,[dict(physical_rows=2,captured=context[0],configured_pitch=16,
+            alignment=[14,3,False],bottom_clipped=True,height=85,width=345)])
+        self.assertNotIn('capture_batch',entries[1][2])
+        batch[0]['alignment'][0]=99
+        self.assertEqual(evidence.retained_entries()[0][0][2]['capture_batch'][0]['alignment'][0],14)
+        for segments in ((),((0,context),),((1,context),(1,context),(1,context)),
+                         ((1,('2026-12-09T10:00:00',16,(14,14,True),True,85,345)),),
+                         ((1,('private',16,(14,3,False),True,85,345)),)):
+            self.assertIsNone(capture_batch_provenance(segments))
+
+    def test_worker_uses_batch_evidence_without_leaking_to_following_legacy_job(self):
+        import queue
+        import numpy as np
+        from unittest.mock import patch
+        from tracker import App
+        a=App.__new__(App);a.session_colours={'xp':'#FF00FF'}
+        a.ocr_evidence=OcrEvidence();a.inbox=queue.Queue()
+        rows=np.zeros((1,14,345,3),np.uint8)
+        context=('2026-12-09T10:00:00',16,(14,3,False),True,85,345)
+        jobs=queue.Queue()
+        jobs.put(('first',rows,((1,context),)));jobs.put(('next',rows));jobs.put(None)
+        def read(rows,colours,*,use_templates,evidence):
+            evidence.record(rows[0],('xp',),[],'xp_partial','fixture')
+            return []
+        with patch('tracker.configured_ocr_rows',side_effect=read):
+            a._worker_loop(jobs)
+        entries,_=a.ocr_evidence.retained_entries()
+        self.assertIn('capture_batch',entries[0][2])
+        self.assertNotIn('capture_batch',entries[1][2])
+
+    def test_unread_queue_discard_counts_provenance_bearing_jobs(self):
+        import queue
+        import numpy as np
+        from worker_lifecycle import discard_unread_jobs
+        jobs=queue.Queue();rows=np.zeros((2,14,345,3),np.uint8)
+        jobs.put(('old',rows,((2,None),)));jobs.put(('next',rows[:1]));jobs.put(None)
+        self.assertEqual(discard_unread_jobs(jobs),(2,3))
+        self.assertTrue(jobs.empty())
