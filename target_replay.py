@@ -48,7 +48,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     else:samples=read_bundle_evidence(path) if bundle else read_evidence(path)
     labels=_validated_labels(labels,samples)
     if native_only:
-        from reviewed_target_glyphs import candidate,coverage,word_candidates,temporal_candidate,temporal_coverage,temporal_words
+        from reviewed_target_glyphs import analyze_profiles
         from target_bar_audit import inspect_bar
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     pair_keys={};native_coverage=Counter();bar_counts=Counter()
@@ -77,17 +77,18 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 pair_key=tuple((mask.shape,np.packbits(mask).tobytes()) for mask in masks)
                 pair_keys.setdefault(state,set()).add(pair_key)
                 pair_labels.setdefault(pair_key,set()).add((state,expected))
-            report=coverage(crop)
+            baseline,temporal=analyze_profiles(masks,geometry)
+            report=baseline['coverage']
             for word in report['words']:
                 for run in word['runs']:native_coverage[state,run['status']]+=1
             extra.update(name_layout=report['status'],bar_status=bar['status'])
             if 'columns' in bar:extra['bar_witness_columns']=bar['columns']
-            words=word_candidates(crop)
+            words=baseline['words']
             extra['word_candidates']=words
-            expanded=temporal_coverage(crop)
+            expanded=temporal['coverage']
             for word in expanded['words']:
                 for run in word['runs']:temporal_runs[state,run['status']]+=1
-            extra['temporal_word_candidates']=temporal_words(crop)
+            extra['temporal_word_candidates']=temporal['words']
             expected_words=expected.split() if state=='target' else []
             aligned=state=='target' and len(words)==len(expected_words)
             for i,word in enumerate(words):
@@ -102,11 +103,11 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 temporal_word_results[state,outcome]+=1
         try:
             if native_only:
-                value,reason=candidate(crop)
+                value,reason=baseline['actual'],baseline['reason']
                 actual=clean_target(value)
                 native_reasons[state,reason]+=1
                 extra['native_reason']=reason
-                expanded_value,expanded_reason=temporal_candidate(crop)
+                expanded_value,expanded_reason=temporal['actual'],temporal['reason']
                 expanded_value=clean_target(expanded_value)
                 temporal_reasons[state,expanded_reason]+=1
                 extra.update(temporal_actual=expanded_value,temporal_reason=expanded_reason)
