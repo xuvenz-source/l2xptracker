@@ -1,6 +1,6 @@
 """Party roster and reporting. Estimates never become recorded loot events."""
 import re
-from collections import Counter
+from collections import Counter,OrderedDict
 from bisect import bisect_right
 from preferences import read_preferences,write_preference
 
@@ -94,7 +94,28 @@ class PartyRewards:
                 self.observed[key]+=q
 
 
-def summarize_rewards(parts):
+class RosterMemo:
+    """Bounded, exact-spelling normalization cache for one live session.
+
+    Values are immutable name/key pairs. Failed validation is never cached.
+    Archive reports still use only their own local normalization table.
+    """
+    LIMIT=64
+
+    def __init__(self):
+        self.cache=OrderedDict()
+
+    def get(self,text):
+        if text in self.cache:
+            self.cache.move_to_end(text)
+            return self.cache[text]
+        pairs=tuple((name,name.casefold()) for name in roster(text))
+        self.cache[text]=pairs
+        if len(self.cache)>self.LIMIT:self.cache.popitem(last=False)
+        return pairs
+
+
+def summarize_rewards(parts,*,roster_memo=None):
     """Compute coverage and estimates from accumulated rewards, not raw events.
 
     Each part is (periods, elapsed seconds, PartyRewards). Configured spelling
@@ -108,12 +129,13 @@ def summarize_rewards(parts):
     normalized={}
     def members_for(period):
         key=','.join(period['members'])
-        if key not in normalized:normalized[key]=roster(key)
+        if key not in normalized:
+            normalized[key]=roster_memo.get(key) if roster_memo is not None else tuple((name,name.casefold()) for name in roster(key))
         return normalized[key]
     for periods,seconds,rewards in parts:
         for period in periods:
-            for name in members_for(period):
-                names.setdefault(name.casefold(),name);configured_names.add(name.casefold())
+            for name,key in members_for(period):
+                names.setdefault(key,name);configured_names.add(key)
     for periods,seconds,rewards in parts:
         seconds=max(0,seconds);configured=False
         for key,name in rewards.names.items():names.setdefault(key,name)
@@ -128,8 +150,8 @@ def summarize_rewards(parts):
             elapsed=end-start
             configured=True;configured_seconds+=elapsed
             total_estimate+=rewards.own[i]*(1+len(members))
-            for name in members:
-                key=name.casefold();names.setdefault(key,name)
+            for name,key in members:
+                names.setdefault(key,name)
                 estimates[key]+=rewards.own[i];coverage[key]+=elapsed
         configured_count+=int(configured)
     rows=[dict(name=name,observed=observed[key],
@@ -175,7 +197,7 @@ def summary_text(data):
         seconds=data['seconds']; total=data['estimated_party']
         rate=f'{total*3600/seconds:,.0f}/h' if seconds else '—/h'
         lines.append(f'Estimated whole-party Adena: {total:,} ({rate}); configured party periods only. Assumes equal shares; do not add to observed loot.')
-    temporary=[r for r in data.get('observed_recipients',[]) if not r['configured']]
+    temporary=sum(not r['configured'] for r in data.get('observed_recipients',[]))
     if temporary:
-        lines.append(f"Temporary loot recipients: {len(temporary):,} (observed only; no inferred shares)")
+        lines.append(f"Temporary loot recipients: {temporary:,} (observed only; no inferred shares)")
     return '\n'.join(lines)
