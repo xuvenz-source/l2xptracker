@@ -329,3 +329,20 @@ class DiagnosticCleanupTests(unittest.TestCase):
             with zipfile.ZipFile(path,'w') as archive:
                 for n,data in members.items():archive.writestr(n,data)
             self.assertFalse(verified_manifest(path,entry))
+
+
+    def test_oversized_and_duplicate_key_archives_never_become_cleanup_candidates(self):
+        from diagnostic_cleanup import inspect_entry,verified_manifest,ARCHIVE_LIMIT
+        path=self.make('l2-diagnostic-bundle',60)
+        with path.open('wb') as out:out.truncate(ARCHIVE_LIMIT+1)
+        with patch('diagnostic_cleanup.zipfile.ZipFile') as open_zip:
+            self.assertFalse(verified_manifest(path,inspect_entry(path)))
+            open_zip.assert_not_called()
+        path=self.make('l2-evidence-snapshot',60)
+        with zipfile.ZipFile(path) as archive:
+            members={n:archive.read(n) for n in archive.namelist()}
+        raw=members['manifest.json'].decode()
+        members['manifest.json']=raw.replace('"samples":','"samples":[],"samples":',1)
+        with zipfile.ZipFile(path,'w') as archive:
+            for n,data in members.items():archive.writestr(n,data)
+        self.assertFalse(verified_manifest(path,inspect_entry(path)))
