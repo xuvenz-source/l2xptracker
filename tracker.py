@@ -36,7 +36,7 @@ from presentation_guard import PresentationGuard
 from worker_lifecycle import signal_end,discard_unread_jobs
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
-from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,DashboardLootSnapshot,DashboardSummaryCache,set_text
+from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,DashboardLootSnapshot,DashboardSummaryCache,GrossRateFrame,set_text
 from status_strip import StatusStrip
 from resource_monitor import ResourceMonitor
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
@@ -3077,14 +3077,17 @@ class App(DiagnosticActions):
             if isinstance(self.trend,PrestigeTrend):self.present('Performance chart',self.trend.sample,self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills,self.totals['You','SP'],loot)
             else:self.present('Performance chart',self.trend.sample,self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills)
         if self.started is not None:
-            dur=self.active_seconds; h=max(1,dur)/3600; xp=self.totals[('You','XP / SP')]; sp=self.totals[('You','SP')]; ad=self.totals[('You','Adena')]
+            dur=self.active_seconds; xp=self.totals[('You','XP / SP')]; sp=self.totals[('You','SP')]; ad=self.totals[('You','Adena')]
+            gross_rates=GrossRateFrame(dur,xp,sp,ad) if isinstance(getattr(self,'dashboard',None),PrestigeCards) and isinstance(getattr(self,'session_panel',None),SessionPanel) else None
             widgets=getattr(getattr(self,'player',None),'widgets',{})
             eta=widgets.get('eta',('', '—'))[1];left=widgets.get('killsnext',('', '—'))[1]
             if hasattr(self,'dashboard'):
                 args=(dur,ad,xp,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'],eta,left)
-                if isinstance(self.dashboard,PrestigeCards):self.present('Dashboard cards',self.dashboard.update_metrics,*args,sp=sp,loot=loot,types=loot_types)
+                if isinstance(self.dashboard,PrestigeCards):self.present('Dashboard cards',self.dashboard.update_metrics,*args,sp=sp,loot=loot,types=loot_types,gross_rates=gross_rates)
                 else:self.present('Dashboard cards',self.dashboard.update_metrics,*args)
-            if hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,dur,xp,sp,ad,loot,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'])
+            if hasattr(self,'session_panel'):
+                rate_options={'gross_rates':gross_rates} if gross_rates is not None else {}
+                self.present('Session statistics',self.session_panel.update_metrics,dur,xp,sp,ad,loot,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'],**rate_options)
         elif hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,0,0,0,0,0,0)
         if self.started is not None:
             if hasattr(self,'progress_ring'):self.present('Character progression',self.progress_ring.update_metrics,widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
