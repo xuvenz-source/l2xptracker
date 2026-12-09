@@ -29,14 +29,19 @@ def stamp(value):
 def canonical(value):
     return stamp(value).isoformat(timespec='microseconds')
 
-def name_crop(rgb,region):
-    """Name region is relative to the captured target frame, not the screen."""
+def _name_view(rgb,region):
+    """Validated frame-local view; only private synchronous consumers use it."""
     image=np.asarray(rgb)
     if image.dtype!=np.uint8 or image.ndim!=3 or image.shape[2]!=3 or not isinstance(region,dict):return None
     x,y,w,h=(region.get(k) for k in ('left','top','width','height'))
     if any(type(v) is not int for v in (x,y,w,h)):return None
     if min(x,y)<0 or not 12<=w<=512 or not 7<=h<=32 or x+w>image.shape[1] or y+h>image.shape[0]:return None
-    return image[y:y+h,x:x+w].copy()
+    return image[y:y+h,x:x+w]
+
+def name_crop(rgb,region):
+    """Return owned name pixels, relative to the captured frame."""
+    view=_name_view(rgb,region)
+    return None if view is None else view.copy()
 
 def target_name_masks(rgb):
     """Shared provisional native threshold masks; reject clipped or empty ink."""
