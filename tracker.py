@@ -58,7 +58,7 @@ from drop_targets import load as load_drop_targets
 from drop_ui import DropEditor,CropWindow,OverlayCropWindow
 import monster_library as monsters
 from monster_ui import MonsterLibraryWindow,KillReviewWindow
-from preferences import write_preference,load_ocr_evidence,read_bool,read_preferences
+from preferences import write_preference,load_diagnostics,read_bool,read_preferences
 from vitals import DISPLAY_MODES,display_value
 from vital_globes import globe_rectangles
 from ornate_globe import render_globe
@@ -1579,7 +1579,8 @@ class App(DiagnosticActions):
         log_scroll=ttk.Scrollbar(log_frame,orient='vertical',command=self.log.yview);self.log.configure(yscrollcommand=log_scroll.set)
         log_scroll.pack(side='right',fill='y');self.log.pack(fill='both',expand=True)
         self.filter_activity_log()
-        self.resource_monitor=ResourceMonitor(read_bool('resource_monitor_opt_in',False,snapshot=prefs))
+        self.diagnostics_enabled=load_diagnostics(snapshot=prefs)
+        self.resource_monitor=ResourceMonitor(self.diagnostics_enabled)
         self.telemetry=StatusStrip(root,self);self.telemetry.pack(side='bottom',fill='x')
         bottom=ttk.Frame(root,padding=(12,3,12,7));bottom.pack(side='bottom',fill='x')
         self.workspace.pack(fill='both',expand=True,padx=(12,8),pady=(0,4))
@@ -1786,41 +1787,24 @@ class App(DiagnosticActions):
         backup_picker=ttk.Combobox(backup_row,textvariable=self.backup_retention_var,values=('1 previous version','2 previous versions','Keep all'),state='readonly',width=22);backup_picker.pack(side='left');backup_picker.bind('<<ComboboxSelected>>',self.change_backup_retention)
         ttk.Label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
         ttk.Label(updatepage,text='Preferences are saved automatically.',style='Muted.TLabel').pack(anchor='w',pady=(10,0))
-        ttk.Label(advancedpage,text='Resource diagnostics',style='Section.TLabel').pack(anchor='w')
-        self.resource_monitor_var=tk.BooleanVar(value=self.resource_monitor.enabled)
-        ttk.Checkbutton(advancedpage,text='Record CPU spikes and memory automatically',variable=self.resource_monitor_var,command=self.change_resource_monitor).pack(anchor='w')
+        ttk.Label(advancedpage,text='Diagnostics',style='Section.TLabel').pack(anchor='w')
+        if not hasattr(self,'diagnostics_var'):
+            self.diagnostics_var=tk.BooleanVar(master=self.root,value=self.diagnostics_enabled)
+        ttk.Checkbutton(advancedpage,text='Collect diagnostic information',variable=self.diagnostics_var,
+                        command=self.change_diagnostics_preference).pack(anchor='w')
+        ttk.Label(advancedpage,text='Enable before starting a session. Collects bounded chat/OCR evidence, HP/MP diagnostics, CPU and memory samples, and calibrated target frames on Experimental. Automatically saves one ZIP on stop. Images may contain player names; nothing is uploaded. Change collection only while stopped.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,6))
         self.resource_summary=tk.StringVar(value='Recording — collecting samples…' if self.resource_monitor.enabled else 'Recording disabled.')
         ttk.Label(advancedpage,textvariable=self.resource_summary,style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,3))
-        ttk.Label(advancedpage,text='Samples roughly twice per second, retains the latest 7,200 samples and 128 spikes plus lifetime peak. CPU is relative to one logical core; OCR subprocesses excluded. Saves the latest report locally when a session ends, recording is disabled or the application closes. No chat, images or uploads.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
-        ttk.Button(advancedpage,text='Export resource diagnostics…',command=self.export_resource_diagnostics).pack(anchor='w',pady=(5,0))
-        ttk.Label(advancedpage,text='OCR troubleshooting',style='Section.TLabel').pack(anchor='w',pady=(12,4))
-        self.ocr_evidence_var=tk.BooleanVar(value=load_ocr_evidence(snapshot=snapshot))
-        ttk.Checkbutton(advancedpage,text='Collect OCR evidence and automatically save on stop (next session)',variable=self.ocr_evidence_var,command=self.change_ocr_evidence_preference).pack(anchor='w')
-        ttk.Label(advancedpage,text='Optional: retains up to 44 sampled chat rows (including dedicated Sweeper samples) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
-        ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
         if TAHOMA_EXPERIMENT:
-            # Keep opt-in session-local to this application instance. Rebuilding
-            # settings must not silently reset the user's explicit choice.
-            if not hasattr(self,'target_evidence_var'):
-                self.target_evidence_var=tk.BooleanVar(master=self.root,value=False)
-            ttk.Checkbutton(advancedpage,text='Collect target-frame evidence (next session; experimental)',variable=self.target_evidence_var).pack(anchor='w',pady=(8,0))
-            ttk.Label(advancedpage,text='Requires saved target calibration. Samples the selected crop at most once every two seconds while tracking a visible, focused game. No target OCR or kill attribution. Export before starting another session; no automatic upload.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
-            target_actions=ttk.Frame(advancedpage);target_actions.pack(anchor='w',pady=(4,0))
-            ttk.Button(target_actions,text='Check target evidence status',command=self.show_target_evidence_status).pack(side='left')
-            ttk.Button(target_actions,text='Export target evidence…',command=self.export_target_evidence).pack(side='left',padx=(8,0))
-        self.evidence_snapshot_controls(advancedpage).pack(anchor='w',pady=(8,0))
-        ttk.Label(advancedpage,text='Save recent retained OCR rows and resource samples directly to diagnostics. Full exports remain available.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
+            ttk.Button(advancedpage,text='Check target evidence status',command=self.show_target_evidence_status,style='Compact.TButton').pack(anchor='w',pady=(2,4))
+        self.unified_diagnostic_export_controls(advancedpage).pack(anchor='w',pady=(8,0))
+        ttk.Label(advancedpage,text='Full export includes all retained diagnostic components. Recent export limits retained chat, resource and vital observations to the selected time window. Review files before sharing.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,6))
         ttk.Label(advancedpage,text='Diagnostic files',style='Section.TLabel').pack(anchor='w',pady=(12,4))
         actions=ttk.Frame(advancedpage);actions.pack(anchor='w',pady=(5,0))
         ttk.Button(actions,text='Open diagnostics folder',command=self.open_diagnostic_folder).pack(side='left')
         ttk.Button(actions,text='Clean up outdated diagnostics…',command=self.clear_outdated_diagnostics).pack(side='left',padx=(8,0))
         ttk.Label(advancedpage,text='Generated ZIPs older than 30 days can be removed after confirmation. The newest of each type, manually named exports and session history are kept.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
         ttk.Button(advancedpage,text='Open application logs (AppData)',command=self.open_application_logs).pack(anchor='w',pady=(5,0))
-        if TAHOMA_EXPERIMENT:
-            ttk.Button(advancedpage,text='Save full diagnostic bundle',command=self.export_diagnostic_bundle).pack(anchor='w',pady=(6,0))
-            ttk.Label(advancedpage,text='One local ZIP with all retained OCR evidence and full recognition/resource reports. Includes the latest queued chat crop when available; review before sharing.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
-            ttk.Button(advancedpage,text='Export Tahoma diagnostic report…',command=self.export_tahoma_report).pack(anchor='w',pady=(6,0))
-            ttk.Label(advancedpage,text='Aggregate recognition, font, performance and resource statistics. No screenshots, player names, chat or session history.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Label(advancedpage,text='Session archive',style='Section.TLabel').pack(anchor='w',pady=(12,4))
         ttk.Button(advancedpage,text='Check session archive integrity…',command=self.check_session_archive).pack(anchor='w')
         ttk.Button(advancedpage,text='Export session archive backup…',command=self.export_session_archive).pack(anchor='w',pady=(5,0))
@@ -2576,7 +2560,7 @@ class App(DiagnosticActions):
             self.session_pitch=pitch;self.capture_state='WAITING FOR CHAT'
             self.session_templates=load_numeric_templates()
             self.session_colours=rollover['colours'] if rollover is not None else (dict(self.chat_style['colours']) if hasattr(self,'chat_style') else None)
-            self.ocr_evidence=OcrEvidence() if hasattr(self,'ocr_evidence_var') and self.ocr_evidence_var.get() else None
+            self.ocr_evidence=OcrEvidence() if self.diagnostic_collection_requested() else None
         except Exception:
             diagnostic('Session worker preparation failed',exc_info=True)
             self.ocr_exited.set()
@@ -2588,7 +2572,7 @@ class App(DiagnosticActions):
         if TAHOMA_EXPERIMENT:
             try:
                 from target_evidence_sampler import prepare_target_sampler
-                requested=bool(getattr(self,'target_evidence_var',None) is not None and self.target_evidence_var.get())
+                requested=self.diagnostic_collection_requested(target=True)
                 self.target_evidence_sampler,self.target_evidence_setup=prepare_target_sampler(
                     self.target,(self.saved or {}).get('target_calibration'),requested)
             except Exception:
@@ -3025,8 +3009,8 @@ class App(DiagnosticActions):
         if self.session_id and (finished or (self.running and time.monotonic()-self.last_archive_save>=15)):
             saved=self.save_session(quiet=not finished)
             if saved and finished:
-                self.lifecycle_ui(self.status.set,'Session saved. OCR evidence saved in diagnostics.' if getattr(self,'ocr_evidence_saved',None) else 'Session saved. Open Session history to rename or merge it.')
-                if not evidence_ok:self.lifecycle_ui(self.status.set,'Session saved. OCR evidence export failed — export manually in Advanced settings.')
+                self.lifecycle_ui(self.status.set,'Session saved. Diagnostic bundle saved in diagnostics.' if getattr(self,'ocr_evidence_saved',None) else 'Session saved. Open Session history to rename or merge it.')
+                if not evidence_ok:self.lifecycle_ui(self.status.set,'Session saved. Diagnostic export failed — export manually in Advanced settings.')
                 elif getattr(self,'ocr_evidence_note',None):self.lifecycle_ui(self.status.set,'Session saved. '+self.ocr_evidence_note)
             if finished and getattr(self,'reset_request',None) is not None:
                 request=self.reset_request;self.reset_request=None
@@ -3036,7 +3020,7 @@ class App(DiagnosticActions):
                     self.start(rollover=request)
                     if self.running and getattr(self,'history_window',None):self.history_window.refresh()
                 elif not saved:self.lifecycle_ui(self.status.set,'Reset cancelled — previous session could not be saved. Retry saving before starting another session.')
-                elif not evidence_ok:self.lifecycle_ui(self.status.set,'Reset cancelled — export OCR evidence manually before restarting.')
+                elif not evidence_ok:self.lifecycle_ui(self.status.set,'Reset cancelled — export diagnostics manually before restarting.')
         if self.closing and not self.pending:
             self.closing=False
             if evidence_ok:
@@ -3264,7 +3248,7 @@ class App(DiagnosticActions):
             self.review_tree.heading(c,text=t); self.review_tree.column(c,width=w)
         table_scroll(frame,self.review_tree)
         ttk.Label(win,text='Captured message and OCR evidence',style='Section.TLabel').pack(anchor='w',padx=10,pady=(9,2))
-        self.evidence_snapshot_controls(win).pack(anchor='w',padx=10,pady=(0,3))
+        ttk.Button(win,text='Diagnostics settings →',command=lambda:self.open_settings_section('Advanced'),style='Compact.TButton').pack(anchor='w',padx=10,pady=(0,3))
         evidence=ttk.Frame(win,style='Page.Toolbar.TFrame',padding=4);evidence.pack(fill='x',padx=10,pady=5)
         self.review_evidence=tk.Text(evidence,height=5,wrap='word',state='disabled'); self.review_evidence.pack(side='left',fill='x',expand=True)
         sb=ttk.Scrollbar(evidence,orient='vertical',command=self.review_evidence.yview);sb.pack(side='right',fill='y');self.review_evidence.configure(yscrollcommand=sb.set)
