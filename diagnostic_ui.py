@@ -324,6 +324,17 @@ class DiagnosticActions:
                 messagebox.showinfo(title,message,parent=self.root)
         self.start_diagnostic_task(title,operation,lambda:writer(directory,prepared),complete,'Saving diagnostics…')
 
+    def manual_bundle_directory(self):
+        """Normally use the automatic folder; allow recovery elsewhere."""
+        try:return evidence_directory()
+        except OSError:
+            # An inaccessible portable folder must not make a failed
+            # automatic save impossible to recover with the unified UI.
+            with diagnostic_memory('diagnostic_export_dialog'):
+                selected=filedialog.askdirectory(parent=self.root,title='Choose a writable diagnostic export folder',mustexist=True)
+            if not selected:return None
+            return Path(selected)
+
     def export_diagnostic_bundle(self):
         from diagnostic_bundle import write_bundle
         if not self.diagnostic_export_available():return
@@ -332,9 +343,10 @@ class DiagnosticActions:
             'Save all currently retained OCR evidence, the latest queued chat crop, any retained HP/MP threshold masks and opt-in target crops, and full recognition/resource diagnostics to the local diagnostics folder? Game chat and target images may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
         if not confirmed or not self.diagnostic_export_available():return
         try:
+            directory=self.manual_bundle_directory()
+            if directory is None or not self.diagnostic_export_available():return
             with diagnostic_memory('diagnostic_bundle_prepare'):
                 prepared=self.diagnostic_bundle_payload()
-                directory=evidence_directory()
             extra={}
             if getattr(self,'_diagnostic_save_failed',False) and not self.running and not self.pending:
                 evidence=getattr(self,'ocr_evidence',None);run_id=getattr(self,'run_id',None)
@@ -512,6 +524,8 @@ class DiagnosticActions:
             f'Save retained OCR samples, resource readings, opted-in HP/MP masks and target crops recorded in the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
         if not confirmed or not self.diagnostic_export_available():return
         try:
+            directory=self.manual_bundle_directory()
+            if directory is None or not self.diagnostic_export_available():return
             with diagnostic_memory('evidence_snapshot_prepare'):
                 data=getattr(self,'ocr_evidence',None)
                 metadata=self.ocr_evidence_metadata() if data is not None else {}
@@ -520,7 +534,6 @@ class DiagnosticActions:
                 sampler=getattr(self,'target_evidence_sampler',None)
                 if sampler is not None:extra['target_evidence']=sampler.evidence
                 prepared=prepare_snapshot(minutes,data,getattr(self,'resource_monitor',None),metadata,**extra)
-                directory=evidence_directory()
             self.start_diagnostic_export('Evidence snapshot','evidence_snapshot',write_snapshot,directory,prepared,'Full diagnostics and session evidence are unchanged.')
         except NoRecentEvidence as exc:
             messagebox.showinfo('Evidence snapshot',str(exc),parent=self.root)
