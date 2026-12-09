@@ -627,3 +627,83 @@ members before decoding the embedded ZIP. Existing target schema,
 crop bounds and sampling rate unchanged. No new live target OCR
 or attribution. These are code-path savings, not measured live
 Windows CPU reductions. Latest combined CI pending.
+
+## 0.63.55 09:02 UTC evidence: first real target cohort
+
+61-commit checkpoint 6f7b0b8 passed Windows CI48267626096
+(2162 tests run, two skipped, zero failures). The combined yellow
+numeric/context comparison remains an abstention on both fresh 0415
+cash rows; row6 fails context position0 at both thresholds, row18
+fails context position1 at the lower threshold. No promotion.
+
+Reviewed both submitted 09:02 archives (full SHA
+b83dae122414c4d13663222c60b8fb293d8ba45c9554d58bc316e6dc5b2c50c6;
+OCR SHA 53a2fade39f1704810ea2c16fa00961d355e65fd17a56b77b4e4a670a015b032).
+Both pass ZIP integrity, contain the same 13 raw chat PNGs. Independent
+visual labels: XP/SP 701/34 (partial), 872/44, 701/34, 598/28, 850/43;
+Black Cross Badge x1; Adena 180,217,264,203,204,163,151 (1382 total).
+Twelve recorded full outcomes agree with visible semantics; row1
+XP701 accepted with SP unknown, visible SP34. Original OCR pass
+strings disagree (34/24/74), no majority-vote promotion. Both rows1/3
+show the same amount with 12 ink rows at both thresholds, no edge
+contact. Row1 18px vs row3 19px crop, not the earlier 14px clipping
+symptom. Full manifest latest alignment [19,14,true], not earlier
+row provenance. Added exact 235/245 and 180/195 paired foreground
+fixture for 13 rows, mask SHA
+524df02feff034c091c6d3de50121f5ce1a75bea12955e5ff8f5345341046d73,
+and archive-bound labels for both archives. Fresh candidate replay
+pending CI; no new training.
+
+First retained live target evidence: embedded SHA
+e55ea48aedbab74c9fcbb68affe5a0859a5445e8a63c17b81f34364217ea018b.
+98 attempted / 98 accepted / zero rejections or errors, 32 retained,
+66 dropped, 26 unique exact name crops, 5 duplicate evictions.
+All frame hashes verified; frames 160x45, name region x19,y4,w125,h18.
+Manual labels: IDs71–81 selected Ol Mahum Captain (11 repeated
+observations of one name), IDs63–70,82–86,91–97 no selected target
+visible (20), ID98 obscured by text overlay (unreadable). Both
+luminance thresholds160/190 yield empty masks on all 20 negatives,
+edge contact on overlay, intact distinct masks on all 11 positives
+(name extent y6..15,x9..103 relative to name crop). Red row27
+foreground count (R>95, R-G>45,R-B>45) for 71–81:
+150,133,125,98,80,54,28,1,0,0,0. This is descriptive occupancy,
+not calibrated HP or proof of kill; selected name persists after
+red fill vanishes. Bound independent labels and exact paired
+name masks (18048 packed bytes, SHA
+5ea9c895b858ad4954c1670254deaef9a7eb654c853289a2ff647f6165db3d1a).
+Expose fixed first-failure mask geometry reason without changing
+gate; target replay reports geometry separately from OCR results.
+Regression mocks test no OCR on negatives and two distinct OCR
+inputs on positives; not actual Tesseract accuracy. Target names
+remain comparison-only, no attribution or automated kill counting.
+
+Resource standalone report: 49599 samples over 26843.812 seconds,
+134 spikes, 5.49% one core average (0.172% aggregate 32 logical
+cores); tracking9.67, paused5.75, idle0.68% core; peak54.27% core
+(1.70% aggregate) in idle. 16 delayed samples, max8110ms idle with
+zero measured CPU; no >16MiB RAM jumps, working set68.38→121.59MiB
+peak129.60MiB, GDI85→97 peak113, USER541→603 peak634. Not proof of
+leak or UI freeze. Bundle resource snapshot is 46 samples later
+(49645,135 spikes), not an independent recording. Lifetime top
+thread CPU ms: ui_tick208906, hud_update107547, dashboard_refresh91828,
+vital_capture46281, player_status_worker41750, globe_render31438,
+chat_row_masks22359; overlapping timers not additive. Target poll
+1173 calls, total1562.5ms thread CPU, p50 wall5.732ms, p95 11.539ms,
+lifetime multiple collections. Chat mask reuse17985/75769 (23.7%),
+zero dropped/unread queue rows.
+
+Vital accepted14837 frames, HP first native13994 + endpoint98 +
+OCR cache1; MP native13384 + endpoint716. Endpoint recovery now
+substantial for MP. 18 completed fallback attempts, 77 OCR calls,
+11 unwinnable final alternate calls skipped; one verified standard
+consensus, 6 single compatible and 11 insufficient votes, no relaxed
+authority. 29 retained observations (HP4/MP8 native misses, 4 each
+missing fill, HP4/MP5 controls). Native misses all have matching
+numeric pairs across thresholds and endpoint candidates. Eight
+missing-fill rows around 07:20:28–29 UTC all lack a parseable numeric
+pair, unlike earlier dark-HP claims. MP all three profiles empty in
+all four; HP endpoint weak_anchor, weak_anchor, detached_tail,
+split_anchor. No basis to lower colour thresholds or infer zero
+HP/MP from missing fill. Covered/window-unavailable 46653 capture
+results (46647 preflight skips). Need prospective evidence to
+distinguish capture unavailability from real empty bars. No release.
