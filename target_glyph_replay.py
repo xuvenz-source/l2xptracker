@@ -3,7 +3,7 @@ import argparse,hashlib,json,time
 from collections import Counter
 from target_evidence import read_evidence,read_bundle_evidence
 from target_labels import load_labels,source_identity,train_label
-from target_glyphs import TargetGlyphProfile,prepared_name
+from target_glyphs import TargetGlyphProfile,prepared_name,prepared_key
 from target_tracking import name_crop,clean_target
 
 
@@ -20,7 +20,7 @@ def paired_ink_identity(crop):
     prepared=prepared_name(crop)
     if prepared is None:return None
     low,high,_=prepared
-    return (crop_identity(low),crop_identity(high))
+    return prepared_key(low,high)
 
 
 def capture_identity(meta):
