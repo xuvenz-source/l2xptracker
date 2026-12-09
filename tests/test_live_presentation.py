@@ -151,6 +151,36 @@ class LivePresentationTests(unittest.TestCase):
         app.session_statistics.assert_called_once()
         app.presentation_guard.on_recovery.assert_called_once_with('Reward tables')
 
+    def test_reward_tables_skip_unchanged_native_rows_but_refresh_summaries(self):
+        from unittest.mock import patch
+        app=App.__new__(App)
+        app.totals=Counter({('You','Adena'):333})
+        app.tree=Mock();app.consumable_tree=Mock()
+        app.cost_status=Mock();app.loot_status=Mock()
+        app.consumable_report={'rows':[],'cost':Decimal('0'),'unpriced':0}
+        app.loot_report={'rows':[]}
+        app.active_seconds=30
+        app.current_party_report=Mock(return_value={})
+        with patch('tracker.sync_rows') as sync,patch('tracker.party_rows',return_value=[]), \
+             patch('tracker.cost_summary',return_value='cost') as cost,patch('tracker.loot_summary',return_value='loot') as loot:
+            app.render_reward_tables()
+            self.assertEqual(sync.call_count,2)
+            app.active_seconds=31
+            app.totals['You','XP / SP']=100
+            app.render_reward_tables()
+            self.assertEqual(sync.call_count,2)
+            self.assertEqual(cost.call_count,2)
+            self.assertEqual(loot.call_count,2)
+            app.totals['You','Adena']=334
+            app.render_reward_tables()
+            self.assertEqual(sync.call_count,3)
+            self.assertIs(sync.call_args.args[0],app.tree)
+            self.assertEqual(sync.call_args.args[1],((('reward','You','Adena'),('You','Adena','334')),))
+            app._reward_table_snapshots={}
+            app.render_reward_tables()
+            self.assertEqual(sync.call_count,5)
+        self.assertFalse(app._reward_table_dirty)
+
     def test_checkpoint_failure_does_not_escape_broken_log(self):
         from unittest.mock import patch
         app=App.__new__(App)
