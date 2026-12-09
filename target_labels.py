@@ -7,6 +7,7 @@ from glyph_core import column_spans
 from target_evidence import read_evidence,read_bundle_evidence
 from target_tracking import clean_target,name_crop
 from target_glyphs import prepared_name,TargetGlyphProfile
+from diagnostic_json import strict_loads
 
 SCHEMA=1
 
@@ -91,13 +92,7 @@ def read_label_document(path):
     with Path(path).open('rb') as source:
         raw=source.read(256*1024+1)
     if len(raw)>256*1024:raise ValueError('Target label file too large')
-    def unique(pairs):
-        result={}
-        for k,v in pairs:
-            if k in result:raise ValueError('Duplicate JSON label key')
-            result[k]=v
-        return result
-    return json.loads(raw.decode('utf-8'),object_pairs_hook=unique)
+    return strict_loads(raw.decode('utf-8'))
 
 
 def review_image(meta,frame):
