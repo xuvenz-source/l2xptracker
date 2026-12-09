@@ -507,3 +507,37 @@ audit for numeric edge vetoes, comparing both original thresholds
 without removing pixels, padding or relaxing the acceptance policy.
 No target captures were present in 0415; target OCR/attribution is
 still not enabled. New combined CI pending. No release.
+
+## Shared clipped-row failure and lattice observability
+
+The 26-commit head 946c1dc passed Windows CI48239527765
+(2139 tests run, two skips, zero failures). Reopened the exact raw
+0415 archive and independently measured both configured native
+foreground masks of all four initial 14-pixel rows. Row 1 XP has
+11 occupied rows, y=3..13, one bottom-edge pixel at both thresholds.
+Yellow badge rows 2, 3, 4 likewise have height 11 at both thresholds
+and bottom-edge counts (2,1), (2,2), (2,2). Later 17-pixel controls
+10, 12, 13 have intact height 12, y=4..15 and no edge pixels.
+Their corresponding horizontal word extents agree exactly with the
+earlier clipped observations. The four unresolved rows were retained
+at approximately 03:31–03:33 UTC; later retained examples use
+17-pixel rows. The archive specifies configured pitch 16, latest
+queued frame alignment [17,14,true], but that frame is explicitly
+not the source context for the earlier rows. Do not infer the earlier
+lattice phase or exact cause of the short crop from those observations.
+Four of the six partial/withheld observations have this shared clipping
+symptom; not a population failure rate.
+
+Strict item geometry now exposes fixed failure reasons (edge_pixels,
+glyph_height, threshold_geometry, word_bounds, word_spacing) without
+altering acceptance or lazy mask generation. Offline audit describes
+both thresholds' original extents and gap widths, no repair or names.
+Tests pin all three clipped badge pairs against intact later controls.
+Added opted-in, bounded chat alignment transitions: after the capture
+revision is accepted, record periodic measured and adopted lattice,
+configured pitch, clipping flag and crop dimensions. Consecutive
+identical observations share one entry, retain latest 64 transitions
+plus total observation count. No extra capture, OCR, or full-frame
+retention. Full recognition report only; recent snapshots retain their
+existing window semantics. Not row-level provenance; no attempt to
+repair clipping or weaken edge gates. New combined CI pending.
