@@ -891,6 +891,46 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     count(prefix+'ocr_'+shadow_ocr_outcome(shared_item,reads))
                 except Exception:
                     diagnostic('Strict item outcome comparison failed; existing recognition unchanged',exc_info=True)
+            # Observe the new prefix-only reader on unresolved personal
+            # green singular acquisitions, after all credit decisions.
+            if (evidence is not None and use_templates and tahoma_active()
+                    and kind=='uncertain:item' and shared_kind=='item'
+                    and shared_item is not None and shared_item[1][0]=='implicit'
+                    and shared_item[1][1][0]=='You' and shared_item[1][1][2]==1
+                    and strict_item is None):
+                try:
+                    from experimental_tahoma import compare_item_context
+                    compare_item_context(row,shared_item[1][1],_layout_for=shared_layout_for)
+                except Exception:
+                    diagnostic('Context item comparison failed; recognition unchanged',exc_info=True)
+            # Yellow singular acquisitions have a separate reviewed-shape
+            # shadow. Run only with evidence, exact calibrated colour, and
+            # a withheld item or accepted personal singular control. The
+            # earlier shared layout and reward masks are reused when present.
+            if (evidence is not None and use_templates and tahoma_active()
+                    and reward_kind=='adena' and strict_item is None
+                    and (kind=='uncertain:item' or
+                         kind in ('line','template_line') and event is not None
+                         and event[0]=='item' and event[1]=='You' and event[3]==1)):
+                try:
+                    from experimental_tahoma import compare_reviewed_yellow_name
+                    from shared_item import item_layout_reader
+                    layout_for=shared_layout_for
+                    if layout_for is None:
+                        layout_for=item_layout_reader(row,'adena',
+                            _masks_for=lambda:(reward_mask_for(v) for v in (180,195)))
+                    compare_reviewed_yellow_name(row,None if kind=='uncertain:item' else tuple(event[1:4]),
+                                                 _layout_for=layout_for)
+                except Exception:
+                    diagnostic('Reviewed yellow name comparison failed; recognition unchanged',exc_info=True)
+            if (evidence is not None and use_templates and tahoma_active()
+                    and kind=='uncertain:consumable' and shot_mask_for is not None
+                    and shot_shadow is None):
+                try:
+                    from experimental_tahoma import compare_shot_tokens
+                    compare_shot_tokens(row,_mask_for=shot_mask_for)
+                except Exception:
+                    diagnostic('Blue token review comparison failed; recognition unchanged',exc_info=True)
             if shot_shadow is not None:
                 try:
                     from experimental_tahoma import count
@@ -3554,9 +3594,28 @@ def portable_self_test(report):
             copied.save('smoke','Smoke test',dict(record,seconds=120))
             if copied.summary('smoke')['seconds']!=120 or archive.summary('smoke')['seconds']!=60:
                 raise RuntimeError('Archive backup write isolation smoke test failed')
+        # Exercise lazy runtime-only comparison modules in the frozen app,
+        # rather than trusting source imports or bundling the training tools.
+        reviewed_indexes=False
+        if BUILD_CHANNEL=='experimental':
+            from reviewed_yellow_shadow import DIGITS,NAMES,numeric_index,name_index,numeric_candidate,name_candidate
+            from reviewed_colour_shadow import RECORDS,colour_index,blue_candidate,green_candidate
+            from paired_glyphs import profile_index
+            checks=[('adena',180,9,label,w,bits,numeric_index()) for label,w,bits,_ in DIGITS]
+            checks.extend(('adena',t,12,label,w,bits,name_index(t)) for t,label,w,bits,_ in NAMES)
+            checks.extend((p,t,h,label,w,bits,colour_index(p,t)) for p,t,h,label,w,bits,_ in RECORDS)
+            for profile,t,h,label,w,bits,index in checks:
+                key=bytes.fromhex(bits)
+                baseline=profile_index(profile,t,h).get(w,{}).get(key)
+                if index[w][key]!=(baseline if baseline is not None else {label}):
+                    raise RuntimeError('Frozen reviewed glyph index mismatch')
+            blank=np.zeros((19,345,3),dtype=np.uint8)
+            if any(reader(blank)[0] is not None for reader in (numeric_candidate,name_candidate,blue_candidate,green_candidate)):
+                raise RuntimeError('Frozen reviewed glyph blank control failed')
+            reviewed_indexes=True
         with mss.mss() as capture:
             if not capture.monitors: raise RuntimeError('Screen capture unavailable')
-        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'archive_backup': True,'archive_lease': True,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
+        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'archive_backup': True,'archive_lease': True,'reviewed_indexes':reviewed_indexes,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
         return 0
     except Exception as exc:
         output.write_text(json.dumps({'ok': False, 'error': repr(exc)}, indent=2), encoding='utf-8')

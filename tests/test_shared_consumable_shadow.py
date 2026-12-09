@@ -97,3 +97,70 @@ class SharedConsumableShadowTests(unittest.TestCase):
             self.assertIsNone(recognise_d_grade(edge))
         with patch('tracker.tahoma_active',return_value=True),patch('tracker.single_ocr',side_effect=AssertionError('verified native D grade')):
             self.assertEqual(list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True)),[('template_line','Use Soulshot: D Grade.')])
+
+    def test_strict_token_audit_does_not_depend_on_pooled_candidate(self):
+        from shared_consumable import strict_shot_token_audit,_blue_layout
+        from reviewed_native_audit import shot_comparison
+        for pair in SHOTS:
+            row=row_from_masks(pair,True)
+            expected,reason,tokens=strict_shot_token_audit(row)
+            if expected is not None:self.assertEqual(expected,'Use Soulshot: D Grade.')
+            with patch('shared_consumable.decode_word',return_value=None),patch(
+                    'shared_consumable._blue_layout',wraps=_blue_layout) as layout:
+                audit=shot_comparison(row,('consumable','You','Soulshot: D Grade',1,0))
+                layout.assert_called_once()
+            self.assertEqual(audit['paired_reason'],reason)
+            self.assertEqual(audit['token_reasons'],[dict(position=i,reason=why) for i,(_,why) in enumerate(tokens)])
+            self.assertEqual(audit['paired_line'],'abstained' if expected is None else 'correct')
+
+    def test_strict_shot_token_audit_never_repairs_grade_or_word_bounds(self):
+        from shared_consumable import strict_shot_token_audit
+        word=np.ones((9,3),bool)
+        layout=lambda:(word,word,[(0,3)]*3,[(0,3)]*3)
+        for grade in ('O-Grade.','0-Grade.','X-Grade.'):
+            with patch('paired_glyphs.paired_word_details',side_effect=[('Use','verified'),('Soulshot:','verified'),(grade,'verified')]):
+                self.assertEqual(strict_shot_token_audit(word,_layout_for=layout)[:2],(None,'grammar'))
+        with patch('paired_glyphs.paired_word_details') as read:
+            self.assertEqual(strict_shot_token_audit(word,_layout_for=lambda:(word,word,[(0,3)],[(0,2)])),(None,'word_bounds',()))
+            read.assert_not_called()
+
+    def test_reviewed_blue_shadow_preserves_withheld_event_and_ocr_requests(self):
+        from unittest.mock import Mock
+        from test_reviewed_06354_foregrounds import cases
+        from shared_consumable import strict_shot_token_audit
+        for source,index,kind,label,row,_,_ in cases():
+            if kind!='shot' or index==9:continue
+            reads=['Use Soulshot: O-Grade.','Use Soulshot: 0-Grade.','Use Soulshot: O-Grade.']
+            stats=PerformanceStats()
+            with patch('tracker.tahoma_active',return_value=True),patch('experimental_tahoma.active',return_value=True),patch(
+                    'shared_consumable.strict_shot_token_audit',wraps=strict_shot_token_audit) as audit,patch(
+                    'tracker.single_ocr',side_effect=reads) as ocr:
+                baseline=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True))
+                calls=ocr.call_count
+                audit.assert_not_called()
+            self.assertEqual(baseline[0][0],'uncertain:consumable')
+            with patch('tracker.tahoma_active',return_value=True),patch('experimental_tahoma.active',return_value=True),patch(
+                    'shared_consumable.strict_shot_token_audit',wraps=strict_shot_token_audit) as audit,patch(
+                    'experimental_tahoma.count') as count,patch('performance_stats.performance',stats),patch(
+                    'tracker.single_ocr',side_effect=reads) as ocr:
+                actual=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True,evidence=Mock()))
+                audit.assert_called_once()
+                self.assertEqual(ocr.call_count,calls)
+                count.assert_any_call('shot_token_review_abstain')
+                count.assert_any_call('shot_token_review_position_'+('2' if index==4 else '1')+'_no_common_segmentation')
+            self.assertEqual(actual,baseline)
+            self.assertEqual(stats.report()['operations']['recognition_shot_token_shadow']['calls'],1)
+
+    def test_blue_shadow_uses_bounded_counter_names_and_contains_errors(self):
+        from experimental_tahoma import compare_shot_tokens
+        row=row_from_masks(SHOTS[0],True)
+        with patch('experimental_tahoma.active',return_value=True),patch('experimental_tahoma.count') as count,patch(
+                'shared_consumable.strict_shot_token_audit',return_value=(None,'private',(('name','private'),)*12)):
+            self.assertIsNone(compare_shot_tokens(row))
+            labels=[c.args[0] for c in count.call_args_list]
+            self.assertEqual(labels[:2],['shot_token_review_abstain','shot_token_review_reason_unknown'])
+            self.assertEqual(labels[2:],['shot_token_review_position_'+str(i)+'_unknown' for i in range(8)])
+        with patch('experimental_tahoma.active',return_value=True),patch('experimental_tahoma.count') as count,patch(
+                'shared_consumable.strict_shot_token_audit',side_effect=RuntimeError('fixture')):
+            self.assertIsNone(compare_shot_tokens(row))
+            count.assert_called_once_with('shot_token_review_error')

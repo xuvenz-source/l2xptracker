@@ -8,7 +8,6 @@ threshold changes. Two exact unique spellings must agree.
 from collections import Counter
 import numpy as np
 from unittest.mock import patch
-from glyph_core import distinct_spellings
 import paired_glyphs as paired
 from paired_reward_glyphs import _reward_geometry,_numeric_position,PATTERNS
 from historical_glyph_batch2 import build_indexes,reward_cases,word_cases,classify,unpack
@@ -17,28 +16,11 @@ from historical_glyph_batch2_data import observations
 from historical_glyph_evidence import OBSERVATIONS as EARLIER_XP
 from historical_glyph_replay import validation_rows
 
-def contextual_details(low,high,profile):
-    """Return candidate, reason. Structural or conflicting reads stay unknown."""
-    value,reason=paired.paired_word_details(low,high,profile)
-    if value is not None:return value,'strict'
-    if reason not in ('no_common_segmentation','ambiguous_segmentation'):
-        return None,reason
-    context=paired._anchor_context(low,high,profile)
-    if context is None:return None,'geometry'
-    low,high,_,_,a,b,_=context
-    one=distinct_spellings(low,a,ordered_widths=True)
-    two=distinct_spellings(high,b,ordered_widths=True)
-    if len(one)>1 or len(two)>1:return None,'independent_ambiguous'
-    if not one or not two:return None,'independent_missing'
-    if one!=two:return None,'independent_conflict'
-    # Never use the alternate path for numeric or punctuation-only fields.
-    if not any(c.isascii() and c.isalpha() for c in one[0]):
-        return None,'not_contextual'
-    return one[0],'independent_agreement'
+from contextual_words import contextual_details,personal_item_context_details
 
-def reward_details(row,profile,*,alternate=False):
+def reward_details(row,profile,*,alternate=False,_geometry_for=None):
     """Return numeric candidate, reason and every token's diagnostic result."""
-    geometry,reason=_reward_geometry(row,profile)
+    geometry,reason=_reward_geometry(row,profile) if _geometry_for is None else _geometry_for()
     if geometry is None:return None,reason,()
     low,high,spans=geometry
     tokens=[]

@@ -1,0 +1,48 @@
+"""Offline diagnosis of failed exact word verification, never a reader.
+
+Report only whether each threshold can independently spell all ink.
+No expected label, selected spelling, training or live reward authority.
+"""
+from glyph_core import distinct_spellings
+from paired_glyphs import THRESHOLDS,nested_word_masks,profile_index,paired_word_details
+
+
+def threshold_failure(low,high,profile):
+    """Separate missing coverage, ambiguity, and cross-threshold disagreement."""
+    if profile not in THRESHOLDS:
+        return dict(reason='unsupported_profile')
+    masks,reason=nested_word_masks(low,high)
+    if masks is None:
+        return dict(reason=reason)
+    low,high=masks
+    if not all(mask[:,0].any() and mask[:,-1].any() for mask in (low,high)):
+        return dict(reason='boundary')
+    t1,t2=THRESHOLDS[profile]
+    a=distinct_spellings(low,profile_index(profile,t1,low.shape[0]),ordered_widths=True)
+    b=distinct_spellings(high,profile_index(profile,t2,high.shape[0]),ordered_widths=True)
+    def state(paths):
+        return 'missing' if not paths else 'unique' if len(paths)==1 else 'ambiguous'
+    if len(a)==len(b)==1:
+        relation='agree' if a==b else 'conflict'
+    else:
+        relation='not_comparable'
+    return dict(reason='compared',low=state(a),high=state(b),relation=relation)
+
+
+def word_failures(low,high,spans,profile,*,prefix_count=0,paired_results=None):
+    """Describe each failed token; strict successes need no further search.
+
+    The caller supplies a validated aligned layout. No geometry repair or
+    alternate candidate is produced, including for a uniquely read word.
+    """
+    if paired_results is not None and len(paired_results)!=len(spans):
+        raise ValueError('Token count mismatch')
+    failures=[]
+    for i,(a,b) in enumerate(spans):
+        lo,hi=low[:,a:b],high[:,a:b]
+        value,reason=(paired_word_details(lo,hi,profile) if paired_results is None
+                      else paired_results[i])
+        if value is not None:continue
+        failures.append(dict(position=i,role='prefix' if i<prefix_count else 'body',
+                             paired_reason=reason,thresholds=threshold_failure(lo,hi,profile)))
+    return failures

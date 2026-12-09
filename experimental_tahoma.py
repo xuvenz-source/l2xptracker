@@ -227,6 +227,7 @@ def compare_paired_reward(row,kind,expected,*,_mask_for=None):
     if not active() or kind not in ('xp','adena'):return
     prefix='paired_reward_'+kind+'_'
     geometry_for=None
+    reason=None
     try:
         from paired_reward_glyphs import candidate_details,reward_geometry_reader
         geometry_for=reward_geometry_reader(row,kind,_mask_for=_mask_for)
@@ -240,6 +241,11 @@ def compare_paired_reward(row,kind,expected,*,_mask_for=None):
             count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
     except Exception:
         count(prefix+'error')
+
+    # Only retry the specific failed numeric segmentation; existing strict
+    # successes already have their own counters. The caller is evidence-gated.
+    if kind=='adena' and reason=='number_no_common_segmentation':
+        compare_reviewed_yellow_digits(row,expected,_geometry_for=geometry_for)
 
     # Separate experimental observation of the larger historical index.
     # This method is called only from the evidence-gated tracker branch;
@@ -258,3 +264,134 @@ def compare_paired_reward(row,kind,expected,*,_mask_for=None):
             count(expanded_prefix+('unconfirmed' if expected is None else 'agree' if candidate==expected else 'disagree'))
     except Exception:
         count(expanded_prefix+'error')
+
+
+def compare_reviewed_yellow_digits(row,expected,*,_geometry_for=None):
+    """Count outcomes after a strict numeric abstention, never return a value."""
+    if not active():return
+    prefix='reviewed_yellow_digit_'
+    try:
+        from reviewed_yellow_shadow import numeric_candidate
+        from performance_stats import performance
+        with performance.timed('recognition_reviewed_yellow_digit_shadow'):
+            value,reason=numeric_candidate(row,_geometry_for=_geometry_for)
+        if value is None:
+            count(prefix+'abstain')
+            count(prefix+'reason_'+(reason if reason in _PAIRED_REWARD_REASONS else 'unknown'))
+        else:
+            count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
+    except Exception:
+        count(prefix+'error')
+
+
+_ITEM_CONTEXT_REASONS=frozenset(('profile','layout','word_count','grammar')+
+    tuple(role+'_'+reason for role in ('context','name') for reason in
+          ('unsupported_profile','geometry','non_nested','boundary','no_common_segmentation',
+           'ambiguous_segmentation','independent_ambiguous','independent_missing',
+           'independent_conflict','not_contextual')))
+
+def compare_reviewed_yellow_name(row,expected,*,_layout_for=None):
+    """Evidence-only comparison after the item accounting decision."""
+    if not active():return
+    prefix='reviewed_yellow_name_'
+    try:
+        from reviewed_yellow_shadow import name_candidate
+        from performance_stats import performance
+        with performance.timed('recognition_reviewed_yellow_name_shadow'):
+            value,reason=name_candidate(row,_layout_for=_layout_for)
+        if value is None:
+            count(prefix+'abstain')
+            count(prefix+'reason_'+(reason if reason in _ITEM_CONTEXT_REASONS or reason=='height' else 'unknown'))
+        else:
+            count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
+    except Exception:
+        count(prefix+'error')
+
+
+def compare_item_context(row,pooled,*,_layout_for=None):
+    """Aggregate agreement with a non-authorizing pooled candidate.
+
+    Called only on evidence-enabled uncertain green singular personal
+    acquisitions. Even agreement is not independently verified truth.
+    No candidate, name, or amount enters the counters or return value.
+    """
+    if not active():return
+    prefix='context_item_review_'
+    try:
+        from contextual_words import personal_item_context_details
+        from performance_stats import performance
+        with performance.timed('recognition_context_item_shadow'):
+            candidate,reason=personal_item_context_details(row,_layout_for=_layout_for)
+        if candidate is None:
+            count(prefix+'abstain')
+            count(prefix+'reason_'+(reason if reason in _ITEM_CONTEXT_REASONS else 'unknown'))
+        else:count(prefix+('pooled_agree' if candidate==pooled else 'pooled_disagree'))
+        if candidate is None and reason=='name_no_common_segmentation':
+            compare_reviewed_green_name(row,pooled,_layout_for=_layout_for)
+    except Exception:
+        count(prefix+'error')
+
+
+def compare_reviewed_green_name(row,pooled,*,_layout_for=None):
+    """Evidence-only retry; a pooled candidate is not independent truth."""
+    if not active():return
+    prefix='reviewed_green_name_'
+    try:
+        from reviewed_colour_shadow import green_candidate
+        from performance_stats import performance
+        with performance.timed('recognition_reviewed_green_name_shadow'):
+            value,reason=green_candidate(row,_layout_for=_layout_for)
+        if value is None:
+            count(prefix+'abstain')
+            count(prefix+'reason_'+(reason if reason in _ITEM_CONTEXT_REASONS or reason=='height' else 'unknown'))
+        else:count(prefix+('pooled_agree' if value==pooled else 'pooled_disagree'))
+    except Exception:
+        count(prefix+'error')
+
+
+_SHOT_TOKEN_REASONS=frozenset(('verified','unsupported_profile','geometry','non_nested','boundary',
+                              'no_common_segmentation','ambiguous_segmentation'))
+_SHOT_LAYOUT_REASONS=frozenset(('layout','word_bounds','unresolved','grammar','candidate'))
+
+def compare_shot_tokens(row,*,_mask_for=None):
+    """Observe fixed token reasons only for an evidence-enabled withheld row."""
+    if not active():return
+    prefix='shot_token_review_'
+    try:
+        from shared_consumable import strict_shot_token_audit,_blue_layout
+        from performance_stats import performance
+        with performance.timed('recognition_shot_token_shadow'):
+            layout=_blue_layout(row,_mask_for=_mask_for)
+            candidate,reason,tokens=strict_shot_token_audit(row,_layout_for=lambda:layout)
+        count(prefix+('candidate' if candidate is not None else 'abstain'))
+        count(prefix+'reason_'+(reason if reason in _SHOT_LAYOUT_REASONS else 'unknown'))
+        # Only bounded positional labels; neither grade spelling nor
+        # arbitrary decoded characters become diagnostic counter keys.
+        for i,(_,why) in enumerate(tokens[:8]):
+            count(prefix+'position_'+str(i)+'_'+(why if why in _SHOT_TOKEN_REASONS else 'unknown'))
+        # Only missing exact segmentation is a supported research retry.
+        # Never use an overlay to resolve ambiguity or mismatched bounds.
+        if (reason=='unresolved' and tokens and
+                all(why in ('verified','no_common_segmentation') for _,why in tokens) and
+                any(why=='no_common_segmentation' for _,why in tokens)):
+            compare_reviewed_blue(row,_layout_for=lambda:layout)
+    except Exception:
+        count(prefix+'error')
+
+
+def compare_reviewed_blue(row,*,_layout_for=None):
+    """Observe a withheld blue candidate, without changing shot accounting."""
+    if not active():return
+    prefix='reviewed_blue_'
+    try:
+        from reviewed_colour_shadow import blue_candidate
+        from performance_stats import performance
+        with performance.timed('recognition_reviewed_blue_shadow'):
+            value,reason=blue_candidate(row,_layout_for=_layout_for)
+        if value is None:
+            count(prefix+'abstain')
+            allowed=_SHOT_TOKEN_REASONS | _SHOT_LAYOUT_REASONS | {'height'}
+            count(prefix+'reason_'+(reason if reason in allowed else 'unknown'))
+        else:count(prefix+'unconfirmed')
+    except Exception:
+        count(prefix+'error')

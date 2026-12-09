@@ -284,3 +284,32 @@ class HudFrameTests(unittest.TestCase):
             pair.update(api,target,{},True,60,100,200)
         self.assertEqual(api.geometry.call_count,2)
         self.assertEqual(primary.protected_regions,({'left':20,'top':20,'width':100,'height':50},))
+
+    def test_main_totals_only_panel_skips_hourly_and_supplemental_metrics(self):
+        from hud_layout import MAIN_TOTALS
+        h=self.panel()
+        h.layout=dict(cells=[(k,0,0,10,10) for k in MAIN_TOTALS],main_controls=True)
+        api=Mock();api.usable.return_value=True;api.pid.return_value=7
+        api.foreground.return_value=1;api.geometry.return_value=(0,0,1000,700)
+        target=SimpleNamespace(hwnd=1,pid=7,width=1000,height=700)
+        widgets=Mock(side_effect=AssertionError('unneeded supplemental forecast'))
+        frame=HudFrame()
+        with patch('hud.hud_position',return_value=(20,20)),patch('hud.time.monotonic',return_value=10),patch(
+                'hud.rate_text',side_effect=AssertionError('unneeded hourly rate')),patch.object(
+                frame,'metrics',side_effect=AssertionError('unneeded full metrics')):
+            h.update(api,target,{},True,60,2**60+1,100,3,consumable_cost=99,widgets=widgets,frame=frame)
+        self.assertEqual(h.widget_values,dict(session_kills=('Session Kills:','3'),
+            session_adena=('Session Adena:',f'{2**60+1:,}'),session_xp=('Session XP:','100')))
+        widgets.assert_not_called()
+        self.assertEqual(api.foreground.call_count,2)
+
+    def test_totals_and_full_metrics_share_exact_values_within_one_frame(self):
+        frame=HudFrame()
+        totals=frame.totals(500,200,3)
+        self.assertIs(frame.totals(500,200,3),totals)
+        label,rates,widgets=frame.metrics(60,500,200,3,100,0,{})
+        self.assertEqual(label,'NET ADENA/H')
+        self.assertEqual(rates,('24,000','12,000','180'))
+        self.assertEqual({k:widgets[k] for k in totals},totals)
+        self.assertEqual(totals['session_adena'][1],'500')
+        self.assertEqual(HudFrame().totals(600,200,3)['session_adena'][1],'600')

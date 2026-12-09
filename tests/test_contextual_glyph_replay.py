@@ -16,7 +16,7 @@ class ContextualGlyphReplayTests(unittest.TestCase):
                                ([('have','haye'),('have',)],(None,'independent_ambiguous')),
                                ([(),('have',)],(None,'independent_missing')),
                                ([('123',),('123',)],(None,'not_contextual'))):
-            with patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')),patch('paired_glyphs._anchor_context',return_value=ctx),patch('contextual_glyph_replay.distinct_spellings',side_effect=reads):
+            with patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')),patch('paired_glyphs._anchor_context',return_value=ctx),patch('contextual_words.distinct_spellings',side_effect=reads):
                 self.assertEqual(contextual_details(lo,hi,'adena'),expected)
 
     def test_strict_success_and_structural_failure_skip_alternate(self):
@@ -24,7 +24,7 @@ class ContextualGlyphReplayTests(unittest.TestCase):
         for output,expected in ((('have','verified'),('have','strict')),
                                 ((None,'boundary'),(None,'boundary')),
                                 ((None,'non_nested'),(None,'non_nested'))):
-            with patch('paired_glyphs.paired_word_details',return_value=output),patch('contextual_glyph_replay.distinct_spellings') as read:
+            with patch('paired_glyphs.paired_word_details',return_value=output),patch('contextual_words.distinct_spellings') as read:
                 self.assertEqual(contextual_details(lo,lo,'adena'),expected)
                 read.assert_not_called()
 
@@ -91,3 +91,26 @@ class ContextualGlyphReplayTests(unittest.TestCase):
             self.assertEqual(set(result['by_variant']),{'swapped_context','word_in_numeric_slot',
                 'clipped_left','edge_ink','wrong_colour'})
             self.assertTrue(all(x=={'correct_reject':12} for x in result['by_variant'].values()))
+
+    def test_context_only_item_replay_recovers_both_disputed_charcoal_rows(self):
+        from contextual_glyph_replay import personal_item_context_details
+        from test_bundle_06353_1235_green import cases
+        from shared_item import strict_item_candidate
+        for number,name,reads,row,_,_ in cases():
+            with self.subTest(row=number):
+                result,reason=personal_item_context_details(row)
+                if result is not None:self.assertEqual(result,('You',name,1))
+                if number in (1,2):
+                    self.assertEqual((result,reason),(('You','Charcoal',1),'candidate'))
+                    self.assertIsNone(strict_item_candidate(row,'item',('You have obtained Charcoal.',('implicit',('You','Charcoal',1)))))
+
+    def test_item_context_alternate_cannot_supply_name_or_stack_quantity(self):
+        from contextual_glyph_replay import personal_item_context_details
+        word=np.ones((9,2),bool)
+        layout=lambda:(word,word,[(0,2)]*4)
+        with patch('contextual_words.contextual_details',side_effect=[('You','strict'),('have','strict'),('obtained','strict')]) as context,patch('paired_glyphs.paired_word_details',return_value=(None,'no_common_segmentation')) as name:
+            self.assertEqual(personal_item_context_details(word,_layout_for=layout),(None,'name_no_common_segmentation'))
+            self.assertEqual(context.call_count,3)
+            name.assert_called_once()
+        with patch('contextual_words.contextual_details',side_effect=[('You','strict'),('have','strict'),('obtained','strict')]),patch('paired_glyphs.paired_word_details',return_value=('2 Thread.','verified')):
+            self.assertEqual(personal_item_context_details(word,_layout_for=layout),(None,'grammar'))

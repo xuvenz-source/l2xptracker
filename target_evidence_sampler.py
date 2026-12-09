@@ -66,11 +66,14 @@ class TargetEvidenceSampler:
             captured=(wall_stamp or (lambda:datetime.now().isoformat(timespec='microseconds')))()
             frame=guarded_target_capture(api,target,self.calibration,desktop,grab,current)
             if frame is None:return self._record('guard_rejected')
-            # Serialize publication with pause/rebind; no screen access here.
+            # Prepare the owned bytes and exact identity without blocking
+            # pause, policy changes or the UI thread. Recheck the same
+            # revision immediately before publishing the prepared sample.
+            prepared=self.evidence._prepare(captured,frame,self.calibration['name'])
             with gate.lock:
                 if gate.binding is not None:self._retire()
                 if self.rebound or halt.is_set() or not gate.accepts(revision):return self._record('policy_rejected')
-                accepted=self.evidence.record(captured,frame,self.calibration['name'])
+                accepted=prepared is not None and self.evidence._publish(prepared)
                 return self._record('accepted' if accepted else 'record_rejected')
         except Exception:
             return self._record('errors')

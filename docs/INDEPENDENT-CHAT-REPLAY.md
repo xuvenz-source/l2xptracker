@@ -61,3 +61,376 @@ glyph labels. No context word is exempted from verification and no
 special-case item recovery is authorized. A regression test records the
 specific two disputed rows' current blocker; revise the expectation only
 when a validated decoder change resolves it.
+
+## Raw-row native audit (0.63.55 development)
+
+`python reviewed_native_audit.py ORIGINAL.zip --labels REVIEWED.json`
+compares native, strict-large and paired numeric candidates, isolated
+numeric tokens, and pooled/strict item and consumable candidates against
+archive-bound independent labels. Unlike exact OCR replay it reads only
+the manifest and raw RGB rows; missing prepared OCR images are irrelevant.
+It explicitly excludes wrapped and non-personal rows and reports unavailable
+raw images. Expected values select the comparison profile, never a glyph
+segmentation or candidate. The output contains row identifiers, fixed
+outcome categories and geometry reasons, not actual text or rewards.
+Do not use this report as a live acceptance gate or a session accuracy
+estimate. Both exact prepared-input replay and independent safety checks
+remain necessary when changing credit policy.
+
+### 0.63.54 selected foreground results
+
+Windows CI 48109749746 passed all 2038 tests (two skipped). In the
+selected exact-threshold reconstruction, strict paired recognition decoded
+183, 83 and 78 Adena; the context-only experiment additionally decoded
+248. The 81 Adena row still fails the word-boundary gate. Both correctly
+recognised amounts and unresolved rows are now pinned as regression
+expectations. Four withheld D-grade rows abstained: three at the
+`Soulshot:` token and one at the grade token. The accepted blue control
+strictly verified. Animal Bone recovered under the prefix-only experiment;
+Animal Skin and Necklace of Devotion Chain remained name-token failures.
+Two earlier Charcoal rows also recovered offline. This is a selected
+reconstruction, not independent session accuracy or actual end-to-end
+reward crediting. No proposed context decoder is authorized in the live
+pipeline. The added word-boundary audit describes deltas without aligning
+or repairing either threshold. Structural negatives are synthetic and
+separate from captured observations.
+
+## Evidence-gated live comparisons (0.63.55 development)
+
+On the existing experimental evidence path only, an uncertain personal
+singular green item with a pooled candidate and no strict verification is
+compared with the context-prefix reader. It reports pooled agreement,
+disagreement or abstention with fixed reasons, not independent accuracy.
+An uncertain calibrated blue consumable with no pooled candidate receives
+a strict token audit, with fixed layout and token-position reason counts.
+Both run after credit/review decisions; neither supplies a result to the
+tracker or requests OCR. Timers separately measure their overhead.
+No comparison is added on the ordinary non-evidence path. Historical
+replay imports are kept outside the small shared contextual reader.
+
+## Candidate transition summary (0.63.55 development)
+
+The raw-row native audit now includes an additive `comparison_summary`
+with per-kind reader counts and same-row baseline/alternate transitions.
+Numeric comparisons use paired versus context-alternate; green items use
+strict versus context-alternate; consumables use strict versus paired-line.
+Each reader records correct, wrong, abstained and unavailable counts.
+The paired transition counts distinguish abstained-to-correct recovery
+from wrong-to-correct correction, and correct-to-wrong or
+correct-to-abstained regression. Missing images and missing reader
+results remain unavailable, never abstentions. The comparable denominator
+excludes pairs with either result unavailable; the total includes all
+personal labelled rows selected for comparison, even unavailable ones.
+Wrapped, non-personal and unlabelled rows remain in the original row
+status counts, not candidate denominators. No new report keys depend on
+recognized text or reward values. These are selected evidence comparisons,
+not a live credit gate or a session accuracy estimate.
+
+## Threshold-specific word failure localization
+
+The offline native audit now describes each failed paired token for
+aligned green item and blue consumable rows. Strict successes require no
+additional search. Each failed token reports its position, prefix/body
+role and original paired reason, plus independent exact spelling status
+at each threshold (missing, unique or ambiguous). Two unique spellings
+are compared for agreement or conflict, without reporting either spelling.
+Missing or ambiguous spellings are not comparable. Structural failures
+remain structural failures; mismatched word bounds are never realigned.
+An unavailable aligned layout is represented by null rather than an
+empty failure list. This distinguishes incomplete threshold-specific
+coverage from different valid segmentation paths, without selecting a
+candidate, adding glyphs, or altering the live decoder. The independent
+search uses the existing exact word grammar of up to three blank columns;
+numeric reward slots are not part of this audit. The selected 0.63.54
+foreground fixtures and synthetic index controls exercise these paths.
+
+## 0.63.54 final 17:16 evidence cohort
+
+The two 17:16 archives have distinct SHA-256 identities but identical 27
+chat manifest samples and raw row images. The separate archive-bound
+label files in tests/fixtures share the same 27 visually reviewed
+semantic labels; use only one archive for cohort totals. Six withheld
+cash rows total 490 Adena (89, 81, 82, 80, 78, 80); one withheld yellow
+Red Cross Badge message is an item, not currency. The 20 accepted rows'
+recorded reward semantics match the visual transcription. These retained
+rows are not a random sample or whole-session accuracy estimate.
+
+The native audit now evaluates green and yellow item candidates in
+parallel, with separate yellow_pooled, yellow_strict and
+yellow_context_alternate reader counts and a yellow_profile detail block.
+No expected item name or successful candidate selects a colour profile.
+The existing green comparison and transition summary remain intact.
+Consumable summaries use the canonical semantic label kind "consumable"
+rather than the internal colour shorthand "shot".
+
+Twelve selected yellow rows retain exact packed 180/195 foregrounds:
+six withheld cash rows, two accepted cash controls and four badge rows.
+Their synthetic RGB reconstruction is valid at those two thresholds
+only; do not treat it as full RGB or exact prepared OCR replay. Regression
+tests report the strict and context-alternate cash results and yellow
+item diagnostics without training or authorizing additional credits.
+
+## Numeric-threshold and vital geometry follow-up
+
+The Windows test workflow for the 34-commit candidate (48117543905)
+passed 2056 tests with two skips. On the reconstructed 180/195
+foregrounds, the paired and contextual numeric readers both correctly
+read withheld Adena rows 02 (81) and 05 (78), and both accepted controls
+16 and 25. Rows 01, 03, 04 and 06 abstain on numeric segmentation.
+The two correct withheld comparisons total 159 Adena; they are not
+end-to-end credits or a live recovery measurement. Yellow item
+comparisons abstain on strict name verification in all four badge
+fixtures; the pooled reader reads rows 13 and 15 correctly.
+
+The independent numeric threshold audit uses each original unique
+layout and exact profile index, with the same four-column numeric gap
+allowance already used by the paired reader. Ordinary word search
+retains its three-column default. Numeric reference labels score
+the result only. Missing, ambiguous and nonnumeric outputs remain
+distinct from correct/wrong readings. Equal independently decoded
+spellings with different boundaries do not qualify as paired
+verification. No candidate value is returned by this audit.
+
+The 17:16 bundle retained 8 HP and 8 MP fill-mismatch observations,
+4 missing-fill observations per bar and 9 success controls. Recorded
+paired endpoint estimates are compatible with the recorded numeric
+claims in 4/8 HP mismatches, 7/8 MP mismatches, 0/4 missing HP,
+4/4 missing MP and 9/9 controls. These are observation counts, not
+deduplicated or independently verified truth. Three HP observations
+share detached-tail geometry; the first anchored segment stops at
+116/155 and the last at 145/155. Trimming the tail would still not
+match the recorded 531/663 claim, so it is not a recovery rule.
+The 612/663 claim is also inconsistent with the measured 116/155
+endpoint. The MP disagreement example ends at columns 101 and 97
+under the existing respective threshold quorums. None of these
+comparisons relax the estimator or numeric compatibility gate.
+
+Seven exact fill/digit mask examples preserve the key failure modes
+and two controls. The packed payload is SHA-256 bound. Segment audit
+reports occupied groups at the original gap limit and first-segment
+residual to the recorded claim; no trimmed candidate is emitted.
+The live fixed-profile fill reader now defers allocating the moderate
+mask if the production anchor is already weak or split. Fixed
+thresholds guarantee nesting; the public arbitrary-mask validator
+continues to check nesting explicitly. Evidence export still produces
+all requested masks. No new endpoint or reward authority is added.
+
+## Isolated yellow glyph overlay experiments
+
+The 43-commit candidate's Windows workflow 48119446800 ran 2067
+tests, two skipped, with three failures in endpoint call-count
+instrumentation. The optimized path bypassed the previously mocked
+public arbitrary-mask validator. The fixed-profile path now has one
+explicit computation entry point and the existing cache-sharing tests
+instrument that path without dropping any call-count assertions.
+Corrected 46-commit head c1cad29 passed Windows CI48120540568.
+
+The independent numeric audit showed all four remaining withheld
+cash rows (89, 82, 80, 80) have matching original word bounds,
+a correct unique high-threshold spelling and a missing low-threshold
+spelling. No numeric conflict was observed in those four rows.
+numeric_glyph_overlay.py proposes exact isolated nine-row lower
+threshold digit shapes only when the same intact upper shape has
+the unique independently reviewed label. Both masks must have the
+same separated digit intervals; existing conflicting labels veto the
+observation, and competing new labels are quarantined. Only the
+180-threshold nine-row index copy is extended, and only the numeric
+slot may use it. Explicit index providers avoid global cache changes.
+The 4 unresolved rows are training; 14 other retained cash rows
+are comparisons, not additional training. Leave-one-row-out and
+older reward fixtures add further checks, but repeated character
+shapes or session backgrounds may overlap. Ten additional held cash
+rows retain exact 180/195 foregrounds (packed payload SHA-256
+f40e1b3cb7a458eaa8856c7233f27818da1d42e4a93b8b26e45785e294c2c176).
+
+yellow_name_overlay.py separately evaluates exact manually reviewed
+12-row character intervals for yellow Red/Cross/Badge and Blue.
+The r in Cross has an interior blank column; never split it merely
+because the column is blank. Black's first word has differing
+internal threshold bounds and is not annotated in this experiment.
+The two Red rows form the first training set; Blue and Black are
+comparison rows for that set, with their shared word shapes potentially
+overlapping. An expanded all-annotated training replay is reported
+separately. Require full word ink coverage, original shared bounds,
+single-character labels and no existing or proposed shape conflict.
+No context or dictionary may select a name spelling. The optional
+context experiment applies only to the original acquisition prefix.
+All original indexes remain immutable. Neither experiment adds a
+live glyph, changes reward accounting, or establishes independently
+measured gameplay recovery. New combined tests are required before
+promoting any observed shape to a prospective live policy.
+
+## Reviewed yellow shape shadow follow-up
+
+Windows workflow 48121449838 on 52-commit head 99444b6 passed 2074
+tests with two skips. Four isolated lower-threshold nine-row digit
+shapes (0 twice, 8, 9) recover all four training rows 01, 03, 04, 06;
+the original paired reader already recovered 02 and 05. All six
+withheld cash rows now have correct candidates in training replay
+(490 Adena), but all four leave-one-row-out trials still abstain.
+The fourteen other retained cash rows preserve their original results.
+The ten extra accepted cash comparison rows have seven correct
+paired candidates and three abstentions before and after the overlay.
+This is not a live recovery rate or independent generalization result.
+
+The full manually annotated name experiment adds sixteen
+threshold-specific single-character records and recovers rows 07,
+12 and 13 with the context-only prefix comparison; row 15 remains
+unreadable. Red-only training does not recover either held colour
+row. Neither new corpus is eligible for ordinary reward authority.
+
+The fixed reviewed_yellow_shadow module contains only the proven
+training records and immutable copies of affected baseline indexes.
+It is not a runtime training module. Numeric additions are limited
+to the nine-row yellow 180 threshold and numeric slots; name additions
+are limited to twelve-row yellow name slots at 180/195. Conflicts
+in a later baseline corpus never get overwritten. Context-only
+comparison uses the original acquisition prefix index. The offline
+numeric training gate additionally rejects complete upper-token
+spelling ambiguity even when individual isolated glyphs are unique.
+
+The experimental diagnostics invoke the digit shadow only after a
+strict number_no_common_segmentation result, reusing cached geometry.
+The name shadow runs after the final accounting decision only on
+evidence-enabled exact yellow acquisitions, when the existing strict
+item result is unavailable and the row is an uncertain item or accepted
+personal singular item. Reuse the existing item layout or cached reward
+masks. Both paths count fixed agree/disagree/unconfirmed/abstain/error
+outcomes; they do not expose candidate values as event results and do
+not invoke OCR. Existing recognition, validation, quantity and event
+rules remain unchanged. Extra comparison time is measured separately.
+No claim of net runtime improvement or independent recognition accuracy
+is made until a new recording and combined CI are available.
+
+## Blue/green reviewed character follow-up and index consolidation
+
+Windows CI48122825694 on 63-commit head 80fb0a8 passed 2083 tests
+with two skips. Intermediate CI48124018401 passed 2086 tests with
+two skips on head e945651. The SHA-bound 1529/1555 foreground
+fixtures were reopened, including individual occupied columns at
+both thresholds. Partial manual annotations permit only complete
+character intervals with intact shared edges and blank neighbouring
+columns. Touching o/t in Soulshot, differing v bounds in Devotion,
+and other touching groups were omitted, not guessed. Later added
+gates reject misplaced word-edge labels and skipped absent glyphs.
+
+The six training rows provide 82 annotated character observations.
+Five new exact threshold-specific shapes, no conflicting observations:
+blue 230 S (row 02), blue 250 G (row 04), blue 250 s (rows 05/06),
+green 230 and 250 S (Animal Skin row 08). Strict blue replay now
+reads all four withheld training rows plus the previous control row
+09. Green context-only prefix plus exact names recovers Animal Skin
+and preserves the Animal Bone control. Necklace of Devotion Chain
+still abstains. Leave-one-row-out blue rows 05 and 06 recover; all
+other withheld rows still abstain. Shared recording background and
+repeated glyph shapes are not independent gameplay validation.
+
+reviewed_colour_shadow retains these five fixed records in isolated
+nine-row blue and green indexes; no runtime learning. The existing
+blue evidence review schedules a comparison only on unresolved
+strict token segmentation with no ambiguity or structural failure.
+The existing green context shadow retries only name_no_common_segmentation
+and compares with the nonauthorizing pooled candidate. Both reuse
+existing layout and are evidence-gated, separately timed, with fixed
+unconfirmed or pooled agreement counters. No event/OCR authority
+or changes to the original pooled and paired indexes.
+
+immutable_glyph_index consolidates frozen experimental indexes.
+Equal label sets share a single immutable object within each index;
+the source and additions are not retained as mutable buckets. It
+preserves insertion order, all base labels and ambiguity sets.
+Historical expansion uses union of conflicting labels; reviewed
+variants preserve an existing key instead. Tests compare the
+entire old historical expansion index to the new one for all eight
+profile/threshold/height combinations and count label object
+deduplication across experimental indexes. This is a structural
+memory improvement, not a measured working-set or runtime reduction.
+
+Independent labelled raw-row audit also scores the fixed reviewed
+yellow readers and reports same-row transitions from strict Adena
+and contextual yellow-name baselines, reusing exact geometry.
+Unavailable rows stay separate from abstentions. These offline
+comparisons are not limited to rows scheduled for live shadow work.
+The original training rows must not be counted as independent
+validation. Latest combined CI is required before release.
+
+## Corrected index CI, resource telemetry, HUD totals and target evidence
+
+CI48124986704 on 78-commit head d262a94 ran 2097 tests, with
+four errors from an uninitialized yellow name additions map and
+one green offline/fixed shadow failure-reason mismatch. Corrected
+80-commit head 6808e18 passed CI48125634460 (2097 tests, two skips).
+The immutable index regression counted 1000 shape records across
+11 indexes, with 410 distinct label objects instead of 1000 separate
+objects: 590 duplicates avoided. This is a label-object count, not
+a measured working-set reduction.
+
+The four reviewed yellow digit/name, green name and blue comparison
+timing names were absent from PerformanceStats.NAMES, so their
+timings were silently discarded. All four are now registered.
+Tests exercise the actual comparison entry points and resource spike
+operation deltas. The corrected telemetry is necessary before
+assessing the runtime cost of the added comparison readers.
+
+Main HUD session totals use a separate lazily cached per-tick gross
+integer mapping, shared with full farming metrics when necessary.
+The totals-only main panel bypasses Decimal rate calculations and
+supplemental widget/forecast callbacks. Existing metric update
+cadence, focus guards, positioning, formatting and accounting remain
+unchanged. No live CPU reduction is claimed.
+
+Target evidence preparation (owned frame bytes and exact digests)
+is performed outside PauseGate.lock. Final publication retains the
+original pause/revision/rebind/halt checks under the lock, and stale
+prepared samples do not consume sequence IDs. Tests cover transitions
+during preparation and invalid frames. No capture worker is added
+and no target identity or kill attribution is enabled. Target replay
+accepts an optional schema-1 SHA-256 label document bound to the exact
+outer or standalone archive. Legacy unbound label maps remain
+supported and explicitly marked. Validate the entire label map
+before invoking the reader. Report identical/distinct/unavailable
+threshold input masks separately by independently labelled state,
+without changing two-vote acceptance or scoring. This is offline
+replay only; prospective target calibration remains outstanding.
+
+## Vital current-crop cache and row extent research
+
+CI48126576817 passed on 90-commit head 0bf301d (2106 tests,
+two skips). FillTrackReader now lazily serializes one exact full
+bar identity per immutable frame; the production and endpoint caches
+share it. Endpoint cache lookup checks its own current crop identity,
+rather than relying on a preceding production fraction call. Reuse
+the retained production key object only when it equals that identity.
+Retain the existing bounded byte limit and clear-on-invalidation
+behavior; no fraction or recognition rule changes.
+
+The profile mask builds one owned boolean buffer and applies the
+remaining conjunctions in place. No shared colour channel, other
+mask, or original RGB crop is mutated. A local NumPy kernel check
+used 128 random RGB-derived HP channel sets at each size, nine
+alternating batches of 20 repeats; exact mask equality verified.
+Median milliseconds per 2560 masks, old -> new: 10x155 12.214 ->
+11.830; 12x155 13.298 -> 12.917; 26x512 33.749 -> 33.239.
+These are local microbenchmarks, not Windows monitor CPU measurements.
+A masked where= implementation was substantially slower and not used.
+
+Reopened the 1716 raw diagnostic bundle, all 33 retained vital
+observations. Row extent audit reports each row anchored by at
+least four of the leftmost eight columns; first segment ends before
+the first gap larger than bar height, with final ink extent reported
+separately. No numeric pair is consulted to choose a row or endpoint.
+For four missing HP observations the production mask has no anchored
+rows; moderate has three rows ending at column 9; relaxed has three
+rows ending at 41/41/44/45 respectively and two ending at 9.
+This is useful localization, not two-threshold confirmation.
+All four HP success controls contain relaxed-profile anchored-row
+extents reaching column 152 of 155. Detached-tail native HP cases
+have eight moderate rows ending at 116, one at 14, one at 9;
+the recorded digit ratios remain inconsistent with simply trimming
+to 116. Missing MP rows have six production rows ending at
+27/29/29/28 and two at 9. The existing endpoint policy already
+identifies those MP endpoints. Recorded native digit claims are not
+independent numerical truth. Do not promote a weaker colour rule.
+Tests pin the distributions on the retained exact masks and include
+synthetic detached-tail, buffer ownership, changed-crop cache, and
+cache bound cases. New combined CI pending.

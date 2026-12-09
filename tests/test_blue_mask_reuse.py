@@ -84,3 +84,36 @@ class BlueMaskReuseTests(unittest.TestCase):
                 y,x=np.where(mask)
                 expected=(int(y.min()),int(y.max())+1,int(x.min()),int(x.max())+1) if len(y) else None
                 self.assertEqual(ink_bounds(mask),expected)
+
+    def test_cached_blue_thresholds_match_direct_masks_in_all_request_orders(self):
+        from itertools import permutations
+        rng=np.random.default_rng(6355)
+        rgb=rng.integers(0,256,(19,345,3),dtype=np.uint8)
+        rgb[0,:5]=[(89,120,t) for t in (230,235,245,250,255)]
+        thresholds=(230,235,245,250,255)
+        for pixels in (rgb,rgb[:,::-1]):
+            expected={t:chat_native.colour_mask(pixels,'shot',t) for t in thresholds}
+            for order in permutations(thresholds):
+                reader=chat_native.shot_mask_reader(pixels)
+                for threshold in order:
+                    actual=reader(threshold)
+                    np.testing.assert_array_equal(actual,expected[threshold])
+                    self.assertIs(actual,reader(threshold))
+                for a,b in zip(thresholds,thresholds[1:]):
+                    self.assertFalse(np.shares_memory(reader(a),reader(b)))
+                    self.assertFalse(np.any(reader(b)&~reader(a)))
+
+    def test_blue_mask_derivation_is_lazy_and_does_not_change_custom_builder(self):
+        rgb=np.zeros((19,345,3),np.uint8)
+        with patch('chat_native.colour_mask',wraps=chat_native.colour_mask) as direct:
+            reader=chat_native.reward_mask_reader(rgb,'shot')
+            reader(255);reader(230);reader(245)
+            self.assertEqual([c.args[2] for c in direct.call_args_list],[255,230])
+        with patch('chat_native.colour_mask',wraps=chat_native.colour_mask) as custom:
+            reader=chat_native.reward_mask_reader(rgb,'shot',_make=custom)
+            reader(230);reader(245)
+            self.assertEqual([c.args[2] for c in custom.call_args_list],[230,245])
+        with patch('chat_native.colour_mask',wraps=chat_native.colour_mask) as direct:
+            reader=chat_native.reward_mask_reader(rgb.astype(np.int16),'shot')
+            reader(230);reader(245)
+            self.assertEqual([c.args[2] for c in direct.call_args_list],[230,245])

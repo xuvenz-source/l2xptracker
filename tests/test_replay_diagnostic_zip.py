@@ -317,3 +317,68 @@ class DiagnosticZipReplayTests(unittest.TestCase):
             with self.assertRaises(SystemExit):main(args)
         with patch('builtins.print'):
             self.assertEqual(main(args+['--labels',str(path)]),1)
+
+    def test_native_audit_requires_bound_labels_but_not_recorded_ocr_images(self):
+        from reviewed_native_audit import audit_archive
+        import hashlib
+        doc=dict(schema=1,sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(),
+                 labels={s['folder']:dict(state='reward',event=['adena','You','Adena',123,0])
+                         for s in self.manifest['samples']})
+        with patch('tracker.pytesseract.image_to_string',side_effect=AssertionError('live OCR')),patch(
+                'reviewed_native_audit.numeric_comparison',return_value={'native':'abstained'}) as compare:
+            report=audit_archive(self.path,doc)
+            self.assertEqual(report['rows'],2)
+            self.assertEqual(compare.call_count,2)
+            self.assertTrue(all(r['status']=='compared' for r in report['details']))
+            changed=self.rewrite('without-ocr.zip',lambda name,data:None if name==self.pass_name else data)
+            with self.assertRaises(ValueError):audit_archive(changed,doc)
+            doc['sha256']=hashlib.sha256(changed.read_bytes()).hexdigest()
+            self.assertEqual(audit_archive(changed,doc),report)
+
+    def test_native_audit_marks_missing_raw_unavailable_and_omits_unlabelled_rows(self):
+        from reviewed_native_audit import audit_archive
+        import hashlib
+        folder=self.ocr_sample['folder']
+        changed=self.rewrite('without-raw.zip',lambda name,data:None if name==folder+'/raw.png' else data)
+        doc=dict(schema=1,sha256=hashlib.sha256(changed.read_bytes()).hexdigest(),
+                 labels={folder:dict(state='reward',event=['adena','You','Adena',123,0])})
+        report=audit_archive(changed,doc)
+        self.assertEqual({r['status'] for r in report['details']},{'unavailable','unlabelled'})
+
+    def test_native_summary_counts_same_row_transitions_and_unavailable_separately(self):
+        from reviewed_native_audit import comparison_summary,OUTCOMES
+        rows=[dict(kind='adena',status='compared',comparison=dict(paired=a,context_alternate=b))
+              for a in OUTCOMES for b in OUTCOMES]
+        rows.extend([dict(kind='adena',status='unavailable'),
+                     dict(kind='adena',status='compared',comparison={'paired':'correct'}),
+                     dict(status='unlabelled'),
+                     dict(kind='item',status='compared',comparison={'strict':'abstained','context_alternate':'correct'})])
+        summary=comparison_summary(rows)
+        self.assertEqual([r['kind'] for r in summary['transitions']],['adena','item'])
+        adena,item=summary['transitions']
+        self.assertEqual((adena['rows'],adena['comparable']),(18,9))
+        counts={(r['baseline'],r['alternate']):r['count'] for r in adena['counts']}
+        self.assertEqual(len(counts),16)
+        self.assertEqual(counts['unavailable','unavailable'],2)
+        self.assertEqual(counts['correct','unavailable'],2)
+        self.assertEqual(counts['wrong','correct'],1)
+        self.assertEqual(counts['abstained','correct'],1)
+        self.assertEqual(item['counts'],[dict(baseline='abstained',alternate='correct',count=1)])
+        for reader in summary['readers']:
+            self.assertEqual(sum(reader[key] for key in OUTCOMES),reader['rows'])
+        native=next(r for r in summary['readers'] if r['reader']=='native')
+        self.assertEqual(native['unavailable'],18)
+
+    def test_native_summary_uses_fixed_profiles_and_no_untrusted_values(self):
+        from reviewed_native_audit import comparison_summary
+        rows=[dict(kind='xp',status='compared',comparison={'paired':'wrong','context_alternate':'correct'}),
+              dict(kind='consumable',status='compared',comparison={'strict':'correct','paired_line':'private-value'}),
+              dict(kind='private-kind',status='compared',comparison={'private-reader':'correct'}),
+              dict(kind='item',status='unavailable',comparison={'strict':'correct'})]
+        summary=comparison_summary(rows)
+        self.assertEqual(comparison_summary([]),dict(readers=[],transitions=[]))
+        self.assertNotIn('private',json.dumps(summary))
+        self.assertEqual([r['kind'] for r in summary['transitions']],['xp','item','consumable'])
+        self.assertEqual(summary['transitions'][0]['counts'],[dict(baseline='wrong',alternate='correct',count=1)])
+        self.assertEqual(summary['transitions'][1]['comparable'],0)
+        self.assertEqual(summary['transitions'][2]['counts'],[dict(baseline='correct',alternate='unavailable',count=1)])

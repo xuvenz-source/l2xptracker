@@ -64,7 +64,7 @@ jobs:
           } else { Write-Host 'Tahoma unavailable; calibration skipped.' }
         continue-on-error: true
   build:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && (github.head_ref == 'fix/final-06330-replays' || github.head_ref == 'perf/offline-package-hud-telemetry' || github.head_ref == 'perf/vital-retry-efficiency'))))
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && (github.head_ref == 'fix/final-06330-replays' || github.head_ref == 'perf/offline-package-hud-telemetry' || github.head_ref == 'perf/vital-retry-efficiency' || github.head_ref == 'dev/06355-evidence-review'))))
     needs: test
     runs-on: windows-2022
     steps:
@@ -76,6 +76,14 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - run: python -m pip install -r requirements-build.txt
+      - name: Check experimental candidate version availability
+        if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06355-evidence-review' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python -c "import json,sys; from version import VERSION,BUILD_CHANNEL; pages=json.load(sys.stdin); assert BUILD_CHANNEL=='experimental' and VERSION=='0.63.55'; assert not any(r.get('tag_name')=='v'+VERSION+'-experimental' for page in pages for r in page), 'Candidate release or draft already exists'"
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate version availability check failed' }
       - name: Restore previously verified pinned OCR runtime
         shell: pwsh
         env:
@@ -95,7 +103,7 @@ jobs:
         shell: pwsh
         run: python build_portable.py --tesseract "$env:PINNED_OCR"
       - name: Verify real experimental incremental reconstruction (integration PR)
-        if: github.event_name == 'pull_request' && (github.head_ref == 'integration/experimental-incremental-updates' || github.head_ref == 'perf/vital-retry-efficiency') && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && (github.head_ref == 'integration/experimental-incremental-updates' || github.head_ref == 'perf/vital-retry-efficiency' || (github.base_ref == 'experimental' && github.head_ref == 'dev/06355-evidence-review')) && github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

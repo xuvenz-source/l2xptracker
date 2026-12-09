@@ -129,3 +129,42 @@ class TargetEvidenceTests(unittest.TestCase):
         self.e.clear()
         self.assertEqual(self.e.summary(),dict(retained=0,raw_bytes=0,dropped=0,
             unique_name_crops=0,duplicate_evictions=0))
+
+    def test_bound_target_labels_reject_other_archive_and_validate_before_ocr(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'evidence.zip'
+            self.record();self.record();self.e.export(path)
+            doc=dict(schema=1,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                     labels={'1':dict(state='target',name='Bee'),'2':dict(state='no_target')})
+            reader=Mock(return_value='Bee')
+            result=replay(path,doc,reader)
+            self.assertEqual(result['label_binding'],'sha256')
+            self.assertEqual(result['counts'],dict(target_correct=1,no_target_false_name=1))
+            reader.reset_mock()
+            bad=dict(doc,labels={'1':dict(state='target',name='Bee'),'2':dict(state='target',name='')})
+            with self.assertRaises(ValueError):replay(path,bad,reader)
+            reader.assert_not_called()
+            self.frame.fill(22);self.record();self.e.export(path)
+            with self.assertRaises(ValueError):replay(path,doc,reader)
+            reader.assert_not_called()
+
+    def test_threshold_inputs_distinguish_identical_distinct_and_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'evidence.zip'
+            self.frame[6:9,8:20]=255
+            self.record()
+            self.frame[6:9,20:24]=175
+            self.record()
+            self.frame.fill(0)
+            self.record();self.e.export(path)
+            labels={str(i):dict(state='target',name='Bee') for i in (1,2,3)}
+            reader=Mock(return_value='Bee')
+            result=replay(path,labels,reader)
+            self.assertEqual(result['label_binding'],'legacy_unbound')
+            self.assertEqual(result['threshold_inputs'],[
+                dict(state='target',status='distinct',count=1),
+                dict(state='target',status='identical',count=1),
+                dict(state='target',status='unavailable',count=1)])
+            self.assertEqual(result['counts'],{'target_correct':3})
+            self.assertEqual(reader.call_count,3)

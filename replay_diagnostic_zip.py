@@ -261,6 +261,23 @@ def replay_sample(archive,sample,colours,templates,tahoma,*,label=None):
     return result
 
 
+def validated_samples(archive):
+    """Shared bounded manifest and unique row identity validation."""
+    members=archive.infolist()
+    names=[info.filename for info in members]
+    if len(names)>MAX_MEMBERS or len(set(names))!=len(names):
+        raise ValueError('Invalid or duplicate diagnostic archive members')
+    manifest=json.loads(read_member(archive,'manifest.json',MAX_MANIFEST))
+    if not isinstance(manifest,dict):raise ValueError('Invalid diagnostic manifest')
+    samples=manifest.get('samples')
+    if not isinstance(samples,list) or len(samples)>MAX_ROWS or not all(isinstance(s,dict) for s in samples):
+        raise ValueError('Invalid diagnostic sample list')
+    folders=[s.get('folder') for s in samples]
+    if not all(isinstance(f,str) and re.fullmatch(r'row-[0-9]{2,3}',f) for f in folders) or len(set(folders))!=len(folders):
+        raise ValueError('Invalid or duplicate row folders')
+    return manifest,samples,folders
+
+
 def replay_archive(path,*,tahoma,labels=None):
     """Return privacy-minimized row-level outcomes and bounded aggregate counts."""
     from chat_style import validate_colours
@@ -272,18 +289,7 @@ def replay_archive(path,*,tahoma,labels=None):
         digest=None
         if labels is not None:
             source.seek(0);digest=hashlib.file_digest(source,'sha256').hexdigest()
-        members=archive.infolist()
-        names=[info.filename for info in members]
-        if len(names)>MAX_MEMBERS or len(set(names))!=len(names):
-            raise ValueError('Invalid or duplicate diagnostic archive members')
-        manifest=json.loads(read_member(archive,'manifest.json',MAX_MANIFEST))
-        if not isinstance(manifest,dict):raise ValueError('Invalid diagnostic manifest')
-        samples=manifest.get('samples')
-        if not isinstance(samples,list) or len(samples)>MAX_ROWS or not all(isinstance(s,dict) for s in samples):
-            raise ValueError('Invalid diagnostic sample list')
-        folders=[s.get('folder') for s in samples]
-        if not all(isinstance(f,str) and re.fullmatch(r'row-[0-9]{2,3}',f) for f in folders) or len(set(folders))!=len(folders):
-            raise ValueError('Invalid or duplicate row folders')
+        manifest,samples,folders=validated_samples(archive)
         reviewed=validate_labels(labels,digest,folders) if labels is not None else {}
         if samples:
             colours=validate_colours(manifest.get('colours'))

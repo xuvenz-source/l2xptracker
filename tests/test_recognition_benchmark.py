@@ -15,3 +15,11 @@ class RecognitionBenchmarkTests(unittest.TestCase):
         self.assertEqual(result['outcomes']['candidate']['unlabelled_candidate'],1)
         self.assertEqual(result['outcomes']['combined']['correct'],3)
         self.assertEqual(result['outcomes']['combined']['new_candidate'],1)
+
+    def test_native_threshold_benchmark_covers_profiles_and_exact_parity(self):
+        from benchmark_recognition import native_threshold_benchmark
+        result=native_threshold_benchmark(1,row_count=4,repeats=2)['results']
+        self.assertEqual(len(result),6)
+        self.assertEqual({r['profile'] for r in result},{'xp','adena','shot'})
+        self.assertTrue(all(r['identical'] and r['rows']==4 for r in result))
+        self.assertTrue(all(r['baseline_batch_ms']>=0 and r['optimized_batch_ms']>=0 for r in result))

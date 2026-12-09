@@ -6,6 +6,7 @@ No test modules, global index patching, generated shapes, or fuzzy matching.
 from functools import lru_cache
 import numpy as np
 from glyph_core import add_variants,distinct_spellings
+from immutable_glyph_index import frozen_index
 from paired_glyphs import THRESHOLDS,profile_index,unpack_word_pair,decode_masks_with_index
 from paired_reward_glyphs import _reward_geometry,_numeric_position,PATTERNS
 from historical_glyph_training import EARLIER_XP,observations
@@ -27,11 +28,11 @@ def _training():
 @lru_cache(maxsize=8)
 def expanded_index(profile,threshold,height):
     original=profile_index(profile,threshold,height)
-    index={w:{bits:set(labels) for bits,labels in bucket.items()} for w,bucket in original.items()}
+    additions={}
     j=THRESHOLDS[profile].index(threshold)
     for label,h,w,lo,hi in _training()[profile]:
-        add_variants(index,{label:((h,w,(lo,hi)[j]),)},height)
-    return index
+        add_variants(additions,{label:((h,w,(lo,hi)[j]),)},height)
+    return frozen_index(original,additions,preserve_existing=False)
 
 @lru_cache(maxsize=512)
 def _shadow_word(profile,h,w,low_bits,high_bits,numeric):

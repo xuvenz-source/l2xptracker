@@ -72,7 +72,13 @@ def _fill_colour_channels(bar,kind):
 def _fill_profile_mask(channels,profile):
     channel,first,second=channels
     minimum,a,c=profile
-    return (channel>minimum)&(first>a)&(second>c)
+    # The comparison creates an owned boolean buffer. Combine subsequent
+    # comparisons in place to avoid allocating two intermediate AND masks.
+    # Never write into shared signed contrasts or the original RGB crop.
+    mask=channel>minimum
+    mask &= first>a
+    mask &= second>c
+    return mask
 
 class FillTrackReader:
     """Lazy colour work scoped to a single immutable current bar.
@@ -83,6 +89,14 @@ class FillTrackReader:
     def __init__(self,bar,kind):
         self.bar=bar;self.kind=kind
         self._channels=None;self._masks={};self._geometry={};self._endpoint=None
+        self._identity=None
+
+    def identity(self):
+        """One exact immutable crop key, shared by the two fill estimators."""
+        if self._identity is None:
+            bar=self.bar
+            self._identity=(bar.shape,bar.dtype.str,bar.tobytes())
+        return self._identity
 
     def channels(self):
         if self._channels is None:self._channels=_fill_colour_channels(self.bar,self.kind)
@@ -102,7 +116,8 @@ class FillTrackReader:
 
     def endpoint(self):
         if self._endpoint is None:
-            self._endpoint=paired_endpoint_fraction(*(self.mask(p) for p in FILL_PROFILES[self.kind][:2]))
+            strong,weak=FILL_PROFILES[self.kind][:2]
+            self._endpoint=_fixed_endpoint_fraction(self.mask(strong),lambda:self.mask(weak))
         return self._endpoint
 
 
@@ -142,7 +157,9 @@ def anchored_band_fraction(mask):
     active=np.flatnonzero(mask[:,:8].sum(1)>=4)
     if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
     if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
-    columns=mask[active].sum(0)
+    # The anchor has already been proved contiguous. A slice avoids an
+    # advanced-indexing copy of the same rows.
+    columns=mask[int(active[0]):int(active[-1])+1].sum(0)
     qualifying=np.flatnonzero(columns>=max(2,round(len(active)*.3)))
     # Do not accept a detached island through the more permissive
     # historical 75-column gap limit. No interpolation of absent ink.
@@ -167,15 +184,37 @@ def paired_endpoint_fraction(production,moderate):
     h,w=production.shape
     if not 5<=h<=26 or not 65<=w<=512:return None,'geometry'
     if np.any(production & ~moderate):return None,'non_nested'
-    bands=[]
-    for mask in (production,moderate):
-        active=np.flatnonzero(mask[:,:8].sum(1)>=4)
-        if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
-        if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
-        bands.append(active)
+    active,reason=_endpoint_anchor(production)
+    if active is None:return None,reason
+    return _paired_endpoint_geometry(production,moderate,active)
+
+
+def _fixed_endpoint_fraction(production,moderate_for):
+    """One fixed-profile calculation, with lazy secondary mask allocation."""
+    h,w=production.shape
+    if not 5<=h<=26 or not 65<=w<=512:return None,'geometry'
+    active,reason=_endpoint_anchor(production)
+    if active is None:return None,reason
+    return _paired_endpoint_geometry(production,moderate_for(),active)
+
+
+def _endpoint_anchor(mask):
+    h=mask.shape[0]
+    active=np.flatnonzero(mask[:,:8].sum(1)>=4)
+    if len(active)<max(5,(3*h+4)//5):return None,'weak_anchor'
+    if active[-1]-active[0]+1!=len(active):return None,'split_anchor'
+    return active,None
+
+
+def _paired_endpoint_geometry(production,moderate,first_anchor):
+    """Internal geometry after shape/nesting and first-anchor validation."""
+    h,w=production.shape
+    second,reason=_endpoint_anchor(moderate)
+    if second is None:return None,reason
+    bands=(first_anchor,second)
     endpoints=[]
     for mask,active,quorum in ((production,bands[0],1),(moderate,bands[1],2)):
-        xs=np.flatnonzero(mask[active].sum(0)>=quorum)
+        xs=np.flatnonzero(mask[int(active[0]):int(active[-1])+1].sum(0)>=quorum)
         if not len(xs) or xs[0]>max(5,round(h*.5)):return None,'left_anchor_missing'
         end=int(xs[-1])+1
         # Comparison-only hypotheses, selected on the 0.63.49 cohort.
@@ -266,36 +305,58 @@ def current_pair(fraction,seen_fraction,pair,age):
     if abs(fraction-seen_fraction)>.012 or abs(pair[0]/pair[1]-fraction)>.04:return None
     return pair
 
-def vital_masks(bar):
-    w=bar.shape[1];a=bar[:,max(0,w//2-50):min(w,w//2+50)]
-    if a.dtype==np.uint8:
-        r,g,b=a.transpose(2,0,1)
-        minimum=np.minimum(np.minimum(r,g),b)
-        # max >= min, so byte subtraction cannot wrap. Keep the same
-        # integer luminance formula (not PIL L); use two int32 work arrays.
-        neutral=np.maximum(np.maximum(r,g),b)
-        np.subtract(neutral,minimum,out=neutral)
+def _vital_center(bar):
+    w=bar.shape[1]
+    return bar[:,max(0,w//2-50):min(w,w//2+50)]
+
+
+def _vital_neutral_channels(a):
+    r,g,b=(a if a.dtype==np.uint8 else a.astype(np.int16)).transpose(2,0,1)
+    minimum=np.minimum(np.minimum(r,g),b)
+    neutral=np.maximum(np.maximum(r,g),b)
+    # Same signed/unsigned arithmetic as the previous mask builder.
+    np.subtract(neutral,minimum,out=neutral)
+    return r,g,b,minimum,neutral
+
+
+def _vital_gray(r,g,b):
+    if r.dtype==np.uint8:
+        # Integer luminance formula, not PIL L.
         gray=np.multiply(r,299,dtype=np.int32)
         work=np.multiply(g,587,dtype=np.int32)
         np.add(gray,work,out=gray)
         np.multiply(b,114,dtype=np.int32,out=work)
         np.add(gray,work,out=gray)
         np.floor_divide(gray,1000,out=gray)
-    else:
-        r,g,b=a.astype(np.int16).transpose(2,0,1)
-        minimum=np.minimum(np.minimum(r,g),b)
-        neutral=np.maximum(np.maximum(r,g),b)-minimum
-        gray=(r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
+        return gray
+    return (r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
+
+
+def vital_masks(bar):
+    r,g,b,minimum,neutral=_vital_neutral_channels(_vital_center(bar))
+    gray=_vital_gray(r,g,b)
     tight=neutral<=45;loose=neutral<=80
     return tuple((minimum>=t)&tight for t in (115,140,100))+tuple((gray>=t)&loose for t in (140,175))
 
+
 def vital_signature(bar):
-    """Identity of the exact OCR inputs, never fuzzy glyph similarity."""
-    masks=vital_masks(bar)
-    if any(m.sum()<20 for m in masks):
-        w=bar.shape[1];crop=bar[:,max(0,w//2-50):min(w,w//2+50)]
-        return ('raw',crop.shape,crop.tobytes())
-    return (masks[0].shape,*(np.packbits(m).tobytes() for m in masks))
+    """Identity of exact OCR inputs, with early sparse-key selection.
+
+    The strongest mask of each threshold family is a subset of every
+    weaker mask in that family. Its occupancy alone proves whether the
+    old any-mask-sparse rule applies. The actual OCR worker still builds
+    all requested masks on the raw path.
+    """
+    crop=_vital_center(bar)
+    r,g,b,minimum,neutral=_vital_neutral_channels(crop)
+    tight=neutral<=45
+    strong=(minimum>=140)&tight
+    if np.count_nonzero(strong)<20:return ('raw',crop.shape,crop.tobytes())
+    gray=_vital_gray(r,g,b);loose=neutral<=80
+    bright=(gray>=175)&loose
+    if np.count_nonzero(bright)<20:return ('raw',crop.shape,crop.tobytes())
+    masks=((minimum>=115)&tight,strong,(minimum>=100)&tight,(gray>=140)&loose,bright)
+    return (masks[0].shape,*(np.packbits(mask).tobytes() for mask in masks))
 
 def compatible_pair(pair,fraction):
     return pair is not None and fraction is not None and abs(pair[0]/pair[1]-fraction)<=.04
@@ -323,7 +384,7 @@ def ocr_mask_inputs(bar,signature=None):
     return masks,tuple(np.packbits(mask).tobytes() for mask in masks)
 
 
-def read_vital_pair(bar,fraction,*,signature=None):
+def read_vital_pair(bar,fraction,*,signature=None,short_circuit=False):
     """Use isolated white digits and require two matching, fill-checked reads."""
     if fraction is None:return None
     import pytesseract
@@ -338,7 +399,7 @@ def read_vital_pair(bar,fraction,*,signature=None):
         supporting=sum(answer is not None and answer in votes for votes in input_votes.values())
         conflict=any(len(votes)>1 for votes in input_votes.values())
         performance.record_vital_input_audit(calls,len(input_votes),supporting,answer is not None,conflict)
-        performance.record_vital_pass_audit(tuple(pass_outcomes))
+        performance.record_vital_pass_audit(tuple(pass_outcomes),accepted=answer is not None)
         return answer
     # Compute the exact keys once. Keep a prepared image only if it has
     # another scheduled use (including non-adjacent identical masks).
@@ -400,6 +461,12 @@ def read_vital_pair(bar,fraction,*,signature=None):
         read(i+3)
         if len(counts)>1:
             performance.record_vital_conflict(1-i)
+            return finish(None)
+        if short_circuit and i==0 and not counts:
+            # One remaining read cannot produce two agreeing compatible
+            # votes. Distinguish the incomplete observation from a full
+            # five-pass fill mismatch or single-vote outcome.
+            performance.record_vital_outcome('insufficient_remaining_votes')
             return finish(None)
     answer=consensus(counts)
     outcome=('alternate_consensus' if answer is not None else

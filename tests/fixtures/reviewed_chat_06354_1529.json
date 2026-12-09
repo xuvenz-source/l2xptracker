@@ -1,0 +1,236 @@
+{
+  "schema": 1,
+  "sha256": "d635c965652e07a50acc5d5be76296deb6add96fae3a150abe50341b7139ae0b",
+  "labels": {
+    "row-01": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        248,
+        0
+      ]
+    },
+    "row-02": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-03": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        183,
+        0
+      ]
+    },
+    "row-04": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-05": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-06": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-07": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Animal Bone",
+        1,
+        0
+      ]
+    },
+    "row-08": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Animal Skin",
+        1,
+        0
+      ]
+    },
+    "row-09": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-10": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-11": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-12": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        459,
+        23
+      ]
+    },
+    "row-13": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        242,
+        0
+      ]
+    },
+    "row-14": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        77,
+        0
+      ]
+    },
+    "row-15": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        112,
+        0
+      ]
+    },
+    "row-16": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        77,
+        0
+      ]
+    },
+    "row-17": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        88,
+        0
+      ]
+    },
+    "row-18": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        129,
+        0
+      ]
+    },
+    "row-19": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        117,
+        0
+      ]
+    },
+    "row-20": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        82,
+        0
+      ]
+    },
+    "row-21": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        120,
+        0
+      ]
+    },
+    "row-22": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        102,
+        0
+      ]
+    },
+    "row-23": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        75,
+        0
+      ]
+    }
+  }
+}

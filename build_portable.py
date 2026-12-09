@@ -2,7 +2,7 @@
 import argparse, json, os, shutil, struct, subprocess, sys, tempfile, zipfile
 from importlib import metadata
 from pathlib import Path
-from version import VERSION, APP_NAME, HELPER_NAME, MARKER, zip_name
+from version import VERSION, BUILD_CHANNEL, APP_NAME, HELPER_NAME, MARKER, zip_name
 from updater import install_manifest, extract_portable, validate_install, updater_payload
 from package_inventory import package_inventory
 
@@ -53,6 +53,16 @@ def copy_python_notices(dest):
         if source.is_file(): shutil.copy2(source, dest/('Python-'+name))
 
 
+def validate_smoke_report(result,returncode,version,channel):
+    """Do not package a successful-looking report from another binary."""
+    if returncode or not isinstance(result,dict) or result.get('ok') is not True:
+        raise RuntimeError('Frozen app failed self-test: '+str(result))
+    if result.get('app_version')!=version or result.get('channel')!=channel:
+        raise RuntimeError('Frozen app version/channel does not match the source candidate')
+    if channel=='experimental' and result.get('reviewed_indexes') is not True:
+        raise RuntimeError('Frozen reviewed glyph index self-test did not complete')
+
+
 def main():
     parser=argparse.ArgumentParser(); parser.add_argument('--tesseract'); parser.add_argument('--embedded-only',action='store_true',help=argparse.SUPPRESS); args=parser.parse_args()
     if os.name!='nt' or struct.calcsize('P')!=8 or os.environ.get('PROCESSOR_ARCHITECTURE','').upper() not in ('AMD64','X86_64'):
@@ -83,7 +93,7 @@ def main():
         p=subprocess.run([str(exe),'--self-test',str(report)],cwd=work,env=env,timeout=90)
         if not report.is_file(): raise RuntimeError('Frozen app did not write its self-test report. No ZIP created.')
         result=json.loads(report.read_text(encoding='utf-8'))
-        if p.returncode or not result.get('ok'): raise RuntimeError('Frozen app failed self-test: '+str(result))
+        validate_smoke_report(result,p.returncode,VERSION,BUILD_CHANNEL)
         helper_report=work/'helper-smoke.txt'
         # Run an extracted copy outside the installation, just like a live update.
         helper_test=work/'helper-test'

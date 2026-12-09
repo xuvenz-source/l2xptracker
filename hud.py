@@ -8,7 +8,7 @@ from itertools import chain
 from diagnostics import diagnostic
 from performance_stats import performance
 from preferences import HUD_OPACITY_DEFAULT, validate_hud_opacity
-from hud_layout import geometry as layout_geometry, WIDGETS, overlaps
+from hud_layout import geometry as layout_geometry, WIDGETS, MAIN_TOTALS, overlaps
 from vital_globes import globe_paint_rectangles as globe_rectangles
 
 WIDTH, HEIGHT = 310, 86
@@ -91,6 +91,7 @@ class HudFrame:
     """One HUD tick's lazy shared data; never cache focus or geometry checks."""
     def __init__(self,foreground_rejected=False):
         self._metrics=None
+        self._totals=None
         self._desktop=None
         # A negative group preflight is only a veto, never permission to show.
         self.foreground_rejected=foreground_rejected
@@ -100,6 +101,13 @@ class HudFrame:
             self._desktop=dict(zip(('left','top','width','height'),(user32.GetSystemMetrics(i) for i in (76,77,78,79))))
         return self._desktop
 
+    def totals(self,adena,xp,kills):
+        """One frame's exact gross integer totals, without hourly formatting."""
+        if self._totals is None:
+            self._totals={k:(WIDGETS[k][1],f'{int(v):,}')
+                          for k,v in zip(MAIN_TOTALS,(kills,adena,xp))}
+        return self._totals
+
     def metrics(self,seconds,adena,xp,kills,consumable_cost,unpriced_uses,widgets):
         if self._metrics is None:
             label,adena_rate=adena_metric(adena,seconds,consumable_cost,unpriced_uses)
@@ -107,10 +115,8 @@ class HudFrame:
             # Callers can defer expensive supplemental rate formatting until
             # at least one visible panel actually needs this frame's metrics.
             if callable(widgets):widgets=widgets()
-            new_widgets=dict(widgets or {},ad=(label.replace(' / HR','/H'),adena_rate),xp=('EXP/H',values[1]),kills=('KILLS/H',values[2]),
-                             session_kills=(WIDGETS['session_kills'][1],f'{int(kills):,}'),
-                             session_adena=(WIDGETS['session_adena'][1],f'{int(adena):,}'),
-                             session_xp=(WIDGETS['session_xp'][1],f'{int(xp):,}'))
+            new_widgets=dict(widgets or {},ad=(label.replace(' / HR','/H'),adena_rate),xp=('EXP/H',values[1]),kills=('KILLS/H',values[2]))
+            new_widgets.update(self.totals(adena,xp,kills))
             self._metrics=(label,values,new_widgets)
         return self._metrics
 
@@ -754,6 +760,11 @@ class Hud:
                 if layout.get('orb_diameter'):keys += [k+'_fill' for k in keys if k in ('hp','mp')]
                 if not keys:
                     new_widgets={}
+                elif layout.get('main_controls') and all(k in MAIN_TOTALS for k in keys):
+                    # Main controls only display exact gross totals. Avoid
+                    # Decimal rate formatting and unrelated player forecasts,
+                    # even when both other farming panels are disabled.
+                    new_widgets=frame.totals(adena,xp,kills)
                 elif vital_widgets is not None and all(k in ('hp','mp','hp_fill','mp_fill') for k in keys):
                     # The fast HP/MP repaint cadence need not calculate farming
                     # rates, totals, or invoke the supplemental rate callback.

@@ -206,7 +206,7 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
             self.assertEqual(m.scheduler_report()['first_display_sources']['mp']['native_endpoint'],1)
 
     def test_changed_fill_shares_masks_and_endpoint_with_diagnostics(self):
-        from vitals import _fill_colour_channels,_fill_profile_mask,paired_endpoint_fraction,fill_colour_evidence
+        from vitals import _fill_colour_channels,_fill_profile_mask,paired_endpoint_fraction,_fixed_endpoint_fraction,fill_colour_evidence
         from collections import Counter
         from vital_monitor import crop_bar
         m=self.monitor;self.app.ocr_evidence=Mock()
@@ -216,7 +216,7 @@ class VitalEndpointRecoveryTests(unittest.TestCase):
                 'vital_monitor.threading.Thread') as worker,patch(
                 'vitals._fill_colour_channels',wraps=_fill_colour_channels) as channels,patch(
                 'vitals._fill_profile_mask',wraps=_fill_profile_mask) as masks,patch(
-                'vitals.paired_endpoint_fraction',wraps=paired_endpoint_fraction) as endpoint:
+                'vitals._fixed_endpoint_fraction',wraps=_fixed_endpoint_fraction) as endpoint:
             self.assertEqual(self.tick(10)['mp'],('MP','58/187 - 31%'))
             self.assertEqual(channels.call_count,1)
             self.assertEqual(masks.call_count,3)

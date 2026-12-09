@@ -333,10 +333,10 @@ class EvidenceSnapshotTests(unittest.TestCase):
         expected=dict.fromkeys(VITAL_ACTIVITY,0);expected['alternate_consensus']=2
         self.assertEqual(activity['completed'],expected)
         self.assertEqual(activity['classified_intervals'],dict.fromkeys(VITAL_ACTIVITY,2))
-        rows=[dict(interval_ms=500,cpu_core_pct=10),dict(interval_ms=500,cpu_core_pct=10,vital_activity=[None,1,True,-1,0,0,2])]
+        rows=[dict(interval_ms=500,cpu_core_pct=10),dict(interval_ms=500,cpu_core_pct=10,vital_activity=[None,1,True,-1,0,0,3,2])]
         partial=summarize_samples(rows)['vital_activity']
-        self.assertEqual(list(partial['classified_intervals'].values()),[0,1,0,0,1,1,1])
-        self.assertEqual(list(partial['completed'].values()),[0,1,0,0,0,0,2])
+        self.assertEqual(list(partial['classified_intervals'].values()),[0,1,0,0,1,1,1,1])
+        self.assertEqual(list(partial['completed'].values()),[0,1,0,0,0,0,3,2])
 
 
     def test_vital_only_snapshot_filters_recording_times_and_freezes_masks(self):

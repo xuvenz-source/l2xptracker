@@ -111,3 +111,84 @@ class VitalPassAuditTests(unittest.TestCase):
             with patch('vitals.vital_masks',wraps=vital_masks) as original:
                 ocr_mask_inputs(bar,signature)
                 original.assert_called_once_with(bar)
+
+    def test_unwinnable_last_pass_abstains_and_reports_separate_outcome(self):
+        for last in ('58/187','100/187','bad',RuntimeError('timeout')):
+            votes=['100/187','bad','100/187','bad',last]
+            stats=PerformanceStats()
+            with patch('vitals.performance',stats),patch('pytesseract.image_to_string',side_effect=votes) as read:
+                self.assertIsNone(read_vital_pair(digits(),.31,short_circuit=True))
+                self.assertEqual(read.call_count,4)
+            report=stats.report()['vital_fallback']
+            self.assertEqual(report['outcomes']['insufficient_remaining_votes'],1)
+            self.assertEqual(report['unwinnable_calls_skipped'],1)
+            self.assertEqual(report['alternate_calls_skipped'],0)
+            self.assertEqual(report['completed_attempts'],1)
+            self.assertEqual(report['pass_audit']['passes']['luminance_175']['not_run'],1)
+            self.assertEqual(report['input_audit']['ocr_calls'],4)
+
+    def test_short_circuit_preserves_decision_for_every_five_vote_sequence(self):
+        from itertools import product
+        import numpy as np
+        from PIL import Image
+        mask=np.ones((12,10),bool)
+        image=Image.new('L',(1,1))
+        for votes in product(('58/187','59/187','100/187','bad'),repeat=5):
+            answers=[];calls=[]
+            for policy in (False,True):
+                stats=PerformanceStats()
+                with patch('vitals.performance',stats),patch('vitals.ocr_mask_inputs',return_value=((mask,)*5,(b'a',)*5)),patch('vitals.ImageOps.expand',return_value=image),patch('pytesseract.image_to_string',side_effect=votes) as read:
+                    answers.append(read_vital_pair(digits(),.31,short_circuit=policy))
+                    calls.append(read.call_count)
+            self.assertEqual(*answers)
+            self.assertLessEqual(calls[1],calls[0])
+            self.assertLessEqual(calls[0]-calls[1],1)
+
+    def test_joint_fallback_paths_distinguish_rescue_conflict_and_unwinnable(self):
+        stats=PerformanceStats()
+        cases=[
+            (['58/187']*3,False,(58,187)),
+            (['bad','bad','bad','58/187','58/187'],True,(58,187)),
+            (['58/187','bad','bad','bad','58/187'],True,(58,187)),
+            (['58/187','bad','bad','bad','59/187'],True,None),
+            (['bad']*5,True,None)]
+        for votes,policy,answer in cases:
+            with patch('vitals.performance',stats),patch('pytesseract.image_to_string',side_effect=votes):
+                self.assertEqual(read_vital_pair(digits(),.31,short_circuit=policy),answer)
+        report=stats.report()['vital_fallback']['pass_audit']
+        paths={(r['standard_compatible'],r['alternate_compatible'],r['calls'],r['accepted']):r['attempts']
+               for r in report['paths']}
+        self.assertEqual(paths,{(3,0,3,True):1,(0,2,5,True):1,(1,1,5,True):1,
+                                (1,1,5,False):1,(0,0,4,False):1})
+        self.assertEqual(sum(r['calls']*r['attempts'] for r in report['paths']),22)
+        report['paths'].clear()
+        self.assertEqual(len(stats.report()['vital_fallback']['pass_audit']['paths']),5)
+
+    def test_sparse_signature_avoids_luminance_without_changing_raw_identity(self):
+        import numpy as np
+        from vitals import vital_signature,_vital_center
+        bar=np.zeros((12,155,3),np.uint8)
+        bar[:,20:40]=(180,20,20)
+        with patch('vitals._vital_gray',side_effect=AssertionError('unnecessary luminance')):
+            for image in (bar,bar[:,::-1],bar.astype(np.int16)):
+                crop=_vital_center(image)
+                self.assertEqual(vital_signature(image),('raw',crop.shape,crop.tobytes()))
+
+    def test_signature_sparse_boundaries_match_original_any_mask_rule(self):
+        import numpy as np
+        from vitals import vital_signature,vital_masks,_vital_center
+        rng=np.random.default_rng(6355)
+        images=[digits(),np.zeros((12,155,3),np.uint8)]
+        for n in (0,19,20,21,100):
+            for intensity in (139,140,174,175,255):
+                image=np.zeros((12,100,3),np.uint8)
+                image.reshape(-1,3)[:n]=intensity
+                images.append(image)
+        images.extend(rng.integers(0,256,(12,w,3),dtype=np.uint8) for w in (37,99,100,101,155))
+        for image in images:
+            for view in (image,image[:,::-1],image.astype(np.int16),image.astype(float)+.5):
+                masks=vital_masks(view)
+                crop=_vital_center(view)
+                expected=(('raw',crop.shape,crop.tobytes()) if any(m.sum()<20 for m in masks) else
+                          (masks[0].shape,*(np.packbits(m).tobytes() for m in masks)))
+                self.assertEqual(vital_signature(view),expected)

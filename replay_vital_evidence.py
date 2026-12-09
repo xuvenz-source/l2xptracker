@@ -126,6 +126,61 @@ def dark_geometry_comparison(masks,pair):
     return result
 
 
+def endpoint_segment_audit(masks,pair):
+    """Describe detached tails at existing endpoint quorums, without trimming.
+
+    The first contiguous-by-gap segment is an observation, not a proposed
+    live fill. Do not select a segment using the recorded numeric ratio.
+    """
+    result=[]
+    for label,mask,quorum in zip(('production','moderate'),masks[:2],(1,2)):
+        h,w=mask.shape
+        active=np.flatnonzero(mask[:,:8].sum(1)>=4)
+        if len(active)<max(5,(3*h+4)//5):
+            result.append(dict(profile=label,status='weak_anchor',segments=[]));continue
+        if active[-1]-active[0]+1!=len(active):
+            result.append(dict(profile=label,status='split_anchor',segments=[]));continue
+        xs=np.flatnonzero(mask[int(active[0]):int(active[-1])+1].sum(0)>=quorum)
+        if not len(xs) or xs[0]>max(5,round(h*.5)):
+            result.append(dict(profile=label,status='left_anchor_missing',segments=[]));continue
+        cuts=np.flatnonzero(np.diff(xs)>h)+1
+        groups=np.split(xs,cuts)
+        segments=[dict(start=int(g[0]),stop=int(g[-1])+1,occupied=len(g)) for g in groups]
+        end=segments[0]['stop']
+        fraction=end/w
+        residual=None if pair is None else fraction-pair[0]/pair[1]
+        result.append(dict(profile=label,status='detached_tail' if len(segments)>1 else 'single_segment',
+                           segments=segments,first_segment_residual=residual,
+                           first_segment_compatible=compatible_pair(pair,fraction)))
+    return result
+
+
+def row_endpoint_audit(masks):
+    """Research-only per-row extent histogram at fixed colour thresholds.
+
+    No numeric ratio input, no choice of an endpoint and no discarded
+    inconvenient rows. Preserve every anchored row including early stops.
+    A gap wider than the full bar height terminates its first segment;
+    expose the final ink extent separately to show detached colour.
+    """
+    result=[]
+    for label,mask in zip(('production','moderate','relaxed'),masks[:3]):
+        h,w=mask.shape
+        rows=[];hist=Counter()
+        for y in np.flatnonzero(mask[:,:8].sum(1)>=4):
+            xs=np.flatnonzero(mask[y])
+            gaps=np.flatnonzero(np.diff(xs)>h)
+            first=int(xs[gaps[0]] if len(gaps) else xs[-1])+1
+            last=int(xs[-1])+1
+            rows.append(dict(row=int(y),first_segment_stop=first,last_stop=last,
+                             detached=first!=last))
+            hist[first]+=1
+        # Sorted by column, not by closeness to a recorded digit claim.
+        result.append(dict(profile=label,anchor_rows=len(rows),rows=rows,
+                           first_segment_histogram=[dict(stop=x,rows=n) for x,n in sorted(hist.items())]))
+    return result
+
+
 def profile_geometry_audit(masks,pair):
     """Explain anchor/endpoint limits without changing any live estimate."""
     result=[]
@@ -155,7 +210,7 @@ def profile_geometry_audit(masks,pair):
               moderate_max_gap=int(np.diff(cols).max()) if len(cols)>1 else None,
               relaxed_pixels_after_moderate_end=relaxed_tail,
               relaxed_pixels_after_end_in_moderate_rows=tail_in_band)
-    return dict(profiles=result,band_observation=band,weaker_pair=dict(estimate=weaker,reason=reason,
+    return dict(profiles=result,band_observation=band,endpoint_segments=endpoint_segment_audit(masks,pair),row_endpoints=row_endpoint_audit(masks),weaker_pair=dict(estimate=weaker,reason=reason,
                     compatible=compatible_pair(pair,weaker)),
                 scope='Offline geometry only; weaker paired masks and individual estimates have no live authority.')
 
