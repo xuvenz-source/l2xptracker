@@ -65,6 +65,29 @@ def numeric_comparison(row,kind,event):
                 boundary_audit=word_boundary_audit(row,kind,_mask_for=mask) if layout=='word_bounds' else None,
                 edge_audit=reward_edge_audit(row,kind,_mask_for=mask) if layout=='edge_pixels' else None)
 
+def item_geometry_audit(row,profile,*,_masks_for=None):
+    """Describe original independent mask bounds; no alignment repair."""
+    import numpy as np
+    from shared_item import item_mask_reader,_item_layout_details
+    from chat_native import parts
+    if profile not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or min(row.shape[:2])<3:
+        return dict(status='geometry',thresholds=[])
+    masks=item_mask_reader(row,profile) if _masks_for is None else _masks_for
+    _,reason=_item_layout_details(row,profile,_masks_for=masks)
+    from paired_glyphs import THRESHOLDS
+    results=[]
+    for t,mask in zip(THRESHOLDS[profile],masks()):
+        ys=np.flatnonzero(mask.any(1))
+        spans=parts(mask,4)
+        results.append(dict(threshold=t,top=int(mask[0].sum()),bottom=int(mask[-1].sum()),
+            left=int(mask[:,0].sum()),right=int(mask[:,-1].sum()),
+            first_ink_row=int(ys[0]) if len(ys) else None,
+            height=int(ys[-1]-ys[0]+1) if len(ys) else 0,
+            word_widths=[b-a for a,b in spans],
+            gaps=[b-c for (_,c),(b,_) in zip(spans,spans[1:])]))
+    return dict(status=reason,thresholds=results)
+
+
 def item_profile_comparison(row,event,profile):
     from shared_item import item_candidate_details,strict_item_candidate,item_layout_reader,item_mask_reader
     from contextual_glyph_replay import personal_item_context_details
@@ -90,7 +113,7 @@ def item_profile_comparison(row,event,profile):
     return dict(**reviewed,pooled=status(claim,expected),pooled_reason=reason,
                 strict=status(claim if strict is not None else None,expected),
                 context_alternate=status(alternate,expected),context_reason=why,
-                word_failures=failures)
+                word_failures=failures,geometry_audit=item_geometry_audit(row,profile,_masks_for=masks) if aligned is None else None)
 
 def item_comparison(row,event):
     """Keep green and yellow acquisition candidates separate; do not select
