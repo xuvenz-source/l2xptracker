@@ -198,6 +198,8 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
         before=p.summary()
         with self.assertRaises(ValueError):p.learn_words(rgb,'Ol Mahum Captain',{0:valid,1:[['M',14,21]]})
         self.assertEqual(p.summary(),before)
+        with self.assertRaises(ValueError):p.learn_words(rgb,'Ol Mahum Captain',{0:[['Ol',0,9]]})
+        self.assertEqual(p.summary(),before)
         # Real 10px profile must retain strict paired bounds.
         self.assertIsNone(prepared_name(np.pad(np.ones((11,12,3),np.uint8)*255,((1,1),(1,1),(0,0)))))
 
@@ -287,7 +289,8 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
             unexpected.assert_not_called()
 
     def test_bar_witnesses_from_all_original_red_masks_do_not_infer_hp_or_kills(self):
-        from target_bar_audit import inspect_bar,REGION
+        from target_bar_audit import inspect_bar,REGION,_inspect_with_layout
+        from target_name_geometry import name_layout
         raw=zlib.decompress(base64.b64decode(
             'eJzt0ksKgDAMRdFo9r+nLqVLcAEFpSCCzSgfHMg9wwsNb1ARAPjOdhpdbTsyLbyli5h7yRbdMp+u97IttOVuWtz8W8bTtLg5t7z+lxY3z5a2NC1uGXtxAwAA+IMLRjekpA=='))
         self.assertEqual(len(raw),4480)
@@ -298,6 +301,7 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
             mask=np.unpackbits(np.frombuffer(raw[k*140:(k+1)*140],np.uint8)).reshape(7,160).astype(bool)
             frame[25:32][mask]=(255,0,0)
             report=inspect_bar(frame,REGION)
+            self.assertEqual(report,_inspect_with_layout(frame,REGION,name_layout(rgb)[1]))
             outcomes[report['status']]+=1
             if label['state']=='target':
                 self.assertEqual(report['status'],'anchored_red_witness' if red else 'no_red_witness')
