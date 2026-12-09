@@ -132,8 +132,9 @@ class DiagnosticActions:
             with diagnostic_memory('diagnostic_bundle'):
                 self.ocr_evidence_saved,_=write_bundle(evidence_directory(),prepared)
             self._diagnostic_save_failed=False
-        except Exception:
+        except Exception as exc:
             self._diagnostic_save_failed=True
+            if isinstance(exc,OSError):self._diagnostic_choose_folder=True
             diagnostic('Automatic diagnostic bundle save failed',exc_info=True)
             messagebox.showwarning('Diagnostics','Automatic diagnostic export failed. Use Export diagnostics before starting another session or closing.',parent=self.root)
             return False
@@ -255,7 +256,7 @@ class DiagnosticActions:
             return
         self.start_diagnostic_export(title,operation,writer,path,prepared,'')
 
-    def start_diagnostic_task(self,title,operation,task,complete,status):
+    def start_diagnostic_task(self,title,operation,task,complete,status,*,on_failure=None):
         """Run one diagnostic filesystem task; return whether the worker started."""
         if not self.diagnostic_export_available():return False
         result=queue.Queue(maxsize=1)
@@ -267,7 +268,7 @@ class DiagnosticActions:
                 result.put((True,value))
             except Exception as exc:
                 diagnostic('%s failed',title,exc_info=True)
-                result.put((False,str(exc)))
+                result.put((False,(str(exc),isinstance(exc,OSError))))
         def poll():
             if getattr(self,'_diagnostic_poll',None) is not poll:return
             try:ok,value=result.get_nowait()
@@ -284,9 +285,11 @@ class DiagnosticActions:
             try:
                 if ok:complete(value)
                 else:
+                    message,filesystem_error=value
+                    if on_failure is not None:message=on_failure(message,filesystem_error)
                     self.diagnostic_export_state('Diagnostic operation failed — retry.')
                     with diagnostic_memory('diagnostic_export_complete_dialog'):
-                        messagebox.showerror(title,value,parent=self.root)
+                        messagebox.showerror(title,message,parent=self.root)
             except Exception:
                 # The operation already completed. Never strand the busy
                 # flag or re-run a successful writer for a dialog failure.
@@ -309,8 +312,15 @@ class DiagnosticActions:
         return True
 
     def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note,*,on_saved=None):
+        bundle=operation in ('diagnostic_bundle','evidence_snapshot')
+        def failure(message,filesystem_error):
+            if bundle and filesystem_error:
+                self._diagnostic_choose_folder=True
+                return message+'\n\nExport diagnostics again to choose another local folder.'
+            return message
         def complete(value):
             path,counts=value
+            if bundle:self._diagnostic_choose_folder=False
             if on_saved is not None:on_saved(path)
             self.diagnostic_export_state('Diagnostic export saved.')
             if counts is None:message='Saved '+str(path)
@@ -322,24 +332,25 @@ class DiagnosticActions:
                 message=f"Saved {description}.\n\n{path}\n\n{success_note}"
             with diagnostic_memory('diagnostic_export_complete_dialog'):
                 messagebox.showinfo(title,message,parent=self.root)
-        self.start_diagnostic_task(title,operation,lambda:writer(directory,prepared),complete,'Saving diagnostics…')
+        self.start_diagnostic_task(title,operation,lambda:writer(directory,prepared),complete,'Saving diagnostics…',on_failure=failure)
 
     def manual_bundle_directory(self):
         """Normally use the automatic folder; allow recovery elsewhere."""
-        try:
-            directory=evidence_directory()
-            # mkdir(exist_ok=True) can succeed on an existing read-only
-            # directory. Probe the same create permission as the writer.
-            import tempfile
-            with tempfile.TemporaryFile(dir=directory):pass
-            return directory
-        except OSError:
-            # An inaccessible portable folder must not make a failed
-            # automatic save impossible to recover with the unified UI.
-            with diagnostic_memory('diagnostic_export_dialog'):
-                selected=filedialog.askdirectory(parent=self.root,title='Choose a writable diagnostic export folder',mustexist=True)
-            if not selected:return None
-            return Path(selected)
+        if not getattr(self,'_diagnostic_choose_folder',False):
+            try:
+                directory=evidence_directory()
+                # An empty probe checks creation permission, not free space.
+                import tempfile
+                with tempfile.TemporaryFile(dir=directory):pass
+                return directory
+            except OSError:
+                self._diagnostic_choose_folder=True
+        # A previous real write may have failed despite a successful probe.
+        # Keep asking until a complete export succeeds, including cancellation.
+        with diagnostic_memory('diagnostic_export_dialog'):
+            selected=filedialog.askdirectory(parent=self.root,title='Choose a writable diagnostic export folder',mustexist=True)
+        if not selected:return None
+        return Path(selected)
 
     def export_diagnostic_bundle(self):
         from diagnostic_bundle import write_bundle
