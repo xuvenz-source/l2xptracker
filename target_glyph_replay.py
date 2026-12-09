@@ -2,7 +2,7 @@
 import argparse,hashlib,json,time
 from collections import Counter
 from target_evidence import read_evidence,read_bundle_evidence
-from target_labels import load_labels,source_identity
+from target_labels import load_labels,source_identity,train_label
 from target_glyphs import TargetGlyphProfile
 from target_tracking import name_crop,clean_target
 
@@ -27,12 +27,13 @@ def evaluate(training,evaluation,*,reference=None):
     captures=[capture_identity(m) for m,_,_ in train+test]
     if len(set(captures))!=len(captures):
         raise ValueError('Repeated capture in training/evaluation partitions')
-    profile=TargetGlyphProfile();trained=0;train_pixels=set()
+    profile=TargetGlyphProfile();trained=0;word_trained=0;train_pixels=set()
     for meta,frame,label in train:
-        if label['state']!='target' or not label['groups']:continue
+        if label['state']!='target' or not (label['groups'] or label.get('word_groups')):continue
         crop=name_crop(frame,meta['name'])
-        if profile.learn(crop,label['name'],label['groups']):
+        if train_label(profile,crop,label):
             trained+=1;train_pixels.add(crop_identity(crop))
+            word_trained+=bool(label.get('word_groups'))
     counts=Counter();unseen=Counter();details=[]
     native_seconds=0.0;reference_seconds=0.0;reference_counts=Counter();agreements=Counter()
     for meta,frame,label in test:
@@ -64,7 +65,7 @@ def evaluate(training,evaluation,*,reference=None):
             agreements[agreement]+=1
             detail.update(reference_actual=other,reference_result=ref_result,agreement=agreement)
         details.append(detail)
-    report=dict(training_labels=len(train),trained_samples=trained,evaluation_labels=len(test),
+    report=dict(training_labels=len(train),trained_samples=trained,word_trained_samples=word_trained,evaluation_labels=len(test),
                 exact_name_crop_overlap=sum(d['seen_name_pixels'] for d in details),
                 counts=dict(counts),unseen_name_crop_counts=dict(unseen),
                 profile=profile.summary(),native_cache=profile.cache_summary(),details=details)
