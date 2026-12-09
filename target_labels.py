@@ -2,6 +2,8 @@
 import argparse,hashlib,json
 from pathlib import Path
 from PIL import Image,ImageDraw
+import numpy as np
+from glyph_core import column_spans
 from target_evidence import read_evidence,read_bundle_evidence
 from target_tracking import clean_target,name_crop
 from target_glyphs import prepared_name,TargetGlyphProfile
@@ -107,7 +109,9 @@ def review_image(meta,frame):
     crop_view=Image.fromarray(crop).resize((crop.shape[1]*scale,crop.shape[0]*scale),Image.Resampling.NEAREST)
     width=max(560,frame_view.width+20,crop_view.width+20)
     height=frame_view.height+crop_view.height+80
-    if prepared is not None:height+=2*(prepared[0].shape[0]*scale+36)
+    if prepared is not None:
+        height+=2*(prepared[0].shape[0]*scale+36)
+        if prepared[0].shape[0]==10:height+=54
     out=Image.new('RGB',(width,height),'#181c23');draw=ImageDraw.Draw(out)
     draw.text((10,8),f"Sample {meta['id']} | {meta['captured']} | independent review",fill='white')
     y=28;out.paste(frame_view,(10,y));y+=frame_view.height+16
@@ -116,10 +120,20 @@ def review_image(meta,frame):
     if prepared is None:
         draw.text((10,y),'Unsupported or empty native glyph geometry; do not label groups.',fill='white')
     else:
+        if prepared[0].shape[0]==10:
+            spans=column_spans(np.flatnonzero(prepared[0].any(0)),4)
+            draw.text((10,y),'Reviewed 10px layout: numbered word spans, no inferred spelling',fill='white')
+            y+=16
+            for i,(a,b) in enumerate(spans):
+                x1,x2=10+a*scale,10+b*scale-1
+                draw.rectangle((x1,y,x2,y+10),outline='#9AC4E8')
+                draw.text((x1,y+12),str(i),fill='#9AC4E8')
+            y+=26
+            draw.text((10,y),'Use tight full-name column coordinates; label only complete reviewed words.',fill='white')
+            y+=12
         for threshold,mask in zip((160,190),prepared[:2]):
             draw.text((10,y),f'Threshold {threshold}: tight ink columns, right boundary exclusive',fill='white')
             y+=16
-            import numpy as np
             image=Image.fromarray(np.where(mask,255,0).astype(np.uint8)).convert('RGB')
             out.paste(image.resize((mask.shape[1]*scale,mask.shape[0]*scale),Image.Resampling.NEAREST),(10,y))
             y+=mask.shape[0]*scale
