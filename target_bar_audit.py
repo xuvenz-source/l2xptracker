@@ -10,12 +10,21 @@ from target_name_geometry import name_layout
 
 REGION=dict(left=19,top=4,width=125,height=18)
 
+def _supported(frame,region):
+    return (isinstance(frame,np.ndarray) and frame.dtype==np.uint8
+            and frame.shape==(45,160,3) and region==REGION)
+
+
 def inspect_bar(frame,region):
-    if (not isinstance(frame,np.ndarray) or frame.dtype!=np.uint8
-            or frame.shape!=(45,160,3) or region!=REGION):
-        return dict(status='unsupported_geometry',rows=[])
-    layout,why=name_layout(name_crop(frame,region))
-    if layout is None:return dict(status='name_unavailable',name_geometry=why,rows=[])
+    if not _supported(frame,region):return dict(status='unsupported_geometry',rows=[])
+    _,why=name_layout(name_crop(frame,region))
+    return _inspect_with_layout(frame,region,why)
+
+
+def _inspect_with_layout(frame,region,why):
+    """Offline replay only: reuse the layout reason for this exact name crop."""
+    if not _supported(frame,region):return dict(status='unsupported_geometry',rows=[])
+    if why!='layout_verified':return dict(status='name_unavailable',name_geometry=why,rows=[])
     r,g,b=frame[25:32].astype(np.int16).transpose(2,0,1)
     mask=(r>95)&(r-g>45)&(r-b>45)
     rows=[]
