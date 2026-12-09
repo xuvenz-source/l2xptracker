@@ -586,3 +586,44 @@ pitches, avoiding repeated subtraction; floating arithmetic order and
 tie-breaking unchanged. Reference parity covers 468 deterministic
 sparse/jittered/noisy centre sets. No measured Windows CPU improvement.
 Combined new CI pending; 0.63.55 published remains unchanged.
+
+## Exact numeric composition and target archive efficiency
+
+The 48-commit checkpoint 5614a27 passed Windows CI48252134870
+(2152 tests run, two skips, zero failures). New offline yellow
+numeric comparison composes the existing reviewed numeric index
+with the existing independent exact context-only spelling policy.
+Numeric positions still use strict common segmentation and the
+four-column maximum gap; context slots use three. Existing live
+shadow calls retain the original default policy. Four-policy
+same-row summary preserves paired, context alternate, reviewed
+digit and combined outcomes, including missing/unavailable readers.
+No new shapes trained, no acceptance change. Real historical cash
+controls and fresh 0415 cash samples are compared by regression
+tests; results of the new composition require CI.
+
+Numeric reward audits now report every failed token's role and
+independent threshold coverage, without emitting any decoded word
+or amount. Numeric alternate results must exactly match the strict
+token result. The existing geometry vetoes remain unchanged.
+Optional capture-batch metadata gets an independent consistency
+classification (legacy unavailable, consistent, partial,
+inconsistent, invalid), checking original source dimensions,
+physical row counts and adopted pitch against the recorded crop.
+A consistent batch is not exact per-row provenance or proof of
+complete text. The batch bottom_clipped flag is the last periodic
+clipping observation, not a fresh per-row completeness decision.
+Metadata status does not change native audit recognition scores.
+
+Target evidence validates frame-local name geometry through a
+private synchronous view, while public name_crop still returns
+owned pixels. Avoid a separate name array copy before hashing;
+retained raw frame bytes and exact name identity are unchanged.
+Target PNG members are stored rather than compressed a second time;
+legacy deflated PNG archives remain readable. Replay checks the
+16 MiB standalone / 128 MiB outer archive limits before opening
+or computing the archive digest, and rejects duplicate outer
+members before decoding the embedded ZIP. Existing target schema,
+crop bounds and sampling rate unchanged. No new live target OCR
+or attribution. These are code-path savings, not measured live
+Windows CPU reductions. Latest combined CI pending.
