@@ -3,12 +3,24 @@ import argparse,hashlib,json,time
 from collections import Counter
 from target_evidence import read_evidence,read_bundle_evidence
 from target_labels import load_labels,source_identity,train_label
-from target_glyphs import TargetGlyphProfile
+from target_glyphs import TargetGlyphProfile,prepared_name
 from target_tracking import name_crop,clean_target
 
 
 def crop_identity(crop):
     return (crop.shape,hashlib.sha256(crop.tobytes()).digest())
+
+
+def paired_ink_identity(crop):
+    """Exact normalized threshold pair, excluding RGB/background and offset.
+
+    An unavailable geometry is not a novel mask or a matching mask.
+    This identity is for overlap reporting only, never glyph training.
+    """
+    prepared=prepared_name(crop)
+    if prepared is None:return None
+    low,high,_=prepared
+    return (crop_identity(low),crop_identity(high))
 
 
 def capture_identity(meta):
@@ -27,18 +39,22 @@ def evaluate(training,evaluation,*,reference=None):
     captures=[capture_identity(m) for m,_,_ in train+test]
     if len(set(captures))!=len(captures):
         raise ValueError('Repeated capture in training/evaluation partitions')
-    profile=TargetGlyphProfile();trained=0;word_trained=0;train_pixels=set()
+    profile=TargetGlyphProfile();trained=0;word_trained=0;train_pixels=set();train_ink=set()
     for meta,frame,label in train:
         if label['state']!='target' or not (label['groups'] or label.get('word_groups')):continue
         crop=name_crop(frame,meta['name'])
         if train_label(profile,crop,label):
             trained+=1;train_pixels.add(crop_identity(crop))
+            ink=paired_ink_identity(crop)
+            if ink is not None:train_ink.add(ink)
             word_trained+=bool(label.get('word_groups'))
-    counts=Counter();unseen=Counter();details=[]
+    counts=Counter();unseen=Counter();unseen_ink=Counter();details=[]
     native_seconds=0.0;reference_seconds=0.0;reference_counts=Counter();agreements=Counter()
     for meta,frame,label in test:
         crop=name_crop(frame,meta['name'])
         overlap=crop_identity(crop) in train_pixels
+        ink=paired_ink_identity(crop)
+        ink_seen=None if ink is None else ink in train_ink
         started=time.perf_counter()
         actual,reason=profile.read_details(crop)
         native_seconds+=time.perf_counter()-started
@@ -48,8 +64,9 @@ def evaluate(training,evaluation,*,reference=None):
         else:result=state+('_abstained' if actual is None else '_false_name')
         counts[result]+=1
         if not overlap:unseen[result]+=1
+        if ink_seen is False:unseen_ink[result]+=1
         detail=dict(id=meta['id'],state=state,expected=expected,actual=actual,
-                    reason=reason,result=result,seen_name_pixels=overlap)
+                    reason=reason,result=result,seen_name_pixels=overlap,seen_paired_ink=ink_seen)
         if reference is not None:
             started=time.perf_counter()
             try:other=clean_target(reference(crop));error=False
@@ -68,6 +85,9 @@ def evaluate(training,evaluation,*,reference=None):
     report=dict(training_labels=len(train),trained_samples=trained,word_trained_samples=word_trained,evaluation_labels=len(test),
                 exact_name_crop_overlap=sum(d['seen_name_pixels'] for d in details),
                 counts=dict(counts),unseen_name_crop_counts=dict(unseen),
+                exact_paired_ink_overlap=sum(d['seen_paired_ink'] is True for d in details),
+                paired_ink_unavailable=sum(d['seen_paired_ink'] is None for d in details),
+                unseen_paired_ink_counts=dict(unseen_ink),
                 profile=profile.summary(),native_cache=profile.cache_summary(),details=details)
     if reference is not None:
         report['comparison']=dict(reference_counts=dict(reference_counts),agreement=dict(agreements),
