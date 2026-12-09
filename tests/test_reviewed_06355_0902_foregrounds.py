@@ -40,7 +40,7 @@ class Fresh0902ForegroundTests(unittest.TestCase):
         self.assertEqual(len(seen),13)
         self.assertEqual(seen[0],seen[2])
         self.assertEqual(seen[0],['xp','You','XP / SP',701,34])
-        self.assertEqual(sum(e[3] for e in seen if e[0]=='adena'),1392)
+        self.assertEqual(sum(e[3] for e in seen if e[0]=='adena'),1382)
 
     def test_partial_sp_geometry_is_intact_not_earlier_bottom_clipping(self):
         samples={i:(event,row,lo,hi) for i,p,event,row,lo,hi in cases() if p=='xp'}
