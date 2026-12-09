@@ -147,6 +147,27 @@ class DiagnosticBundleTests(unittest.TestCase):
             self.assertEqual(app.manual_bundle_directory(),self.folder)
             self.assertEqual(picker.call_count,2)
 
+    def test_automatic_write_failure_keeps_collection_and_opens_alternate_picker(self):
+        app=DiagnosticActions();app.root=Mock()
+        app.running=False;app.pending=0;app.diagnostics_enabled=True
+        app.ocr_evidence=self.evidence;app.run_id=7
+        app.diagnostic_bundle_payload=Mock(return_value=())
+        app.ocr_evidence_saved=None
+        with patch('diagnostic_ui.evidence_directory',return_value=self.folder),patch('diagnostic_bundle.write_bundle',side_effect=OSError('disk full')),patch('diagnostic_ui.messagebox.showwarning'):
+            self.assertFalse(app.finalize_diagnostic_collection())
+        self.assertTrue(app._diagnostic_save_failed)
+        self.assertTrue(app._diagnostic_choose_folder)
+        self.assertIs(app.ocr_evidence,self.evidence)
+        with patch('diagnostic_ui.filedialog.askdirectory',return_value=str(self.folder)) as picker:
+            self.assertEqual(app.manual_bundle_directory(),self.folder)
+            picker.assert_called_once()
+        path=self.folder/'full.zip'
+        app.acknowledge_full_diagnostic_save(path,self.evidence,6)
+        self.assertTrue(app._diagnostic_save_failed)
+        app.acknowledge_full_diagnostic_save(path,self.evidence,7)
+        self.assertFalse(app._diagnostic_save_failed)
+        self.assertEqual(app.ocr_evidence_saved,path)
+
     def test_nonfilesystem_or_unrelated_failure_does_not_redirect_bundle_exports(self):
         for operation,exc in (('diagnostic_bundle',ValueError('invalid payload')),('resource_export',OSError('disk'))):
             app=DiagnosticActions();app.root=Mock()
