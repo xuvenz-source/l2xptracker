@@ -217,6 +217,30 @@ def run_target_attribution(events=50000):
                 events=events,buffered=old,streamed=new,identical=True)
 
 
+def run_loot_paging(repetitions=120):
+    """Synthetic same-run cached/uncached page navigation, no Tk rendering."""
+    from inventory_tiles import LootPageCache,tile_page
+    from statistics import median
+    results=[]
+    for count in (125,512,1024):
+        loot={f'Item {i:04}':(i*13)%127+1 for i in range(count)}
+        cache=LootPageCache()
+        pages=[i%((count+47)//48) for i in range(repetitions)]
+        def old(page):return tile_page(loot,order='quantity',page=page)
+        def new(page):return cache.get(loot,order='quantity',page=page)
+        assert [old(i) for i in pages]==[new(i) for i in pages]
+        samples=[[],[]];fns=(old,new)
+        for i in range(5):
+            for j in ((0,1) if i%2==0 else (1,0)):
+                start=time.perf_counter()
+                for page in pages:fns[j](page)
+                samples[j].append((time.perf_counter()-start)*1000000/repetitions)
+        before,after=map(median,samples)
+        results.append(dict(items=count,pages=repetitions,uncached_us=round(before,3),
+                            cached_us=round(after,3),identical=True))
+    return results
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()
     result=run()
@@ -224,5 +248,6 @@ if __name__=='__main__':
     result['group_validation']=run_group_validation()
     result['backup_io']=run_backup_io()
     result['target_attribution']=run_target_attribution()
+    result['loot_paging']=run_loot_paging()
     s=json.dumps(result,indent=2);print(s)
     if a.output:a.output.write_text(s+'\n',encoding='utf-8')
