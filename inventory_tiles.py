@@ -21,20 +21,60 @@ def loot_tiles(loot):
            if isinstance(name,str) and name.strip() and type(qty) is int and qty>0)
     return tuple(sorted(valid,key=lambda x:(x[0].casefold(),x[0])))
 
-def tile_page(loot,query='',order='name',page=0,*,page_size=PAGE_SIZE):
-    """Bounded display slice, exact quantities, deterministic sorting."""
+def _ordered_tiles(loot,needle,order):
     if order not in ('name','quantity'):raise ValueError('Unknown item sort')
-    if type(page_size) is not int or not 1<=page_size<=PAGE_SIZE:raise ValueError('Invalid page size')
-    needle=query.strip().casefold()
     rows=[(name,qty) for name,qty in loot.items()
           if isinstance(name,str) and name.strip() and type(qty) is int and qty>0
           and (not needle or needle in name.casefold())]
     key=(lambda r:(-r[1],r[0].casefold(),r[0])) if order=='quantity' else (lambda r:(r[0].casefold(),r[0]))
     rows.sort(key=key)
+    return tuple(rows)
+
+
+def _page_slice(rows,page,page_size):
+    if type(page_size) is not int or not 1<=page_size<=PAGE_SIZE:raise ValueError('Invalid page size')
     pages=max(1,(len(rows)+page_size-1)//page_size)
     page=max(0,min(pages-1,int(page)))
-    return dict(tiles=tuple(rows[page*page_size:(page+1)*page_size]),page=page,
+    return dict(tiles=rows[page*page_size:(page+1)*page_size],page=page,
                 pages=pages,matching=len(rows))
+
+
+def tile_page(loot,query='',order='name',page=0,*,page_size=PAGE_SIZE):
+    """Bounded display slice, exact quantities, deterministic sorting."""
+    return _page_slice(_ordered_tiles(loot,query.strip().casefold(),order),page,page_size)
+
+
+class LootPageCache:
+    """One bounded ordered projection; page navigation need not sort again.
+
+    Compare exact item/quantity values rather than mapping identity, so an
+    in-place correction cannot reuse old quantities. Large inputs bypass
+    the cache; no limit on displayed or recorded loot.
+    """
+    LIMIT=1024
+
+    def __init__(self):
+        self.invalidate()
+
+    def invalidate(self):
+        self.key=None
+        self.rows=()
+
+    def get(self,loot,query='',order='name',page=0,*,page_size=PAGE_SIZE):
+        needle=query.strip().casefold()
+        if len(loot)>self.LIMIT:
+            self.invalidate()
+            return tile_page(loot,query,order,page,page_size=page_size)
+        # The window uses exact string/int counters. Unusual mutable or
+        # noncanonical values go through the existing validation path.
+        if not all(type(n) is str and type(q) is int for n,q in loot.items()):
+            self.invalidate()
+            return tile_page(loot,query,order,page,page_size=page_size)
+        key=(needle,order,tuple(loot.items()))
+        if key!=self.key:
+            rows=_ordered_tiles(loot,needle,order)
+            self.key=key;self.rows=rows
+        return _page_slice(self.rows,page,page_size)
 
 
 def item_yield_text(qty,kills):
@@ -201,7 +241,7 @@ class LootTileGrid(ttk.Frame):
         """Draw an already validated, ordered and bounded display page."""
         from PIL import ImageTk
         if not isinstance(tiles,tuple) or len(tiles)>PAGE_SIZE:raise ValueError('Invalid loot page')
-        if self.drawn and self.tiles==tiles and self.kills==kills:return
+        if self.drawn and self.tiles==tiles and self.kills==kills:return False
         self.drawn=False
         for child in self.winfo_children():child.destroy()
         self.photos=[]
@@ -230,3 +270,4 @@ class LootTileGrid(ttk.Frame):
             rate=item_yield_text(qty,kills)
             if rate is not None:ttk.Label(tile,text=rate,style='Muted.TLabel').pack(anchor='w')
         self.tiles=tiles;self.kills=kills;self.drawn=True
+        return True
