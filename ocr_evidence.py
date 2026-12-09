@@ -55,7 +55,7 @@ class OcrEvidence:
         """
         try:
             h,w=shape
-            if type(configured) is not int or not 10<=configured<=40 or not 0<h*w<=1000000:return
+            if type(configured) is not int or not 10<=configured<=40 or type(h) is not int or type(w) is not int or min(h,w)<1 or h*w>1000000:return
             for pitch,phase,confidence in (measured,adopted):
                 if type(pitch) is not int or not 10<=pitch<=40 or type(phase) is not int or not 0<=phase<pitch or type(confidence) is not bool:return
             key=(configured,tuple(measured),tuple(adopted),bool(clipped),int(h),int(w))
@@ -67,7 +67,7 @@ class OcrEvidence:
                 self.alignment_history.append((key,dict(recorded_at=datetime.now(timezone.utc).isoformat(),
                     configured_pitch=configured,measured=list(measured),adopted=list(adopted),
                     bottom_clipped=bool(clipped),height=int(h),width=int(w),observations=1)))
-        except (TypeError,ValueError):return
+        except Exception:pass # optional evidence must never interrupt capture
 
     def alignment_report(self):
         from copy import deepcopy
