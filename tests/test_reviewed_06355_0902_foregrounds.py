@@ -97,6 +97,6 @@ class Fresh0902ForegroundTests(unittest.TestCase):
                         self.assertEqual([v for v,_ in (tokens[3],tokens[6])],list(map(str,expected)))
                         self.assertEqual(numeric.call_count,2)
                         self.assertTrue(all(c.kwargs=={'max_gap':4} for c in numeric.call_args_list))
-                self.assertIn(actual,(None,expected),(cohort,i))
+                self.assertEqual(actual,None if (cohort,i)==('0415',1) else expected,(cohort,i))
                 if baseline is not None:self.assertEqual(actual,baseline)
                 print('reviewed XP context',cohort,i,status(actual,expected),reason)
