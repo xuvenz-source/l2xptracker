@@ -34,6 +34,9 @@ class GlobeHud(Hud):
         self.preferred=(origin[0],max(0,origin[1]-MOVE_BAR_HEIGHT)) if origin is not None else None
         self.editing=True;self.locked=False;self.surface_key=None
     def finish_drag(self):
+        # Base finish_drag is a no-op without an active drag. Avoid
+        # temporarily replacing a callback on every passive hide/poll.
+        if self.drag is None:return
         # Drag release updates the draft. Only the lock commits it.
         callback=self.on_move
         if getattr(self,'editing',False):self.on_move=None
