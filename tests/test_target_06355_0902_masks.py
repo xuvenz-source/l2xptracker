@@ -98,6 +98,18 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
             with self.assertRaises(TypeError):index[99]={}
         with self.assertRaises(ValueError):target_index('xp',235,12)
 
+    def test_word_level_candidates_do_not_accept_incomplete_target_name(self):
+        from reviewed_target_glyphs import candidate,word_candidates
+        rgb=next(c[2] for c in cases() if c[0]==71)
+        words=word_candidates(rgb)
+        self.assertEqual(words,[
+            dict(width=9,candidate='Ol',reason='verified'),
+            dict(width=37,candidate='Mahum',reason='verified'),
+            dict(width=39,candidate=None,reason='no_common_segmentation')])
+        self.assertEqual(candidate(rgb),(None,'no_common_segmentation'))
+        for _,label,crop,_,_,_ in cases():
+            if label['state']!='target':self.assertEqual(word_candidates(crop),[])
+
     def test_target_profile_records_match_explicit_reviewed_isolated_spans(self):
         from reviewed_target_glyphs import target_index
         _,_,_,lo,hi,_=next(c for c in cases() if c[0]==71)
@@ -150,6 +162,33 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
             self.assertEqual(report['distinct_name_mask_pairs'],[dict(state='target',count=8)])
             self.assertEqual(report['reader'],'reviewed_target_native')
             self.assertIn(dict(state='target',status='verified',count=116),report['isolated_run_coverage'])
+            self.assertEqual(report['distinct_expected_names'],1)
+            self.assertEqual(report['expected_name_counts'],{'Ol Mahum Captain':11})
+            self.assertEqual(report['conflicting_mask_pair_labels'],0)
+            self.assertIn(dict(state='target',status='no_common_segmentation',count=11),report['native_reasons'])
+            self.assertEqual(sum(r['count'] for r in report['word_outcomes']),33)
+            self.assertFalse(any(r['status']=='wrong' for r in report['word_outcomes']))
+            self.assertEqual(report['details'][0]['bar_status'],'unsupported_geometry')
+            first=next(d for d in report['details'] if d['state']=='target')
+            self.assertEqual([w['candidate'] for w in first['word_candidates']],['Ol','Mahum',None])
+            self.assertIsNone(first['actual'])
+            # A duplicated crop given a conflicting independent label must
+            # be reported, never treated as another independent name read.
+            # Explicitly create two identical frames with discordant labels.
+            duplicate=TargetEvidence()
+            rgb=next(c[2] for c in cases() if c[0]==71)
+            for second in (0,1):
+                self.assertTrue(duplicate.record(f'2026-12-09T10:00:0{second}',rgb,
+                    dict(left=0,top=0,width=125,height=18)))
+            other=Path(directory)/'conflict.zip'
+            duplicate.export(other)
+            conflict=replay(other,{'1':dict(state='target',name='Ol Mahum Captain'),
+                '2':dict(state='target',name='Other Target')},unexpected,native_only=True)
+            self.assertEqual(conflict['distinct_expected_names'],2)
+            self.assertEqual(conflict['conflicting_mask_pair_labels'],1)
+            self.assertEqual(conflict['distinct_name_mask_pairs'],[dict(state='target',count=1)])
+            self.assertEqual(conflict['counts'],dict(target_abstained=2))
+            unexpected.assert_not_called()
 
     def test_bar_witnesses_from_all_original_red_masks_do_not_infer_hp_or_kills(self):
         from target_bar_audit import inspect_bar,REGION
