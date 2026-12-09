@@ -924,3 +924,38 @@ archives, malformed metadata, alternate folder recovery and stale
 lifecycle state. No live recognition thresholds, target authority,
 capture cadence or release version changes. Latest combined CI
 required before claiming the new regression cases passed.
+
+
+## Vital OCR mask-stage consolidation
+
+The 134-commit checkpoint 0059412 passed Windows CI48278671199,
+including the new unified diagnostic compatibility and recovery
+regressions. The fallback reader now prepares standard neutral-minimum
+masks first, and only prepares the alternate luminance family if the
+existing three-pass decision needs further votes. For raw/sparse keys
+this avoids integer luminance computation and alternate mask packing
+on standard consensus or conflict. For packed keys it avoids alternate
+unpacking, while retaining exact duplicate-mask reuse within the job.
+Both eager comparison and staged production readers share the same
+mask family builders and packed-input validation. Standard masks
+retain thresholds 115/140/100, spread <=45, scale 6, PSM 7; alternate
+masks retain luminance 140/175, spread <=80, scale 8, PSM 8. Existing
+whitelist, timeout, preparation image reuse, call order, consensus,
+conflict handling, experimental fourth-pass short circuit and input
+audit semantics are unchanged. No new cross-capture cache or change
+to the independent native/fill decision is authorized.
+
+New bounded performance operations vital_ocr_standard_masks and
+vital_ocr_alternate_masks separately measure worker mask preparation,
+including packed-key reconstruction, but not Tesseract or PIL resizing.
+These timers are nested in vital_ocr and must not be added to its total.
+They measure actual preparation calls, not hypothetical OCR calls saved.
+The existing resource telemetry schema and outcomes remain additive.
+
+Seven regression methods cover independent integer RGB mask arithmetic,
+eager/staged packed byte and prepared image parity, alternate deferral
+on standard consensus/conflict, cross-family duplicate unpack reuse,
+486 scripted vote paths (243 sequences per short-circuit mode), and
+stage timing counters. Synthetic OCR responses test decision policy,
+not actual Tesseract accuracy. Latest combined CI pending. No measured
+live CPU savings, version bump or experimental publication.
