@@ -73,6 +73,26 @@ class TableUpdateTests(unittest.TestCase):
         self.assertEqual(set(self.tree.selection()),{ids[20],ids[100]})
         self.assertEqual(self.tree.focus(),ids[100])
 
+    def test_managed_snapshot_preserves_native_selection_and_reconciles_changed_rows(self):
+        from table_updates import OwnedTableSnapshot
+        cache=OwnedTableSnapshot()
+        rows=[(('reward','Ore'),('Ore','5')),(('reward','Adena'),('Adena','333'))]
+        cache.sync(self.tree,rows)
+        ore,adena=self.tree.get_children()
+        self.tree.selection_set(ore);self.tree.focus(ore)
+        with patch.object(self.tree,'get_children',wraps=self.tree.get_children) as children,patch.object(self.tree,'item',wraps=self.tree.item) as item:
+            cache.sync(self.tree,rows)
+            children.assert_not_called();item.assert_not_called()
+            cache.sync(self.tree,[rows[0],(rows[1][0],('Adena','334'))])
+            children.assert_called_once()
+            self.assertEqual(str(self.tree.item(adena,'values')[1]),'334')
+        self.assertEqual(self.tree.selection(),(ore,))
+        self.assertEqual(self.tree.focus(),ore)
+        cache.invalidate()
+        self.tree.delete(*self.tree.get_children())
+        cache.sync(self.tree,rows)
+        self.assertEqual(self.tree.get_children(),(ore,adena))
+
     def test_duplicate_keys_leave_existing_tree_unchanged(self):
         ids=sync_rows(self.tree,[('first',('A','1')),('second',('B','2'))])
         self.tree.selection_set(ids[1])
