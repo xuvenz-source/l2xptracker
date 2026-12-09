@@ -57,7 +57,9 @@ def numeric_comparison(row,kind,event):
     if kind=='adena':
         from reviewed_yellow_shadow import numeric_candidate
         expanded,expanded_reason=numeric_candidate(row,_geometry_for=geometry)
-        reviewed=dict(reviewed_digit=status(expanded,expected),reviewed_digit_reason=expanded_reason)
+        combined,combined_reason=numeric_candidate(row,_geometry_for=geometry,alternate_context=True)
+        reviewed=dict(reviewed_digit=status(expanded,expected),reviewed_digit_reason=expanded_reason,
+                      reviewed_digit_context=status(combined,expected),reviewed_digit_context_reason=combined_reason)
     return dict(**reviewed,native=status(native,expected),strict_large=status(None if strict is None else strict[0],expected),
                 paired=status(paired,expected),paired_reason=reason,layout=layout,numeric_tokens=number_tokens,
                 context_alternate=status(alternate,expected),context_reason=alternate_reason,
@@ -149,7 +151,7 @@ def shot_comparison(row,event):
 # Fixed reader names prevent report keys from depending on OCR text or labels.
 READERS={
     'xp':('native','strict_large','paired','context_alternate'),
-    'adena':('native','strict_large','paired','context_alternate','reviewed_digit'),
+    'adena':('native','strict_large','paired','context_alternate','reviewed_digit','reviewed_digit_context'),
     'item':('pooled','strict','context_alternate','yellow_pooled','yellow_strict','yellow_context_alternate','reviewed_yellow_name','reviewed_green_name'),
     'consumable':('pooled','strict','paired_line','reviewed_blue'),
 }
@@ -207,6 +209,20 @@ def reviewed_colour_summary(rows):
     return result
 
 
+def numeric_composition_summary(rows):
+    """Compare all four fixed policies on each independently labelled cash row."""
+    cohort=[r for r in rows if r.get('kind')=='adena']
+    names=('paired','context_alternate','reviewed_digit','reviewed_digit_context')
+    def outcomes(row):
+        comparison=row.get('comparison',{}) if row.get('status')=='compared' else {}
+        return tuple(comparison.get(name) if comparison.get(name) in OUTCOMES else 'unavailable'
+                     for name in names)
+    counts=Counter(outcomes(row) for row in cohort)
+    return dict(readers=list(names),rows=len(cohort),
+                comparable=sum(n for key,n in counts.items() if 'unavailable' not in key),
+                counts=[dict(zip(names,key),count=n) for key,n in sorted(counts.items())])
+
+
 def reviewed_shape_summary(rows):
     """Score fixed 1716 shadow readers on independently labelled rows.
 
@@ -262,7 +278,8 @@ def audit_archive(path,labels):
     return dict(schema=1,scope='Independent semantic labels score candidate readers only. No credit authority, OCR votes, text, amounts, names or pixels in output.',
                 rows=len(results),counts=[dict(kind=k,status=s,count=n) for (k,s),n in sorted(counts.items())],
                 comparison_summary=comparison_summary(results),reviewed_shape_transitions=reviewed_shape_summary(results),
-                reviewed_colour_transitions=reviewed_colour_summary(results),details=results)
+                reviewed_colour_transitions=reviewed_colour_summary(results),
+                numeric_composition=numeric_composition_summary(results),details=results)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
