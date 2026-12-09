@@ -150,3 +150,36 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
             self.assertEqual(report['distinct_name_mask_pairs'],[dict(state='target',count=8)])
             self.assertEqual(report['reader'],'reviewed_target_native')
             self.assertIn(dict(state='target',status='verified',count=116),report['isolated_run_coverage'])
+
+    def test_bar_witnesses_from_all_original_red_masks_do_not_infer_hp_or_kills(self):
+        from target_bar_audit import inspect_bar,REGION
+        raw=zlib.decompress(base64.b64decode(
+            'eJzt0ksKgDAMRdFo9r+nLqVLcAEFpSCCzSgfHMg9wwsNb1ARAPjOdhpdbTsyLbyli5h7yRbdMp+u97IttOVuWtz8W8bTtLg5t7z+lxY3z5a2NC1uGXtxAwAA+IMLRjekpA=='))
+        self.assertEqual(len(raw),4480)
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),'2ea0fe26f8134b30a57f4d0413a1373883942e1dca3e136ab19fdfae82e20369')
+        outcomes=Counter()
+        for k,(i,label,rgb,_,_,red) in enumerate(cases()):
+            frame=np.zeros((45,160,3),np.uint8);frame[4:22,19:144]=rgb
+            mask=np.unpackbits(np.frombuffer(raw[k*140:(k+1)*140],np.uint8)).reshape(7,160).astype(bool)
+            frame[25:32][mask]=(255,0,0)
+            report=inspect_bar(frame,REGION)
+            outcomes[report['status']]+=1
+            if label['state']=='target':
+                self.assertEqual(report['status'],'anchored_red_witness' if red else 'no_red_witness')
+                self.assertEqual(report.get('columns',0),red)
+            else:self.assertEqual(report['status'],'name_unavailable')
+            self.assertNotIn('hp',report);self.assertNotIn('kill',report)
+        self.assertEqual(outcomes,{'anchored_red_witness':8,'no_red_witness':3,'name_unavailable':21})
+
+    def test_bar_audit_rejects_detached_ink_and_wrong_geometry(self):
+        from target_bar_audit import inspect_bar,REGION
+        rgb=next(c[2] for c in cases() if c[0]==71)
+        frame=np.zeros((45,160,3),np.uint8);frame[4:22,19:144]=rgb
+        frame[27:31,6:20]=(255,0,0)
+        self.assertEqual(inspect_bar(frame,REGION)['columns'],14)
+        for y,x in ((28,14),(27,19)):
+            changed=frame.copy();changed[y,x]=0
+            self.assertEqual(inspect_bar(changed,REGION)['status'],'inconsistent_red_geometry')
+        changed=frame.copy();changed[27:31,30]=(255,0,0)
+        self.assertEqual(inspect_bar(changed,REGION)['status'],'inconsistent_red_geometry')
+        self.assertEqual(inspect_bar(frame,dict(REGION,left=18))['status'],'unsupported_geometry')
