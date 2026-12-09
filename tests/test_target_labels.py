@@ -75,3 +75,53 @@ class TargetLabelsTests(unittest.TestCase):
             failed=evaluate(training,evaluation,reference=Mock(side_effect=RuntimeError('OCR')))
             self.assertEqual(failed['counts'],{'target_correct':1})
             self.assertEqual(failed['comparison']['agreement'],{'reference_error':1})
+
+
+    def test_reviewed_word_selection_roundtrip_and_training_dispatch(self):
+        from test_target_06355_0902_masks import cases
+        from target_glyphs import TargetGlyphProfile
+        from target_labels import train_label,review_image
+        from target_name_geometry import word_candidates
+        rgb=next(c[2] for c in cases() if c[0]==71)
+        groups={'0':[['O',0,7],['l',8,9]],
+                '1':[['M',14,21],['a',23,28],['h',30,35],['u',37,42],['m',44,51]]}
+        with tempfile.TemporaryDirectory() as tmp:
+            train=sample(tmp,'a.zip',rgb,1)
+            test=sample(tmp,'b.zip',rgb,2)
+            doc=label_template(train)
+            doc['labels']['1'].update(state='target',name='Ol Mahum Captain',word_groups=groups)
+            path=Path(tmp)/'labels.json'
+            path.write_text(json.dumps(doc),encoding='utf-8')
+            training=load_labels(train,path)
+            label=training[0][2]
+            profile=TargetGlyphProfile()
+            self.assertTrue(train_label(profile,rgb,label))
+            self.assertEqual([w['candidate'] for w in word_candidates(rgb,profile.lookup)],['Ol','Mahum',None])
+            evaluation_doc=label_template(test)
+            evaluation_doc['labels']['1'].update(state='target',name='Ol Mahum Captain')
+            result=evaluate(training,validated_labels(test,evaluation_doc))
+            self.assertEqual(result['word_trained_samples'],1)
+            self.assertEqual(result['counts'],{'target_abstained':1})
+            self.assertEqual(result['exact_name_crop_overlap'],1)
+            review=review_image(*train[0])
+            self.assertGreater(review.height,300)
+
+    def test_invalid_word_selection_and_bounded_label_reader(self):
+        from test_target_06355_0902_masks import cases
+        from target_labels import read_label_document
+        rgb=next(c[2] for c in cases() if c[0]==71)
+        with tempfile.TemporaryDirectory() as tmp:
+            train=sample(tmp,'a.zip',rgb,1)
+            for selection in ({'00':[['O',0,7]]},{'0':[['Ol',0,9]]},
+                              {'1':[['M',14,21]]},{'3':[['O',0,7]]}):
+                doc=label_template(train)
+                doc['labels']['1'].update(state='target',name='Ol Mahum Captain',word_groups=selection)
+                with self.assertRaises(ValueError):validated_labels(train,doc)
+            doc=label_template(train)
+            doc['labels']['1'].update(state='target',name='Ol Mahum Captain',
+                groups=[['O',0,7]],word_groups={'0':[['O',0,7],['l',8,9]]})
+            with self.assertRaises(ValueError):validated_labels(train,doc)
+            path=Path(tmp)/'bad.json'
+            for raw in (b'{"labels":{"1":{},"1":{}}}',b' '*(256*1024+1)):
+                path.write_bytes(raw)
+                with self.assertRaises(ValueError):read_label_document(path)
