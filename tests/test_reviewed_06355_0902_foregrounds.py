@@ -61,3 +61,42 @@ class Fresh0902ForegroundTests(unittest.TestCase):
             # No training or credit decisions from this comparison. A wrong
             # candidate must be recorded and investigated, not silently fixed.
             self.assertIn('context_alternate',report)
+
+    def test_context_overlay_records_are_bound_to_reviewed_original_spans(self):
+        from reviewed_xp_context import RECORDS,lower_context_index
+        from paired_glyphs import profile_index
+        _,_,_,row,_,_=next(c for c in cases() if c[0]==1)
+        (low,high,spans),reason=_reward_geometry(row,'xp')
+        self.assertEqual(reason,'layout_verified')
+        annotations=((1,13,19),(4,0,5),(4,7,12))
+        base=profile_index('xp',235,12);expanded=lower_context_index()
+        for (label,w,bits),(pos,a,b) in zip(RECORDS,annotations):
+            x,y=spans[pos];word=low[:,x:y]
+            self.assertEqual(w,b-a)
+            self.assertFalse((a and word[:,a-1].any()) or (b<word.shape[1] and word[:,b].any()))
+            self.assertEqual(np.packbits(word[:,a:b]).tobytes().hex(),bits)
+            old=base.get(w,{}).get(bytes.fromhex(bits))
+            self.assertEqual(expanded[w][bytes.fromhex(bits)],old if old is not None else {label})
+
+    def test_context_overlay_is_comparison_only_and_preserves_numeric_slots(self):
+        from reviewed_xp_context import candidate
+        from contextual_glyph_replay import reward_details
+        from test_reviewed_06355_0415_foregrounds import cases as previous
+        from paired_reward_glyphs import audit_reward_tokens
+        from reviewed_native_audit import status
+        from unittest.mock import patch
+        from paired_glyphs import paired_word_details
+        for cohort,rows in (('0902',cases()),('0415',previous())):
+            for i,p,event,row,_,_ in rows:
+                if event[0]!='xp':continue
+                expected=tuple(event[3:5]);baseline=reward_details(row,p,alternate=True)[0]
+                with patch('reviewed_xp_context.paired_word_details',wraps=paired_word_details) as numeric:
+                    actual,reason=candidate(row)
+                    if actual is not None:
+                        tokens,_=audit_reward_tokens(row,p)
+                        self.assertEqual([v for v,_ in (tokens[3],tokens[6])],list(map(str,expected)))
+                        self.assertEqual(numeric.call_count,2)
+                        self.assertTrue(all(c.kwargs=={'max_gap':4} for c in numeric.call_args_list))
+                self.assertIn(actual,(None,expected),(cohort,i))
+                if baseline is not None:self.assertEqual(actual,baseline)
+                print('reviewed XP context',cohort,i,status(actual,expected),reason)
