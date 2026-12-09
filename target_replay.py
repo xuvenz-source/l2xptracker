@@ -48,7 +48,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     else:samples=read_bundle_evidence(path) if bundle else read_evidence(path)
     labels=_validated_labels(labels,samples)
     if native_only:
-        from reviewed_target_glyphs import candidate,coverage
+        from reviewed_target_glyphs import candidate,coverage,word_candidates
         from target_bar_audit import inspect_bar
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     pair_keys={};native_coverage=Counter();bar_counts=Counter()
@@ -81,7 +81,6 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 for run in word['runs']:native_coverage[state,run['status']]+=1
             extra.update(name_layout=report['status'],bar_status=bar['status'])
             if 'columns' in bar:extra['bar_witness_columns']=bar['columns']
-            from reviewed_target_glyphs import word_candidates
             words=word_candidates(crop)
             extra['word_candidates']=words
             expected_words=expected.split() if state=='target' else []
