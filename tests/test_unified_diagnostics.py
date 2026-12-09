@@ -121,3 +121,71 @@ class UnifiedDiagnosticsTests(unittest.TestCase):
         self.assertEqual(target.count(),2)
         with self.assertRaises(NoRecentEvidence):
             prepare_snapshot(5,None,None,{},now=end+timedelta(hours=1),target_evidence=target)
+
+    def test_failed_full_save_requires_explicit_discard_and_only_matching_retry_clears_it(self):
+        a=self.app;a._diagnostic_save_failed=True;a.run_id=3;a.ocr_evidence=OcrEvidence()
+        evidence=a.ocr_evidence
+        with patch('diagnostic_ui.messagebox.askyesno',return_value=False) as confirm:
+            self.assertFalse(a.diagnostic_session_replacement_allowed())
+            confirm.assert_called_once()
+        with patch('diagnostic_ui.messagebox.askyesno',return_value=True):
+            self.assertTrue(a.diagnostic_session_replacement_allowed())
+        self.assertTrue(a._diagnostic_save_failed)
+        a.acknowledge_full_diagnostic_save(self.folder/'old.zip',OcrEvidence(),3)
+        a.acknowledge_full_diagnostic_save(self.folder/'old.zip',evidence,2)
+        self.assertTrue(a._diagnostic_save_failed)
+        a.running=True
+        a.acknowledge_full_diagnostic_save(self.folder/'live.zip',evidence,3)
+        self.assertTrue(a._diagnostic_save_failed)
+        a.running=False
+        path=self.folder/'saved.zip'
+        a.acknowledge_full_diagnostic_save(path,evidence,3)
+        self.assertFalse(a._diagnostic_save_failed)
+        self.assertEqual(a.ocr_evidence_saved,path)
+        with patch('diagnostic_ui.messagebox.askyesno') as confirm:
+            self.assertTrue(a.diagnostic_session_replacement_allowed())
+            confirm.assert_not_called()
+
+    def test_full_manual_retry_acknowledges_only_after_writer_completes(self):
+        a=self.app;a._diagnostic_save_failed=True;a.run_id=3;a.ocr_evidence=OcrEvidence()
+        a.ocr_evidence_metadata=Mock(return_value={})
+        a.build_tahoma_report=Mock(return_value={'performance':{}})
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch(
+                'diagnostic_ui.evidence_directory',return_value=self.folder),patch(
+                'diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showinfo'):
+            a.export_diagnostic_bundle()
+            self.assertTrue(a._diagnostic_save_failed)
+            worker=thread.call_args.kwargs['target']
+            poll=a.root.after.call_args.args[1]
+            worker()
+            self.assertTrue(a._diagnostic_save_failed)
+            poll()
+            self.assertFalse(a._diagnostic_save_failed)
+            self.assertTrue(a.ocr_evidence_saved.is_file())
+
+    def test_start_and_close_respect_failed_save_guard(self):
+        from tracker import App
+        a=App.__new__(App);a.running=False;a.pending=0;a.closing=False
+        a.root=Mock();a._diagnostic_save_failed=True
+        a.diagnostic_session_replacement_allowed=Mock(return_value=False)
+        a.save_session=Mock()
+        a.start()
+        self.assertFalse(a.close())
+        self.assertEqual(a.diagnostic_session_replacement_allowed.call_count,2)
+        a.save_session.assert_not_called()
+        a.root.destroy.assert_not_called()
+
+    def test_full_bundle_counts_vital_history_without_counting_latest_duplicates(self):
+        report=dict(vital_native_misses=dict(
+            bars={'hp':{'id':1}},missing_fill={'mp':{'id':3}},
+            history={'hp':[{'id':1},{'id':2}]},
+            missing_fill_history={'mp':[{'id':3}]},
+            success_controls={'hp':[{'id':4}],'mp':[{'id':5}]}))
+        prepared=prepare_bundle(None,None,{},report)
+        from diagnostic_bundle import write_bundle
+        path,counts=write_bundle(self.folder,prepared)
+        self.assertEqual(counts,dict(ocr_rows=0,resource_samples=0,vital_observations=5))
+        with zipfile.ZipFile(path) as z:
+            manifest=json.loads(z.read('manifest.json'))['bundle']
+            self.assertEqual(manifest['counts'],counts)
+            self.assertEqual(manifest['components']['vital_observations'],'l2-tahoma-diagnostics.json')
