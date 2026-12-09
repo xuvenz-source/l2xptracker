@@ -1,0 +1,256 @@
+{
+  "schema": 1,
+  "sha256": "4b8e2e189ecc3b9f198780bacc53d7c7001743faf13ba2f0bd9e58494cb64947",
+  "labels": {
+    "row-01": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        350,
+        17
+      ]
+    },
+    "row-02": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Blue Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-03": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Black Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-04": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Blue Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-05": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-06": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        78,
+        0
+      ]
+    },
+    "row-07": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        425,
+        21
+      ]
+    },
+    "row-08": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-09": {
+      "state": "reward",
+      "event": [
+        "consumable",
+        "You",
+        "Soulshot: D Grade",
+        1,
+        0
+      ]
+    },
+    "row-10": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        350,
+        17
+      ]
+    },
+    "row-11": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Silver Nugget",
+        1,
+        0
+      ]
+    },
+    "row-12": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Blue Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-13": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Black Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-14": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        69,
+        0
+      ]
+    },
+    "row-15": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        79,
+        0
+      ]
+    },
+    "row-16": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        99,
+        0
+      ]
+    },
+    "row-17": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        90,
+        0
+      ]
+    },
+    "row-18": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        87,
+        0
+      ]
+    },
+    "row-19": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        67,
+        0
+      ]
+    },
+    "row-20": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        90,
+        0
+      ]
+    },
+    "row-21": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        104,
+        0
+      ]
+    },
+    "row-22": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        84,
+        0
+      ]
+    },
+    "row-23": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        72,
+        0
+      ]
+    },
+    "row-24": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        110,
+        0
+      ]
+    },
+    "row-25": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        123,
+        0
+      ]
+    }
+  }
+}
