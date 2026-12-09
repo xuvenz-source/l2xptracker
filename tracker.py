@@ -2492,6 +2492,9 @@ class App(DiagnosticActions):
         if lock is not None and lock.locked():
             messagebox.showinfo('History backup','A history backup is in progress. Start tracking after it finishes.',parent=self.root);return
         if self.running or self.pending or self.closing or getattr(self,'selecting',False):return
+        if getattr(self,'diagnostic_export_busy',False):
+            messagebox.showinfo('Diagnostics','Finish the diagnostic export before starting another session.',parent=self.root);return
+        if getattr(self,'_diagnostic_save_failed',False) and not self.diagnostic_session_replacement_allowed():return
         if rollover is None and hasattr(self,'colour_vars') and not self.apply_chat_style():return
         if self.saved and (not self.target or not self.api.usable(self.target.hwnd) or self.api.pid(self.target.hwnd)!=self.target.pid):
             self.target=self.api.find_saved(self.saved)
@@ -2551,6 +2554,7 @@ class App(DiagnosticActions):
         # Clear previous evidence before preparation so a failed new session
         # cannot export another session's evidence under its own metadata.
         self.ocr_evidence=None;self.ocr_evidence_saved=None;self.ocr_evidence_note=None
+        self._diagnostic_save_failed=False
         self.target_evidence_sampler=None
         self.target_evidence_setup='session_preparation_failed' if TAHOMA_EXPERIMENT else 'unsupported_channel'
         self.ocr_exited=threading.Event()
@@ -3527,6 +3531,7 @@ class App(DiagnosticActions):
             self.stop()
             self.lifecycle_ui(self.start_btn.config,state='disabled')
             self.lifecycle_ui(self.status.set,'Saving session — finishing buffered OCR before closing…');return
+        if getattr(self,'_diagnostic_save_failed',False) and not self.diagnostic_session_replacement_allowed():return False
         if not self.save_session():
             if not messagebox.askyesno('Quit without saving','Session could not be saved. Close anyway? Unsaved changes will be lost.'):return False
         if getattr(self,'hud_opacity_save_job',None) is not None:self.lifecycle_ui(self.flush_hud_opacity)
