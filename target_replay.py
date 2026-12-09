@@ -48,11 +48,12 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     else:samples=read_bundle_evidence(path) if bundle else read_evidence(path)
     labels=_validated_labels(labels,samples)
     if native_only:
-        from reviewed_target_glyphs import candidate,coverage,word_candidates
+        from reviewed_target_glyphs import candidate,coverage,word_candidates,temporal_candidate,temporal_coverage,temporal_words
         from target_bar_audit import inspect_bar
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     pair_keys={};native_coverage=Counter();bar_counts=Counter()
     native_reasons=Counter();word_results=Counter();names=Counter();pair_labels={}
+    temporal_reasons=Counter();temporal_runs=Counter();temporal_word_results=Counter();temporal_counts=Counter()
     for meta,frame in samples:
         key=str(meta['id'])
         if key not in labels:
@@ -83,6 +84,10 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
             if 'columns' in bar:extra['bar_witness_columns']=bar['columns']
             words=word_candidates(crop)
             extra['word_candidates']=words
+            expanded=temporal_coverage(crop)
+            for word in expanded['words']:
+                for run in word['runs']:temporal_runs[state,run['status']]+=1
+            extra['temporal_word_candidates']=temporal_words(crop)
             expected_words=expected.split() if state=='target' else []
             aligned=state=='target' and len(words)==len(expected_words)
             for i,word in enumerate(words):
@@ -90,12 +95,26 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 outcome=('unaligned' if not aligned else 'abstained' if value is None
                          else 'correct' if value==expected_words[i] else 'wrong')
                 word_results[state,outcome]+=1
+            for i,word in enumerate(extra['temporal_word_candidates']):
+                value=word['candidate']
+                outcome=('unaligned' if not aligned else 'abstained' if value is None
+                         else 'correct' if value==expected_words[i] else 'wrong')
+                temporal_word_results[state,outcome]+=1
         try:
             if native_only:
                 value,reason=candidate(crop)
                 actual=clean_target(value)
                 native_reasons[state,reason]+=1
                 extra['native_reason']=reason
+                expanded_value,expanded_reason=temporal_candidate(crop)
+                expanded_value=clean_target(expanded_value)
+                temporal_reasons[state,expanded_reason]+=1
+                extra.update(temporal_actual=expanded_value,temporal_reason=expanded_reason)
+                if state=='target':
+                    expanded_outcome=('target_abstained' if expanded_value is None else
+                                      'target_correct' if expanded_value==expected else 'target_wrong')
+                else:expanded_outcome=state+('_abstained' if expanded_value is None else '_false_name')
+                temporal_counts[expanded_outcome]+=1
             else:actual=clean_target(reader(crop))
         except Exception:
             counts['reader_errors']+=1
@@ -119,6 +138,11 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
             conflicting_mask_pair_labels=sum(len(v)>1 for v in pair_labels.values()),
             native_reasons=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_reasons.items())],
             word_outcomes=[dict(state=s,status=t,count=n) for (s,t),n in sorted(word_results.items())],
+            temporal_comparison=dict(counts=dict(temporal_counts),
+                native_reasons=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_reasons.items())],
+                isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_runs.items())],
+                word_outcomes=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_word_results.items())],
+                scope='Sample71 baseline plus sample72 M/m shapes; same-recording comparison, not independent holdout.'),
             bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(bar_counts.items())],
             scope='Offline exact target glyph comparison; repeated frames are not independent names. Geometry and coverage are not presence, HP or kill authority.')
     return result
