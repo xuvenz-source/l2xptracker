@@ -332,11 +332,19 @@ def _vital_gray(r,g,b):
     return (r.astype(np.int32)*299+g.astype(np.int32)*587+b.astype(np.int32)*114)//1000
 
 
+def _standard_masks(minimum,neutral):
+    tight=neutral<=45
+    return tuple((minimum>=t)&tight for t in (115,140,100))
+
+
+def _alternate_masks(r,g,b,neutral):
+    gray=_vital_gray(r,g,b);loose=neutral<=80
+    return tuple((gray>=t)&loose for t in (140,175))
+
+
 def vital_masks(bar):
     r,g,b,minimum,neutral=_vital_neutral_channels(_vital_center(bar))
-    gray=_vital_gray(r,g,b)
-    tight=neutral<=45;loose=neutral<=80
-    return tuple((minimum>=t)&tight for t in (115,140,100))+tuple((gray>=t)&loose for t in (140,175))
+    return _standard_masks(minimum,neutral)+_alternate_masks(r,g,b,neutral)
 
 
 def vital_signature(bar):
@@ -403,20 +411,19 @@ def _ocr_mask_stages(bar,signature):
     supplied=_packed_ocr_inputs(bar,signature)
     if supplied is not None:
         shape,packed=supplied
+        decoded={}
         for start,stop in ((0,3),(3,5)):
-            decoded={};masks=[]
+            masks=[]
             for bits in packed[start:stop]:
                 if bits not in decoded:decoded[bits]=unpack_mask(bits,*shape)
                 masks.append(decoded[bits])
             yield tuple(masks),packed[start:stop]
         return
     r,g,b,minimum,neutral=_vital_neutral_channels(_vital_center(bar))
-    tight=neutral<=45
-    masks=tuple((minimum>=t)&tight for t in (115,140,100))
+    masks=_standard_masks(minimum,neutral)
     yield masks,tuple(np.packbits(mask).tobytes() for mask in masks)
-    del minimum,tight,masks
-    gray=_vital_gray(r,g,b);loose=neutral<=80
-    masks=tuple((gray>=t)&loose for t in (140,175))
+    del minimum,masks
+    masks=_alternate_masks(r,g,b,neutral)
     yield masks,tuple(np.packbits(mask).tobytes() for mask in masks)
 
 
