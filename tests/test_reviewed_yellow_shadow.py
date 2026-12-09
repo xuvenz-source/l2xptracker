@@ -152,3 +152,50 @@ class ReviewedYellowShadowTests(unittest.TestCase):
                     shadow.assert_called_once()
                     self.assertTrue(callable(shadow.call_args.kwargs['_layout_for']))
         self.assertEqual(results[0],results[1])
+
+    def test_offline_composition_never_uses_alternate_context_for_digits(self):
+        import numpy as np
+        low=np.zeros((9,40),bool);high=low.copy()
+        spans=[(i*8,i*8+4) for i in range(5)]
+        geometry=lambda:((low,high,spans),'layout_verified')
+        with patch('contextual_words.contextual_details',side_effect=[
+                ('You','strict'),('have','independent_agreement'),('earned','strict'),('Adena.','strict')]) as context,patch(
+                'reviewed_yellow_shadow.decode_masks_with_index',return_value=('78','verified')) as numeric:
+            self.assertEqual(numeric_candidate(None,_geometry_for=geometry,alternate_context=True),((78,),'candidate'))
+            self.assertEqual(context.call_count,4)
+            numeric.assert_called_once()
+            self.assertEqual(numeric.call_args.args[3],4)
+        with patch('contextual_words.contextual_details',side_effect=[('You','strict'),('have','strict'),('earned','strict')]),patch(
+                'reviewed_yellow_shadow.decode_masks_with_index',return_value=(None,'ambiguous_segmentation')):
+            self.assertEqual(numeric_candidate(None,_geometry_for=geometry,alternate_context=True),(None,'number_ambiguous_segmentation'))
+
+    def test_composition_preserves_training_and_fresh_cash_controls(self):
+        from test_06354_1716_numeric_controls import controls
+        from test_reviewed_06355_0415_foregrounds import cases as fresh
+        from reviewed_native_audit import numeric_comparison
+        historical=[(i,row,amount) for i,row,amount in controls()]
+        historical.extend((i,row,event[3]) for i,event,row,_,_ in cases() if event[0]=='adena')
+        recent=[(i,row,event[3]) for i,_,event,row,_,_ in fresh() if event[0]=='adena']
+        for cohort,rows in [('historical',historical),('fresh',recent)]:
+            for i,row,amount in rows:
+                before=numeric_candidate(row)[0]
+                after,reason=numeric_candidate(row,alternate_context=True)
+                if before is not None:self.assertEqual(after,before)
+                self.assertIn(after,(None,(amount,)),(cohort,i))
+                print('numeric composition',cohort,i, 'correct' if after is not None else 'abstained',reason)
+        for i,row,amount in recent:
+            result=numeric_comparison(row,'adena',('adena','You','Adena',amount,0))
+            self.assertEqual(result['reviewed_digit_context'],'correct' if numeric_candidate(row,alternate_context=True)[0] is not None else 'abstained')
+
+    def test_four_policy_summary_preserves_joint_results_and_missing_readers(self):
+        from reviewed_native_audit import numeric_composition_summary
+        rows=[dict(kind='adena',status='compared',comparison=dict(paired='abstained',context_alternate='correct',
+               reviewed_digit='abstained',reviewed_digit_context='correct')),
+              dict(kind='adena',status='compared',comparison=dict(paired='correct',context_alternate='correct',
+               reviewed_digit='correct')),
+              dict(kind='adena',status='unavailable'),dict(kind='xp',status='compared',comparison={})]
+        report=numeric_composition_summary(rows)
+        self.assertEqual(report['rows'],3)
+        self.assertEqual(report['comparable'],1)
+        self.assertEqual(sum(x['count'] for x in report['counts']),3)
+        self.assertTrue(any(x['reviewed_digit_context']=='unavailable' and x['paired']=='correct' for x in report['counts']))
