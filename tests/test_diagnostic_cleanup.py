@@ -276,3 +276,56 @@ class DiagnosticCleanupTests(unittest.TestCase):
             archive.writestr('manifest.json',json.dumps(dict(version='0.63.44',samples=[],context=None)))
         with patch('diagnostic_cleanup.zipfile.ZipFile.open',side_effect=AssertionError('unexpected compression')):
             self.assertFalse(verified_manifest(path,inspect_entry(path)))
+
+
+    def test_actual_target_and_vital_exports_are_recognized_for_cleanup(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from target_evidence import TargetEvidence
+        from diagnostic_bundle import export_bundle
+        from evidence_snapshot import export_snapshot
+        from diagnostic_cleanup import inspect_entry,verified_manifest
+        target=TargetEvidence()
+        frame=np.zeros((10,20,3),np.uint8)
+        created=NOW-timedelta(days=60)
+        with patch('target_evidence.datetime') as clock:
+            clock.now.return_value=created
+            self.assertTrue(target.record('2026-10-05T12:00:00',frame,dict(left=0,top=0,width=20,height=10)))
+        vital=SimpleNamespace(native_observation_history=lambda predicate:{
+            'history':{'hp':[{'recorded_at':created.isoformat()}]},
+            'missing_fill_history':{'mp':[{'recorded_at':created.isoformat()}]}})
+        bundle,_=export_bundle(self.folder,None,None,{},dict(performance={}),now=created,target_evidence=target)
+        recent,_=export_snapshot(self.folder,5,None,None,{},now=created,vital=vital,target_evidence=target)
+        vital_only,_=export_snapshot(self.folder,5,None,None,{},now=created,vital=vital)
+        for path in (bundle,recent,vital_only):
+            self.assertTrue(verified_manifest(path,inspect_entry(path)),path.name)
+            os.utime(path,(created.timestamp(),created.timestamp()))
+        self.make('l2-diagnostic-bundle',1)
+        self.make('l2-evidence-snapshot',1)
+        candidates=cleanup_candidates(self.folder,now=NOW)
+        self.assertEqual({e.name for e in candidates},{bundle.name,recent.name,vital_only.name})
+        # Preview only: no real cleanup is performed by this test.
+
+    def test_component_declarations_fail_closed_for_missing_or_unexpected_members(self):
+        from diagnostic_cleanup import inspect_entry,verified_manifest
+        for kind in ('l2-diagnostic-bundle','l2-evidence-snapshot'):
+            path=self.make(kind,60)
+            entry=inspect_entry(path)
+            with zipfile.ZipFile(path) as archive:
+                members={n:archive.read(n) for n in archive.namelist()}
+            manifest=json.loads(members['manifest.json'])
+            scope=manifest['bundle' if kind=='l2-diagnostic-bundle' else 'snapshot']
+            scope['counts']={'target_samples':1}
+            if kind=='l2-diagnostic-bundle':scope['components']={'target_evidence':'target-evidence.zip'}
+            members['manifest.json']=json.dumps(manifest)
+            with zipfile.ZipFile(path,'w') as archive:
+                for n,data in members.items():archive.writestr(n,data)
+            self.assertFalse(verified_manifest(path,entry))
+            with zipfile.ZipFile(path,'a') as archive:archive.writestr('target-evidence.zip',b'not a nested ZIP')
+            self.assertFalse(verified_manifest(path,entry))
+            scope['counts']['target_samples']=0
+            members['manifest.json']=json.dumps(manifest)
+            members['target-evidence.zip']=b'unexpected'
+            with zipfile.ZipFile(path,'w') as archive:
+                for n,data in members.items():archive.writestr(n,data)
+            self.assertFalse(verified_manifest(path,entry))
