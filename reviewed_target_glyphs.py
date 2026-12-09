@@ -7,7 +7,7 @@ enemy names. No whole-name witness, generated glyphs or live authority.
 """
 from functools import lru_cache
 from immutable_glyph_index import frozen_index
-from target_name_geometry import compare_name,audit_name_glyphs
+from target_name_geometry import compare_name,audit_name_glyphs,word_candidates as _word_candidates
 
 # Label, width, exact body-height 10 low/high packed bits.
 RECORDS=(
@@ -38,3 +38,7 @@ def candidate(rgb):
 
 def coverage(rgb):
     return audit_name_glyphs(rgb,target_index)
+
+
+def word_candidates(rgb):
+    return _word_candidates(rgb,target_index)
