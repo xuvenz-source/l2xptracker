@@ -889,3 +889,38 @@ are pinned for parity. No additional screen capture, live OCR,
 health fraction, target timeline or kill attribution authority.
 Latest combined CI required before treating the new assertions as
 verified. No application version bump or publication.
+
+
+## Unified diagnostic compatibility and recovery
+
+The 120-commit checkpoint 668e16b passed Windows CI48275971108.
+The existing diagnostic cleanup recognizer did not understand the
+newer target ZIP and recent HP/MP JSON components, so otherwise
+valid generated archives containing them were not eligible for
+confirmed cleanup. Recognize those components only when manifest
+counts and declared component paths agree, with bounded nested
+metadata validation and matching snapshot windows. No PNG decoding
+during cleanup, and no claim of pixel authenticity or full ZIP
+integrity. The existing confirmation, 30-day cutoff, newest-per-type
+protection, identity rechecks and legacy export handling remain.
+Archives beyond the conservative 128MiB preflight limit or component
+limits, unknown members and malformed metadata are preserved.
+
+Manual full/recent exports use the existing diagnostics folder by
+default, with a temporary file creation probe for existing read-only
+directories. If the normal folder is inaccessible, the user can
+choose an alternate folder before payload preparation. Cancellation
+or a lifecycle change during the picker does not start a writer.
+Only a successful full retry for the same stopped collection clears
+the automatic-save failure flag. Recent exports do not clear it.
+This does not guarantee write success after a folder has been chosen
+(e.g. a later disk-full or permission change).
+
+The shared strict diagnostic JSON decoder rejects duplicate keys
+and explicit non-finite constants in cleanup manifests, target ZIP
+manifests and target label files. Regression coverage checks actual
+target/vital exports, missing or unexpected components, oversized
+archives, malformed metadata, alternate folder recovery and stale
+lifecycle state. No live recognition thresholds, target authority,
+capture cadence or release version changes. Latest combined CI
+required before claiming the new regression cases passed.
