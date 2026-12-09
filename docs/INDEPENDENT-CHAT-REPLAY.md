@@ -805,3 +805,45 @@ geometry rejection, and verify a conflicting-label duplicate is
 counted once as a distinct pair. No additional training, fuzzy
 repair, presence/HP inference, live OCR changes or kill authority.
 These new assertions require confirmation by combined CI.
+
+
+## Target retention and same-recording glyph expansion
+
+Previous 92-commit checkpoint 67875b0 passed Windows CI48272195641.
+The opt-in target evidence sampler now prefers repeated exact whole
+frames over different full frames with the same name crop, while
+preserving the existing name-diversity priority, recent reserve,
+32-frame/8MiB limits and two-second cadence. It reuses the manifest
+RGB hash; no additional screenshot, OCR, or archive schema change.
+Report unique frame variants and exact frame duplicate evictions
+separately from unique name crops. Raw frame differences may reflect
+any visual change, not necessarily target health.
+
+Verified retained packed mask digest
+5ea9c895b858ad4954c1670254deaef9a7eb654c853289a2ff647f6165db3d1a.
+Reopened paired foregrounds, including sample72's isolated M at
+23:30 and m at 53:60. Both have blank surrounding low-threshold
+columns and intact strong edges. M adds one exact lower-threshold
+shape; m adds one exact upper-threshold shape. The original
+sample71 profile remains fixed. Separate temporal profile retains
+all original labels and adds these shapes without fuzzy matching
+or conflict override. Comparison uses one validated layout, each
+complete word decoded once per profile, with the first failing
+word reason unchanged. Native replay reports both profiles.
+Expected regression counts from the exact mask inspection:
+116 to 131 verified isolated runs across all eleven target
+frames; 107 of 108 isolated positions on samples73–81, excluding
+both training frames. These are same-name temporal controls,
+not independent enemy identities. The O upper variant in
+sample79 remains unresolved. Expected expanded word results:
+21 correct, 12 abstained; all eleven full names still abstain
+because the joined pt boundary is not supported. No live promotion.
+
+Added independent linear-scan attribution reference tests on 240
+deterministically generated traces plus exact two-second boundary
+and duplicate XP-anchor controls. Compare per-event attribution
+and conservation of estimated kills, XP, SP, Adena and item
+quantities. No change to production attribution rules. These
+are synthetic policy tests, not proof of actual enemy deaths.
+Latest combined CI is required to confirm the new regression
+assertions; no version bump or publication.
