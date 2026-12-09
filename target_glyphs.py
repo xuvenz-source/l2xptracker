@@ -79,8 +79,10 @@ class TargetGlyphProfile:
             gap=start-previous
             if (i==0 and gap!=0) or (i and not 1<=gap<=max_word_gap) or low[:,previous:start].any():
                 raise ValueError('Unconsumed or invalid target glyph gap')
-            if len(column_spans(np.flatnonzero(low[:,start:stop].any(0)),4))!=1:
-                raise ValueError('Glyph group cannot cross a word boundary')
+            # The observed 10px profile only learns contiguous runs.
+            # Legacy 9/12 research profiles retain their original grouping.
+            if len(column_spans(np.flatnonzero(low[:,start:stop].any(0)),1 if h==10 else 4))!=1:
+                raise ValueError('Glyph group crosses an unsupported blank gap')
             if not high[:,start].any() or not high[:,stop-1].any():
                 raise ValueError('Unverified strong glyph boundary')
             if gap>=4:words.append(' ')
