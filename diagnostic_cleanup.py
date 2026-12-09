@@ -2,7 +2,8 @@
 from dataclasses import dataclass
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
-import io,json,re,stat,zipfile,zlib
+import io,re,stat,zipfile,zlib
+from diagnostic_json import strict_loads
 
 RETENTION_DAYS=30
 MANIFEST_LIMIT=2*1024*1024
@@ -66,7 +67,7 @@ def _target_component(archive,scope,expected):
         members=nested.infolist()
         names={m.filename for m in members}
         if len(members)!=count+1 or len(names)!=len(members):raise ValueError('Invalid target members')
-        manifest=json.loads(_bounded_member(nested,'manifest.json',64*1024))
+        manifest=strict_loads(_bounded_member(nested,'manifest.json',64*1024))
         if (not isinstance(manifest,dict) or type(manifest.get('schema')) is not int
                 or manifest['schema']!=1 or not isinstance(manifest.get('samples'),list)
                 or len(manifest['samples'])!=count):raise ValueError('Invalid nested target manifest')
@@ -85,7 +86,7 @@ def _snapshot_vitals(archive,scope,expected):
     count=_count(scope,'vital_observations',4096)
     if not count:return
     name='l2-vital-evidence.json'
-    report=json.loads(_bounded_member(archive,name,VITAL_COMPONENT_LIMIT))
+    report=strict_loads(_bounded_member(archive,name,VITAL_COMPONENT_LIMIT))
     if (not isinstance(report,dict) or type(report.get('schema')) is not int or report['schema']!=1
             or type(report.get('retained_observations')) is not int
             or report['retained_observations']!=count
@@ -121,7 +122,7 @@ def verified_manifest(path,entry):
             with archive.open(info) as source:
                 raw=source.read(MANIFEST_LIMIT+1)
             if len(raw)>MANIFEST_LIMIT:return False
-            manifest=json.loads(raw)
+            manifest=strict_loads(raw)
             if not isinstance(manifest,dict) or not isinstance(manifest.get('version'),str) or not re.fullmatch(r'[0-9]+\.[0-9]+(?:\.[0-9]+)?',manifest['version']):return False
             samples=manifest.get('samples')
             if not isinstance(samples,list) or 'context' not in manifest:return False
