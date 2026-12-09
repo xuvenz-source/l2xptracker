@@ -103,3 +103,23 @@ class LazyVitalOCRTests(unittest.TestCase):
             with patch('pytesseract.image_to_string',side_effect=read):
                 self.assertIsNone(read_vital_pair(bar,.5,signature=key))
             self.assertEqual(observed,expected)
+
+
+    def test_identical_packed_masks_share_unpack_but_not_ocr_configuration(self):
+        import vitals
+        bar=np.full((12,100,3),220,np.uint8)
+        key=vital_signature(bar)
+        self.assertEqual(len(key),6)
+        self.assertEqual(len(set(key[1:])),1)
+        configs=[]
+        def read(im,*,config,timeout):
+            configs.append((im.size,config))
+            return ''
+        with patch('vitals.unpack_mask',wraps=vitals.unpack_mask) as unpack,patch(
+                'pytesseract.image_to_string',side_effect=read):
+            self.assertIsNone(read_vital_pair(bar,.5,signature=key))
+            unpack.assert_called_once()
+        self.assertEqual(len(configs),5)
+        self.assertEqual(len(set(configs[:3])),1)
+        self.assertEqual(len(set(configs[3:])),1)
+        self.assertNotEqual(configs[0],configs[-1])
