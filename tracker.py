@@ -3087,7 +3087,7 @@ class App(DiagnosticActions):
             if hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,dur,xp,sp,ad,loot,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'])
         elif hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,0,0,0,0,0,0)
         if self.started is not None:
-            if hasattr(self,'progress_ring'):self.progress_ring.update_metrics(widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
+            if hasattr(self,'progress_ring'):self.present('Character progression',self.progress_ring.update_metrics,widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
             if hasattr(self,'cost_status') or hasattr(self,'loot_status'):
                 if not hasattr(self,'dashboard_summary_cache'):self.dashboard_summary_cache=DashboardSummaryCache()
                 if hasattr(self,'cost_status'):set_text(self.cost_status,self.dashboard_summary_cache.cost(self.consumable_report,ad,dur))
