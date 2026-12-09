@@ -10,6 +10,7 @@ MANIFEST_LIMIT=2*1024*1024
 MEMBER_LIMIT=1024
 TARGET_COMPONENT_LIMIT=16*1024*1024
 VITAL_COMPONENT_LIMIT=8*1024*1024
+ARCHIVE_LIMIT=128*1024*1024
 NAME=re.compile(r'(l2-ocr-evidence|l2-diagnostic-bundle|l2-evidence-snapshot)-([0-9]{8}T[0-9]{12}Z)-[0-9a-f]{12}\.zip')
 
 @dataclass(frozen=True)
@@ -68,16 +69,41 @@ def _target_component(archive,scope,expected):
         names={m.filename for m in members}
         if len(members)!=count+1 or len(names)!=len(members):raise ValueError('Invalid target members')
         manifest=strict_loads(_bounded_member(nested,'manifest.json',64*1024))
-        if (not isinstance(manifest,dict) or type(manifest.get('schema')) is not int
+        if (not isinstance(manifest,dict) or set(manifest)!={'schema','dropped','samples'}
+                or type(manifest.get('dropped')) is not int or manifest['dropped']<0
+                or type(manifest.get('schema')) is not int
                 or manifest['schema']!=1 or not isinstance(manifest.get('samples'),list)
                 or len(manifest['samples'])!=count):raise ValueError('Invalid nested target manifest')
-        files={'manifest.json'};previous=0
+        files={'manifest.json'};previous=0;decoded_bytes=0
         for sample in manifest['samples']:
-            if not isinstance(sample,dict):raise ValueError('Invalid target sample')
+            if not isinstance(sample,dict) or set(sample)!={'id','captured','width','height','name','sha256','file'}:
+                raise ValueError('Invalid target sample')
             i=sample.get('id')
             if type(i) is not int or not previous<i<=10**12:raise ValueError('Invalid target sample ID')
             previous=i;filename=f'frame-{i:06d}.png'
             if sample.get('file')!=filename:raise ValueError('Invalid target filename')
+            w,h=sample['width'],sample['height']
+            if type(w) is not int or type(h) is not int or not 12<=w<=1024 or not 7<=h<=256:
+                raise ValueError('Invalid target dimensions')
+            decoded_bytes+=w*h*3
+            if decoded_bytes>8*1024*1024:raise ValueError('Target byte budget exceeded')
+            if not isinstance(sample['sha256'],str) or not re.fullmatch('[0-9a-f]{64}',sample['sha256']):
+                raise ValueError('Invalid target digest')
+            captured=sample['captured']
+            if not isinstance(captured,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?',captured):
+                raise ValueError('Invalid target timestamp')
+            datetime.fromisoformat(captured)
+            region=sample['name']
+            if not isinstance(region,dict) or set(region)!={'left','top','width','height'}:
+                raise ValueError('Invalid target crop')
+            x,y,a,b=(region[k] for k in ('left','top','width','height'))
+            if (any(type(v) is not int for v in (x,y,a,b)) or min(x,y)<0
+                    or not 12<=a<=512 or not 7<=b<=32 or x+a>w or y+b>h):
+                raise ValueError('Invalid target crop geometry')
+            info=nested.getinfo(filename)
+            if (not 0<info.file_size<=8*1024*1024 or info.flag_bits&1
+                    or info.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED)):
+                raise ValueError('Unsupported target image member')
             files.add(filename)
         if files!=names:raise ValueError('Unexpected target file')
     expected.add(name)
@@ -111,6 +137,7 @@ def verified_manifest(path,entry):
     complete ZIP integrity scan. Unknown or damaged manifests stay put.
     """
     try:
+        if not 0<path.stat().st_size<=ARCHIVE_LIMIT:return False
         with zipfile.ZipFile(path) as archive:
             members=archive.infolist()
             if len(members)>MEMBER_LIMIT:return False
