@@ -30,6 +30,42 @@ def png(image,*,compress_level=3):
     image.save(out,format='PNG',compress_level=compress_level)
     return out.getvalue()
 
+def capture_batch_provenance(segments):
+    """Serialize only fixed, bounded geometry fields; no images or names.
+
+    Segments describe physical input rows, not the exact sample position
+    within a multi-row job. A held wrapped prefix keeps its own context.
+    """
+    try:
+        result=[]
+        if not 1<=len(segments)<=2:return None
+        for count,context in segments:
+            if type(count) is not int or not 1<=count<=100000:return None
+            if context is None:
+                result.append(dict(physical_rows=count,geometry=None));continue
+            stamp,configured,alignment,clipped,h,w=context
+            if not isinstance(stamp,str) or len(stamp)>32 or datetime.fromisoformat(stamp).tzinfo is not None:return None
+            p,phase,confident=alignment
+            if (type(configured) is not int or not 10<=configured<=40
+                    or type(p) is not int or not 10<=p<=40 or type(phase) is not int or not 0<=phase<p
+                    or type(confident) is not bool or type(clipped) is not bool
+                    or type(h) is not int or type(w) is not int or min(h,w)<1 or h*w>1000000):return None
+            result.append(dict(physical_rows=count,captured=stamp,configured_pitch=configured,
+                alignment=list(alignment),bottom_clipped=clipped,height=h,width=w))
+        return result
+    except (TypeError,ValueError,OverflowError):return None
+
+
+class BatchEvidence:
+    """Narrow recording adapter; cannot change recognition or other jobs."""
+    def __init__(self,collector,segments):
+        self.collector=collector
+        self.provenance=capture_batch_provenance(segments)
+
+    def record(self,*args,**kwargs):
+        self.collector.record(*args,**kwargs,capture_batch=self.provenance)
+
+
 class OcrEvidence:
     def __init__(self):
         self.lock=threading.Lock()
@@ -91,10 +127,11 @@ class OcrEvidence:
                 info=dict(configured_pitch=pitch,alignment=list(alignment) if alignment else None)
                 with self.lock:self.context=(data,size,info)
         except Exception:pass
-    def record(self,row,group,passes,kind,text,*,accepted_item=None,accepted_adena=None,sweeper=False,row_count=1,pass_locations=None,failed_attempts=()):
+    def record(self,row,group,passes,kind,text,*,accepted_item=None,accepted_adena=None,sweeper=False,row_count=1,pass_locations=None,failed_attempts=(),capture_batch=None):
         if row.shape[0]*row.shape[1]>180000:return
         try:
             sample=(png(Image.fromarray(row)),tuple(passes),dict(group=list(group),kind=kind,text=text,row_shape=list(row.shape),recorded_at=datetime.now(timezone.utc).isoformat(timespec='microseconds')))
+            if capture_batch is not None:sample[2]['capture_batch']=capture_batch
             if row_count!=1:sample[2]['physical_rows']=row_count
             if pass_locations is not None and len(pass_locations)==len(sample[1]):
                 sample[2]['pass_locations']=tuple(tuple(x) for x in pass_locations)
