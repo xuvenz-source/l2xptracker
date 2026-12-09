@@ -36,7 +36,7 @@ def _bound_samples(path,document,bundle):
         samples=read_bundle_evidence(source) if bundle else read_evidence(source)
     return samples,document['labels']
 
-def replay(path,labels,reader=read_target_name,*,bundle=False):
+def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False):
     """Labels: {sample_id: {'state': 'target|no_target|unreadable', 'name': ...}}.
 
     Unlabeled frames are reported separately; abstention is not a correct
@@ -47,7 +47,11 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
     if bound:samples,labels=_bound_samples(path,labels,bundle)
     else:samples=read_bundle_evidence(path) if bundle else read_evidence(path)
     labels=_validated_labels(labels,samples)
+    if native_only:
+        from reviewed_target_glyphs import candidate,coverage
+        reader=lambda crop:candidate(crop)[0]
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
+    pair_keys={};native_coverage=Counter()
     for meta,frame in samples:
         key=str(meta['id'])
         if key not in labels:
@@ -61,6 +65,14 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
         threshold_status=('unavailable' if masks is None else
                           'identical' if (masks[0]==masks[1]).all() else 'distinct')
         threshold_counts[state,threshold_status]+=1
+        if native_only:
+            if masks is not None:
+                import numpy as np
+                key=tuple((mask.shape,np.packbits(mask).tobytes()) for mask in masks)
+                pair_keys.setdefault(state,set()).add(key)
+            report=coverage(crop)
+            for word in report['words']:
+                for run in word['runs']:native_coverage[state,run['status']]+=1
         try:
             actual=clean_target(reader(crop))
         except Exception:
@@ -73,9 +85,15 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
             result=state+('_abstained' if actual is None else '_false_name')
         counts[result]+=1
         details.append(dict(id=meta['id'],state=state,expected=expected,actual=actual,result=result))
-    return dict(samples=len(samples),counts=dict(counts),details=details,label_binding='sha256' if bound else 'legacy_unbound',
+    result=dict(samples=len(samples),counts=dict(counts),details=details,label_binding='sha256' if bound else 'legacy_unbound',
                 threshold_inputs=[dict(state=s,status=t,count=n) for (s,t),n in sorted(threshold_counts.items())],
                 name_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(geometry_counts.items())])
+    if native_only:
+        result.update(reader='reviewed_target_native',
+            distinct_name_mask_pairs=[dict(state=s,count=len(keys)) for s,keys in sorted(pair_keys.items())],
+            isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_coverage.items())],
+            scope='Offline exact target glyph comparison; repeated frames are not independent names. Geometry and coverage are not presence, HP or kill authority.')
+    return result
 
 
 def main():
@@ -83,9 +101,10 @@ def main():
     parser.add_argument('evidence')
     parser.add_argument('labels',help='Independent JSON labels keyed by sample ID')
     parser.add_argument('--bundle',action='store_true',help='Read target evidence embedded in a full diagnostic bundle')
+    parser.add_argument('--native-only',action='store_true',help='Run isolated target glyph experiment without OCR')
     args=parser.parse_args()
     with open(args.labels,encoding='utf-8') as f:labels=json.load(f)
-    print(json.dumps(replay(args.evidence,labels,bundle=args.bundle),indent=2))
+    print(json.dumps(replay(args.evidence,labels,bundle=args.bundle,native_only=args.native_only),indent=2))
 
 
 if __name__=='__main__':main()
