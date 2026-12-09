@@ -49,9 +49,10 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     labels=_validated_labels(labels,samples)
     if native_only:
         from reviewed_target_glyphs import candidate,coverage
+        from target_bar_audit import inspect_bar
         reader=lambda crop:candidate(crop)[0]
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
-    pair_keys={};native_coverage=Counter()
+    pair_keys={};native_coverage=Counter();bar_counts=Counter()
     for meta,frame in samples:
         key=str(meta['id'])
         if key not in labels:
@@ -66,6 +67,8 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                           'identical' if (masks[0]==masks[1]).all() else 'distinct')
         threshold_counts[state,threshold_status]+=1
         if native_only:
+            bar=inspect_bar(frame,meta['name'])
+            bar_counts[state,bar['status']]+=1
             if masks is not None:
                 import numpy as np
                 key=tuple((mask.shape,np.packbits(mask).tobytes()) for mask in masks)
@@ -92,6 +95,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
         result.update(reader='reviewed_target_native',
             distinct_name_mask_pairs=[dict(state=s,count=len(keys)) for s,keys in sorted(pair_keys.items())],
             isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_coverage.items())],
+            bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(bar_counts.items())],
             scope='Offline exact target glyph comparison; repeated frames are not independent names. Geometry and coverage are not presence, HP or kill authority.')
     return result
 
