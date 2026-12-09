@@ -49,3 +49,44 @@ def compare_lattices(rgb,lattices):
     """Use the same source pixels for every explicitly supplied lattice."""
     profiles=foreground_profiles(rgb)
     return [boundary_report(*rgb.shape[:2],profiles,p,phase) for p,phase in lattices]
+
+def audit_context_archive(path,alternates=()):
+    """Compare the recorded latest context against explicitly selected lattices."""
+    import hashlib,zipfile
+    from pathlib import Path
+    from replay_diagnostic_zip import MAX_ARCHIVE,validated_samples,read_png
+    path=Path(path)
+    if not 0<path.stat().st_size<=MAX_ARCHIVE:raise ValueError('Unsupported diagnostic archive size')
+    alternates=tuple(alternates)
+    if len(alternates)>32:raise ValueError('Too many alternate lattices')
+    with path.open('rb') as source,zipfile.ZipFile(source) as archive:
+        source.seek(0);digest=hashlib.file_digest(source,'sha256').hexdigest()
+        manifest,_,_=validated_samples(archive)
+        context=manifest.get('context')
+        if not isinstance(context,dict):raise ValueError('No retained latest chat context')
+        configured=context.get('configured_pitch')
+        alignment=context.get('alignment')
+        if (type(configured) is not int or not 10<=configured<=40
+                or not isinstance(alignment,list) or len(alignment)!=3 or type(alignment[2]) is not bool):
+            raise ValueError('Missing recorded lattice geometry')
+        colours=manifest.get('colours')
+        expected={'xp':'#FF00FF','adena':'#FFFF00','item':'#00FF00','consumable':'#00AAFF'}
+        if not isinstance(colours,dict) or any(not isinstance(colours.get(k),str) or colours[k].upper()!=v for k,v in expected.items()):
+            raise ValueError('Nonstandard reward palette; fixed-threshold context audit not applicable')
+        rgb=read_png(archive,'latest-queued-chat.png','RGB',1000000)
+    adopted=tuple(alignment[:2])
+    lattices=tuple(dict.fromkeys((adopted,*[tuple(pair) for pair in alternates])))
+    reports=compare_lattices(rgb,lattices)
+    return dict(schema=1,sha256=digest,configured_pitch=configured,adopted=alignment,
+                shape=list(rgb.shape[:2]),reports=reports,
+                scope='Latest queued chat context only; not source provenance for earlier OCR rows. Fixed calibrated foreground thresholds, no inferred text, repair, alignment selection or reward authority.')
+
+def main():
+    import argparse,json
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('archive')
+    parser.add_argument('--lattice',nargs=2,type=int,action='append',default=[],metavar=('PITCH','PHASE'))
+    args=parser.parse_args()
+    print(json.dumps(audit_context_archive(args.archive,args.lattice),indent=2))
+
+if __name__=='__main__':main()
