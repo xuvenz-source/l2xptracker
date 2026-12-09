@@ -3,7 +3,7 @@ import argparse,json
 from collections import Counter
 from target_evidence import read_evidence,read_bundle_evidence
 from target_labels import load_labels,source_identity,train_label
-from target_glyph_replay import capture_identity,crop_identity
+from target_glyph_replay import capture_identity,crop_identity,paired_ink_identity
 from diagnostic_json import strict_loads
 from target_presence import TargetPresenceProfile
 from target_glyphs import TargetGlyphProfile
@@ -25,7 +25,7 @@ def evaluate(training,evaluation,anchors):
     train_counts=Counter()
     training_frames={crop_identity(frame) for _,frame,_ in train}
     training_crops={crop_identity(name_crop(frame,meta['name'])) for meta,frame,_ in train}
-    glyph_crops=set()
+    glyph_crops=set();glyph_ink=set()
     for meta,frame,label in train:
         state=label['state']
         if state=='unreadable':continue
@@ -34,12 +34,14 @@ def evaluate(training,evaluation,anchors):
             crop=name_crop(frame,meta['name'])
             if train_label(glyphs,crop,label):
                 glyph_crops.add(crop_identity(crop))
+                ink=paired_ink_identity(crop)
+                if ink is not None:glyph_ink.add(ink)
                 train_counts['glyph_samples']+=1
                 if label.get('word_groups'):train_counts['word_glyph_samples']+=1
     recognizer=TargetRecognition(presence,glyphs,first['name'])
     counts=Counter();reasons=Counter();details=[]
     unseen_frames=Counter();unseen_crops=Counter();unseen_glyph_crops=Counter()
-    unseen_signatures=Counter()
+    unseen_signatures=Counter();unseen_ink=Counter()
     for meta,frame,label in test:
         result=recognizer.recognize(frame)
         expected=label['state'];name=label['name']
@@ -56,23 +58,30 @@ def evaluate(training,evaluation,anchors):
             outcome='unreadable_abstained' if result['state']=='unknown' else 'unreadable_classified'
         counts[outcome]+=1;reasons[result['reason']]+=1
         frame_seen=crop_identity(frame) in training_frames
-        crop_key=crop_identity(name_crop(frame,meta['name']))
+        crop=name_crop(frame,meta['name'])
+        crop_key=crop_identity(crop)
+        ink=paired_ink_identity(crop)
+        ink_seen=None if ink is None else ink in glyph_ink
         crop_seen=crop_key in training_crops
         glyph_seen=crop_key in glyph_crops
         signature_seen=presence.signature(frame) in presence.signatures
         for seen,subset in ((frame_seen,unseen_frames),(crop_seen,unseen_crops),
                             (glyph_seen,unseen_glyph_crops),(signature_seen,unseen_signatures)):
             if not seen:subset[outcome]+=1
+        if ink_seen is False:unseen_ink[outcome]+=1
         details.append(dict(id=meta['id'],expected_state=expected,expected_name=name,
                             outcome=outcome,seen_frame_pixels=frame_seen,
                             seen_name_pixels=crop_seen,seen_trained_glyph_pixels=glyph_seen,
-                            seen_presence_signature=signature_seen,**result))
+                            seen_presence_signature=signature_seen,seen_trained_paired_ink=ink_seen,**result))
     return dict(training=dict(train_counts),evaluation=len(test),counts=dict(counts),
                 reasons=dict(reasons),presence=presence.summary(),glyphs=glyphs.summary(),
                 overlap=dict(exact_frame=sum(d['seen_frame_pixels'] for d in details),
                              exact_name_crop=sum(d['seen_name_pixels'] for d in details),
                              trained_glyph_crop=sum(d['seen_trained_glyph_pixels'] for d in details),
                              presence_signature=sum(d['seen_presence_signature'] for d in details)),
+                trained_paired_ink_overlap=sum(d['seen_trained_paired_ink'] is True for d in details),
+                paired_ink_unavailable=sum(d['seen_trained_paired_ink'] is None for d in details),
+                unseen_trained_paired_ink_counts=dict(unseen_ink),
                 unseen_frame_counts=dict(unseen_frames),unseen_name_crop_counts=dict(unseen_crops),
                 unseen_trained_glyph_crop_counts=dict(unseen_glyph_crops),
                 unseen_presence_signature_counts=dict(unseen_signatures),
