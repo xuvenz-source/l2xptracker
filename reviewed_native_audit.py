@@ -249,6 +249,42 @@ def reviewed_shape_summary(rows):
                     for a in OUTCOMES for b in OUTCOMES if pairs[a,b]]))
     return result
 
+def capture_geometry_status(sample,row_shape):
+    """Validate optional batch provenance separately from reader outcomes.
+
+    A consistent batch does not identify an exact row index or prove the
+    physical text was complete. Missing legacy metadata is not a failure.
+    """
+    if 'capture_batch' not in sample:return 'legacy_unavailable'
+    from ocr_evidence import capture_batch_provenance
+    from chat_style import row_bounds
+    segments=sample['capture_batch']
+    physical=sample.get('physical_rows',1)
+    try:
+        if type(physical) is not int or physical not in (1,2):return 'invalid'
+        if not isinstance(segments,list) or not 1<=len(segments)<=2:return 'invalid'
+        h,w,channels=row_shape
+        if channels!=3 or h%physical:return 'invalid'
+        contexts=[]
+        for segment in segments:
+            count=segment['physical_rows']
+            if segment.get('geometry','missing') is None:
+                if set(segment)!={'physical_rows','geometry'}:return 'invalid'
+                contexts.append((count,None));continue
+            if set(segment)!={'physical_rows','captured','configured_pitch','alignment','bottom_clipped','height','width'}:return 'invalid'
+            contexts.append((count,(segment['captured'],segment['configured_pitch'],segment['alignment'],
+                                    segment['bottom_clipped'],segment['height'],segment['width'])))
+        if capture_batch_provenance(contexts) is None:return 'invalid'
+        if sum(count for count,_ in contexts)<physical:return 'inconsistent'
+        for count,context in contexts:
+            if context is None:continue
+            _,_,(pitch,phase,_),_,height,width=context
+            start,end=row_bounds(height,pitch,phase)
+            if pitch!=h//physical or width!=w or count>(end-start)//pitch:return 'inconsistent'
+        return 'partial' if any(c is None for _,c in contexts) else 'consistent'
+    except (KeyError,TypeError,ValueError,IndexError):return 'invalid'
+
+
 def audit_archive(path,labels):
     path=Path(path)
     if not 0<path.stat().st_size<=MAX_ARCHIVE:raise ValueError('Unsupported diagnostic archive size')
@@ -273,7 +309,8 @@ def audit_archive(path,labels):
                     if kind in ('xp','adena'):comparison=numeric_comparison(row,kind,event)
                     elif kind=='item':comparison=item_comparison(row,event)
                     else:comparison=shot_comparison(row,event)
-                    result.update(status='compared',comparison=comparison)
+                    result.update(status='compared',comparison=comparison,
+                                  capture_geometry=capture_geometry_status(sample,row.shape))
                 except (ValueError,KeyError,OSError,TypeError,IndexError):
                     result['status']='unavailable'
             results.append(result)
