@@ -97,3 +97,38 @@ def target_sampler_report(sampler,setup_state):
     """Explicit absence is distinct from a configured sampler with zero crops."""
     if sampler is None:return dict(setup_state=setup_state,retained=0)
     return dict(sampler.diagnostics(),setup_state=setup_state)
+
+def target_status_text(sampler,setup_state,*,running=False,requested=False):
+    """UI-only status: distinguish the next-session choice from retained data.
+
+    Do not read the game, export names, or start a sampler to answer this.
+    A stopped session may still have retained crops ready for export.
+    """
+    states={
+        'not_requested':'Target evidence was not requested for this session.',
+        'missing_calibration':'No saved target-frame calibration.',
+        'invalid_calibration':'Saved target calibration is invalid. Recalibrate the target frame and name.',
+        'calibration_disabled':'Saved target calibration is disabled.',
+        'binding_mismatch':'Target calibration does not match the bound game window. Recalibrate.',
+        'binding_unavailable':'No matching bound game window is available.',
+        'setup_error':'Target evidence setup failed. Check application logs.',
+        'session_preparation_failed':'Session preparation failed before target evidence could start.',
+        'unsupported_channel':'Target-frame evidence is experimental only.',
+        'poll_disabled_after_error':'Target evidence sampling was disabled after an error.',
+    }
+    if sampler is None:
+        detail=states.get(setup_state,'No target evidence session has started yet.')
+    else:
+        report=sampler.diagnostics()
+        state='Sampling configured' if running else 'Previous session'
+        if report.get('retired'):state='Sampling retired after rebinding'
+        if setup_state=='poll_disabled_after_error':state=states[setup_state]
+        detail=(f"{state}: {report['retained']} retained target crops "
+                f"({report['accepted']} accepted of {report['attempts']} attempts).")
+        if report['guard_rejected']:detail+=f" Capture guard rejected {report['guard_rejected']}."
+        if report['policy_rejected']:detail+=f" Policy rejected {report['policy_rejected']}."
+        if report['record_rejected']:detail+=f" Invalid crop rejected {report['record_rejected']}."
+        if report['errors']:detail+=f" Sampling errors: {report['errors']}."
+        if running and not report['attempts']:
+            detail+=' Waiting for an eligible chat capture.'
+    return detail+'\n\nNext session: target evidence '+('enabled' if requested else 'disabled')+'. Changes apply at session start.'
