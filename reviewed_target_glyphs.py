@@ -69,3 +69,11 @@ def temporal_coverage(rgb):
 
 def temporal_words(rgb):
     return _word_candidates(rgb,temporal_index)
+
+
+def analyze_profiles(masks,reason):
+    """Offline comparison over one validated pair and common layout."""
+    from target_name_geometry import layout_from_masks,analyze_layout
+    layout,why=layout_from_masks(masks,reason)
+    return (analyze_layout(layout,why,target_index),
+            analyze_layout(layout,why,temporal_index))
