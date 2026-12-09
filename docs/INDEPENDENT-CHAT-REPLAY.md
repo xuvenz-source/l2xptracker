@@ -774,3 +774,12 @@ cadences on this evidence. Intermediate CI48270365314 failed one
 assertion expecting missing instead of boundary on the touching
 target run; fixed in 138f835 (actual boundary loss). Remaining
 combined CI pending. No publication.
+
+Subsequent CI48270783087 passed at 0429aa5 (2175 tests run, two
+skipped, zero failures). Reviewed XP context comparison correctly
+recovers 0902 row1 701/34 and preserves all other four 0902 XP
+controls plus 0415 rows7/10; 0415 clipped row1 still abstains
+edge_pixels. Pinned these exact outcomes in regression tests.
+The new target isolated-run and native-only replay tests also
+passed at this checkpoint. Later bar geometry tests and final
+combined workflow remain pending. No live promotion.
