@@ -2,7 +2,7 @@
 import argparse,json,hashlib,re
 from collections import Counter
 from target_evidence import read_evidence,read_bundle_evidence,check_archive_size,MAX_CONTAINER_BYTES,MAX_BYTES
-from target_tracking import clean_target,name_crop,read_target_name,target_name_masks
+from target_tracking import clean_target,name_crop,read_target_name,target_name_mask_details
 
 
 def _validated_labels(labels,samples):
@@ -47,7 +47,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
     if bound:samples,labels=_bound_samples(path,labels,bundle)
     else:samples=read_bundle_evidence(path) if bundle else read_evidence(path)
     labels=_validated_labels(labels,samples)
-    counts=Counter();details=[];threshold_counts=Counter()
+    counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     for meta,frame in samples:
         key=str(meta['id'])
         if key not in labels:
@@ -56,7 +56,8 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
         crop=name_crop(frame,meta['name'])
         # The existing two OCR votes may receive identical prepared masks.
         # This is a diagnostic observation, not a changed acceptance policy.
-        masks=target_name_masks(crop)
+        masks,geometry=target_name_mask_details(crop)
+        geometry_counts[state,geometry]+=1
         threshold_status=('unavailable' if masks is None else
                           'identical' if (masks[0]==masks[1]).all() else 'distinct')
         threshold_counts[state,threshold_status]+=1
@@ -73,7 +74,8 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
         counts[result]+=1
         details.append(dict(id=meta['id'],state=state,expected=expected,actual=actual,result=result))
     return dict(samples=len(samples),counts=dict(counts),details=details,label_binding='sha256' if bound else 'legacy_unbound',
-                threshold_inputs=[dict(state=s,status=t,count=n) for (s,t),n in sorted(threshold_counts.items())])
+                threshold_inputs=[dict(state=s,status=t,count=n) for (s,t),n in sorted(threshold_counts.items())],
+                name_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(geometry_counts.items())])
 
 
 def main():
