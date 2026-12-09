@@ -434,3 +434,46 @@ independent numerical truth. Do not promote a weaker colour rule.
 Tests pin the distributions on the retained exact masks and include
 synthetic detached-tail, buffer ownership, changed-crop cache, and
 cache bound cases. New combined CI pending.
+
+## First independent 0.63.55 evidence (0415 UTC, Dec 9)
+
+Archive SHA-256: 4b8e2e189ecc3b9f198780bacc53d7c7001743faf13ba2f0bd9e58494cb64947.
+Manually reviewed all 25 retained raw rows. Nineteen accepted events
+match visual semantics; one partial XP row records 17 SP but withholds
+350 XP; five reviews withhold Blue Cross Badge twice, Black Cross Badge,
+D-grade Soulshot activation, and 78 Adena. The next 350 XP/17 SP capture
+was accepted. These are retained observations, not session accuracy.
+New independent labels cover all 25 rows; exact paired foreground fixture
+covers rows 1–6, 7, 8, 10–13, 18 (18044 packed bytes, SHA-256
+22b2aa249045336464e4c035120b9bc22dd22d3f073a46645449a81a5fe87052).
+No background pixels or original prepared OCR inputs are preserved in
+this fixture. It is not used to train or authorize a glyph. The fixed
+blue and green shadows now have independent raw-row audit scores and
+same-row transitions alongside the existing yellow readers. Fresh
+paired replay outcomes require CI; do not assume recovery.
+
+Lifetime recognition outcomes: 40 small, 16 native, 37 OCR, five
+review, one partial; 43 fallback rows, 103 chat OCR calls, no
+dropped/unread rows. Vital first monitor outputs: 6318 captures,
+HP 6247 native + 22 native endpoint, MP 5783 native + 468 endpoint.
+13 completed vital fallback attempts, none verified; 56 OCR calls,
+nine last alternates skipped by the unwinnable-consensus rule.
+All 13 first luminance passes and all four executed second luminance
+passes unparseable; four single-compatible votes on neutral100.
+Do not weaken voting or fill verification. 2009 of 2010 covered
+capture rejections were preflight skips.
+
+Resource report: 17709 samples over 9678.234 seconds, 2.67% of one
+logical core average (tracking 7.78%, idle .68%, paused 4.92%),
+45 spikes, 13 delayed samples, longest 8110 ms; no >=16 MiB jumps.
+Working set 68.38 to 112.68 MiB, peak 115.14 MiB. GDI 85->97,
+USER 541->606. No leak or controlled before/after conclusion.
+Reviewed shadow timing names now visible (yellow name 21 calls,
+blue one; no yellow digit or green name calls). Target evidence
+setup not_requested, retained zero, no target archive. Corrected
+outdated calibration copy and added on-demand target status, a
+shortcut to Advanced and more precise empty-export guidance.
+The checkbox is still explicit, defaults off on application launch,
+and applies to the next session; settings rebuild preserves it.
+No additional capture worker, recognition authority or automatic
+target accounting introduced. Published 0.63.55 unchanged.
