@@ -43,30 +43,51 @@ def session_targets(session_id,data,*,audit=None):
                            sources=Counter(),unattributed_reasons=Counter())
         return rows[key]
     for _,_,target in intervals:row(target)['observations']+=1
-    def personal_events():
-        for original_index,e in enumerate(data.get('events',())):
+    source_events=data.get('events',())
+    def personal_rows():
+        for original_index,e in enumerate(source_events):
             if len(e)!=7:raise ValueError('Invalid reward event')
             if e[2].casefold()!='you' or e[1] not in ('xp','adena','item'):continue
-            try:t=stamp(e[0])
-            except ValueError:t=None
-            yield t,e,original_index
+            yield e,original_index
+
+    # Consecutive rewards often share one capture timestamp. Cache only the
+    # immediately previous exact string, including invalid string timestamps.
+    previous_stamp=None;previous_time=None
+    def event_time(value):
+        nonlocal previous_stamp,previous_time
+        if type(value) is str and value==previous_stamp:return previous_time
+        try:t=stamp(value)
+        except ValueError:t=None
+        if type(value) is str:previous_stamp=value;previous_time=t
+        return t
+
+    def personal_events():
+        for e,original_index in personal_rows():
+            yield event_time(e[0]),e,original_index
 
     if intervals:
         # Keep every personal XP event as a competing anchor, even a partial
         # or unattributable one. Never depend on OCR delivery order.
-        events=list(personal_events())
         anchor_times=[];untimed_xp=False
-        for t,e,_ in events:
-            if e[1]!='xp' or (e[4] is None and e[5] is None):continue
+        if type(source_events) in (list,tuple):
+            # Archived event sequences can be revisited. Retain only XP
+            # timestamps rather than a second list of all personal rewards.
+            # Validate row structure before emitting any audit decisions.
+            anchors=((event_time(e[0]),e) for e,_ in personal_rows()
+                     if e[1]=='xp' and (e[4] is not None or e[5] is not None))
+            events=personal_events()
+        else:
+            # Preserve single-pass iterable compatibility.
+            events=list(personal_events())
+            anchors=((t,e) for t,e,_ in events
+                     if e[1]=='xp' and (e[4] is not None or e[5] is not None))
+        for t,_ in anchors:
             if t is None:untimed_xp=True
             else:anchor_times.append(t)
-        # Only timestamps participate in the ambiguity search. Preserve
-        # duplicates as distinct anchors; the unused index is not needed.
+        # Preserve duplicates as distinct competing anchors.
         anchor_times.sort()
     else:
-        # Legacy and empty-timeline sessions have no eligible target,
-        # so allocating event copies or sorting XP anchors cannot help.
-        # Keep timestamp validation and original audit order unchanged.
+        # Legacy and empty-timeline sessions have no eligible target.
         events=personal_events()
         anchor_times=()
         untimed_xp=False
