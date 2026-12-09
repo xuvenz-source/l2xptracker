@@ -477,3 +477,33 @@ The checkbox is still explicit, defaults off on application launch,
 and applies to the next session; settings rebuild preserves it.
 No additional capture worker, recognition authority or automatic
 target accounting introduced. Published 0.63.55 unchanged.
+
+## Unified diagnostic lifecycle and verified fresh replay
+
+The 19-commit unified diagnostic checkpoint b4a6075 passed Windows
+CI48238347638 (2132 tests run, two skipped, zero failures).
+Automatic stop-bundle failure is now explicit retained-evidence state:
+starting another session or closing requires confirmation to discard it.
+A manual All retained export clears the failure only on successful
+completion for the same stopped collection and run ID. A recent export
+does not clear it. A new session cannot start during diagnostic export.
+Existing history save and reset/close failure protections remain.
+Full bundles report distinct retained HP/MP history, missing-fill and
+success-control counts, without counting the duplicated latest views.
+
+The 9-commit checkpoint CI48236139036 (2124 tests run, two skipped)
+confirmed fresh 0415 paired replay. The unchanged comparison readers
+recover already-accepted XP rows 7 and 10 with context-only alternate
+decoding, and the fixed yellow name reader recovers the accepted Blue
+Cross Badge row 12. Accepted D-grade shot row 8 remains correct.
+All six partial/withheld observations remain abstentions: row 1
+edge_pixels; yellow badge rows 2–4 layout; blue shot row 5
+no_common_segmentation; 78 Adena row 6 context_no_common_segmentation.
+The green Silver Nugget row 11, Black Cross Badge row 13 and cash
+row 18 still abstain. These are exact paired-mask replay results,
+not fresh full RGB OCR or proof of overall accuracy. Results now
+have explicit regression assertions. Added offline edge occupancy
+audit for numeric edge vetoes, comparing both original thresholds
+without removing pixels, padding or relaxing the acceptance policy.
+No target captures were present in 0415; target OCR/attribution is
+still not enabled. New combined CI pending. No release.
