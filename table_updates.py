@@ -39,7 +39,8 @@ class OwnedTableSnapshot:
 
     Invalidate before any external clear. Never commit a failed sync; even
     a reversion after partial mutation must reconcile with the actual tree.
-    Large tables bypass the snapshot to bound retained Python data.
+    Rows use immutable logical keys (strings or tuples) and scalar display
+    values. Large tables bypass the snapshot to bound retained Python data.
     """
     LIMIT=512
 
@@ -55,7 +56,7 @@ class OwnedTableSnapshot:
             self.invalidate()
             writer(tree,rows)
             return
-        desired=tuple((tuple(key),tuple(values)) for key,values in rows)
+        desired=tuple((key,tuple(values)) for key,values in rows)
         if self.tree is tree and self.rows==desired:return
         self.invalidate()
         writer(tree,desired)
