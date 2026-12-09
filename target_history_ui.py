@@ -1,7 +1,7 @@
 """On-demand, read-only target history; no automatic archive scan per UI tick."""
 import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
-from inventory_tiles import ItemIcons,LootTileGrid,tile_page,import_item_icon
+from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,import_item_icon
 from settings import settings_path
 from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection
 from scroll_ui import table_scroll
@@ -19,6 +19,7 @@ class TargetHistoryWindow:
         self.sort_column='character';self.sort_descending=False
         self.scope_ids=None
         self.loot_page=0;self.loot_key=None;self.loot_row=None
+        self.loot_pages=LootPageCache();self.loot_view_key=None
         header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
         ttk.Label(header,text='Target history & kill tracker',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
@@ -116,7 +117,11 @@ class TargetHistoryWindow:
         self.table_projection=None;self.session_projection=()
         self.loot_row=None
         grid=getattr(self,'grid',None)
-        if grid is not None:grid.icons.cache.clear()
+        if grid is not None:
+            if grid.icons is not None:grid.icons.cache.clear()
+            grid.photos=[];grid.tiles=();grid.drawn=False
+        if hasattr(self,'loot_pages'):self.loot_pages.invalidate()
+        self.loot_view_key=None
 
     def schedule_filter(self,*_):
         self.cancel_job('filter_job')
@@ -145,6 +150,7 @@ class TargetHistoryWindow:
         self.scope_ids=scope
         self.report=report
         self.grid.reload_icons()
+        if hasattr(self,'loot_pages'):self.loot_pages.invalidate()
         self.render()
 
     def render(self,*_):
@@ -238,14 +244,22 @@ class TargetHistoryWindow:
     def render_loot(self):
         self.cancel_job('loot_job')
         row=self.loot_row
-        data=tile_page(row['loot'] if row else {},self.loot_query.get(),self.loot_order.get(),self.loot_page)
+        if not hasattr(self,'loot_pages'):self.loot_pages=LootPageCache()
+        query=self.loot_query.get();order=self.loot_order.get()
+        data=self.loot_pages.get(row['loot'] if row else {},query,order,self.loot_page)
         self.loot_page=data['page']
         self.loot_page_label.set(f"{data['matching']:,} items · {data['page']+1}/{data['pages']}")
         self.loot_previous.configure(state='normal' if data['page']>0 else 'disabled')
         self.loot_next.configure(state='normal' if data['page']+1<data['pages'] else 'disabled')
         kills=row['kills'] if row and row['target'] is not None else None
+        # Reset scroll only when navigating to a different logical page.
+        # Refreshing an unchanged selection or assigning artwork must not
+        # jump the user's view back to the top.
+        key=(self.loot_key,query.strip().casefold(),order,data['page'])
         self.grid.update_page(data['tiles'],kills=kills)
-        self.loot_canvas.yview_moveto(0)
+        if key!=getattr(self,'loot_view_key',None):
+            self.loot_canvas.yview_moveto(0)
+        self.loot_view_key=key
 
     def assign_icon(self,name):
         # Bind the actual displayed item, not the filtered index or guessed ID.

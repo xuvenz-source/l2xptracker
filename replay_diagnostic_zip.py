@@ -17,6 +17,7 @@ import zipfile
 import numpy as np
 from PIL import Image
 from ocr_evidence import LINE_PROFILE,NUMERIC_PROFILE,OCR_PASS_PROFILES
+from diagnostic_json import strict_loads
 
 MAX_ARCHIVE=128*1024*1024
 MAX_MEMBERS=1024
@@ -194,14 +195,11 @@ def compare_label(label,results,parse,parse_resolution):
 
 def load_labels(path):
     path=Path(path)
-    if not 0<path.stat().st_size<=256*1024:raise ValueError('Unsupported label file size')
-    def unique(pairs):
-        result={}
-        for k,v in pairs:
-            if k in result:raise ValueError('Duplicate independent label key')
-            result[k]=v
-        return result
-    return json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=unique)
+    limit=256*1024
+    if not 0<path.stat().st_size<=limit:raise ValueError('Unsupported label file size')
+    with path.open('rb') as source:data=source.read(limit+1)
+    if not 0<len(data)<=limit:raise ValueError('Unsupported label file size')
+    return strict_loads(data.decode('utf-8'))
 
 
 def replay_sample(archive,sample,colours,templates,tahoma,*,label=None):
@@ -267,7 +265,7 @@ def validated_samples(archive):
     names=[info.filename for info in members]
     if len(names)>MAX_MEMBERS or len(set(names))!=len(names):
         raise ValueError('Invalid or duplicate diagnostic archive members')
-    manifest=json.loads(read_member(archive,'manifest.json',MAX_MANIFEST))
+    manifest=strict_loads(read_member(archive,'manifest.json',MAX_MANIFEST))
     if not isinstance(manifest,dict):raise ValueError('Invalid diagnostic manifest')
     samples=manifest.get('samples')
     if not isinstance(samples,list) or len(samples)>MAX_ROWS or not all(isinstance(s,dict) for s in samples):

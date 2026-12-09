@@ -159,6 +159,80 @@ class OrnateGlobeTests(unittest.TestCase):
                             render_globe('mp',120,.5,'50%').tobytes())
 
 
+    def test_retirement_during_native_upload_restores_selection_before_release(self):
+        for reuse in (False,True):
+            with self.subTest(reuse=reuse):
+                u,g=Mock(),Mock()
+                g.CreateCompatibleDC.return_value=10
+                g.SelectObject.return_value=30
+                memory=c.create_string_buffer(16)
+                def dib(dc,header,usage,data,section,offset):
+                    c.cast(data,c.POINTER(c.c_void_p))[0]=c.addressof(memory);return 20
+                g.CreateDIBSection.side_effect=dib
+                surface=LayeredSurface(g)
+                im=Image.new('RGBA',(2,2))
+                if reuse:surface.present(u,3,im,100)
+                g.reset_mock()
+                def interrupted(*args):
+                    self.assertFalse(surface.release())
+                    self.assertFalse(surface.release())
+                    self.assertFalse(surface.ready)
+                    g.DeleteDC.assert_not_called();g.DeleteObject.assert_not_called()
+                    with self.assertRaises(RuntimeError):surface.present(u,3,im,80)
+                    self.assertFalse(surface.present_existing(u,3,80))
+                    return True
+                u.UpdateLayeredWindow.side_effect=interrupted
+                if reuse:self.assertFalse(surface.present_existing(u,3,80))
+                else:surface.present(u,3,im,80)
+                self.assertIsNone(surface.buffer)
+                self.assertFalse(surface.ready)
+                self.assertEqual(g.mock_calls[-3:],[
+                    unittest.mock.call.SelectObject(10,30),
+                    unittest.mock.call.DeleteDC(10),unittest.mock.call.DeleteObject(20)])
+                u.UpdateLayeredWindow.side_effect=None
+                surface.present(u,3,im,80)
+                self.assertTrue(surface.ready)
+                surface.release()
+
+    def test_deferred_release_failure_retains_owner_for_retry(self):
+        u,g=Mock(),Mock();g.CreateCompatibleDC.return_value=10;g.SelectObject.return_value=30
+        memory=c.create_string_buffer(16)
+        def dib(dc,header,usage,data,section,offset):
+            c.cast(data,c.POINTER(c.c_void_p))[0]=c.addressof(memory);return 20
+        g.CreateDIBSection.side_effect=dib
+        g.DeleteDC.return_value=False
+        surface=LayeredSurface(g)
+        def interrupted(*args):
+            surface.release()
+            return True
+        u.UpdateLayeredWindow.side_effect=interrupted
+        surface.present(u,3,Image.new('RGBA',(2,2)),100)
+        self.assertFalse(surface.ready)
+        self.assertEqual(surface.buffer,(None,10,20,None))
+        g.DeleteObject.assert_not_called()
+        g.DeleteDC.return_value=True
+        self.assertTrue(surface.release())
+        self.assertIsNone(surface.buffer)
+        g.DeleteObject.assert_called_once_with(20)
+
+    def test_hidden_globe_does_not_republish_after_interrupted_alpha_upload(self):
+        for destroy in (False,True):
+            with self.subTest(destroy=destroy):
+                h=GlobeHud.__new__(GlobeHud);h.layout=geometry({},'HP GLOBE')
+                h.widget_values={'hp':('HP','89%'),'hp_fill':.89};h.opacity=92;h.surface_key=None
+                h.u=Mock();h.g=Mock();h.hwnd=3;h.shown=True
+                h.alpha_surface=Mock()
+                with patch('globe_hud.present') as show:
+                    h.present_surface();h.opacity=80
+                    def interrupted(*args):
+                        if destroy:h.hwnd=None
+                        else:h.shown=False
+                        return False
+                    h.alpha_surface.present_existing.side_effect=interrupted
+                    h.present_surface()
+                    show.assert_called_once()
+                    self.assertIsNone(h.surface_key)
+
     def test_opacity_only_republishes_native_bitmap_without_upload(self):
         u,g=Mock(),Mock()
         g.CreateCompatibleDC.return_value=10

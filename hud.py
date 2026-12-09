@@ -40,6 +40,11 @@ TEXT_FIT_LIMIT=128
 
 
 
+def rect_key(rect):
+    """Exact current rectangle values, not identity or a stale native snapshot."""
+    return (rect['left'],rect['top'],rect['width'],rect['height']) if rect else None
+
+
 def safe_position(geo, chat, desktop, preferred, size=(WIDTH,HEIGHT), extra=()):
     WIDTH,HEIGHT=size
     x,y,width,height=geo
@@ -684,14 +689,12 @@ class Hud:
         return candidate
     def cached_position(self,geo,chat,desktop):
         """Memoize pure placement only, never native focus/geometry checks."""
-        def rect_key(rect):
-            return tuple(rect[k] for k in ('left','top','width','height')) if rect else None
         size=self.dimensions()
         extra=self.protected()
         additional=bool(getattr(self,'standalone_globe',False))
         preferred=None if self.preferred is None else tuple(self.preferred)
         key=(tuple(geo),rect_key(chat),rect_key(desktop),preferred,size,
-             tuple(rect_key(r) for r in extra),additional)
+             tuple(map(rect_key,extra)),additional)
         cached=getattr(self,'_position_cache',None)
         if cached is not None and cached[0]==key:return cached[1]
         pos=hud_position(geo,chat,desktop,self.preferred,size,extra,additional=additional)

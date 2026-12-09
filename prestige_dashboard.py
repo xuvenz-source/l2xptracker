@@ -88,6 +88,28 @@ class DashboardSummaryCache:
         return self._loot[1]
 
 
+class GrossRateFrame:
+    """Lazy, refresh-local formatted XP/SP/Adena rates shared by both views.
+
+    Do not cache across refreshes or share the widgets' commit state.
+    A changed Decimal context or failed formatting must retry normally.
+    """
+    def __init__(self,seconds,xp,sp,adena):
+        self.args=(seconds,xp,sp,adena)
+        self.decimal=any(isinstance(v,Decimal) for v in self.args)
+        self.snapshot=None
+
+    def get(self):
+        # Inputs belong to this one refresh. Only Decimal operands need a
+        # policy check: history.rate uses ordinary arithmetic otherwise.
+        key=metric_key() if self.decimal else None
+        if self.snapshot is None or self.snapshot[0]!=key:
+            seconds,*totals=self.args
+            values=tuple(rate(n,seconds) for n in totals)
+            self.snapshot=(key,values)
+        return self.snapshot[1]
+
+
 class PrestigeCards(ttk.Frame):
     def __init__(self,parent):
         super().__init__(parent);self.values=[];self.totals=[];self.labels=[];self.sigils=[];self.cards=[];self.columns=4;self.bind('<Configure>',self.reflow)
@@ -112,7 +134,7 @@ class PrestigeCards(ttk.Frame):
         for sigil in self.sigils:
             if theme=='classic':sigil.pack_forget()
             elif not sigil.winfo_manager():sigil.pack(anchor='w',before=sigil.title_widget)
-    def update_metrics(self,seconds,adena,xp,kills,cost=None,unpriced=0,eta='—',kills_left='—',sp=0,loot=0,types=0):
+    def update_metrics(self,seconds,adena,xp,kills,cost=None,unpriced=0,eta='—',kills_left='—',sp=0,loot=0,types=0,*,gross_rates=None):
         # Separate totals from rates: a moving clock does not change totals.
         # Only commit the snapshot after successful widget operations.
         totals_key=metric_key(xp,sp,adena,loot,types)
@@ -126,8 +148,8 @@ class PrestigeCards(ttk.Frame):
         rates_key=metric_key(seconds,xp,sp,adena)
         if rates_key!=getattr(self,'_rates_key',None) or getattr(self,'_rates_pending',False):
             self._rates_pending=True
-            for i,n in enumerate((xp,sp,adena)):
-                set_text(self.totals[i],rate(n,seconds)+' / h' if seconds>0 else '— / h')
+            rates=(gross_rates.get() if gross_rates is not None else tuple(rate(n,seconds) for n in (xp,sp,adena))) if seconds>0 else ('—',)*3
+            for i,value in enumerate(rates):set_text(self.totals[i],value+' / h')
             self._rates_key=rates_key
             self._rates_pending=False
 
@@ -144,7 +166,7 @@ class SessionPanel(ttk.Frame):
             ttk.Label(row,text=label,style='CardLabel.TLabel').pack(side='left')
             var=tk.StringVar(master=self,value='—');self.values[key]=var
             ttk.Label(row,textvariable=var,style='Prestige.SessionValue.TLabel').pack(side='right')
-    def update_metrics(self,seconds,xp,sp,adena,loot,kills,cost=0,unpriced=0):
+    def update_metrics(self,seconds,xp,sp,adena,loot,kills,cost=0,unpriced=0,*,gross_rates=None):
         totals_key=metric_key(xp,sp,adena,loot)
         if totals_key!=getattr(self,'_totals_key',None) or getattr(self,'_totals_pending',False):
             self._totals_pending=True
@@ -155,7 +177,8 @@ class SessionPanel(ttk.Frame):
         rates_key=metric_key(seconds,xp,sp,adena,kills,cost,unpriced)
         if rates_key!=getattr(self,'_rates_key',None) or getattr(self,'_rates_pending',False):
             self._rates_pending=True
-            data=dict(xp_rate=rate(xp,seconds),sp_rate=rate(sp,seconds),adena_rate=rate(adena,seconds),
+            xp_rate,sp_rate,adena_rate=gross_rates.get() if gross_rates is not None else tuple(rate(n,seconds) for n in (xp,sp,adena))
+            data=dict(xp_rate=xp_rate,sp_rate=sp_rate,adena_rate=adena_rate,
                       net=rate(adena-cost,seconds)+('*' if unpriced else ''),kills=rate(kills,seconds))
             for k,v in data.items():set_text(self.values[k],v)
             self._rates_key=rates_key

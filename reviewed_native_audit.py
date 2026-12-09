@@ -197,23 +197,32 @@ def comparison_summary(rows):
                                         for a in OUTCOMES for b in OUTCOMES if pairs[a,b]]))
     return dict(readers=readers,transitions=transitions)
 
-def reviewed_colour_summary(rows):
-    """Compare the fixed blue/green overlays on the same labelled rows."""
+def reader_transitions(rows,pairs):
+    """One outcome matrix policy for fixed, independently scored readers."""
     result=[]
-    for kind,baseline,alternate in (
-            ('consumable','paired_line','reviewed_blue'),
-            ('item','context_alternate','reviewed_green_name')):
+    for kind,baseline,alternate in pairs:
         cohort=[r for r in rows if r.get('kind')==kind]
         if not cohort:continue
         def outcome(row,reader):
             value=row.get('comparison',{}).get(reader) if row.get('status')=='compared' else None
             return value if value in OUTCOMES else 'unavailable'
-        pairs=Counter((outcome(r,baseline),outcome(r,alternate)) for r in cohort)
+        counts=Counter((outcome(r,baseline),outcome(r,alternate)) for r in cohort)
         result.append(dict(kind=kind,baseline=baseline,alternate=alternate,rows=len(cohort),
-            comparable=sum(n for (a,b),n in pairs.items() if 'unavailable' not in (a,b)),
-            counts=[dict(baseline=a,alternate=b,count=pairs[a,b])
-                    for a in OUTCOMES for b in OUTCOMES if pairs[a,b]]))
+            comparable=sum(n for (a,b),n in counts.items() if 'unavailable' not in (a,b)),
+            counts=[dict(baseline=a,alternate=b,count=counts[a,b])
+                    for a in OUTCOMES for b in OUTCOMES if counts[a,b]]))
     return result
+
+
+def reviewed_colour_summary(rows):
+    """Compare the fixed blue/green overlays on the same labelled rows."""
+    return reader_transitions(rows,(('consumable','paired_line','reviewed_blue'),
+                                    ('item','context_alternate','reviewed_green_name')))
+
+
+def reviewed_xp_summary(rows):
+    """Compare context-only XP overlays; missing outcomes are not abstentions."""
+    return reader_transitions(rows,(('xp','context_alternate','reviewed_xp_context'),))
 
 
 def numeric_composition_summary(rows):
@@ -237,21 +246,9 @@ def reviewed_shape_summary(rows):
     shadow would not be scheduled. Do not treat a skipped live shadow
     as an unreadable result or claim that training rows are held-out.
     """
-    result=[]
-    for kind,baseline,alternate in (
-        ('adena','paired','reviewed_digit'),
-        ('item','yellow_context_alternate','reviewed_yellow_name')):
-        cohort=[r for r in rows if r.get('kind')==kind]
-        if not cohort:continue
-        def outcome(row,reader):
-            v=row.get('comparison',{}).get(reader) if row.get('status')=='compared' else None
-            return v if v in OUTCOMES else 'unavailable'
-        pairs=Counter((outcome(r,baseline),outcome(r,alternate)) for r in cohort)
-        result.append(dict(kind=kind,baseline=baseline,alternate=alternate,
-            rows=len(cohort),comparable=sum(n for (a,b),n in pairs.items() if 'unavailable' not in (a,b)),
-            counts=[dict(baseline=a,alternate=b,count=pairs[a,b])
-                    for a in OUTCOMES for b in OUTCOMES if pairs[a,b]]))
-    return result
+    return reader_transitions(rows,(('adena','paired','reviewed_digit'),
+                                    ('item','yellow_context_alternate','reviewed_yellow_name')))
+
 
 def capture_geometry_status(sample,row_shape):
     """Validate optional batch provenance separately from reader outcomes.
@@ -323,6 +320,7 @@ def audit_archive(path,labels):
                 rows=len(results),counts=[dict(kind=k,status=s,count=n) for (k,s),n in sorted(counts.items())],
                 comparison_summary=comparison_summary(results),reviewed_shape_transitions=reviewed_shape_summary(results),
                 reviewed_colour_transitions=reviewed_colour_summary(results),
+                reviewed_xp_transitions=reviewed_xp_summary(results),
                 numeric_composition=numeric_composition_summary(results),details=results)
 
 def main():

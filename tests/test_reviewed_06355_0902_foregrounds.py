@@ -100,3 +100,28 @@ class Fresh0902ForegroundTests(unittest.TestCase):
                 self.assertEqual(actual,None if (cohort,i)==('0415',1) else expected,(cohort,i))
                 if baseline is not None:self.assertEqual(actual,baseline)
                 print('reviewed XP context',cohort,i,status(actual,expected),reason)
+
+
+    def test_reviewed_xp_transition_matrix_on_retained_foregrounds(self):
+        from reviewed_native_audit import reviewed_xp_summary,status
+        from reviewed_xp_context import candidate
+        from contextual_glyph_replay import reward_details
+        from test_reviewed_06355_0415_foregrounds import cases as previous
+        rows=[]
+        for cohort in (cases(),previous()):
+            for i,p,event,row,_,_ in cohort:
+                if event[0]!='xp':continue
+                expected=tuple(event[3:5])
+                before=reward_details(row,p,alternate=True)[0]
+                after=candidate(row)[0]
+                rows.append(dict(kind='xp',status='compared',comparison={
+                    'context_alternate':status(before,expected),
+                    'reviewed_xp_context':status(after,expected)}))
+        result=reviewed_xp_summary(rows)[0]
+        self.assertEqual(result['rows'],len(rows))
+        self.assertEqual(result['comparable'],len(rows))
+        self.assertEqual(sum(r['count'] for r in result['counts']),len(rows))
+        self.assertTrue(any(r['baseline']=='abstained' and r['alternate']=='correct' for r in result['counts']))
+        self.assertFalse(any(r['alternate']=='wrong' for r in result['counts']))
+        self.assertFalse(any(r['baseline']=='correct' and r['alternate']!='correct' for r in result['counts']))
+        print('Reviewed XP retained-mask transitions',result)

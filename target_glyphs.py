@@ -39,6 +39,16 @@ def prepared_name(rgb):
     return low,high,(top,left)
 
 
+def prepared_key(low,high):
+    """Exact native decoder identity, independent of crop position/background.
+
+    Keep shape in the key so identical packed bytes at different geometry
+    cannot be confused. No padding, rescaling or cross-profile lookup.
+    """
+    first=np.packbits(low).tobytes()
+    return low.shape,first,first if low is high else np.packbits(high).tobytes()
+
+
 class TargetGlyphProfile:
     def __init__(self):
         self.index={}
@@ -167,7 +177,7 @@ class TargetGlyphProfile:
         prepared=prepared_name(rgb)
         if prepared is None:return None,'geometry'
         low,high,_=prepared
-        key=(low.shape,np.packbits(low).tobytes(),np.packbits(high).tobytes())
+        key=prepared_key(low,high)
         if key in self.cache:
             self.cache_hits+=1;self.cache.move_to_end(key)
             return self.cache[key]

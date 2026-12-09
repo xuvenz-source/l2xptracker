@@ -125,3 +125,35 @@ class TargetLabelsTests(unittest.TestCase):
             for raw in (b'{"labels":{"1":{},"1":{}}}',b' '*(256*1024+1)):
                 path.write_bytes(raw)
                 with self.assertRaises(ValueError):read_label_document(path)
+
+
+    def test_replay_counts_normalized_ink_overlap_separately_from_rgb(self):
+        from target_glyph_replay import paired_ink_identity
+        original=image(A,gap(1),B)
+        recoloured=original.copy()
+        recoloured[recoloured==0]=25
+        shifted=np.pad(original,((1,0),(0,1),(0,0)))
+        other=image(B,gap(1),A)
+        blank=np.zeros_like(original)
+        self.assertEqual(paired_ink_identity(original),paired_ink_identity(recoloured))
+        self.assertEqual(paired_ink_identity(original),paired_ink_identity(shifted))
+        self.assertNotEqual(paired_ink_identity(original),paired_ink_identity(other))
+        self.assertIsNone(paired_ink_identity(blank))
+        with tempfile.TemporaryDirectory() as tmp:
+            training=sample(tmp,'training.zip',original,1)
+            doc=label_template(training)
+            doc['labels']['1'].update(state='target',name='AB',groups=[['A',0,3],['B',4,7]])
+            evaluation=[]
+            for i,(rgb,state,name) in enumerate(((recoloured,'target','AB'),(shifted,'target','AB'),
+                                                  (other,'target','BA'),(blank,'no_target',None)),2):
+                samples=sample(tmp,f'test-{i}.zip',rgb,i)
+                labels=label_template(samples)
+                labels['labels']['1'].update(state=state,name=name)
+                evaluation.extend(validated_labels(samples,labels))
+            result=evaluate(validated_labels(training,doc),evaluation)
+            self.assertEqual(result['exact_name_crop_overlap'],0)
+            self.assertEqual(result['exact_paired_ink_overlap'],2)
+            self.assertEqual(result['paired_ink_unavailable'],1)
+            self.assertEqual(result['unseen_paired_ink_counts'],{'target_correct':1})
+            self.assertEqual(result['counts'],{'target_correct':3,'no_target_abstained':1})
+            self.assertEqual([d['seen_paired_ink'] for d in result['details']],[True,True,False,None])

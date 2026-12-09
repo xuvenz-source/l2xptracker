@@ -23,7 +23,7 @@ from live_statistics import LiveStatistics, live_periods
 from item_quantity import item_name_review_reason
 from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
 from capture_continuity import SweepCaptureBuffer
-from table_updates import sync_rows, row_id
+from table_updates import sync_rows, row_id, OwnedTableSnapshot
 from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
@@ -36,7 +36,7 @@ from presentation_guard import PresentationGuard
 from worker_lifecycle import signal_end,discard_unread_jobs
 from diagnostic_ui import DiagnosticActions
 from appearance import Appearance, Dashboard, ProgressRing, PrestigeMark, save_appearance
-from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,DashboardLootSnapshot,DashboardSummaryCache,set_text
+from prestige_dashboard import PrestigeCards,PrestigeTrend,SessionPanel,RecentLoot,SidebarOrnament,DashboardLootSnapshot,DashboardSummaryCache,GrossRateFrame,set_text
 from status_strip import StatusStrip
 from resource_monitor import ResourceMonitor
 from preferences import load_focus_pause, save_focus_pause, load_auto_update, save_auto_update, load_hud_opacity, save_hud_opacity, HUD_OPACITY_MIN, HUD_OPACITY_MAX, HUD_OPACITY_DEFAULT, load_hud_net_adena, save_hud_net_adena
@@ -2524,6 +2524,9 @@ class App(DiagnosticActions):
         self._inbox_reviews_dirty=True
         if self.present('Review list',self.refresh_reviews):self._inbox_reviews_dirty=False
         self.events=[]; self.raw=[]; self.kills=0; self.totals.clear()
+        # The live tables are explicitly cleared at session start. Forget
+        # their committed row snapshots before any native mutation.
+        self._reward_table_snapshots={}
         self.lifecycle_ui(self.clear_table_rows,self.tree)
         if hasattr(self,'player'):self.lifecycle_ui(self.player.begin_sp_session)
         if hasattr(self,'monster_library'):
@@ -3077,17 +3080,20 @@ class App(DiagnosticActions):
             if isinstance(self.trend,PrestigeTrend):self.present('Performance chart',self.trend.sample,self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills,self.totals['You','SP'],loot)
             else:self.present('Performance chart',self.trend.sample,self.session_id,self.active_seconds,self.totals['You','XP / SP'],self.running,self.totals['You','Adena'],self.kills)
         if self.started is not None:
-            dur=self.active_seconds; h=max(1,dur)/3600; xp=self.totals[('You','XP / SP')]; sp=self.totals[('You','SP')]; ad=self.totals[('You','Adena')]
+            dur=self.active_seconds; xp=self.totals[('You','XP / SP')]; sp=self.totals[('You','SP')]; ad=self.totals[('You','Adena')]
+            gross_rates=GrossRateFrame(dur,xp,sp,ad) if isinstance(getattr(self,'dashboard',None),PrestigeCards) and isinstance(getattr(self,'session_panel',None),SessionPanel) else None
             widgets=getattr(getattr(self,'player',None),'widgets',{})
             eta=widgets.get('eta',('', '—'))[1];left=widgets.get('killsnext',('', '—'))[1]
             if hasattr(self,'dashboard'):
                 args=(dur,ad,xp,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'],eta,left)
-                if isinstance(self.dashboard,PrestigeCards):self.present('Dashboard cards',self.dashboard.update_metrics,*args,sp=sp,loot=loot,types=loot_types)
+                if isinstance(self.dashboard,PrestigeCards):self.present('Dashboard cards',self.dashboard.update_metrics,*args,sp=sp,loot=loot,types=loot_types,gross_rates=gross_rates)
                 else:self.present('Dashboard cards',self.dashboard.update_metrics,*args)
-            if hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,dur,xp,sp,ad,loot,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'])
+            if hasattr(self,'session_panel'):
+                rate_options={'gross_rates':gross_rates} if gross_rates is not None else {}
+                self.present('Session statistics',self.session_panel.update_metrics,dur,xp,sp,ad,loot,self.kills,self.consumable_report['cost'],self.consumable_report['unpriced'],**rate_options)
         elif hasattr(self,'session_panel'):self.present('Session statistics',self.session_panel.update_metrics,0,0,0,0,0,0)
         if self.started is not None:
-            if hasattr(self,'progress_ring'):self.progress_ring.update_metrics(widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
+            if hasattr(self,'progress_ring'):self.present('Character progression',self.progress_ring.update_metrics,widgets.get('level',('', '—'))[1],widgets.get('progress',('', '—'))[1],f'{sp:,}',eta)
             if hasattr(self,'cost_status') or hasattr(self,'loot_status'):
                 if not hasattr(self,'dashboard_summary_cache'):self.dashboard_summary_cache=DashboardSummaryCache()
                 if hasattr(self,'cost_status'):set_text(self.cost_status,self.dashboard_summary_cache.cost(self.consumable_report,ad,dur))
@@ -3110,6 +3116,12 @@ class App(DiagnosticActions):
         self._reward_table_dirty=True
         self.present('Reward tables',self.render_reward_tables)
         if getattr(self,'party_setup_window',None):self.present('Observed party recipients',self.party_setup_window.refresh_observed)
+    def sync_reward_rows(self,slot,tree,rows):
+        if not hasattr(self,'_reward_table_snapshots'):self._reward_table_snapshots={}
+        snapshot=self._reward_table_snapshots.get(slot)
+        if snapshot is None:
+            snapshot=self._reward_table_snapshots[slot]=OwnedTableSnapshot()
+        snapshot.sync(tree,rows,writer=sync_rows)
     def render_reward_tables(self):
         # Derived reports above are mandatory; native widgets are not.
         if hasattr(self,'consumable_tree'):
@@ -3117,7 +3129,7 @@ class App(DiagnosticActions):
             for r in self.consumable_report['rows']:
                 unit=money(next(iter(r['prices']))) if len(r['prices'])==1 else 'Not set'
                 rows.append((('cost',cost_key(r['item'])),(r['item'],f"{r['uses']:,}",unit,money(r['cost']) if r['priced'] else '—')))
-            sync_rows(self.consumable_tree,rows)
+            self.sync_reward_rows('cost',self.consumable_tree,rows)
             self.cost_status.set(cost_summary(self.consumable_report,self.totals['You','Adena'],self.active_seconds))
         valued={(r['who'],r['item']):r for r in self.loot_report['rows']} if hasattr(self,'loot_status') else {}
         rows=[];editable={}
@@ -3132,7 +3144,7 @@ class App(DiagnosticActions):
         for row in party_rows(self.current_party_report()):
             # Keep observed and estimated rewards in separate, stable rows.
             if row[1]!='Adena/hr (estimated)':rows.append((('estimate',row[0],row[1]),row))
-        sync_rows(self.tree,rows)
+        self.sync_reward_rows('loot',self.tree,rows)
         self.loot_rows=editable
         self._reward_table_dirty=False
     def edit_loot_value(self,event=None):
@@ -3431,7 +3443,7 @@ class App(DiagnosticActions):
                     return dict(getattr(player,'widgets',{}),loot=('LOOT/H',rate_text(getattr(self,'loot_report',{}).get('value',0),seconds)),cost=('COST/H',rate_text(report.get('cost',0),seconds)))
                 active=self.running and self.hud_enabled.get() and not getattr(self,'selecting',False)
                 with performance.timed('hud_update'):
-                    self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,vital_widgets=getattr(player,'widgets',{}),protected=player.protected_all() if player else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
+                    self.hud.update(self.api,self.target,self.region,active,seconds,self.totals[('You','Adena')],self.totals[('You','XP / SP')],self.kills,paused=self.pause_gate.snapshot()[0],consumable_cost=report.get('cost',0) if net else None,unpriced_uses=report.get('unpriced',0) if net else 0,widgets=widgets,vital_widgets=getattr(player,'widgets',{}),protected=player.protected_all() if player and active else (),capture_state=getattr(self,'capture_state','SESSION ACTIVE'))
             except Exception as e:
                 diagnostic('HUD update exception',exc_info=True)
                 self.retire_failed_hud()

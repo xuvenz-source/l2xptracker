@@ -30,6 +30,16 @@ def reference_position(geo,chat,desktop,preferred,size,extra,additional):
 
 
 class HudPlacementEfficiencyTests(unittest.TestCase):
+    def test_rectangle_key_preserves_exact_values_and_mutations(self):
+        from hud import rect_key
+        for rect in (None,{},dict(left=-1920,top=-200,width=0,height=400),dict(left=1,top=2,width=3,height=4,unused='metadata')):
+            self.assertEqual(rect_key(rect),tuple(rect[k] for k in ('left','top','width','height')) if rect else None)
+        rect=dict(left=0,top=0,width=100,height=120)
+        old=rect_key(rect)
+        rect['height']=121
+        self.assertEqual(old,(0,0,100,120))
+        self.assertEqual(rect_key(rect),(0,0,100,121))
+
     def test_free_corner_does_not_enumerate_secondary_slots(self):
         geo=(0,0,1920,1080)
         chat=dict(left=0,top=900,width=400,height=180)

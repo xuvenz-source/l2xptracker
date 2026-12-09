@@ -34,6 +34,38 @@ class GlobeMoveBarTests(unittest.TestCase):
         h.on_move.assert_called_once_with((250,310+MOVE_BAR_HEIGHT))
         self.assertFalse(h.wants_input((365,450)))
         h.set_interactive.assert_called_with(False)
+    def test_passive_finish_drag_preserves_callback_and_native_state(self):
+        h=self.globe();callback=h.on_move
+        from hud import Hud
+        with patch.object(Hud,'finish_drag') as finish:
+            for _ in range(25):h.finish_drag()
+            finish.assert_not_called()
+            self.assertIs(h.on_move,callback)
+            h.drag=(1,2);h.editing=True
+            finish.side_effect=RuntimeError('native release')
+            with self.assertRaises(RuntimeError):h.finish_drag()
+            finish.assert_called_once_with()
+            self.assertIs(h.on_move,callback)
+            callback.assert_not_called()
+
+    def test_inactive_hud_does_not_collect_regions_but_still_updates(self):
+        from collections import Counter
+        a=App.__new__(App);a.hud=Mock(placement=None);a.api=Mock()
+        a.player=Mock(widgets={});a.player.protected_all.return_value=({'left':1,'top':2,'width':3,'height':4},)
+        a.active_seconds=60;a.target=Mock();a.region={};a.totals=Counter();a.kills=0
+        a.pause_gate=Mock();a.pause_gate.snapshot.return_value=(False,)
+        a.hud_enabled=Mock();a.root=Mock();a.move_btn=Mock()
+        a.move_btn.cget.return_value='Move HUD in game'
+        for running,visible,selecting in ((False,True,False),(True,False,False),(True,True,True),(True,True,False)):
+            a.running=running;a.hud_enabled.get.return_value=visible;a.selecting=selecting
+            a.hud.reset_mock();a.player.protected_all.reset_mock();a.root.reset_mock()
+            App.hud_tick(a)
+            active=running and visible and not selecting
+            self.assertEqual(a.hud.update.call_args.args[3],active)
+            self.assertEqual(a.hud.update.call_args.kwargs['protected'],a.player.protected_all.return_value if active else ())
+            self.assertEqual(a.player.protected_all.call_count,int(active))
+            self.assertEqual(a.root.after.call_args.args[0],25 if active else 150)
+
     def test_cancel_restores_saved_position(self):
         h=self.globe();h.begin_move();h.preferred=(20,30)
         h.cancel_placement()

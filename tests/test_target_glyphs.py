@@ -64,6 +64,24 @@ class TargetGlyphTests(unittest.TestCase):
         self.assertIsNone(p.read(image(A,gap(1),B)))
         self.assertIsNone(prepared_name(np.zeros((13,30,3),np.uint8)))
 
+    def test_replay_identity_matches_exact_decoder_cache_key(self):
+        from target_glyphs import prepared_key
+        from target_glyph_replay import paired_ink_identity
+        rgb=image(A,gap(1),B)
+        p=TargetGlyphProfile()
+        p.learn(rgb,'AB',[('A',0,3),('B',4,7)])
+        self.assertEqual(p.read(rgb),'AB')
+        key=next(iter(p.cache))
+        self.assertEqual(paired_ink_identity(rgb),key)
+        shifted=np.pad(rgb,((1,0),(0,1),(0,0)))
+        self.assertEqual(paired_ink_identity(shifted),key)
+        changed=rgb.copy();changed[5,4]=180
+        self.assertNotEqual(paired_ink_identity(changed),key)
+        one=np.ones((9,8),bool);two=np.ones((12,6),bool)
+        self.assertEqual(prepared_key(one,one)[1:],prepared_key(two,two)[1:])
+        self.assertNotEqual(prepared_key(one,one),prepared_key(two,two))
+        self.assertEqual(prepared_key(one,one),prepared_key(one,one.copy()))
+
     def test_exact_cache_reuses_only_masks_and_invalidates_conflicts(self):
         p=TargetGlyphProfile();rgb=image(A,gap(1),B)
         p.learn(rgb,'AB',[('A',0,3),('B',4,7)])

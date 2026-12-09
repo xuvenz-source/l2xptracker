@@ -6,7 +6,7 @@ Prices and party boundaries independently invalidate the affected accumulator.
 """
 from decimal import getcontext
 from history import count_kills
-from party import PartyRewards, periods_for, summarize_rewards
+from party import PartyRewards, RosterMemo, periods_for, summarize_rewards
 from consumable_costs import BatchPrices,clean_prices, accumulate_cost, summarize_cost
 from loot_values import accumulate_loot, summarize_loot
 
@@ -55,6 +55,7 @@ class LiveStatistics:
         self.cost_snapshot=PriceSnapshot()
         self.loot_snapshot=PriceSnapshot()
         self.party=None
+        self.roster_memo=RosterMemo()
         self.cost=None
         self.loot=None
 
@@ -103,7 +104,7 @@ class LiveStatistics:
         self.offset=len(events)
 
     def party_report(self,periods,seconds):
-        return summarize_rewards([(periods,seconds,self.party)])
+        return summarize_rewards([(periods,seconds,self.party)],roster_memo=self.roster_memo)
 
 
 def live_periods(app):

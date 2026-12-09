@@ -196,11 +196,58 @@ def run_backup_io(sessions=30,events=1000,repetitions=3):
                     direct_median_ms=round(statistics.median(times[1]),2),equal_session_data=True)
 
 
+def run_target_attribution(events=50000):
+    """Compare stored-sequence streaming with the single-pass buffered fallback."""
+    from datetime import datetime,timedelta
+    from target_history import session_targets
+    start=datetime(2026,12,9,12)
+    rows=[]
+    for i in range(events):
+        t=(start+timedelta(seconds=(i//4)*5,milliseconds=500 if i%4 else 0)).isoformat()
+        kind,item,qty,sp=(('xp','XP / SP',100,5),('adena','Adena',50,None),
+                          ('item','Thread',2,None),('item','Ore',1,None))[i%4]
+        rows.append((t,kind,'You',item,qty,sp,''))
+    data=dict(character='Hero',target_tracking=dict(schema=1,saturated=False,spans=[
+        dict(start=(start-timedelta(seconds=1)).isoformat(),
+             end=(start+timedelta(seconds=events*5)).isoformat(),name='Bee')]))
+    buffered,old=measured(lambda:session_targets('same',dict(data,events=iter(rows))))
+    streamed,new=measured(lambda:session_targets('same',dict(data,events=rows)))
+    if buffered!=streamed:raise AssertionError('Target attribution report parity failed')
+    return dict(scope='Synthetic target history; same current attribution policy, buffered iterable fallback versus stored sequence streaming. Excludes original event storage and UI; timing includes allocation tracing.',
+                events=events,buffered=old,streamed=new,identical=True)
+
+
+def run_loot_paging(repetitions=120):
+    """Synthetic same-run cached/uncached page navigation, no Tk rendering."""
+    from inventory_tiles import LootPageCache,tile_page
+    from statistics import median
+    results=[]
+    for count in (125,512,1024):
+        loot={f'Item {i:04}':(i*13)%127+1 for i in range(count)}
+        cache=LootPageCache()
+        pages=[i%((count+47)//48) for i in range(repetitions)]
+        def old(page):return tile_page(loot,order='quantity',page=page)
+        def new(page):return cache.get(loot,order='quantity',page=page)
+        assert [old(i) for i in pages]==[new(i) for i in pages]
+        samples=[[],[]];fns=(old,new)
+        for i in range(5):
+            for j in ((0,1) if i%2==0 else (1,0)):
+                start=time.perf_counter()
+                for page in pages:fns[j](page)
+                samples[j].append((time.perf_counter()-start)*1000000/repetitions)
+        before,after=map(median,samples)
+        results.append(dict(items=count,pages=repetitions,uncached_us=round(before,3),
+                            cached_us=round(after,3),identical=True))
+    return results
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()
     result=run()
     result['archive_memory']=run_archive()
     result['group_validation']=run_group_validation()
     result['backup_io']=run_backup_io()
+    result['target_attribution']=run_target_attribution()
+    result['loot_paging']=run_loot_paging()
     s=json.dumps(result,indent=2);print(s)
     if a.output:a.output.write_text(s+'\n',encoding='utf-8')

@@ -34,6 +34,9 @@ class GlobeHud(Hud):
         self.preferred=(origin[0],max(0,origin[1]-MOVE_BAR_HEIGHT)) if origin is not None else None
         self.editing=True;self.locked=False;self.surface_key=None
     def finish_drag(self):
+        # Base finish_drag is a no-op without an active drag. Avoid
+        # temporarily replacing a callback on every passive hide/poll.
+        if self.drag is None:return
         # Drag release updates the draft. Only the lock commits it.
         callback=self.on_move
         if getattr(self,'editing',False):self.on_move=None
@@ -116,6 +119,7 @@ class GlobeHud(Hud):
         key=(kind,d,fill_steps(fraction),value,self.opacity,editing)
         previous=self.surface_key
         surface=getattr(self,'alpha_surface',None)
+        hwnd=self.hwnd
         # A native display/DPI notification can retire the DIB while a
         # presentation is in flight. Never skip a retry for an unready DIB.
         if key==previous and (surface is None or surface.ready is not False):return
@@ -127,6 +131,9 @@ class GlobeHud(Hud):
             # and edit toolbar are identical to the last successful upload.
             with performance.timed('hud_globe_present'):
                 reused=surface.present_existing(self.u,self.hwnd,self.opacity)
+            # A synchronous native callback may hide or destroy this
+            # window during the opacity upload. Do not publish again.
+            if self.hwnd!=hwnd or not getattr(self,'shown',True):return
             if reused is True:
                 self.surface_key=key
                 return
@@ -135,4 +142,4 @@ class GlobeHud(Hud):
             if editing:image=with_move_bar(image,kind)
         with performance.timed('hud_globe_present'):
             present(self.u,self.g,self.hwnd,image,self.opacity,surface=surface)
-        if surface is None or surface.ready is not False:self.surface_key=key
+        if self.hwnd==hwnd and getattr(self,'shown',True) and (surface is None or surface.ready is not False):self.surface_key=key

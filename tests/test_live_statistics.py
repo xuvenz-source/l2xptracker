@@ -293,3 +293,73 @@ class LiveStatisticsTests(unittest.TestCase):
         self.assertEqual(by_name['Alice']['seconds'],480)
         self.assertEqual(result['observed_recipients'][-1]['name'],'Other')
         self.assertEqual(result['observed_recipients'][-1]['items'],4)
+
+
+    def test_live_rosters_reuse_normalization_across_reports_and_detect_edits(self):
+        from party import roster
+        self.periods.extend([dict(at='2026-01-01T00:02:00',seconds=120,members=['Bob','alice']),
+                             dict(at='2026-01-01T00:04:00',seconds=240,members=['Alice'])])
+        self.events=[event('adena','You','Adena',100),
+                     event('adena','You','Adena',200,ts='2026-01-01T00:03:00'),
+                     event('item','Other','Ore',2)]
+        self.stats.update(self.events,self.costs,self.prices,self.periods)
+        with patch('party.roster',wraps=roster) as normalize:
+            results=[self.stats.party_report(self.periods,t) for t in (0,60.5,120,240.5,360)]
+            self.assertEqual([c.args[0] for c in normalize.call_args_list],['Alice','Bob,alice'])
+            self.periods[1]['members'][0]='BOB'
+            changed=self.stats.party_report(self.periods,360)
+            self.assertEqual(normalize.call_args_list[-1].args[0],'BOB,alice')
+            self.assertEqual(normalize.call_count,3)
+            self.periods[1]['members'][0]='Bob'
+            self.assertEqual(self.stats.party_report(self.periods,360),results[-1])
+            self.assertEqual(normalize.call_count,3)
+        for t,actual in zip((0,60.5,120,240.5,360),results):
+            self.assertEqual(actual,report([dict(party_periods=self.periods,seconds=t,events=self.events)]))
+        self.assertEqual(changed['estimated_party'],results[-1]['estimated_party'])
+        self.assertIn('BOB',[r['name'] for r in changed['rows']])
+
+    def test_roster_memo_bound_failure_and_session_reset(self):
+        from party import RosterMemo,roster
+        memo=RosterMemo()
+        for i in range(memo.LIMIT):memo.get('Member'+str(i))
+        first=memo.get('Member0')
+        memo.get('NewMember')
+        self.assertEqual(len(memo.cache),memo.LIMIT)
+        self.assertNotIn('Member1',memo.cache)
+        self.assertIs(memo.get('Member0'),first)
+        with self.assertRaises(ValueError):memo.get('Bad Name')
+        self.assertNotIn('Bad Name',memo.cache)
+        self.assertEqual(memo.get('Alice,alice,YOU'),(('Alice','alice'),))
+        self.compare()
+        previous=self.stats.roster_memo
+        self.assertTrue(previous.cache)
+        self.stats.invalidate()
+        self.assertIsNot(self.stats.roster_memo,previous)
+        self.assertFalse(self.stats.roster_memo.cache)
+        self.compare()
+        previous=self.stats.roster_memo
+        self.events=list(self.events)
+        self.compare()
+        self.assertIsNot(self.stats.roster_memo,previous)
+
+    def test_roster_memo_late_rewards_and_multi_period_summary_parity(self):
+        from party import summary_text
+        self.periods=[dict(at='',seconds=0,members=['Alice','alice','Bob']),
+                      dict(at='2026-01-01T00:02:00',seconds=120,members=[]),
+                      dict(at='2026-01-01T00:04:00',seconds=240,members=['Carol'])]
+        self.events=[event('adena','You','Adena',100),
+                     event('adena','You','Adena',200,ts='2026-01-01T00:05:00'),
+                     event('adena','You','Adena',50,ts='2026-01-01T00:03:00'),
+                     event('item','Other','Ore',2)]
+        self.seconds=360
+        self.compare()
+        old=self.stats.party_report(self.periods,self.seconds)
+        self.assertEqual(old['estimated_party'],700)
+        self.assertEqual(old['seconds'],240)
+        self.events.append(event('adena','You','Adena',30,ts='2026-01-01T00:01:30'))
+        self.compare()
+        result=self.stats.party_report(self.periods,self.seconds)
+        self.assertEqual(result['estimated_party'],790)
+        self.assertEqual(old['estimated_party'],700)
+        self.assertEqual(summary_text(result),
+                         'Estimated whole-party Adena: 790 (11,850/h); configured party periods only. Assumes equal shares; do not add to observed loot.\nTemporary loot recipients: 1 (observed only; no inferred shares)')

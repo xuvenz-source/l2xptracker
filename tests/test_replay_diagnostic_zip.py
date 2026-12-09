@@ -110,6 +110,37 @@ class DiagnosticZipReplayTests(unittest.TestCase):
         with self.assertRaises(ValueError):replay_archive(target,tahoma=True)
         self.assertFalse((self.root.parent/'outside').exists())
 
+    def test_manifest_rejects_ambiguous_keys_and_nonfinite_constants(self):
+        from replay_diagnostic_zip import validated_samples
+        for i,raw in enumerate((
+            b'{"samples":[],"samples":[]}',
+            b'{"samples":[{"folder":"row-01","folder":"row-02"}]}',
+            b'{"samples":[],"extra":NaN}',
+            b'{"samples":[],"extra":{"value":Infinity}}',
+        )):
+            target=self.root/f'invalid-manifest-{i}.zip'
+            with zipfile.ZipFile(target,'w') as archive:
+                archive.writestr('manifest.json',raw)
+            with self.subTest(i=i),zipfile.ZipFile(target) as archive:
+                with self.assertRaises(ValueError):validated_samples(archive)
+            with self.assertRaises(ValueError):replay_archive(target,tahoma=True)
+
+    def test_label_loader_uses_strict_json_and_byte_limit(self):
+        from replay_diagnostic_zip import load_labels
+        target=self.root/'labels.json'
+        for raw in (b'{"labels":{"row-01":null,"row-01":null}}',
+                    b'{"labels":{"row-01":NaN}}',
+                    b'{"labels":Infinity}',b' '*(256*1024+1),b''):
+            target.write_bytes(raw)
+            with self.assertRaises(ValueError):load_labels(target)
+        target.write_text('{"schema":1,"sha256":"example","labels":{}}',encoding='utf-8')
+        self.assertEqual(load_labels(target)['schema'],1)
+        # The preflight size is not a substitute for a bounded read.
+        target.write_bytes(b' '*(256*1024+1))
+        from types import SimpleNamespace
+        with patch('replay_diagnostic_zip.Path.stat',return_value=SimpleNamespace(st_size=10)):
+            with self.assertRaises(ValueError):load_labels(target)
+
     def test_outcome_classification_distinguishes_recovery_and_regression(self):
         parse=tracker.parse
         old='You have earned 104 Adena.'
