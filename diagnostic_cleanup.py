@@ -2,11 +2,13 @@
 from dataclasses import dataclass
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
-import json,re,stat,zipfile,zlib
+import io,json,re,stat,zipfile,zlib
 
 RETENTION_DAYS=30
 MANIFEST_LIMIT=2*1024*1024
 MEMBER_LIMIT=1024
+TARGET_COMPONENT_LIMIT=16*1024*1024
+VITAL_COMPONENT_LIMIT=8*1024*1024
 NAME=re.compile(r'(l2-ocr-evidence|l2-diagnostic-bundle|l2-evidence-snapshot)-([0-9]{8}T[0-9]{12}Z)-[0-9a-f]{12}\.zip')
 
 @dataclass(frozen=True)
@@ -33,6 +35,73 @@ def inspect_entry(path):
         if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or getattr(info,'st_file_attributes',0)&getattr(stat,'FILE_ATTRIBUTE_REPARSE_POINT',0):return None
     except (OSError,ValueError,OverflowError):return None
     return CleanupEntry(path.name,info.st_size,info.st_mtime_ns,(info.st_dev,info.st_ino,info.st_ctime_ns),created,match[1])
+
+def _bounded_member(archive,name,limit):
+    info=archive.getinfo(name)
+    if (not 0<info.file_size<=limit or info.flag_bits&1
+            or info.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED)):
+        raise ValueError('Unsupported diagnostic component')
+    with archive.open(info) as source:raw=source.read(limit+1)
+    if len(raw)!=info.file_size:raise ValueError('Invalid diagnostic component size')
+    return raw
+
+def _count(scope,key,maximum):
+    counts=scope.get('counts',{})
+    if not isinstance(counts,dict):raise ValueError('Invalid component counts')
+    n=counts.get(key,0)
+    if type(n) is not int or not 0<=n<=maximum:raise ValueError('Invalid component count')
+    return n
+
+def _target_component(archive,scope,expected):
+    count=_count(scope,'target_samples',32)
+    if not count:return
+    name='target-evidence.zip'
+    if scope.get('kind')=='full_diagnostic_bundle':
+        components=scope.get('components')
+        if not isinstance(components,dict) or components.get('target_evidence')!=name:
+            raise ValueError('Unrecognized target component declaration')
+    # Only inspect the bounded nested manifest and member names; do not
+    # decode any image or infer that captured pixels are authentic.
+    with zipfile.ZipFile(io.BytesIO(_bounded_member(archive,name,TARGET_COMPONENT_LIMIT))) as nested:
+        members=nested.infolist()
+        names={m.filename for m in members}
+        if len(members)!=count+1 or len(names)!=len(members):raise ValueError('Invalid target members')
+        manifest=json.loads(_bounded_member(nested,'manifest.json',64*1024))
+        if (not isinstance(manifest,dict) or type(manifest.get('schema')) is not int
+                or manifest['schema']!=1 or not isinstance(manifest.get('samples'),list)
+                or len(manifest['samples'])!=count):raise ValueError('Invalid nested target manifest')
+        files={'manifest.json'};previous=0
+        for sample in manifest['samples']:
+            if not isinstance(sample,dict):raise ValueError('Invalid target sample')
+            i=sample.get('id')
+            if type(i) is not int or not previous<i<=10**12:raise ValueError('Invalid target sample ID')
+            previous=i;filename=f'frame-{i:06d}.png'
+            if sample.get('file')!=filename:raise ValueError('Invalid target filename')
+            files.add(filename)
+        if files!=names:raise ValueError('Unexpected target file')
+    expected.add(name)
+
+def _snapshot_vitals(archive,scope,expected):
+    count=_count(scope,'vital_observations',4096)
+    if not count:return
+    name='l2-vital-evidence.json'
+    report=json.loads(_bounded_member(archive,name,VITAL_COMPONENT_LIMIT))
+    if (not isinstance(report,dict) or type(report.get('schema')) is not int or report['schema']!=1
+            or type(report.get('retained_observations')) is not int
+            or report['retained_observations']!=count
+            or report.get('window_start')!=scope.get('window_start')
+            or report.get('window_end')!=scope.get('window_end')):
+        raise ValueError('Invalid vital snapshot declaration')
+    total=0
+    for key in ('native_misses','missing_fill','success_controls'):
+        bars=report.get(key,{})
+        if not isinstance(bars,dict) or set(bars)-{'hp','mp'}:raise ValueError('Invalid vital snapshot bars')
+        for rows in bars.values():
+            if not isinstance(rows,list) or any(not isinstance(r,dict) for r in rows):
+                raise ValueError('Invalid vital snapshot observations')
+            total+=len(rows)
+    if total!=count:raise ValueError('Vital snapshot count mismatch')
+    expected.add(name)
 
 def verified_manifest(path,entry):
     """Recognize existing export layouts without extracting chat images.
@@ -73,11 +142,14 @@ def verified_manifest(path,entry):
                 if not isinstance(scope,dict) or scope.get('kind')!='full_diagnostic_bundle' or 'snapshot' in manifest:return False
                 expected.add('l2-tahoma-diagnostics.json')
                 if 'l2-resource-diagnostics.json' in names:expected.add('l2-resource-diagnostics.json')
+                _target_component(archive,scope,expected)
                 stamp=scope.get('created_at')
             elif entry.kind=='l2-evidence-snapshot':
                 scope=manifest.get('snapshot')
                 if not isinstance(scope,dict) or scope.get('kind')!='recent_evidence_snapshot' or 'bundle' in manifest or manifest['context'] is not None:return False
                 if 'l2-resource-diagnostics.json' in names:expected.add('l2-resource-diagnostics.json')
+                _target_component(archive,scope,expected)
+                _snapshot_vitals(archive,scope,expected)
                 stamp=scope.get('window_end')
             else:
                 if 'bundle' in manifest or 'snapshot' in manifest or not samples:return False
@@ -85,7 +157,7 @@ def verified_manifest(path,entry):
             if entry.kind!='l2-ocr-evidence':
                 if not isinstance(stamp,str) or datetime.fromisoformat(stamp)!=entry.created:return False
             return names==expected
-    except (OSError,ValueError,TypeError,RuntimeError,NotImplementedError,zipfile.BadZipFile,zlib.error,EOFError,OverflowError,RecursionError):
+    except (OSError,ValueError,TypeError,KeyError,RuntimeError,NotImplementedError,zipfile.BadZipFile,zlib.error,EOFError,OverflowError,RecursionError):
         return False
 
 def cleanup_candidates(directory,*,now=None):
