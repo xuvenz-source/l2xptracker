@@ -847,3 +847,45 @@ quantities. No change to production attribution rules. These
 are synthetic policy tests, not proof of actual enemy deaths.
 Latest combined CI is required to confirm the new regression
 assertions; no version bump or publication.
+
+
+## Reviewed target geometry and explicit complete-word training
+
+The 104-commit checkpoint e0f902f passed Windows CI48274340682,
+including the 240 synthetic attribution traces, frame retention
+changes and the pinned 116-to-131 isolated-run comparison. These
+are same-name temporal controls, not general name accuracy.
+
+The trainable research profile previously handled only 9/12px body
+heights, whereas the first real target recording uses 10px. It now
+accepts 10px only through the existing strict common-bounds,
+common-word-spans and spacing gate. Legacy 9/12px handling remains
+unchanged. Full-name and partial-word training of the new geometry
+require contiguous low-threshold groups and strong edges at both
+thresholds, never artificial splits or groups spanning blank columns.
+
+The optional offline label field word_groups maps zero-based word
+indices (canonical JSON strings) to explicit [label,start,stop]
+groups in tight full-name coordinates. Keep groups empty when using
+word_groups. Both formats remain independently source-bound; old
+label documents need no migration. Older research tools will reject
+the new optional field. Selected words must match the independent
+name label, cover all their ink, and pass validation atomically.
+Other words contribute no training evidence. Review images show
+numbered geometric spans, not predicted spelling. Both glyph-only
+and presence-plus-glyph replay tools report partial-word training
+separately. This is an offline research workflow, not live learning.
+
+Regression fixtures use the existing sample71 masks: explicitly
+reviewed Ol and Mahum teach fourteen threshold-specific shapes;
+Captain remains unavailable. Invalid word positions, skipped ink,
+combined separated letters and the joined pt strong-boundary loss
+must reject the entire training selection. Legacy documents still
+load. Both CLI label readers now bound the actual bytes read to
+256 KiB and reject duplicate JSON keys at all nesting levels.
+Offline bar audit reuses the exact already-validated name layout;
+standalone bar results and all 32 retained frame classifications
+are pinned for parity. No additional screen capture, live OCR,
+health fraction, target timeline or kill attribution authority.
+Latest combined CI required before treating the new assertions as
+verified. No application version bump or publication.
