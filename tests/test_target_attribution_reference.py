@@ -99,4 +99,51 @@ class AttributionReferenceTests(unittest.TestCase):
             self.assertEqual(decisions,reference(data))
             self.assertEqual(decisions[1]['target'],expected)
 
+    def test_stored_sequences_and_one_pass_iterables_match_reference(self):
+        rng=random.Random(6357)
+        spans=[dict(start=stamp(0),end=stamp(8000),name='Bee'),
+               dict(start=stamp(9000),end=stamp(18000),name='Ant')]
+        for case in range(80):
+            events=[event(rng.choice([None,1000,2000,3000,8000,10000,12000]),
+                          rng.choice(['xp','item','adena','consumable']),
+                          rng.choice(['You','Friend']),rng.choice([None,0,1,50]),
+                          rng.choice([None,1])) for _ in range(60)]
+            data=dict(character='Hero',events=events,
+                      target_tracking=dict(schema=1,saturated=False,spans=spans))
+            expected=reference(data)
+            reports=[]
+            for seq in (events,tuple(events),iter(events)):
+                decisions=[]
+                reports.append(session_targets('same',dict(data,events=seq),audit=decisions.append))
+                self.assertEqual(decisions,expected,case)
+            self.assertEqual(reports[0],reports[1],case)
+            self.assertEqual(reports[0],reports[2],case)
+
+    def test_repeated_capture_timestamp_reuses_only_exact_parse(self):
+        from unittest.mock import patch
+        from target_tracking import stamp as parse
+        events=[event(1000),event(1500,'item'),event(1500,'adena'),
+                event(1500,'item'),event(None,'item'),event(None,'adena'),
+                event(1500,'item')]
+        data=dict(events=events,target_tracking=dict(schema=1,saturated=False,
+                  spans=[dict(start=stamp(0),end=stamp(8000),name='Bee')]))
+        decisions=[]
+        with patch('target_history.stamp',wraps=parse) as parser:
+            session_targets('same',data,audit=decisions.append)
+        self.assertEqual(decisions,reference(data))
+        parsed=[c.args[0] for c in parser.call_args_list]
+        self.assertEqual(parsed.count(stamp(1000)),1)
+        self.assertEqual(parsed.count(stamp(1500)),2)
+        self.assertEqual(parsed.count('bad'),1)
+
+    def test_stored_sequence_validates_late_malformed_rows_before_audit(self):
+        data=dict(events=[event(1000),event(1500,'item'),('broken',)],
+                  target_tracking=dict(schema=1,saturated=False,
+                  spans=[dict(start=stamp(0),end=stamp(8000),name='Bee')]))
+        for seq in (data['events'],tuple(data['events']),iter(data['events'])):
+            decisions=[]
+            with self.assertRaises(ValueError):
+                session_targets('same',dict(data,events=seq),audit=decisions.append)
+            self.assertEqual(decisions,[])
+
 if __name__=='__main__':unittest.main()
