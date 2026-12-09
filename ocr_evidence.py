@@ -44,6 +44,38 @@ class OcrEvidence:
         self.sweeper_items=OrderedDict()
         self.sweeper_reviews=deque(maxlen=4)
         self.context=None
+        self.alignment_history=deque(maxlen=64)
+        self.alignment_observations=0
+
+    def record_alignment(self,configured,measured,adopted,clipped,shape):
+        """Bounded transitions of revision-accepted lattice measurements.
+
+        No pixels, text, target identity or assumed correspondence to OCR
+        rows. Repeated consecutive measurements share one history entry.
+        """
+        try:
+            h,w=shape
+            if type(configured) is not int or not 10<=configured<=40 or not 0<h*w<=1000000:return
+            for pitch,phase,confidence in (measured,adopted):
+                if type(pitch) is not int or not 10<=pitch<=40 or type(phase) is not int or not 0<=phase<pitch or type(confidence) is not bool:return
+            key=(configured,tuple(measured),tuple(adopted),bool(clipped),int(h),int(w))
+            with self.lock:
+                self.alignment_observations+=1
+                if self.alignment_history and self.alignment_history[-1][0]==key:
+                    self.alignment_history[-1][1]['observations']+=1
+                    return
+                self.alignment_history.append((key,dict(recorded_at=datetime.now(timezone.utc).isoformat(),
+                    configured_pitch=configured,measured=list(measured),adopted=list(adopted),
+                    bottom_clipped=bool(clipped),height=int(h),width=int(w),observations=1)))
+        except (TypeError,ValueError):return
+
+    def alignment_report(self):
+        from copy import deepcopy
+        with self.lock:
+            return dict(scope='Revision-accepted periodic chat lattice measurements; consecutive identical decisions grouped. Not row-level provenance or complete capture history.',
+                total_observations=self.alignment_observations,retained_transitions=len(self.alignment_history),
+                transitions=deepcopy([entry for _,entry in self.alignment_history]))
+
     def frame(self,rgb,alignment,pitch):
         # Only the already selected chat region, never the full desktop.
         try:
