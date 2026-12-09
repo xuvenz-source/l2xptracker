@@ -70,3 +70,59 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
             self.assertIsNone(target_name_masks(rgb))
         rgb=np.zeros((18,125,3),np.uint8);rgb[6:10,8:14]=175
         self.assertEqual(target_name_mask_details(rgb),(None,'empty'))
+
+    def test_target_native_profile_isolated_runs_and_later_temporal_controls(self):
+        from reviewed_target_glyphs import candidate,coverage,target_index
+        expected={71:12,72:10,73:10,74:10,75:11,76:11,77:12,78:10,79:9,80:10,81:11}
+        observed={}
+        for i,label,rgb,lo,hi,_ in cases():
+            report=coverage(rgb)
+            value,reason=candidate(rgb)
+            self.assertIsNone(value,i)
+            if label['state']!='target':
+                self.assertEqual(report['words'],[])
+                continue
+            self.assertEqual(report['status'],'layout_verified')
+            self.assertEqual([w['width'] for w in report['words']],[9,37,39])
+            runs=[run for w in report['words'] for run in w['runs']]
+            self.assertEqual(len(runs),13)
+            self.assertEqual(report['words'][2]['runs'][2],dict(width=9,status='missing'))
+            observed[i]=sum(v['status']=='verified' for v in runs)
+            self.assertEqual(reason,'no_common_segmentation')
+        self.assertEqual(observed,expected)
+        self.assertEqual(sum(v for k,v in observed.items() if k!=71),104)
+        for t in (160,190):
+            index=target_index('target',t,10)
+            self.assertEqual(sum(len(v) for v in index.values()),10)
+            self.assertTrue(all(len(labels)==1 for b in index.values() for labels in b.values()))
+            with self.assertRaises(TypeError):index[99]={}
+        with self.assertRaises(ValueError):target_index('xp',235,12)
+
+    def test_target_profile_records_match_explicit_reviewed_isolated_spans(self):
+        from reviewed_target_glyphs import target_index
+        _,_,_,lo,hi,_=next(c for c in cases() if c[0]==71)
+        # Column coordinates refer to the original calibrated name crop.
+        intervals=[('O',9,16),('l',17,18),('M',23,30),('a',32,37),('h',39,44),
+                   ('u',46,51),('m',53,60),('C',65,70),('a',72,77),
+                   ('a',89,94),('i',96,97),('n',99,104)]
+        for t,mask in zip((160,190),(lo,hi)):
+            index=target_index('target',t,10)
+            for label,a,b in intervals:
+                self.assertFalse(lo[:,a-1].any() or lo[:,b].any())
+                self.assertTrue(mask[:,a].any() and mask[:,b-1].any())
+                bits=np.packbits(mask[6:16,a:b]).tobytes()
+                self.assertEqual(index[b-a][bits],{label})
+            self.assertNotIn(np.packbits(mask[6:16,79:88]).tobytes(),index.get(9,{}))
+
+    def test_target_profile_abstains_on_unreviewed_height_and_threshold_geometry(self):
+        from target_name_geometry import name_layout
+        from reviewed_target_glyphs import candidate
+        rgb=np.zeros((18,125,3),np.uint8)
+        rgb[4:13,5:12]=255
+        self.assertEqual(name_layout(rgb),(None,'unreviewed_height'))
+        rgb[13,5:12]=175
+        self.assertEqual(name_layout(rgb),(None,'threshold_bounds'))
+        rgb[13,5:12]=255
+        rgb[4:14,25:31]=255
+        self.assertEqual(name_layout(rgb),(None,'word_spacing'))
+        self.assertEqual(candidate(rgb),(None,'word_spacing'))
