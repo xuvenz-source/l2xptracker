@@ -110,6 +110,50 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
         for _,label,crop,_,_,_ in cases():
             if label['state']!='target':self.assertEqual(word_candidates(crop),[])
 
+    def test_temporal_profile_expansion_keeps_baseline_and_joined_boundary_strict(self):
+        from reviewed_target_glyphs import (candidate,coverage,word_candidates,
+            temporal_candidate,temporal_coverage,temporal_words,temporal_index,
+            target_index,analyze_profiles)
+        counts=Counter()
+        for i,label,rgb,_,_,_ in cases():
+            baseline,expanded=analyze_profiles(*target_name_mask_details(rgb))
+            for report,read,cover,words in ((baseline,candidate,coverage,word_candidates),
+                    (expanded,temporal_candidate,temporal_coverage,temporal_words)):
+                self.assertEqual((report['actual'],report['reason']),read(rgb))
+                self.assertEqual(report['coverage'],cover(rgb))
+                self.assertEqual(report['words'],words(rgb))
+                self.assertIsNone(report['actual'])
+            if label['state']!='target':continue
+            counts['baseline']+=sum(r['status']=='verified' for w in baseline['coverage']['words'] for r in w['runs'])
+            counts['expanded']+=sum(r['status']=='verified' for w in expanded['coverage']['words'] for r in w['runs'])
+            self.assertEqual(expanded['words'][1]['candidate'],'Mahum')
+            self.assertIsNone(expanded['words'][2]['candidate'])
+            if i not in (71,72):
+                counts['later_expanded']+=sum(r['status']=='verified' for w in expanded['coverage']['words'] for r in w['runs'])
+        self.assertEqual(counts,dict(baseline=116,expanded=131,later_expanded=107))
+        for threshold,size in ((160,11),(190,11)):
+            old=target_index('target',threshold,10)
+            new=temporal_index('target',threshold,10)
+            self.assertEqual(sum(len(b) for b in old.values()),10)
+            self.assertEqual(sum(len(b) for b in new.values()),size)
+            self.assertTrue(all(new[w][bits]==labels for w,b in old.items() for bits,labels in b.items()))
+            self.assertTrue(all(len(labels)==1 for b in new.values() for labels in b.values()))
+
+    def test_temporal_expansion_records_are_source_bound_and_isolated(self):
+        from reviewed_target_glyphs import temporal_index,target_index
+        _,_,_,lo,hi,_=next(c for c in cases() if c[0]==72)
+        for t,mask in zip((160,190),(lo,hi)):
+            old=target_index('target',t,10)
+            new=temporal_index('target',t,10)
+            changed=[]
+            for label,a,b in [('M',23,30),('m',53,60)]:
+                self.assertFalse(lo[:,a-1].any() or lo[:,b].any())
+                self.assertTrue(mask[:,a].any() and mask[:,b-1].any())
+                bits=np.packbits(mask[6:16,a:b]).tobytes()
+                self.assertEqual(new[b-a][bits],{label})
+                if bits not in old[b-a]:changed.append(label)
+            self.assertEqual(changed,['M'] if t==160 else ['m'])
+
     def test_target_profile_records_match_explicit_reviewed_isolated_spans(self):
         from reviewed_target_glyphs import target_index
         _,_,_,lo,hi,_=next(c for c in cases() if c[0]==71)
@@ -165,6 +209,11 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
             self.assertEqual(report['distinct_expected_names'],1)
             self.assertEqual(report['expected_name_counts'],{'Ol Mahum Captain':11})
             self.assertEqual(report['conflicting_mask_pair_labels'],0)
+            expanded=report['temporal_comparison']
+            self.assertEqual(expanded['counts'],report['counts'])
+            self.assertIn(dict(state='target',status='verified',count=131),expanded['isolated_run_coverage'])
+            self.assertIn(dict(state='target',status='correct',count=21),expanded['word_outcomes'])
+            self.assertIn(dict(state='target',status='abstained',count=12),expanded['word_outcomes'])
             self.assertIn(dict(state='target',status='no_common_segmentation',count=11),report['native_reasons'])
             self.assertEqual(sum(r['count'] for r in report['word_outcomes']),33)
             self.assertFalse(any(r['status']=='wrong' for r in report['word_outcomes']))
