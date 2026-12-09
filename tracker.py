@@ -23,7 +23,7 @@ from live_statistics import LiveStatistics, live_periods
 from item_quantity import item_name_review_reason
 from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
 from capture_continuity import SweepCaptureBuffer
-from table_updates import sync_rows, row_id
+from table_updates import sync_rows, row_id, OwnedTableSnapshot
 from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
@@ -2524,6 +2524,9 @@ class App(DiagnosticActions):
         self._inbox_reviews_dirty=True
         if self.present('Review list',self.refresh_reviews):self._inbox_reviews_dirty=False
         self.events=[]; self.raw=[]; self.kills=0; self.totals.clear()
+        # The live tables are explicitly cleared at session start. Forget
+        # their committed row snapshots before any native mutation.
+        self._reward_table_snapshots={}
         self.lifecycle_ui(self.clear_table_rows,self.tree)
         if hasattr(self,'player'):self.lifecycle_ui(self.player.begin_sp_session)
         if hasattr(self,'monster_library'):
@@ -3113,6 +3116,12 @@ class App(DiagnosticActions):
         self._reward_table_dirty=True
         self.present('Reward tables',self.render_reward_tables)
         if getattr(self,'party_setup_window',None):self.present('Observed party recipients',self.party_setup_window.refresh_observed)
+    def sync_reward_rows(self,slot,tree,rows):
+        if not hasattr(self,'_reward_table_snapshots'):self._reward_table_snapshots={}
+        snapshot=self._reward_table_snapshots.get(slot)
+        if snapshot is None:
+            snapshot=self._reward_table_snapshots[slot]=OwnedTableSnapshot()
+        snapshot.sync(tree,rows,writer=sync_rows)
     def render_reward_tables(self):
         # Derived reports above are mandatory; native widgets are not.
         if hasattr(self,'consumable_tree'):
@@ -3120,7 +3129,7 @@ class App(DiagnosticActions):
             for r in self.consumable_report['rows']:
                 unit=money(next(iter(r['prices']))) if len(r['prices'])==1 else 'Not set'
                 rows.append((('cost',cost_key(r['item'])),(r['item'],f"{r['uses']:,}",unit,money(r['cost']) if r['priced'] else '—')))
-            sync_rows(self.consumable_tree,rows)
+            self.sync_reward_rows('cost',self.consumable_tree,rows)
             self.cost_status.set(cost_summary(self.consumable_report,self.totals['You','Adena'],self.active_seconds))
         valued={(r['who'],r['item']):r for r in self.loot_report['rows']} if hasattr(self,'loot_status') else {}
         rows=[];editable={}
@@ -3135,7 +3144,7 @@ class App(DiagnosticActions):
         for row in party_rows(self.current_party_report()):
             # Keep observed and estimated rewards in separate, stable rows.
             if row[1]!='Adena/hr (estimated)':rows.append((('estimate',row[0],row[1]),row))
-        sync_rows(self.tree,rows)
+        self.sync_reward_rows('loot',self.tree,rows)
         self.loot_rows=editable
         self._reward_table_dirty=False
     def edit_loot_value(self,event=None):
