@@ -43,19 +43,31 @@ def name_crop(rgb,region):
     view=_name_view(rgb,region)
     return None if view is None else view.copy()
 
-def target_name_masks(rgb):
-    """Shared provisional native threshold masks; reject clipped or empty ink."""
+def target_name_mask_details(rgb):
+    """Existing provisional geometry gate with a fixed diagnostic reason.
+
+    These reasons describe a calibrated crop, never target presence.
+    The first failing threshold retains its original rejection order.
+    """
     from PIL import Image
     if (not isinstance(rgb,np.ndarray) or rgb.dtype!=np.uint8 or rgb.ndim!=3
-            or rgb.shape[2]!=3 or not 7<=rgb.shape[0]<=32 or not 12<=rgb.shape[1]<=512):return None
+            or rgb.shape[2]!=3 or not 7<=rgb.shape[0]<=32 or not 12<=rgb.shape[1]<=512):
+        return None,'geometry'
     gray=np.asarray(Image.fromarray(rgb).convert('L'))
     masks=[]
     for threshold in (160,190):
         ink=gray>=threshold
-        if not ink.any() or ink.all() or ink[0].any() or ink[-1].any() or ink[:,0].any() or ink[:,-1].any():return None
+        if not ink.any():return None,'empty'
+        if ink.all():return None,'full'
+        if ink[0].any() or ink[-1].any() or ink[:,0].any() or ink[:,-1].any():
+            return None,'edge_pixels'
         masks.append(ink)
-    return tuple(masks)
+    return tuple(masks),'geometry_verified'
 
+
+def target_name_masks(rgb):
+    """Shared provisional native threshold masks; reject clipped or empty ink."""
+    return target_name_mask_details(rgb)[0]
 
 def read_target_name(rgb,ocr=None):
     """Two exact threshold votes; no repair, dictionary guesses or absence claim.
