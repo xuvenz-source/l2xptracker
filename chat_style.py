@@ -306,8 +306,10 @@ def line_centres(mask,pitch):
 def fit_lattice(centres,pitch):
     if len(centres)<3:return None
     candidates=[]
+    # Pairwise centre offsets are invariant across candidate pitches.
+    offsets=centres[:,None]-centres[None,:]
     for p in range(max(10,pitch-4),min(40,pitch+4)+1):
-        distances=np.abs(((centres[:,None]-centres[None,:]+p/2)%p)-p/2)
+        distances=np.abs(((offsets+p/2)%p)-p/2)
         scores=(distances<=1.5).sum(axis=0)
         j=int(np.argmax(scores));inliers=distances[:,j]<=1.5
         fit=centres[inliers]
