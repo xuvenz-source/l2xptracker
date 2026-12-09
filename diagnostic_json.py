@@ -9,6 +9,17 @@ from pathlib import Path
 
 BATCH=128
 
+def strict_loads(raw):
+    """Reject ambiguous keys and non-finite constants in diagnostic metadata."""
+    def unique(pairs):
+        result={}
+        for key,value in pairs:
+            if key in result:raise ValueError('Duplicate diagnostic JSON key')
+            result[key]=value
+        return result
+    def invalid(value):raise ValueError('Non-finite diagnostic JSON constant')
+    return json.loads(raw,object_pairs_hook=unique,parse_constant=invalid)
+
 def write_report(report,out):
     encoder=json.JSONEncoder(separators=(',',':'),allow_nan=False)
     def write(value):
