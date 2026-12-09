@@ -50,9 +50,9 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     if native_only:
         from reviewed_target_glyphs import candidate,coverage
         from target_bar_audit import inspect_bar
-        reader=lambda crop:candidate(crop)[0]
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     pair_keys={};native_coverage=Counter();bar_counts=Counter()
+    native_reasons=Counter();word_results=Counter();names=Counter();pair_labels={}
     for meta,frame in samples:
         key=str(meta['id'])
         if key not in labels:
@@ -66,28 +66,48 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
         threshold_status=('unavailable' if masks is None else
                           'identical' if (masks[0]==masks[1]).all() else 'distinct')
         threshold_counts[state,threshold_status]+=1
+        extra={}
         if native_only:
+            if state=='target':names[expected]+=1
             bar=inspect_bar(frame,meta['name'])
             bar_counts[state,bar['status']]+=1
             if masks is not None:
                 import numpy as np
-                key=tuple((mask.shape,np.packbits(mask).tobytes()) for mask in masks)
-                pair_keys.setdefault(state,set()).add(key)
+                pair_key=tuple((mask.shape,np.packbits(mask).tobytes()) for mask in masks)
+                pair_keys.setdefault(state,set()).add(pair_key)
+                pair_labels.setdefault(pair_key,set()).add((state,expected))
             report=coverage(crop)
             for word in report['words']:
                 for run in word['runs']:native_coverage[state,run['status']]+=1
+            extra.update(name_layout=report['status'],bar_status=bar['status'])
+            if 'columns' in bar:extra['bar_witness_columns']=bar['columns']
+            from reviewed_target_glyphs import word_candidates
+            words=word_candidates(crop)
+            extra['word_candidates']=words
+            expected_words=expected.split() if state=='target' else []
+            aligned=state=='target' and len(words)==len(expected_words)
+            for i,word in enumerate(words):
+                value=word['candidate']
+                outcome=('unaligned' if not aligned else 'abstained' if value is None
+                         else 'correct' if value==expected_words[i] else 'wrong')
+                word_results[state,outcome]+=1
         try:
-            actual=clean_target(reader(crop))
+            if native_only:
+                value,reason=candidate(crop)
+                actual=clean_target(value)
+                native_reasons[state,reason]+=1
+                extra['native_reason']=reason
+            else:actual=clean_target(reader(crop))
         except Exception:
             counts['reader_errors']+=1
-            details.append(dict(id=meta['id'],state=state,expected=expected,actual=None,result='reader_error'))
+            details.append(dict(id=meta['id'],state=state,expected=expected,actual=None,result='reader_error',**extra))
             continue
         if state=='target':
             result='target_abstained' if actual is None else ('target_correct' if actual==expected else 'target_wrong')
         else:
             result=state+('_abstained' if actual is None else '_false_name')
         counts[result]+=1
-        details.append(dict(id=meta['id'],state=state,expected=expected,actual=actual,result=result))
+        details.append(dict(id=meta['id'],state=state,expected=expected,actual=actual,result=result,**extra))
     result=dict(samples=len(samples),counts=dict(counts),details=details,label_binding='sha256' if bound else 'legacy_unbound',
                 threshold_inputs=[dict(state=s,status=t,count=n) for (s,t),n in sorted(threshold_counts.items())],
                 name_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(geometry_counts.items())])
@@ -95,6 +115,11 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
         result.update(reader='reviewed_target_native',
             distinct_name_mask_pairs=[dict(state=s,count=len(keys)) for s,keys in sorted(pair_keys.items())],
             isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_coverage.items())],
+            distinct_expected_names=len(names),
+            expected_name_counts=dict(sorted(names.items())),
+            conflicting_mask_pair_labels=sum(len(v)>1 for v in pair_labels.values()),
+            native_reasons=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_reasons.items())],
+            word_outcomes=[dict(state=s,status=t,count=n) for (s,t),n in sorted(word_results.items())],
             bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(bar_counts.items())],
             scope='Offline exact target glyph comparison; repeated frames are not independent names. Geometry and coverage are not presence, HP or kill authority.')
     return result
