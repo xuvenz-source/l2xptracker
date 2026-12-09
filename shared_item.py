@@ -432,22 +432,27 @@ def strict_stack_checks(row,kind,candidate,*,_layout_for=None):
     return line,number
 
 
-def _aligned_item_layout(row,kind,*,_masks_for=None):
-    """Shared strict geometry only, never a grammar or quantity vote."""
+def _item_layout_details(row,kind,*,_masks_for=None):
+    """Shared strict geometry and fixed reason; no grammar or quantity vote."""
     if kind not in ('item','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:
-        return None
+        return None,'geometry'
     masks=[]
     for mask in (_item_masks(row,kind) if _masks_for is None else _masks_for()):
-        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None,'edge_pixels'
         ys=np.flatnonzero(mask.any(1))
-        if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):return None
+        if not len(ys) or int(ys[-1]-ys[0])+1 not in (9,12):return None,'glyph_height'
         masks.append((int(ys[0]),mask[ys[0]:ys[-1]+1]))
     (y1,low),(y2,high)=masks
-    if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):return None
+    if y1!=y2 or low.shape!=high.shape or np.any(high & ~low):return None,'threshold_geometry'
     spans=parts(low,4)
-    if spans!=parts(high,4):return None
-    if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None
-    return low,high,spans
+    if spans!=parts(high,4):return None,'word_bounds'
+    if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(spans,spans[1:])):return None,'word_spacing'
+    return (low,high,spans),'layout_verified'
+
+
+def _aligned_item_layout(row,kind,*,_masks_for=None):
+    """Compatibility entry point; acceptance and lazy mask order unchanged."""
+    return _item_layout_details(row,kind,_masks_for=_masks_for)[0]
 
 
 def item_layout_reader(row,kind,*,_masks_for=None):
