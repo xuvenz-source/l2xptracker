@@ -30,8 +30,13 @@ def _lookup(profile,t,h):
     if (profile,t,h)==('adena',180,9):return numeric_index()
     return profile_index(profile,t,h)
 
-def numeric_candidate(row,*,_geometry_for=None):
-    """Exact paired reward grammar with experimental numeric-slot shapes."""
+def numeric_candidate(row,*,_geometry_for=None,alternate_context=False):
+    """Exact paired numeric slots; optional offline context-only comparison.
+
+    The live shadow keeps alternate_context=False. The offline combined
+    reader may use independent exact context spellings, but never for a
+    numeric token. Neither path authorizes rewards.
+    """
     geometry,reason=_reward_geometry(row,'adena') if _geometry_for is None else _geometry_for()
     if geometry is None:return None,reason
     low,high,spans=geometry
@@ -40,6 +45,9 @@ def numeric_candidate(row,*,_geometry_for=None):
         numeric=_numeric_position('adena',i)
         if numeric:
             value,reason=decode_masks_with_index(low[:,a:b],high[:,a:b],'adena',4,_lookup)
+        elif alternate_context:
+            from contextual_words import contextual_details
+            value,reason=contextual_details(low[:,a:b],high[:,a:b],'adena')
         else:
             value,reason=paired_word_details(low[:,a:b],high[:,a:b],'adena')
         if value is None:return None,('number_' if numeric else 'context_')+reason
