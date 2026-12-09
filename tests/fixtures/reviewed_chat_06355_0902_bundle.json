@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "sha256": "b83dae122414c4d13663222c60b8fb293d8ba45c9554d58bc316e6dc5b2c50c6",
+  "labels": {
+    "row-01": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        701,
+        34
+      ]
+    },
+    "row-02": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        872,
+        44
+      ]
+    },
+    "row-03": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        701,
+        34
+      ]
+    },
+    "row-04": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        598,
+        28
+      ]
+    },
+    "row-05": {
+      "state": "reward",
+      "event": [
+        "xp",
+        "You",
+        "XP / SP",
+        850,
+        43
+      ]
+    },
+    "row-06": {
+      "state": "reward",
+      "event": [
+        "item",
+        "You",
+        "Black Cross Badge",
+        1,
+        0
+      ]
+    },
+    "row-07": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        180,
+        0
+      ]
+    },
+    "row-08": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        217,
+        0
+      ]
+    },
+    "row-09": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        264,
+        0
+      ]
+    },
+    "row-10": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        203,
+        0
+      ]
+    },
+    "row-11": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        204,
+        0
+      ]
+    },
+    "row-12": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        163,
+        0
+      ]
+    },
+    "row-13": {
+      "state": "reward",
+      "event": [
+        "adena",
+        "You",
+        "Adena",
+        151,
+        0
+      ]
+    }
+  }
+}

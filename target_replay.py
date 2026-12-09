@@ -1,8 +1,8 @@
 """Independent labels and conservative target-name replay metrics."""
 import argparse,json,hashlib,re
 from collections import Counter
-from target_evidence import read_evidence,read_bundle_evidence
-from target_tracking import clean_target,name_crop,read_target_name,target_name_masks
+from target_evidence import read_evidence,read_bundle_evidence,check_archive_size,MAX_CONTAINER_BYTES,MAX_BYTES
+from target_tracking import clean_target,name_crop,read_target_name,target_name_mask_details
 
 
 def _validated_labels(labels,samples):
@@ -29,13 +29,14 @@ def _bound_samples(path,document,bundle):
             or not re.fullmatch('[0-9a-f]{64}',document['sha256'])):
         raise ValueError('Invalid bound target label document')
     with open(path,'rb') as source:
+        check_archive_size(source,MAX_CONTAINER_BYTES if bundle else 2*MAX_BYTES)
         if hashlib.file_digest(source,'sha256').hexdigest()!=document['sha256']:
             raise ValueError('Target label archive digest mismatch')
         source.seek(0)
         samples=read_bundle_evidence(source) if bundle else read_evidence(source)
     return samples,document['labels']
 
-def replay(path,labels,reader=read_target_name,*,bundle=False):
+def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False):
     """Labels: {sample_id: {'state': 'target|no_target|unreadable', 'name': ...}}.
 
     Unlabeled frames are reported separately; abstention is not a correct
@@ -46,7 +47,13 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
     if bound:samples,labels=_bound_samples(path,labels,bundle)
     else:samples=read_bundle_evidence(path) if bundle else read_evidence(path)
     labels=_validated_labels(labels,samples)
-    counts=Counter();details=[];threshold_counts=Counter()
+    if native_only:
+        from reviewed_target_glyphs import analyze_profiles
+        from target_bar_audit import _inspect_with_layout
+    counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
+    pair_keys={};native_coverage=Counter();bar_counts=Counter()
+    native_reasons=Counter();word_results=Counter();names=Counter();pair_labels={}
+    temporal_reasons=Counter();temporal_runs=Counter();temporal_word_results=Counter();temporal_counts=Counter()
     for meta,frame in samples:
         key=str(meta['id'])
         if key not in labels:
@@ -55,24 +62,91 @@ def replay(path,labels,reader=read_target_name,*,bundle=False):
         crop=name_crop(frame,meta['name'])
         # The existing two OCR votes may receive identical prepared masks.
         # This is a diagnostic observation, not a changed acceptance policy.
-        masks=target_name_masks(crop)
+        masks,geometry=target_name_mask_details(crop)
+        geometry_counts[state,geometry]+=1
         threshold_status=('unavailable' if masks is None else
                           'identical' if (masks[0]==masks[1]).all() else 'distinct')
         threshold_counts[state,threshold_status]+=1
+        extra={}
+        if native_only:
+            if state=='target':names[expected]+=1
+            if masks is not None:
+                import numpy as np
+                pair_key=tuple((mask.shape,np.packbits(mask).tobytes()) for mask in masks)
+                pair_keys.setdefault(state,set()).add(pair_key)
+                pair_labels.setdefault(pair_key,set()).add((state,expected))
+            baseline,temporal=analyze_profiles(masks,geometry)
+            report=baseline['coverage']
+            bar=_inspect_with_layout(frame,meta['name'],report['status'])
+            bar_counts[state,bar['status']]+=1
+            for word in report['words']:
+                for run in word['runs']:native_coverage[state,run['status']]+=1
+            extra.update(name_layout=report['status'],bar_status=bar['status'])
+            if 'columns' in bar:extra['bar_witness_columns']=bar['columns']
+            words=baseline['words']
+            extra['word_candidates']=words
+            expanded=temporal['coverage']
+            for word in expanded['words']:
+                for run in word['runs']:temporal_runs[state,run['status']]+=1
+            extra['temporal_word_candidates']=temporal['words']
+            expected_words=expected.split() if state=='target' else []
+            aligned=state=='target' and len(words)==len(expected_words)
+            for i,word in enumerate(words):
+                value=word['candidate']
+                outcome=('unaligned' if not aligned else 'abstained' if value is None
+                         else 'correct' if value==expected_words[i] else 'wrong')
+                word_results[state,outcome]+=1
+            for i,word in enumerate(extra['temporal_word_candidates']):
+                value=word['candidate']
+                outcome=('unaligned' if not aligned else 'abstained' if value is None
+                         else 'correct' if value==expected_words[i] else 'wrong')
+                temporal_word_results[state,outcome]+=1
         try:
-            actual=clean_target(reader(crop))
+            if native_only:
+                value,reason=baseline['actual'],baseline['reason']
+                actual=clean_target(value)
+                native_reasons[state,reason]+=1
+                extra['native_reason']=reason
+                expanded_value,expanded_reason=temporal['actual'],temporal['reason']
+                expanded_value=clean_target(expanded_value)
+                temporal_reasons[state,expanded_reason]+=1
+                extra.update(temporal_actual=expanded_value,temporal_reason=expanded_reason)
+                if state=='target':
+                    expanded_outcome=('target_abstained' if expanded_value is None else
+                                      'target_correct' if expanded_value==expected else 'target_wrong')
+                else:expanded_outcome=state+('_abstained' if expanded_value is None else '_false_name')
+                temporal_counts[expanded_outcome]+=1
+            else:actual=clean_target(reader(crop))
         except Exception:
             counts['reader_errors']+=1
-            details.append(dict(id=meta['id'],state=state,expected=expected,actual=None,result='reader_error'))
+            details.append(dict(id=meta['id'],state=state,expected=expected,actual=None,result='reader_error',**extra))
             continue
         if state=='target':
             result='target_abstained' if actual is None else ('target_correct' if actual==expected else 'target_wrong')
         else:
             result=state+('_abstained' if actual is None else '_false_name')
         counts[result]+=1
-        details.append(dict(id=meta['id'],state=state,expected=expected,actual=actual,result=result))
-    return dict(samples=len(samples),counts=dict(counts),details=details,label_binding='sha256' if bound else 'legacy_unbound',
-                threshold_inputs=[dict(state=s,status=t,count=n) for (s,t),n in sorted(threshold_counts.items())])
+        details.append(dict(id=meta['id'],state=state,expected=expected,actual=actual,result=result,**extra))
+    result=dict(samples=len(samples),counts=dict(counts),details=details,label_binding='sha256' if bound else 'legacy_unbound',
+                threshold_inputs=[dict(state=s,status=t,count=n) for (s,t),n in sorted(threshold_counts.items())],
+                name_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(geometry_counts.items())])
+    if native_only:
+        result.update(reader='reviewed_target_native',
+            distinct_name_mask_pairs=[dict(state=s,count=len(keys)) for s,keys in sorted(pair_keys.items())],
+            isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_coverage.items())],
+            distinct_expected_names=len(names),
+            expected_name_counts=dict(sorted(names.items())),
+            conflicting_mask_pair_labels=sum(len(v)>1 for v in pair_labels.values()),
+            native_reasons=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_reasons.items())],
+            word_outcomes=[dict(state=s,status=t,count=n) for (s,t),n in sorted(word_results.items())],
+            temporal_comparison=dict(counts=dict(temporal_counts),
+                native_reasons=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_reasons.items())],
+                isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_runs.items())],
+                word_outcomes=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_word_results.items())],
+                scope='Sample71 baseline plus sample72 M/m shapes; same-recording comparison, not independent holdout.'),
+            bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(bar_counts.items())],
+            scope='Offline exact target glyph comparison; repeated frames are not independent names. Geometry and coverage are not presence, HP or kill authority.')
+    return result
 
 
 def main():
@@ -80,9 +154,11 @@ def main():
     parser.add_argument('evidence')
     parser.add_argument('labels',help='Independent JSON labels keyed by sample ID')
     parser.add_argument('--bundle',action='store_true',help='Read target evidence embedded in a full diagnostic bundle')
+    parser.add_argument('--native-only',action='store_true',help='Run isolated target glyph experiment without OCR')
     args=parser.parse_args()
-    with open(args.labels,encoding='utf-8') as f:labels=json.load(f)
-    print(json.dumps(replay(args.evidence,labels,bundle=args.bundle),indent=2))
+    from target_labels import read_label_document
+    labels=read_label_document(args.labels)
+    print(json.dumps(replay(args.evidence,labels,bundle=args.bundle,native_only=args.native_only),indent=2))
 
 
 if __name__=='__main__':main()

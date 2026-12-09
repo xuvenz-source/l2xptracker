@@ -7,10 +7,11 @@ from glyph_core import distinct_spellings
 from paired_glyphs import THRESHOLDS,nested_word_masks,profile_index,paired_word_details
 
 
-def threshold_failure(low,high,profile):
+def threshold_failure(low,high,profile,*,max_gap=3):
     """Separate missing coverage, ambiguity, and cross-threshold disagreement."""
     if profile not in THRESHOLDS:
         return dict(reason='unsupported_profile')
+    if type(max_gap) is not int or max_gap not in (3,4):return dict(reason='geometry')
     masks,reason=nested_word_masks(low,high)
     if masks is None:
         return dict(reason=reason)
@@ -18,8 +19,8 @@ def threshold_failure(low,high,profile):
     if not all(mask[:,0].any() and mask[:,-1].any() for mask in (low,high)):
         return dict(reason='boundary')
     t1,t2=THRESHOLDS[profile]
-    a=distinct_spellings(low,profile_index(profile,t1,low.shape[0]),ordered_widths=True)
-    b=distinct_spellings(high,profile_index(profile,t2,high.shape[0]),ordered_widths=True)
+    a=distinct_spellings(low,profile_index(profile,t1,low.shape[0]),ordered_widths=True,max_gap=max_gap)
+    b=distinct_spellings(high,profile_index(profile,t2,high.shape[0]),ordered_widths=True,max_gap=max_gap)
     def state(paths):
         return 'missing' if not paths else 'unique' if len(paths)==1 else 'ambiguous'
     if len(a)==len(b)==1:
@@ -46,3 +47,26 @@ def word_failures(low,high,spans,profile,*,prefix_count=0,paired_results=None):
         failures.append(dict(position=i,role='prefix' if i<prefix_count else 'body',
                              paired_reason=reason,thresholds=threshold_failure(lo,hi,profile)))
     return failures
+
+
+def reward_token_failures(low,high,spans,profile,paired_results,alternate_results):
+    """Localize every failed numeric/context token after common geometry.
+
+    The context alternate is scored for coverage only. Exact strings are
+    never included, and a numeric token cannot acquire a contextual vote.
+    """
+    from paired_reward_glyphs import _numeric_position,PATTERNS
+    if profile not in PATTERNS:raise ValueError('Unsupported reward profile')
+    if len(spans)!=len(paired_results) or len(spans)!=len(alternate_results):
+        raise ValueError('Token count mismatch')
+    result=[]
+    for i,(a,b) in enumerate(spans):
+        value,reason=paired_results[i];alternate,why=alternate_results[i]
+        numeric=_numeric_position(profile,i)
+        if numeric and (value,reason)!=(alternate,why):
+            raise ValueError('Numeric comparison changed strict token')
+        if value is not None:continue
+        result.append(dict(position=i,role='number' if numeric else 'context',
+            paired_reason=reason,alternate_reason=why,alternate_readable=alternate is not None,
+            thresholds=threshold_failure(low[:,a:b],high[:,a:b],profile,max_gap=4 if numeric else 3)))
+    return result

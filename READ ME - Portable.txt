@@ -66,7 +66,7 @@ successful update; unmarked folders from older versions are left for manual revi
 The diagnostics folder contains local OCR evidence and is preserved on update.
 
 SUPPORT
-Settings > Advanced provides diagnostics and optional OCR evidence collection.
+Settings > Advanced > Collect diagnostic information enables the unified local\nrecorder for OCR, HP/MP, resources and calibrated experimental target crops.\nIt is off by default, including upgrades from older separate preferences;\nenable while stopped and confirm once. Choose All retained or 5/15/30 minutes\nwith Export diagnostics. A full bundle saves automatically after an opted-in\nsession stops. If the default folder is unavailable, manual export can choose\nanother folder. No automatic upload. Target crops are research evidence only;\nautomatic target-name recognition and kill attribution are not enabled.
 Do not share private chat or personal session data without reviewing it first.
 Automated build checks do not verify live gameplay or clean-PC compatibility.
 

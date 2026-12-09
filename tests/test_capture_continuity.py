@@ -130,3 +130,26 @@ class CaptureContinuityTests(unittest.TestCase):
             self.assertEqual(len(jobs),2)
             verify.assert_not_called()
         self.assertIsNone(self.buffer.pending)
+
+    def test_opted_in_wrapped_job_preserves_both_original_capture_contexts(self):
+        first=('2026-12-09T10:00:00',16,(17,14,True),False,85,345)
+        second=('2026-12-09T10:00:01',16,(17,14,True),False,85,345)
+        def feed(stamp,time,old,new,context):
+            return self.buffer.observe(stamp,time,new,masks(old),masks(new),1,CUSTOM_COLOURS,True,context=context)
+        self.assertEqual(feed('first',0,self.old,self.prefix,first),[])
+        jobs=feed('second',.1,self.prefix,self.complete,second)
+        self.assertEqual(len(jobs),1)
+        self.assertEqual(jobs[0][0],'first')
+        np.testing.assert_array_equal(jobs[0][1],[self.a,self.b])
+        self.assertEqual(jobs[0][2],((1,first),(1,second)))
+        self.assertIsNone(self.buffer.pending_context)
+
+    def test_deferred_prefix_flush_does_not_adopt_later_context(self):
+        first=('2026-12-09T10:00:00',16,(17,14,True),False,85,345)
+        self.buffer.observe('first',0,self.prefix,masks(self.old),masks(self.prefix),1,CUSTOM_COLOURS,True,context=first)
+        job=self.buffer.flush()[0]
+        self.assertEqual(job[2],((1,first),))
+        self.assertEqual(self.buffer.flush(),[])
+        self.assertIsNone(self.buffer.pending_context)
+        jobs=self.feed('next',.1,self.prefix,self.complete)
+        self.assertEqual(len(jobs[0]),2)

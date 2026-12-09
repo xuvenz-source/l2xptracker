@@ -42,6 +42,103 @@ def diagnostic_memory(operation):
 
 
 class DiagnosticActions:
+    def diagnostic_collection_requested(self,*,target=False):
+        if hasattr(self,'diagnostics_enabled'):return self.diagnostics_enabled
+        # Compatibility with existing callers and lifecycle test fixtures.
+        choice=getattr(self,'target_evidence_var' if target else 'ocr_evidence_var',None)
+        return bool(choice is not None and choice.get())
+
+    def unified_diagnostic_export_controls(self,parent):
+        if not hasattr(self,'snapshot_window'):
+            self.snapshot_window=tk.StringVar(master=self.root,value='All retained')
+        row=ttk.Frame(parent)
+        ttk.Label(row,text='Export range:').pack(side='left',padx=(0,6))
+        ttk.Combobox(row,textvariable=self.snapshot_window,values=('All retained','5 minutes','15 minutes','30 minutes'),state='readonly',width=15).pack(side='left')
+        ttk.Button(row,text='Export diagnostics',command=self.export_diagnostics).pack(side='left',padx=(8,0))
+        if not hasattr(self,'diagnostic_export_status'):
+            self.diagnostic_export_status=tk.StringVar(master=self.root,value='')
+        ttk.Label(row,textvariable=self.diagnostic_export_status,style='Muted.TLabel').pack(side='left',padx=(8,0))
+        return row
+
+    def export_diagnostics(self):
+        if self.snapshot_window.get() in ('5 minutes','15 minutes','30 minutes'):
+            self.export_evidence_snapshot()
+        else:self.export_diagnostic_bundle()
+
+    def change_diagnostics_preference(self):
+        """Apply a single collection policy only when session workers are idle."""
+        enabled=bool(self.diagnostics_var.get())
+        previous=self.diagnostics_enabled
+        if self.running or self.pending or getattr(self,'diagnostic_export_busy',False):
+            self.diagnostics_var.set(previous)
+            messagebox.showinfo('Diagnostics','Stop tracking and finish any diagnostic export before changing collection.',parent=self.root)
+            return
+        if enabled==previous:return
+        if enabled and not messagebox.askokcancel('Collect diagnostics',
+                'Record bounded chat images, HP/MP masks, CPU and memory data, and calibrated target-frame images when supported? Images may contain player names. Files stay local; nothing is uploaded automatically.',parent=self.root):
+            self.diagnostics_var.set(previous);return
+        # Consent dialogs can run nested Tk events. Recheck worker state.
+        if self.running or self.pending or getattr(self,'closing',False) or getattr(self,'update_busy',False) or getattr(self,'diagnostic_export_busy',False):
+            self.diagnostics_var.set(previous);return
+        from preferences import save_diagnostics
+        try:save_diagnostics(enabled)
+        except OSError:
+            self.diagnostics_var.set(previous)
+            messagebox.showwarning('Diagnostics','Could not save the collection preference. The previous choice is unchanged.',parent=self.root)
+            return
+        self.diagnostics_enabled=enabled
+        self.resource_monitor.enable(enabled)
+        self.resource_summary.set('Recording — collecting samples…' if enabled else 'Recording disabled; previously captured samples retained.')
+
+    def diagnostic_bundle_payload(self):
+        from diagnostic_bundle import prepare_bundle
+        evidence=getattr(self,'ocr_evidence',None)
+        metadata=self.ocr_evidence_metadata() if evidence is not None else {}
+        report=self.build_tahoma_report(include_resources=False)
+        sampler=getattr(self,'target_evidence_sampler',None)
+        return prepare_bundle(evidence,getattr(self,'resource_monitor',None),metadata,report,
+            target_evidence=sampler.evidence if sampler is not None else None)
+
+    def diagnostic_session_replacement_allowed(self):
+        """Never silently discard evidence after a failed automatic save."""
+        if not getattr(self,'_diagnostic_save_failed',False):return True
+        if getattr(self,'diagnostic_export_busy',False):
+            messagebox.showinfo('Diagnostics','Finish the diagnostic export first.',parent=self.root)
+            return False
+        return messagebox.askyesno('Unsaved diagnostics',
+            'The automatic diagnostic bundle was not saved. Use Export diagnostics with All retained selected to retry. Continue without saving the retained evidence?',parent=self.root)
+
+    def acknowledge_full_diagnostic_save(self,path,evidence,run_id):
+        """Only a successful full save of the same stopped collection clears a failed stop."""
+        if (getattr(self,'_diagnostic_save_failed',False) and not self.running and not self.pending
+                and evidence is getattr(self,'ocr_evidence',None) and run_id==getattr(self,'run_id',None)):
+            self.ocr_evidence_saved=path
+            self._diagnostic_save_failed=False
+
+    def finalize_diagnostic_collection(self):
+        """Save one complete local bundle when opted-in session workers finish.
+
+        The existing session finalization contract is preserved: failure
+        must not prevent history saving, and a reset must not erase evidence.
+        """
+        if self.running or self.pending:return True
+        if getattr(self,'ocr_evidence_saved',None):return True
+        self.ocr_evidence_note=None
+        if not self.diagnostics_enabled:return True
+        if getattr(self,'ocr_evidence',None) is None:return True
+        try:
+            from diagnostic_bundle import write_bundle
+            with diagnostic_memory('diagnostic_bundle_prepare'):prepared=self.diagnostic_bundle_payload()
+            with diagnostic_memory('diagnostic_bundle'):
+                self.ocr_evidence_saved,_=write_bundle(evidence_directory(),prepared)
+            self._diagnostic_save_failed=False
+        except Exception:
+            self._diagnostic_save_failed=True
+            diagnostic('Automatic diagnostic bundle save failed',exc_info=True)
+            messagebox.showwarning('Diagnostics','Automatic diagnostic export failed. Use Export diagnostics before starting another session or closing.',parent=self.root)
+            return False
+        return True
+
     def change_resource_monitor(self):
         monitor=self.resource_monitor
         monitor.enable(self.resource_monitor_var.get())
@@ -54,6 +151,7 @@ class DiagnosticActions:
         if not monitor.enabled:self.save_resource_diagnostics()
 
     def save_resource_diagnostics(self):
+        if hasattr(self,'diagnostics_enabled'):return # unified stop bundle replaces separate resource files
         monitor=getattr(self,'resource_monitor',None)
         if monitor is None or not monitor.count:return
         # Never let optional diagnostics prevent saving sessions or closing.
@@ -95,6 +193,9 @@ class DiagnosticActions:
         from chat_style import palette_cache_summary
         from status_telemetry import working_set
         report=tahoma_report();report['performance']=performance.report()
+        evidence=getattr(self,'ocr_evidence',None)
+        if evidence is not None and hasattr(evidence,'alignment_report'):
+            report['chat_alignment']=evidence.alignment_report()
         from vital_digits import native_cache_summary
         from chat_native import digit_cache_summary
         report['vital_native_mask_cache']=native_cache_summary()
@@ -207,9 +308,10 @@ class DiagnosticActions:
             return False
         return True
 
-    def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
+    def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note,*,on_saved=None):
         def complete(value):
             path,counts=value
+            if on_saved is not None:on_saved(path)
             self.diagnostic_export_state('Diagnostic export saved.')
             if counts is None:message='Saved '+str(path)
             else:
@@ -222,23 +324,40 @@ class DiagnosticActions:
                 messagebox.showinfo(title,message,parent=self.root)
         self.start_diagnostic_task(title,operation,lambda:writer(directory,prepared),complete,'Saving diagnostics…')
 
+    def manual_bundle_directory(self):
+        """Normally use the automatic folder; allow recovery elsewhere."""
+        try:
+            directory=evidence_directory()
+            # mkdir(exist_ok=True) can succeed on an existing read-only
+            # directory. Probe the same create permission as the writer.
+            import tempfile
+            with tempfile.TemporaryFile(dir=directory):pass
+            return directory
+        except OSError:
+            # An inaccessible portable folder must not make a failed
+            # automatic save impossible to recover with the unified UI.
+            with diagnostic_memory('diagnostic_export_dialog'):
+                selected=filedialog.askdirectory(parent=self.root,title='Choose a writable diagnostic export folder',mustexist=True)
+            if not selected:return None
+            return Path(selected)
+
     def export_diagnostic_bundle(self):
-        from diagnostic_bundle import prepare_bundle,write_bundle
+        from diagnostic_bundle import write_bundle
         if not self.diagnostic_export_available():return
         with diagnostic_memory('diagnostic_bundle_confirm'):
             confirmed=messagebox.askokcancel('Full diagnostic bundle',
             'Save all currently retained OCR evidence, the latest queued chat crop, any retained HP/MP threshold masks and opt-in target crops, and full recognition/resource diagnostics to the local diagnostics folder? Game chat and target images may contain player names. No session archive, preferences file or automatic upload is included. Review before sharing.',parent=self.root)
         if not confirmed or not self.diagnostic_export_available():return
         try:
+            directory=self.manual_bundle_directory()
+            if directory is None or not self.diagnostic_export_available():return
             with diagnostic_memory('diagnostic_bundle_prepare'):
-                evidence=getattr(self,'ocr_evidence',None)
-                metadata=self.ocr_evidence_metadata() if evidence is not None else {}
-                report=self.build_tahoma_report(include_resources=False)
-                sampler=getattr(self,'target_evidence_sampler',None)
-                prepared=prepare_bundle(evidence,getattr(self,'resource_monitor',None),metadata,report,
-                    target_evidence=sampler.evidence if sampler is not None else None)
-                directory=evidence_directory()
-            self.start_diagnostic_export('Full diagnostic bundle','diagnostic_bundle',write_bundle,directory,prepared,'Full reports and retained evidence are unchanged.')
+                prepared=self.diagnostic_bundle_payload()
+            extra={}
+            if getattr(self,'_diagnostic_save_failed',False) and not self.running and not self.pending:
+                evidence=getattr(self,'ocr_evidence',None);run_id=getattr(self,'run_id',None)
+                extra['on_saved']=lambda path:self.acknowledge_full_diagnostic_save(path,evidence,run_id)
+            self.start_diagnostic_export('Full diagnostic bundle','diagnostic_bundle',write_bundle,directory,prepared,'Full reports and retained evidence are unchanged.',**extra)
         except Exception as exc:
             diagnostic('Full diagnostic bundle preparation failed',exc_info=True)
             messagebox.showerror('Full diagnostic bundle',str(exc),parent=self.root)
@@ -267,6 +386,7 @@ class DiagnosticActions:
 
     def finalize_ocr_evidence(self):
         """Called on the UI thread only after both session workers drain."""
+        if hasattr(self,'diagnostics_enabled'):return self.finalize_diagnostic_collection()
         if getattr(self,'running',False) or getattr(self,'pending',0):return True
         self.ocr_evidence_note=None
         data=getattr(self,'ocr_evidence',None)
@@ -356,11 +476,21 @@ class DiagnosticActions:
             with diagnostic_memory('evidence_manual_prepare'):prepared=data.prepare_export(self.ocr_evidence_metadata())
             self.start_manual_diagnostic_export('OCR evidence','evidence_manual_export',OcrEvidence.write_prepared,path,prepared)
         except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
+    def target_evidence_status_text(self):
+        from target_evidence_sampler import target_status_text
+        choice=getattr(self,'diagnostics_var',None) or getattr(self,'target_evidence_var',None)
+        return target_status_text(getattr(self,'target_evidence_sampler',None),
+            getattr(self,'target_evidence_setup',None),
+            running=bool(self.running),requested=bool(choice is not None and choice.get()))
+
+    def show_target_evidence_status(self):
+        messagebox.showinfo('Target evidence status',self.target_evidence_status_text(),parent=self.root)
+
     def export_target_evidence(self):
         if not self.diagnostic_export_available():return
         sampler=getattr(self,'target_evidence_sampler',None)
         if sampler is None or not sampler.evidence.count():
-            messagebox.showinfo('Target evidence','Calibrate the target frame, enable target evidence before starting a session, and keep the game focused and visible.',parent=self.root);return
+            messagebox.showinfo('Target evidence',self.target_evidence_status_text()+'\n\nCalibrate the target frame and keep the game visible and focused during tracking.',parent=self.root);return
         if not messagebox.askokcancel('Target evidence','Export retained target-frame crops and capture timestamps? Images may include player or target names. Review before sharing. No automatic upload.',parent=self.root):return
         if not self.diagnostic_export_available():return
         if sampler is not getattr(self,'target_evidence_sampler',None):
@@ -397,16 +527,19 @@ class DiagnosticActions:
         minutes={'5 minutes':5,'15 minutes':15,'30 minutes':30}.get(self.snapshot_window.get(),5)
         with diagnostic_memory('evidence_snapshot_confirm'):
             confirmed=messagebox.askokcancel('Evidence snapshot',
-            f'Save retained OCR samples, resource readings and opted-in HP/MP masks recorded in the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
+            f'Save retained OCR samples, resource readings, opted-in HP/MP masks and target crops recorded in the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
         if not confirmed or not self.diagnostic_export_available():return
         try:
+            directory=self.manual_bundle_directory()
+            if directory is None or not self.diagnostic_export_available():return
             with diagnostic_memory('evidence_snapshot_prepare'):
                 data=getattr(self,'ocr_evidence',None)
                 metadata=self.ocr_evidence_metadata() if data is not None else {}
                 vital=getattr(getattr(self,'player',None),'vital_monitor',None)
                 extra={'vital':vital} if vital is not None else {}
+                sampler=getattr(self,'target_evidence_sampler',None)
+                if sampler is not None:extra['target_evidence']=sampler.evidence
                 prepared=prepare_snapshot(minutes,data,getattr(self,'resource_monitor',None),metadata,**extra)
-                directory=evidence_directory()
             self.start_diagnostic_export('Evidence snapshot','evidence_snapshot',write_snapshot,directory,prepared,'Full diagnostics and session evidence are unchanged.')
         except NoRecentEvidence as exc:
             messagebox.showinfo('Evidence snapshot',str(exc),parent=self.root)

@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "sha256": "b83dae122414c4d13663222c60b8fb293d8ba45c9554d58bc316e6dc5b2c50c6",
+  "labels": {
+    "63": {
+      "state": "no_target"
+    },
+    "64": {
+      "state": "no_target"
+    },
+    "65": {
+      "state": "no_target"
+    },
+    "66": {
+      "state": "no_target"
+    },
+    "67": {
+      "state": "no_target"
+    },
+    "68": {
+      "state": "no_target"
+    },
+    "69": {
+      "state": "no_target"
+    },
+    "70": {
+      "state": "no_target"
+    },
+    "71": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "72": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "73": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "74": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "75": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "76": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "77": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "78": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "79": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "80": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "81": {
+      "state": "target",
+      "name": "Ol Mahum Captain"
+    },
+    "82": {
+      "state": "no_target"
+    },
+    "83": {
+      "state": "no_target"
+    },
+    "84": {
+      "state": "no_target"
+    },
+    "85": {
+      "state": "no_target"
+    },
+    "86": {
+      "state": "no_target"
+    },
+    "91": {
+      "state": "no_target"
+    },
+    "92": {
+      "state": "no_target"
+    },
+    "93": {
+      "state": "no_target"
+    },
+    "94": {
+      "state": "no_target"
+    },
+    "95": {
+      "state": "no_target"
+    },
+    "96": {
+      "state": "no_target"
+    },
+    "97": {
+      "state": "no_target"
+    },
+    "98": {
+      "state": "unreadable"
+    }
+  }
+}

@@ -25,6 +25,6 @@ def discard_unread_jobs(jobs):
         try:job=jobs.get_nowait()
         except Empty:break
         if job is None:continue
-        _,pixels=job
+        pixels=job[1]
         batches+=1;rows+=len(pixels)
     return batches,rows

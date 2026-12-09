@@ -11,6 +11,7 @@ import numpy as np
 from glyph_core import ink_bounds,column_spans
 from paired_glyphs import decode_masks_with_index
 from target_tracking import target_name_masks,clean_target
+from target_name_geometry import layout_from_masks
 
 THRESHOLDS=(160,190)
 MAX_SHAPES=1024
@@ -26,8 +27,13 @@ def prepared_name(rgb):
     if bounds is None:return None
     top,bottom,left,right=bounds
     # A fixed native baseline is required. Never rescale, pad above, or
-    # infer a descender row to fit the existing 9/12-row glyph engine.
-    if bottom-top not in (9,12) or right-left>512:return None
+    # infer a descender row to fit another profile. The reviewed 10px
+    # target geometry is isolated from the older 9/12px research profiles.
+    if bottom-top not in (9,10,12) or right-left>512:return None
+    if bottom-top==10:
+        layout,_=layout_from_masks(masks,'geometry_verified')
+        if layout is None:return None
+        return layout[0],layout[1],(top,left)
     low=low[top:bottom,left:right];high=high[top:bottom,left:right]
     if not (high[:,0].any() and high[:,-1].any()):return None
     return low,high,(top,left)
@@ -61,6 +67,7 @@ class TargetGlyphProfile:
         if not isinstance(groups,(tuple,list)) or not 1<=len(groups)<=64:
             raise ValueError('Invalid target group list')
         previous=0;words=[];additions=[]
+        max_word_gap=8 if h==10 else 9
         for i,g in enumerate(groups):
             if not isinstance(g,(tuple,list)) or len(g)!=3:
                 raise ValueError('Invalid target glyph group')
@@ -70,10 +77,12 @@ class TargetGlyphProfile:
                     or not previous<=start<stop<=w or stop-start>128):
                 raise ValueError('Invalid target glyph boundaries')
             gap=start-previous
-            if (i==0 and gap!=0) or (i and not 1<=gap<=9) or low[:,previous:start].any():
+            if (i==0 and gap!=0) or (i and not 1<=gap<=max_word_gap) or low[:,previous:start].any():
                 raise ValueError('Unconsumed or invalid target glyph gap')
-            if len(column_spans(np.flatnonzero(low[:,start:stop].any(0)),4))!=1:
-                raise ValueError('Glyph group cannot cross a word boundary')
+            # The observed 10px profile only learns contiguous runs.
+            # Legacy 9/12 research profiles retain their original grouping.
+            if len(column_spans(np.flatnonzero(low[:,start:stop].any(0)),1 if h==10 else 4))!=1:
+                raise ValueError('Glyph group crosses an unsupported blank gap')
             if not high[:,start].any() or not high[:,stop-1].any():
                 raise ValueError('Unverified strong glyph boundary')
             if gap>=4:words.append(' ')
@@ -84,6 +93,56 @@ class TargetGlyphProfile:
             previous=stop
         if previous!=w or ''.join(words)!=expected:
             raise ValueError('Groups do not cover independently labelled name')
+        return self._commit(additions)
+
+    def learn_words(self,rgb,name,word_groups):
+        """Explicitly reviewed complete words of an independently labelled name.
+
+        Use only reviewed 10px geometry. Coordinates are tight full-name
+        columns, as shown by the review ruler. Every selected word must be
+        consumed at both thresholds. Each group must be a continuous
+        low-threshold run (joined ink may be explicitly labelled).
+        Unselected words teach nothing.
+        Validate the entire selection before committing any shapes.
+        """
+        prepared=prepared_name(rgb)
+        if clean_target(name)!=name or not isinstance(name,str) or prepared is None:
+            raise ValueError('Invalid native target word training sample')
+        low,high,_=prepared
+        if low.shape[0]!=10:raise ValueError('Word training requires reviewed 10px layout')
+        spans=column_spans(np.flatnonzero(low.any(0)),4)
+        words=name.split(' ')
+        if len(words)!=len(spans) or not isinstance(word_groups,dict) or not 1<=len(word_groups)<=len(words):
+            raise ValueError('Invalid target word selection')
+        additions=[]
+        for key,groups in word_groups.items():
+            if type(key) is not int or not 0<=key<len(words) or not isinstance(groups,list) or not 1<=len(groups)<=64:
+                raise ValueError('Invalid target word group list')
+            a,b=spans[key];previous=a;labels=[]
+            for group in groups:
+                if not isinstance(group,(tuple,list)) or len(group)!=3:
+                    raise ValueError('Invalid target word group')
+                label,start,stop=group
+                if (not isinstance(label,str) or not re.fullmatch(r"[A-Za-z0-9'’-]{1,16}",label)
+                        or type(start) is not int or type(stop) is not int
+                        or not previous<=start<stop<=b or stop-start>128):
+                    raise ValueError('Invalid target word group boundaries')
+                gap=start-previous
+                if (not labels and gap!=0) or (labels and not 1<=gap<=3) or low[:,previous:start].any():
+                    raise ValueError('Unconsumed target word ink')
+                if len(column_spans(np.flatnonzero(low[:,start:stop].any(0)),1))!=1:
+                    raise ValueError('Word training group crosses blank columns')
+                if not high[:,start].any() or not high[:,stop-1].any():
+                    raise ValueError('Unverified strong glyph boundary')
+                labels.append(label)
+                for t,mask in zip(THRESHOLDS,(low,high)):
+                    additions.append((t,10,stop-start,np.packbits(mask[:,start:stop]).tobytes(),label))
+                previous=stop
+            if previous!=b or ''.join(labels)!=words[key]:
+                raise ValueError('Groups do not cover independently labelled word')
+        return self._commit(additions)
+
+    def _commit(self,additions):
         fresh={(t,h,w,b) for t,h,w,b,_ in additions
                if b not in self.lookup(None,t,h).get(w,{})}
         # Distinct shape count alone cannot bound conflicting labels for
@@ -120,7 +179,8 @@ class TargetGlyphProfile:
     def _decode(self,low,high):
         xs=np.flatnonzero(low.any(0))
         spans=column_spans(xs,4)
-        if any(b-c>9 for (_,c),(b,_) in zip(spans,spans[1:])):
+        max_word_gap=8 if low.shape[0]==10 else 9
+        if any(b-c>max_word_gap for (_,c),(b,_) in zip(spans,spans[1:])):
             return None,'word_gap'
         words=[]
         for a,b in spans:

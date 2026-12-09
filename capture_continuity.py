@@ -24,11 +24,18 @@ def exact_unique_overlap(old,new,shift):
 class SweepCaptureBuffer:
     def __init__(self):
         self.pending=None
+        self.pending_context=None
+
+    @staticmethod
+    def _job(stamp,rows,segments):
+        # Keep legacy jobs unchanged when diagnostic collection is off.
+        return (stamp,rows,tuple(segments)) if any(c is not None for _,c in segments) else (stamp,rows)
 
     def flush(self):
         if self.pending is None:return []
-        stamp,row,_=self.pending;self.pending=None
-        return [(stamp,row[None])]
+        stamp,row,_=self.pending;context=self.pending_context
+        self.pending=None;self.pending_context=None
+        return [self._job(stamp,row[None],((1,context),))]
 
     @staticmethod
     def tail(row,colours):
@@ -39,7 +46,7 @@ class SweepCaptureBuffer:
         except Exception:
             return None
 
-    def observe(self,stamp,now,rows,old,new,shift,colours,continuous):
+    def observe(self,stamp,now,rows,old,new,shift,colours,continuous,*,context=None):
         """Return ordered, nonoverlapping jobs. Rows belong to the current frame.
 
         continuous is false after a gap, rebind, unconfirmed lattice or
@@ -64,8 +71,9 @@ class SweepCaptureBuffer:
             elif (valid and np.array_equal(prefix,rows[-shift-1])
                   and unique_overlap()
                   and self.tail(rows[-shift],colours)=='continuation'):
-                self.pending=None
-                out.append((when,np.stack((prefix,rows[-shift]))))
+                previous_context=self.pending_context
+                self.pending=None;self.pending_context=None
+                out.append(self._job(when,np.stack((prefix,rows[-shift])),((1,previous_context),(1,context))))
                 shift-=1
             else:
                 valid=False
@@ -74,6 +82,7 @@ class SweepCaptureBuffer:
         incoming=rows[-shift:]
         if continuous and self.tail(incoming[-1],colours)=='by using' and unique_overlap():
             self.pending=(stamp,incoming[-1].copy(),now+MAX_WAIT)
+            self.pending_context=context
             incoming=incoming[:-1]
-        if len(incoming):out.append((stamp,incoming.copy()))
+        if len(incoming):out.append(self._job(stamp,incoming.copy(),((len(incoming),context),)))
         return out

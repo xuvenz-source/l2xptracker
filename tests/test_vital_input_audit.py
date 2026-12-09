@@ -28,7 +28,7 @@ class VitalInputAuditTests(unittest.TestCase):
     def test_distinct_masks_and_same_input_conflicts(self):
         stats=PerformanceStats()
         a=np.ones((12,100),bool);b=a.copy();b[4,4]=False
-        with patch('vitals.performance',stats),patch('vitals.vital_masks',return_value=(a,b,a,a,b)),patch('pytesseract.image_to_string',side_effect=['58/187','58/187','59/187']):
+        with patch('vitals.performance',stats),patch('vitals._standard_masks',return_value=(a,b,a)),patch('vitals._alternate_masks',return_value=(a,b)),patch('pytesseract.image_to_string',side_effect=['58/187','58/187','59/187']):
             self.assertIsNone(read_vital_pair(digits(),.31))
         result=stats.report()['vital_fallback']['input_audit']
         self.assertEqual(result['same_input_conflicts'],1)

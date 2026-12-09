@@ -29,28 +29,45 @@ def stamp(value):
 def canonical(value):
     return stamp(value).isoformat(timespec='microseconds')
 
-def name_crop(rgb,region):
-    """Name region is relative to the captured target frame, not the screen."""
+def _name_view(rgb,region):
+    """Validated frame-local view; only private synchronous consumers use it."""
     image=np.asarray(rgb)
     if image.dtype!=np.uint8 or image.ndim!=3 or image.shape[2]!=3 or not isinstance(region,dict):return None
     x,y,w,h=(region.get(k) for k in ('left','top','width','height'))
     if any(type(v) is not int for v in (x,y,w,h)):return None
     if min(x,y)<0 or not 12<=w<=512 or not 7<=h<=32 or x+w>image.shape[1] or y+h>image.shape[0]:return None
-    return image[y:y+h,x:x+w].copy()
+    return image[y:y+h,x:x+w]
 
-def target_name_masks(rgb):
-    """Shared provisional native threshold masks; reject clipped or empty ink."""
+def name_crop(rgb,region):
+    """Return owned name pixels, relative to the captured frame."""
+    view=_name_view(rgb,region)
+    return None if view is None else view.copy()
+
+def target_name_mask_details(rgb):
+    """Existing provisional geometry gate with a fixed diagnostic reason.
+
+    These reasons describe a calibrated crop, never target presence.
+    The first failing threshold retains its original rejection order.
+    """
     from PIL import Image
     if (not isinstance(rgb,np.ndarray) or rgb.dtype!=np.uint8 or rgb.ndim!=3
-            or rgb.shape[2]!=3 or not 7<=rgb.shape[0]<=32 or not 12<=rgb.shape[1]<=512):return None
+            or rgb.shape[2]!=3 or not 7<=rgb.shape[0]<=32 or not 12<=rgb.shape[1]<=512):
+        return None,'geometry'
     gray=np.asarray(Image.fromarray(rgb).convert('L'))
     masks=[]
     for threshold in (160,190):
         ink=gray>=threshold
-        if not ink.any() or ink.all() or ink[0].any() or ink[-1].any() or ink[:,0].any() or ink[:,-1].any():return None
+        if not ink.any():return None,'empty'
+        if ink.all():return None,'full'
+        if ink[0].any() or ink[-1].any() or ink[:,0].any() or ink[:,-1].any():
+            return None,'edge_pixels'
         masks.append(ink)
-    return tuple(masks)
+    return tuple(masks),'geometry_verified'
 
+
+def target_name_masks(rgb):
+    """Shared provisional native threshold masks; reject clipped or empty ink."""
+    return target_name_mask_details(rgb)[0]
 
 def read_target_name(rgb,ocr=None):
     """Two exact threshold votes; no repair, dictionary guesses or absence claim.

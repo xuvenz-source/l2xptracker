@@ -118,6 +118,39 @@ class TargetEvidenceTests(unittest.TestCase):
             path=Path(tmp)/'diverse.zip';self.e.export(path)
             self.assertEqual([m['id'] for m,_ in read_evidence(path)],ids)
 
+    def test_frame_diversity_is_secondary_to_name_diversity_and_recent_tail(self):
+        from target_evidence import RECENT_RESERVE
+        self.e=TargetEvidence(diverse=True,preserve_frame_variants=True)
+        self.frame.fill(10);self.record()
+        self.frame.fill(20);self.record()
+        self.frame[20,0]=99;self.record()
+        self.frame[20,0]=0
+        for _ in range(MAX_SAMPLES+10):self.record()
+        snap=self.e.snapshot();ids=[m['id'] for m,_ in snap['samples']]
+        self.assertTrue({1,2,3}.issubset(ids))
+        self.assertEqual(ids[-RECENT_RESERVE:],list(range(self.e.sequence-RECENT_RESERVE+1,self.e.sequence+1)))
+        report=self.e.summary()
+        self.assertEqual(report['unique_name_crops'],2)
+        self.assertEqual(report['unique_frame_variants'],4)
+        self.assertEqual(report['frame_duplicate_evictions'],13)
+        self.assertEqual(report['duplicate_evictions'],13)
+        self.assertEqual(len(self.e.frame_identities),MAX_SAMPLES)
+        self.e.clear()
+        self.assertEqual(self.e.summary()['unique_frame_variants'],0)
+        self.assertEqual(self.e.summary()['frame_duplicate_evictions'],0)
+        self.assertFalse(self.e.frame_identities)
+
+    def test_frame_diversity_falls_back_to_name_duplicates_when_all_frames_differ(self):
+        self.e=TargetEvidence(diverse=True,preserve_frame_variants=True)
+        self.frame.fill(42);self.record()
+        for i in range(MAX_SAMPLES+3):
+            self.frame.fill(0);self.frame[20,0]=i;self.record()
+        ids=[m['id'] for m,_ in self.e.snapshot()['samples']]
+        self.assertIn(1,ids)
+        self.assertEqual(self.e.summary()['unique_frame_variants'],MAX_SAMPLES)
+        self.assertEqual(self.e.summary()['frame_duplicate_evictions'],0)
+        self.assertEqual(self.e.summary()['duplicate_evictions'],4)
+
     def test_diverse_retention_still_bounds_bytes_and_resets_metadata(self):
         self.e=TargetEvidence(diverse=True)
         self.frame=np.zeros((256,1024,3),np.uint8)
@@ -168,3 +201,72 @@ class TargetEvidenceTests(unittest.TestCase):
                 dict(state='target',status='unavailable',count=1)])
             self.assertEqual(result['counts'],{'target_correct':3})
             self.assertEqual(reader.call_count,3)
+
+    def test_name_view_is_private_and_public_crop_still_owned(self):
+        from target_tracking import _name_view,name_crop
+        frame=np.arange(30*100*3,dtype=np.uint8).reshape(30,100,3)[:,::-1]
+        view=_name_view(frame,self.region);owned=name_crop(frame,self.region)
+        self.assertTrue(np.shares_memory(view,frame))
+        self.assertFalse(np.shares_memory(owned,frame))
+        np.testing.assert_array_equal(view,owned)
+        self.e=TargetEvidence(diverse=True)
+        self.assertTrue(self.e.record('2026-12-08T07:00:01',frame,self.region))
+        first=self.e.snapshot()
+        frame[:]=0
+        self.assertNotEqual(first['samples'][0][1],frame.tobytes())
+        self.assertEqual(first,self.e.snapshot())
+
+    def test_target_pngs_are_stored_and_legacy_deflated_members_still_read(self):
+        import io
+        from target_evidence import evidence_zip_bytes
+        self.frame[:]=np.random.default_rng(6356).integers(0,256,self.frame.shape,dtype=np.uint8)
+        self.record();data=evidence_zip_bytes(self.e.snapshot())
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertEqual(z.getinfo('frame-000001.png').compress_type,zipfile.ZIP_STORED)
+            members={n:z.read(n) for n in z.namelist()}
+        out=io.BytesIO()
+        with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as z:
+            for n,value in members.items():z.writestr(n,value)
+        for raw in (data,out.getvalue()):
+            samples=read_evidence(io.BytesIO(raw))
+            self.assertEqual(len(samples),1)
+            np.testing.assert_array_equal(samples[0][1],self.frame)
+
+    def test_oversized_target_inputs_rejected_before_hash_or_zip_open(self):
+        from target_evidence import MAX_BYTES,MAX_CONTAINER_BYTES,read_bundle_evidence
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'oversize.zip'
+            for bundle,limit,read in ((False,2*MAX_BYTES,read_evidence),(True,MAX_CONTAINER_BYTES,read_bundle_evidence)):
+                with path.open('wb') as f:f.truncate(limit+1)
+                with patch('target_evidence.zipfile.ZipFile') as open_zip:
+                    with self.assertRaisesRegex(ValueError,'archive size'):read(path)
+                    open_zip.assert_not_called()
+                labels=dict(schema=1,sha256='0'*64,labels={})
+                with patch('target_replay.hashlib.file_digest') as digest:
+                    with self.assertRaisesRegex(ValueError,'archive size'):replay(path,labels,Mock(),bundle=bundle)
+                    digest.assert_not_called()
+
+    def test_outer_bundle_rejects_duplicate_members_before_nested_read(self):
+        import warnings
+        from target_evidence import read_bundle_evidence,evidence_zip_bytes
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'bundle.zip';self.record()
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore',UserWarning)
+                with zipfile.ZipFile(path,'w') as z:
+                    z.writestr('manifest.json','{}');z.writestr('manifest.json','{}')
+                    z.writestr('target-evidence.zip',evidence_zip_bytes(self.e.snapshot()))
+            with self.assertRaisesRegex(ValueError,'duplicate'):read_bundle_evidence(path)
+
+
+    def test_target_manifest_duplicate_keys_are_rejected_before_image_decode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'evidence.zip';self.record();self.e.export(path)
+            with zipfile.ZipFile(path) as z:
+                members={n:z.read(n) for n in z.namelist()}
+            members['manifest.json']=members['manifest.json'].decode().replace('"schema": 1','"schema": 1, "schema": 1',1)
+            with zipfile.ZipFile(path,'w') as z:
+                for n,data in members.items():z.writestr(n,data)
+            with patch('target_evidence.Image.open') as image:
+                with self.assertRaisesRegex(ValueError,'Duplicate'):read_evidence(path)
+                image.assert_not_called()

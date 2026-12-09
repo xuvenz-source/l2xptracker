@@ -405,7 +405,7 @@ class VitalResponsivenessTests(unittest.TestCase):
         # compatible reading; neither branch may accept an extra pair.
         options=('58/187','59/187','100/187','')
         mask=np.ones((8,12),dtype=bool)
-        with patch('vitals.vital_masks',return_value=(mask,)*5),patch('vitals.ImageOps.expand',return_value=object()):
+        with patch('vitals._standard_masks',return_value=(mask,)*3),patch('vitals._alternate_masks',return_value=(mask,)*2),patch('vitals.ImageOps.expand',return_value=object()):
             for reads in product(options,repeat=5):
                 expected=verified_pair(reads[:3],.31) or verified_pair(reads,.31)
                 with patch('pytesseract.image_to_string',side_effect=reads):
@@ -458,7 +458,7 @@ class VitalResponsivenessTests(unittest.TestCase):
         # A B A then B A, with a different scale for alternate reads.
         # The last standard vote must still run, and a final conflicting
         # alternate vote must still invalidate otherwise matching votes.
-        with patch('vitals.performance',stats),patch('vitals.vital_masks',return_value=(a,b,a,b,a)),patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',side_effect=['58/187','','','58/187','59/187']) as ocr:
+        with patch('vitals.performance',stats),patch('vitals._standard_masks',return_value=(a,b,a)),patch('vitals._alternate_masks',return_value=(b,a)),patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',side_effect=['58/187','','','58/187','59/187']) as ocr:
             self.assertIsNone(read_vital_pair(digits(),.31))
             self.assertEqual(ocr.call_count,5)
             self.assertEqual(expand.call_count,4)
@@ -475,7 +475,7 @@ class VitalResponsivenessTests(unittest.TestCase):
     def test_nonadjacent_preparation_cache_does_not_persist_between_attempts(self):
         from PIL import ImageOps
         a=np.ones((12,100),bool);b=a.copy();b[4,4]=False
-        with patch('vitals.vital_masks',return_value=(a,b,a,a,b)),patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',return_value='58/187') as ocr:
+        with patch('vitals._standard_masks',return_value=(a,b,a)),patch('vitals._alternate_masks',return_value=(a,b)),patch('vitals.ImageOps.expand',wraps=ImageOps.expand) as expand,patch('pytesseract.image_to_string',return_value='58/187') as ocr:
             for _ in range(2):self.assertEqual(read_vital_pair(digits(),.31),(58,187))
             self.assertEqual(expand.call_count,4)
             self.assertEqual(ocr.call_count,6)

@@ -277,3 +277,37 @@ Keep the PR unmerged until the exact candidate passes tests and
 packaging. Publication is a separate explicitly requested action.
 No clean-PC/live game compatibility, measured Windows resource
 reduction or new recognition accuracy is claimed by this gate.
+
+
+## 0.63.56 experimental release candidate
+
+Consolidates the diagnostic consent and export UI, sparse calibrated
+target frame evidence retention, chat alignment provenance, offline
+10px target glyph and reward replay, target attribution regression
+coverage, and lazy HP/MP fallback mask preparation. The new diagnostic
+preference requires explicit consent even after upgrading from older
+separate settings. The prior two persisted flags are mirrored for
+rollback; old archives remain readable. Existing session history and
+calibration are not migrated. Target recognition and automatic target
+kill attribution remain offline research, not enabled gameplay features.
+
+The 145-commit combined CI initially reported 2205 tests, three failures
+and two skips. All new lazy OCR tests passed; the failures came from
+legacy synthetic masks injected at the superseded eager mask hook.
+The fixtures now inject the same masks at the actual staged builders;
+expected independent votes, image reuse and audit counts are unchanged.
+Require a clean rerun, recognition and performance benchmarks, frozen
+application/updater self-tests, candidate version availability and real
+same-channel delta reconstruction before merging. Publication must
+independently verify the experimental package and uploaded checksums.
+No stable-channel publication is requested. Actual gameplay and clean-PC
+compatibility are not established by CI.
+
+First live verification: back up shared settings and history, update
+from 0.63.55, explicitly re-enable unified diagnostics while stopped,
+verify chat XP/SP/Adena/loot and HP/MP against the game, pause/resume,
+stop/save/reopen, test full and recent exports, confirm target-evidence.zip
+appears when calibrated, and check resource reports. The two added mask
+stage timers measure actual worker preparation, not subprocess CPU or
+measured overall performance savings. Gather different enemy names and
+no-target frames before considering live target recognition.
