@@ -156,7 +156,8 @@ def main():
     parser.add_argument('--bundle',action='store_true',help='Read target evidence embedded in a full diagnostic bundle')
     parser.add_argument('--native-only',action='store_true',help='Run isolated target glyph experiment without OCR')
     args=parser.parse_args()
-    with open(args.labels,encoding='utf-8') as f:labels=json.load(f)
+    from target_labels import read_label_document
+    labels=read_label_document(args.labels)
     print(json.dumps(replay(args.evidence,labels,bundle=args.bundle,native_only=args.native_only),indent=2))
 
 
