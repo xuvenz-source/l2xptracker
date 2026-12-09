@@ -98,7 +98,9 @@ class TargetGlyphProfile:
 
         Use only reviewed 10px geometry. Coordinates are tight full-name
         columns, as shown by the review ruler. Every selected word must be
-        consumed at both thresholds. Unselected words teach nothing.
+        consumed at both thresholds. Each group must be a continuous
+        low-threshold run (joined ink may be explicitly labelled).
+        Unselected words teach nothing.
         Validate the entire selection before committing any shapes.
         """
         prepared=prepared_name(rgb)
@@ -126,8 +128,8 @@ class TargetGlyphProfile:
                 gap=start-previous
                 if (not labels and gap!=0) or (labels and not 1<=gap<=3) or low[:,previous:start].any():
                     raise ValueError('Unconsumed target word ink')
-                if len(column_spans(np.flatnonzero(low[:,start:stop].any(0)),4))!=1:
-                    raise ValueError('Invalid target word interior')
+                if len(column_spans(np.flatnonzero(low[:,start:stop].any(0)),1))!=1:
+                    raise ValueError('Word training group crosses blank columns')
                 if not high[:,start].any() or not high[:,stop-1].any():
                     raise ValueError('Unverified strong glyph boundary')
                 labels.append(label)
