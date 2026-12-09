@@ -154,6 +154,53 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
                 if bits not in old[b-a]:changed.append(label)
             self.assertEqual(changed,['M'] if t==160 else ['m'])
 
+    def test_trainable_profile_accepts_reviewed_10px_geometry_without_joined_guess(self):
+        from target_glyphs import TargetGlyphProfile,prepared_name
+        from target_name_geometry import word_candidates
+        rgb=next(c[2] for c in cases() if c[0]==71)
+        low,high,origin=prepared_name(rgb)
+        self.assertEqual(low.shape,(10,95))
+        self.assertEqual(origin,(6,9))
+        groups={0:[['O',0,7],['l',8,9]],
+                1:[['M',14,21],['a',23,28],['h',30,35],
+                   ['u',37,42],['m',44,51]]}
+        p=TargetGlyphProfile()
+        self.assertTrue(p.learn_words(rgb,'Ol Mahum Captain',groups))
+        self.assertEqual(p.summary(),dict(shapes=14,conflicts=0,saturated=False))
+        self.assertEqual(p.lookup(None,160,9),{})
+        self.assertEqual(p.lookup(None,190,12),{})
+        self.assertEqual([w['candidate'] for w in word_candidates(rgb,p.lookup)],
+                         ['Ol','Mahum',None])
+        self.assertEqual(p.read_details(rgb),(None,'no_common_segmentation'))
+        for i,label,crop,_,_,_ in cases():
+            if label['state']!='target':self.assertIsNone(p.read(crop),i)
+
+    def test_partial_word_training_rejects_wrong_boundaries_atomically(self):
+        from target_glyphs import TargetGlyphProfile,prepared_name
+        rgb=next(c[2] for c in cases() if c[0]==71)
+        valid=[['O',0,7],['l',8,9]]
+        invalid=(
+            {0:valid,1:[['M',14,21]]},
+            {0:[['O',0,6],['l',8,9]]},
+            {0:[['A',0,7],['l',8,9]]},
+            {3:valid},{True:valid},
+        )
+        p=TargetGlyphProfile()
+        for groups in invalid:
+            with self.assertRaises(ValueError):p.learn_words(rgb,'Ol Mahum Captain',groups)
+            self.assertEqual(p.shapes,0)
+        # A labelled touching group cannot override missing strong boundary.
+        captain=[['C',56,61],['a',63,68],['pt',70,79],['a',80,85],['i',87,88],['n',90,95]]
+        # First 'a' is at 63:68, joined pt at 70:79 (original 79:88).
+        with self.assertRaises(ValueError):p.learn_words(rgb,'Ol Mahum Captain',{0:valid,2:captain})
+        self.assertEqual(p.shapes,0)
+        self.assertTrue(p.learn_words(rgb,'Ol Mahum Captain',{0:valid}))
+        before=p.summary()
+        with self.assertRaises(ValueError):p.learn_words(rgb,'Ol Mahum Captain',{0:valid,1:[['M',14,21]]})
+        self.assertEqual(p.summary(),before)
+        # Real 10px profile must retain strict paired bounds.
+        self.assertIsNone(prepared_name(np.pad(np.ones((11,12,3),np.uint8)*255,((1,1),(1,1),(0,0)))))
+
     def test_target_profile_records_match_explicit_reviewed_isolated_spans(self):
         from reviewed_target_glyphs import target_index
         _,_,_,lo,hi,_=next(c for c in cases() if c[0]==71)
