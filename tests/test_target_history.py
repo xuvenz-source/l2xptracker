@@ -254,6 +254,10 @@ class TargetHistoryTests(unittest.TestCase):
         w.report={'rows':[1]};w.visible=[1];w.sessions=['a']
         w.loot_row={'loot':{'Thread':2}};w.table_projection=(1,)
         w.session_projection=(2,);w.grid=Mock();w.grid.icons.cache={'a':object()}
+        from inventory_tiles import LootPageCache
+        w.loot_pages=LootPageCache();w.loot_pages.get({'Thread':2})
+        w.grid.photos=[object()];w.grid.tiles=(('Thread',2),);w.grid.drawn=True
+        w.loot_view_key=('old',)
         w.on_destroy(SimpleNamespace(widget=Mock()))
         first.trace_remove.assert_not_called()
         w.on_destroy(SimpleNamespace(widget=w.win))
@@ -263,6 +267,9 @@ class TargetHistoryTests(unittest.TestCase):
         self.assertIsNone(w.report);self.assertIsNone(w.loot_row)
         self.assertEqual(w.visible,[]);self.assertEqual(w.sessions,[])
         self.assertEqual(w.grid.icons.cache,{})
+        self.assertEqual(w.grid.photos,[]);self.assertEqual(w.grid.tiles,())
+        self.assertFalse(w.grid.drawn);self.assertIsNone(w.loot_pages.key)
+        self.assertIsNone(w.loot_view_key)
         replacement=object();w.history.target_history_window=replacement
         w.on_destroy(SimpleNamespace(widget=w.win))
         first.trace_remove.assert_called_once()
