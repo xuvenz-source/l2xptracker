@@ -5,7 +5,6 @@ Synthetic RGB and scripted OCR outcomes only, never accuracy measurements.
 import unittest
 from unittest.mock import patch,Mock
 from itertools import product
-from collections import Counter
 import numpy as np
 from vitals import _ocr_mask_stages,ocr_mask_inputs,vital_signature,read_vital_pair
 from performance_stats import PerformanceStats
@@ -71,7 +70,7 @@ class LazyVitalOCRTests(unittest.TestCase):
         # Replace image construction, not the vote algorithm. All 243
         # possible sequences of the two compatible pairs and no pair.
         bar=np.zeros((12,40,3),np.uint8)
-        prepared=Mock()
+        prepared=Mock(width=40,height=12)
         for short in (False,True):
             for votes in product(('','50/100','100/200'),repeat=5):
                 stats=PerformanceStats()
