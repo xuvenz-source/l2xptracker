@@ -49,7 +49,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     labels=_validated_labels(labels,samples)
     if native_only:
         from reviewed_target_glyphs import analyze_profiles
-        from target_bar_audit import inspect_bar
+        from target_bar_audit import _inspect_with_layout
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     pair_keys={};native_coverage=Counter();bar_counts=Counter()
     native_reasons=Counter();word_results=Counter();names=Counter();pair_labels={}
@@ -70,8 +70,6 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
         extra={}
         if native_only:
             if state=='target':names[expected]+=1
-            bar=inspect_bar(frame,meta['name'])
-            bar_counts[state,bar['status']]+=1
             if masks is not None:
                 import numpy as np
                 pair_key=tuple((mask.shape,np.packbits(mask).tobytes()) for mask in masks)
@@ -79,6 +77,8 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 pair_labels.setdefault(pair_key,set()).add((state,expected))
             baseline,temporal=analyze_profiles(masks,geometry)
             report=baseline['coverage']
+            bar=_inspect_with_layout(frame,meta['name'],report['status'])
+            bar_counts[state,bar['status']]+=1
             for word in report['words']:
                 for run in word['runs']:native_coverage[state,run['status']]+=1
             extra.update(name_layout=report['status'],bar_status=bar['status'])
