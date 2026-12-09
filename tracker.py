@@ -2679,7 +2679,7 @@ class App(DiagnosticActions):
                     if last_rect is not None and rect!=last_rect:
                         enqueue_captured(sweep_buffer.flush())
                     last_rect=dict(rect)
-                    reused=False;mask_context=None
+                    reused=False;mask_context=None;measured=None
                     with performance.timed('chat_row_masks'):
                         rgb=np.asarray(shot)[:,:,:3][:,:,::-1]; colours=getattr(self,'session_colours',None)
                         if colours:
@@ -2716,6 +2716,8 @@ class App(DiagnosticActions):
                         if last_active is not None: self.active_seconds+=max(0,now-last_active)
                         last_active=now;frames+=1
                         if colours:performance.record_chat_mask_frame(reused)
+                        if measured is not None and getattr(self,'ocr_evidence',None) is not None:
+                            self.ocr_evidence.record_alignment(pitch,measured,alignment,clipped,rgb.shape[:2])
                         returning=obscured_since is not None;obscured_since=None
                         if returning and old is None:
                             self.inbox.put(('gap','Chat became visible again; a fresh baseline is required. Some rewards may have been missed.'))
