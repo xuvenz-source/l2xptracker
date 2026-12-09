@@ -126,3 +126,27 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
         rgb[4:14,25:31]=255
         self.assertEqual(name_layout(rgb),(None,'word_spacing'))
         self.assertEqual(candidate(rgb),(None,'word_spacing'))
+
+    def test_native_replay_counts_distinct_pairs_without_invoking_ocr(self):
+        import tempfile,hashlib
+        from target_evidence import TargetEvidence
+        from target_replay import replay
+        data=TargetEvidence()
+        labels={}
+        for i,label,rgb,_,_,_ in cases():
+            # TargetEvidence's bounded raw input requires frame-local name geometry.
+            self.assertTrue(data.record('2026-12-09T10:00:00',rgb,
+                dict(left=0,top=0,width=125,height=18)))
+            labels[str(data.sequence)]=label
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'evidence.zip'
+            data.export(path)
+            doc=dict(schema=1,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),labels=labels)
+            unexpected=Mock(side_effect=AssertionError('OCR must not run'))
+            report=replay(path,doc,unexpected,native_only=True)
+            unexpected.assert_not_called()
+            self.assertEqual(report['counts'],dict(target_abstained=11,no_target_abstained=20,
+                                                   unreadable_abstained=1))
+            self.assertEqual(report['distinct_name_mask_pairs'],[dict(state='target',count=8)])
+            self.assertEqual(report['reader'],'reviewed_target_native')
+            self.assertIn(dict(state='target',status='verified',count=116),report['isolated_run_coverage'])
