@@ -2,7 +2,7 @@
 import argparse,json
 from collections import Counter
 from target_evidence import read_evidence,read_bundle_evidence
-from target_labels import load_labels,source_identity
+from target_labels import load_labels,source_identity,train_label
 from target_glyph_replay import capture_identity
 from target_presence import TargetPresenceProfile
 from target_glyphs import TargetGlyphProfile
@@ -26,9 +26,10 @@ def evaluate(training,evaluation,anchors):
         state=label['state']
         if state=='unreadable':continue
         if presence.learn(frame,state):train_counts[state]+=1
-        if state=='target' and label['groups']:
-            if glyphs.learn(name_crop(frame,meta['name']),label['name'],label['groups']):
+        if state=='target' and (label['groups'] or label.get('word_groups')):
+            if train_label(glyphs,name_crop(frame,meta['name']),label):
                 train_counts['glyph_samples']+=1
+                if label.get('word_groups'):train_counts['word_glyph_samples']+=1
     recognizer=TargetRecognition(presence,glyphs,first['name'])
     counts=Counter();reasons=Counter();details=[]
     for meta,frame,label in test:
