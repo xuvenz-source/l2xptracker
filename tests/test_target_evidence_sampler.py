@@ -192,3 +192,41 @@ class TargetEvidenceSamplerTests(unittest.TestCase):
         self.assertEqual(report['policy_rejected'],1)
         self.assertEqual(report['record_rejected'],1)
         self.assertEqual(report['retained'],0)
+
+    def test_status_distinguishes_opt_out_and_next_session_choice(self):
+        from target_evidence_sampler import target_status_text
+        for reason,phrase in (('not_requested','not requested'),('missing_calibration','No saved'),
+                ('invalid_calibration','invalid'),('binding_mismatch','does not match'),
+                ('setup_error','setup failed'),(None,'No target evidence session')):
+            text=target_status_text(None,reason,running=True,requested=True)
+            self.assertIn(phrase,text)
+            self.assertIn('Next session: target evidence enabled',text)
+        self.assertIn('Next session: target evidence disabled',target_status_text(None,None))
+        self.guard.assert_not_called()
+
+    def test_status_reports_actual_retained_counts_without_reading_game(self):
+        from target_evidence_sampler import target_status_text
+        self.assertIn('Waiting for an eligible chat capture',target_status_text(self.sampler,'configured',running=True))
+        self.guard.return_value=None
+        self.assertFalse(self.poll(1))
+        self.guard.return_value=self.frame
+        self.assertTrue(self.poll(3))
+        before=self.guard.call_count
+        text=target_status_text(self.sampler,'configured',running=True)
+        self.assertIn('1 retained target crops (1 accepted of 2 attempts)',text)
+        self.assertIn('Capture guard rejected 1',text)
+        self.assertIn('Previous session',target_status_text(self.sampler,'configured'))
+        self.assertIn('disabled after an error',target_status_text(self.sampler,'poll_disabled_after_error',running=True))
+        self.assertEqual(self.guard.call_count,before)
+
+    def test_retired_status_preserves_retained_evidence(self):
+        from target_evidence_sampler import target_status_text
+        self.assertTrue(self.poll(1))
+        self.gate.toggle()
+        self.gate.replace_binding(self.target,dict(left=0,top=0,width=100,height=100))
+        self.gate.toggle()
+        self.assertFalse(self.poll(3))
+        text=target_status_text(self.sampler,'configured',running=True)
+        self.assertIn('retired after rebinding',text)
+        self.assertIn('1 retained target crops',text)
+        self.assertIn('Policy rejected 1',text)
