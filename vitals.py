@@ -379,6 +379,14 @@ def _packed_ocr_inputs(bar,signature):
     return None
 
 
+def _unpack_ocr_family(shape,packed,decoded):
+    masks=[]
+    for bits in packed:
+        if bits not in decoded:decoded[bits]=unpack_mask(bits,*shape)
+        masks.append(decoded[bits])
+    return tuple(masks)
+
+
 def ocr_mask_inputs(bar,signature=None):
     """Reuse the monitor's exact packed inputs for the same captured bar.
 
@@ -389,13 +397,7 @@ def ocr_mask_inputs(bar,signature=None):
     supplied=_packed_ocr_inputs(bar,signature)
     if supplied is not None:
         shape,packed=supplied
-        decoded={}
-        masks=[]
-        for bits in packed:
-            if bits not in decoded:
-                decoded[bits]=unpack_mask(bits,*shape)
-            masks.append(decoded[bits])
-        return tuple(masks),packed
+        return _unpack_ocr_family(shape,packed,{}),packed
     masks=vital_masks(bar)
     return masks,tuple(np.packbits(mask).tobytes() for mask in masks)
 
@@ -413,11 +415,8 @@ def _ocr_mask_stages(bar,signature):
         shape,packed=supplied
         decoded={}
         for start,stop in ((0,3),(3,5)):
-            masks=[]
-            for bits in packed[start:stop]:
-                if bits not in decoded:decoded[bits]=unpack_mask(bits,*shape)
-                masks.append(decoded[bits])
-            yield tuple(masks),packed[start:stop]
+            family=packed[start:stop]
+            yield _unpack_ocr_family(shape,family,decoded),family
         return
     r,g,b,minimum,neutral=_vital_neutral_channels(_vital_center(bar))
     masks=_standard_masks(minimum,neutral)
