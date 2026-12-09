@@ -450,10 +450,12 @@ def read_vital_pair(bar,fraction,*,signature=None,short_circuit=False):
     identities=();remaining=Counter();prepared_images={};masks=()
     def prepare_stage(psm,scale):
         nonlocal masks,identities,remaining
-        masks,packed=next(stages)
-        identities=tuple((mask.shape,bits,psm,scale) for mask,bits in zip(masks,packed))
-        remaining=Counter(identities)
-        prepared_images.clear()
+        operation='vital_ocr_standard_masks' if psm==7 else 'vital_ocr_alternate_masks'
+        with performance.timed(operation):
+            masks,packed=next(stages)
+            identities=tuple((mask.shape,bits,psm,scale) for mask,bits in zip(masks,packed))
+            remaining=Counter(identities)
+            prepared_images.clear()
     def read(index):
         nonlocal calls,any_parseable
         mask=masks[index]
