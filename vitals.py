@@ -361,6 +361,16 @@ def vital_signature(bar):
 def compatible_pair(pair,fraction):
     return pair is not None and fraction is not None and abs(pair[0]/pair[1]-fraction)<=.04
 
+def _packed_ocr_inputs(bar,signature):
+    """Return exact packed masks only for the monitor's supported key."""
+    h,w=bar.shape[:2]
+    shape=(h,min(w,100))
+    if (isinstance(signature,tuple) and len(signature)==6 and signature[0]==shape
+            and all(type(bits) is bytes and len(bits)==(shape[0]*shape[1]+7)//8 for bits in signature[1:])):
+        return shape,signature[1:]
+    return None
+
+
 def ocr_mask_inputs(bar,signature=None):
     """Reuse the monitor's exact packed inputs for the same captured bar.
 
@@ -368,11 +378,9 @@ def ocr_mask_inputs(bar,signature=None):
     not a caller-supplied recognition hint. Raw/sparse keys and unsupported
     shapes retain the original RGB preprocessing path.
     """
-    h,w=bar.shape[:2]
-    shape=(h,min(w,100))
-    if (isinstance(signature,tuple) and len(signature)==6 and signature[0]==shape
-            and all(type(bits) is bytes and len(bits)==(shape[0]*shape[1]+7)//8 for bits in signature[1:])):
-        packed=signature[1:]
+    supplied=_packed_ocr_inputs(bar,signature)
+    if supplied is not None:
+        shape,packed=supplied
         decoded={}
         masks=[]
         for bits in packed:
@@ -384,11 +392,39 @@ def ocr_mask_inputs(bar,signature=None):
     return masks,tuple(np.packbits(mask).tobytes() for mask in masks)
 
 
+def _ocr_mask_stages(bar,signature):
+    """Yield standard and alternate families lazily, preserving exact inputs.
+
+    The caller always consumes the three standard votes first. Alternate
+    luminance computation (or packed mask unpacking) is deferred until
+    consensus actually needs it. No mask or OCR vote is shared across
+    captures, and the two families use different OCR configurations.
+    """
+    supplied=_packed_ocr_inputs(bar,signature)
+    if supplied is not None:
+        shape,packed=supplied
+        for start,stop in ((0,3),(3,5)):
+            decoded={};masks=[]
+            for bits in packed[start:stop]:
+                if bits not in decoded:decoded[bits]=unpack_mask(bits,*shape)
+                masks.append(decoded[bits])
+            yield tuple(masks),packed[start:stop]
+        return
+    r,g,b,minimum,neutral=_vital_neutral_channels(_vital_center(bar))
+    tight=neutral<=45
+    masks=tuple((minimum>=t)&tight for t in (115,140,100))
+    yield masks,tuple(np.packbits(mask).tobytes() for mask in masks)
+    del minimum,tight,masks
+    gray=_vital_gray(r,g,b);loose=neutral<=80
+    masks=tuple((gray>=t)&loose for t in (140,175))
+    yield masks,tuple(np.packbits(mask).tobytes() for mask in masks)
+
+
 def read_vital_pair(bar,fraction,*,signature=None,short_circuit=False):
     """Use isolated white digits and require two matching, fill-checked reads."""
     if fraction is None:return None
     import pytesseract
-    masks,packed=ocr_mask_inputs(bar,signature)
+    stages=_ocr_mask_stages(bar,signature)
     counts=Counter()
     any_parseable=False
     # Audit exact preprocessing identities without skipping any existing
@@ -405,10 +441,13 @@ def read_vital_pair(bar,fraction,*,signature=None,short_circuit=False):
     # another scheduled use (including non-adjacent identical masks).
     # The two alternate masks have a different scale/PSM; never reuse
     # across those configurations. All actual OCR votes still execute.
-    identities=tuple((mask.shape,bits,7 if i<3 else 8,6 if i<3 else 8)
-                     for i,(mask,bits) in enumerate(zip(masks,packed)))
-    remaining=Counter(identities)
-    prepared_images={}
+    identities=();remaining=Counter();prepared_images={};masks=()
+    def prepare_stage(psm,scale):
+        nonlocal masks,identities,remaining
+        masks,packed=next(stages)
+        identities=tuple((mask.shape,bits,psm,scale) for mask,bits in zip(masks,packed))
+        remaining=Counter(identities)
+        prepared_images.clear()
     def read(index):
         nonlocal calls,any_parseable
         mask=masks[index]
@@ -446,6 +485,7 @@ def read_vital_pair(bar,fraction,*,signature=None,short_circuit=False):
     # Stop at the original three-mask consensus, or try the two
     # alternate luminance masks if necessary. Do not skip a conflicting
     # third standard read just because the first two matched.
+    prepare_stage(7,6)
     for i in range(3):read(i)
     answer=consensus(counts)
     if answer is not None:
@@ -457,8 +497,9 @@ def read_vital_pair(bar,fraction,*,signature=None,short_circuit=False):
     if len(counts)>1:
         performance.record_vital_conflict(2)
         return finish(None)
+    prepare_stage(8,8)
     for i in range(2):
-        read(i+3)
+        read(i)
         if len(counts)>1:
             performance.record_vital_conflict(1-i)
             return finish(None)
