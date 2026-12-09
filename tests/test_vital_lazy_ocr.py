@@ -38,6 +38,15 @@ class LazyVitalOCRTests(unittest.TestCase):
                     stages=list(_ocr_mask_stages(pixels,key))
                     self.assertEqual([len(s[0]) for s in stages],[3,2])
                     self.assertEqual(tuple(b for _,p in stages for b in p),bits)
+                    # Independent pre-consolidation arithmetic reference,
+                    # not merely a comparison of two shared helper paths.
+                    center=pixels[:,max(0,width//2-50):min(width,width//2+50)].astype(np.int32)
+                    r,g,b=center.transpose(2,0,1)
+                    minimum=center.min(axis=2);spread=center.max(axis=2)-minimum
+                    gray=(299*r+587*g+114*b)//1000
+                    reference_masks=tuple((minimum>=t)&(spread<=45) for t in (115,140,100))+tuple((gray>=t)&(spread<=80) for t in (140,175))
+                    for actual,expected in zip(eager,reference_masks):
+                        np.testing.assert_array_equal(actual,expected)
                     for a,b in zip(eager,[m for masks,_ in stages for m in masks]):
                         np.testing.assert_array_equal(a,b)
 
@@ -135,6 +144,7 @@ class LazyVitalOCRTests(unittest.TestCase):
         with patch('vitals.performance',stats),patch('pytesseract.image_to_string',return_value='50/100'):
             self.assertEqual(read_vital_pair(bar,.5),(50,100))
         monitor.poll(stats,{},wall=.5,cpu=.2,memory=lambda:None,gui=lambda:(None,None))
+        self.assertEqual(monitor.count,1)
         report=stats.report()['operations']
         self.assertEqual(report['vital_ocr_standard_masks']['calls'],1)
         self.assertEqual(report['vital_ocr_alternate_masks']['calls'],0)
