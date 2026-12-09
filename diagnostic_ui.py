@@ -356,11 +356,21 @@ class DiagnosticActions:
             with diagnostic_memory('evidence_manual_prepare'):prepared=data.prepare_export(self.ocr_evidence_metadata())
             self.start_manual_diagnostic_export('OCR evidence','evidence_manual_export',OcrEvidence.write_prepared,path,prepared)
         except Exception as e:messagebox.showerror('OCR evidence',str(e),parent=self.root)
+    def target_evidence_status_text(self):
+        from target_evidence_sampler import target_status_text
+        choice=getattr(self,'target_evidence_var',None)
+        return target_status_text(getattr(self,'target_evidence_sampler',None),
+            getattr(self,'target_evidence_setup',None),
+            running=bool(self.running),requested=bool(choice is not None and choice.get()))
+
+    def show_target_evidence_status(self):
+        messagebox.showinfo('Target evidence status',self.target_evidence_status_text(),parent=self.root)
+
     def export_target_evidence(self):
         if not self.diagnostic_export_available():return
         sampler=getattr(self,'target_evidence_sampler',None)
         if sampler is None or not sampler.evidence.count():
-            messagebox.showinfo('Target evidence','Calibrate the target frame, enable target evidence before starting a session, and keep the game focused and visible.',parent=self.root);return
+            messagebox.showinfo('Target evidence',self.target_evidence_status_text()+'\n\nCalibrate the target frame and keep the game visible and focused during tracking.',parent=self.root);return
         if not messagebox.askokcancel('Target evidence','Export retained target-frame crops and capture timestamps? Images may include player or target names. Review before sharing. No automatic upload.',parent=self.root):return
         if not self.diagnostic_export_available():return
         if sampler is not getattr(self,'target_evidence_sampler',None):
