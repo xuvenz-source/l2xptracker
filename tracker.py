@@ -1709,7 +1709,11 @@ class App(DiagnosticActions):
         ttk.Label(content,text='Game binding and pause behaviour.',style='Muted.TLabel').pack(anchor='w',pady=(2,10))
         ttk.Button(content,text='View / edit bound areas',command=self.select).pack(anchor='w',pady=(0,8))
         ttk.Button(content,text='Calibrate target frame (experimental)',command=lambda:self.select('target_frame')).pack(anchor='w',pady=(0,4))
-        ttk.Label(content,text='Save target geometry for testing. Live target capture is not enabled.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,8))
+        if TAHOMA_EXPERIMENT:
+            ttk.Label(content,text='Calibrate the frame and enemy-name region, then enable optional target evidence for your next session. Automatic target recognition and kill attribution are not enabled.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,4))
+            ttk.Button(content,text='Target evidence settings →',command=lambda:self.open_settings_section('Advanced'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
+        else:
+            ttk.Label(content,text='Save target geometry for testing. Live target evidence is available only in Experimental.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,8))
         ttk.Button(content,text='Chat recognition settings →',command=lambda:self.open_settings_section('Recognition'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
         ttk.Label(recognitionpage,text='Chat recognition',style='Section.TLabel').pack(anchor='w',pady=(0,5))
         calibration=ttk.Frame(recognitionpage);calibration.pack(fill='x',pady=(0,6))
@@ -1795,10 +1799,15 @@ class App(DiagnosticActions):
         ttk.Label(advancedpage,text='Optional: retains up to 44 sampled chat rows (including dedicated Sweeper samples) and the latest queued chat crop. Enable at session start and stop to save a local ZIP after OCR finishes. Chat may contain player names; nothing is uploaded automatically.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
         ttk.Button(advancedpage,text='Export OCR evidence…',command=self.export_ocr_evidence).pack(anchor='w',pady=(6,0))
         if TAHOMA_EXPERIMENT:
-            self.target_evidence_var=tk.BooleanVar(value=False)
+            # Keep opt-in session-local to this application instance. Rebuilding
+            # settings must not silently reset the user's explicit choice.
+            if not hasattr(self,'target_evidence_var'):
+                self.target_evidence_var=tk.BooleanVar(master=self.root,value=False)
             ttk.Checkbutton(advancedpage,text='Collect target-frame evidence (next session; experimental)',variable=self.target_evidence_var).pack(anchor='w',pady=(8,0))
             ttk.Label(advancedpage,text='Requires saved target calibration. Samples the selected crop at most once every two seconds while tracking a visible, focused game. No target OCR or kill attribution. Export before starting another session; no automatic upload.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
-            ttk.Button(advancedpage,text='Export target evidence…',command=self.export_target_evidence).pack(anchor='w',pady=(4,0))
+            target_actions=ttk.Frame(advancedpage);target_actions.pack(anchor='w',pady=(4,0))
+            ttk.Button(target_actions,text='Check target evidence status',command=self.show_target_evidence_status).pack(side='left')
+            ttk.Button(target_actions,text='Export target evidence…',command=self.export_target_evidence).pack(side='left',padx=(8,0))
         self.evidence_snapshot_controls(advancedpage).pack(anchor='w',pady=(8,0))
         ttk.Label(advancedpage,text='Save recent retained OCR rows and resource samples directly to diagnostics. Full exports remain available.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
         ttk.Label(advancedpage,text='Diagnostic files',style='Section.TLabel').pack(anchor='w',pady=(12,4))
