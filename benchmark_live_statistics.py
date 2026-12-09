@@ -18,6 +18,32 @@ def event(i):
     return (ts,*row,'synthetic')
 
 
+def roster_refresh_benchmark(repetitions=400):
+    """Compare live memoized normalization with independent report calls."""
+    from statistics import median
+    from party import PartyRewards,RosterMemo,summarize_rewards
+    results=[]
+    for count in (1,16,64):
+        periods=[dict(at=f'{i:03}',seconds=i*60,members=['Alice','Bob'] if i%2==0 else ['Carol','Dave']) for i in range(count)]
+        rewards=PartyRewards(periods)
+        rewards.add([(p['at'],'adena','You','Adena',100,0,'') for p in periods])
+        times=[count*60+i*.25 for i in range(repetitions)]
+        memo=RosterMemo()
+        def previous(t):return summarize_rewards([(periods,t,rewards)])
+        def current(t):return summarize_rewards([(periods,t,rewards)],roster_memo=memo)
+        assert [previous(t) for t in times]==[current(t) for t in times]
+        samples=[[],[]];fns=(previous,current)
+        for i in range(5):
+            for j in ((0,1) if i%2==0 else (1,0)):
+                start=time.perf_counter()
+                for t in times:fns[j](t)
+                samples[j].append((time.perf_counter()-start)*1000000/repetitions)
+        before,after=map(median,samples)
+        results.append(dict(periods=count,refreshes=repetitions,uncached_us=round(before,3),
+                            memoized_us=round(after,3),identical=True))
+    return results
+
+
 def run(sizes=(1000,10000,50000),batches=20,batch_size=5):
     results=[]
     periods=[dict(at='',seconds=0,members=['Alice'])]
@@ -55,7 +81,7 @@ def run(sizes=(1000,10000,50000),batches=20,batch_size=5):
                             party_timer_full_mean_ms=round(timer_full_ms/batches,4),
                             party_timer_incremental_mean_ms=round(timer_incremental_ms/batches,4),
                             identical=True))
-    return dict(scope=__doc__,results=results)
+    return dict(scope=__doc__,results=results,roster_refresh=roster_refresh_benchmark())
 
 
 if __name__=='__main__':
