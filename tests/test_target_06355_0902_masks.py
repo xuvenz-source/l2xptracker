@@ -86,7 +86,7 @@ class FirstLiveTargetEvidenceTests(unittest.TestCase):
             self.assertEqual([w['width'] for w in report['words']],[9,37,39])
             runs=[run for w in report['words'] for run in w['runs']]
             self.assertEqual(len(runs),13)
-            self.assertEqual(report['words'][2]['runs'][2],dict(width=9,status='missing'))
+            self.assertEqual(report['words'][2]['runs'][2],dict(width=9,status='boundary'))
             observed[i]=sum(v['status']=='verified' for v in runs)
             self.assertEqual(reason,'no_common_segmentation')
         self.assertEqual(observed,expected)
