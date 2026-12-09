@@ -81,3 +81,20 @@ class AlignmentEvidenceTests(unittest.TestCase):
         jobs.put(('old',rows,((2,None),)));jobs.put(('next',rows[:1]));jobs.put(None)
         self.assertEqual(discard_unread_jobs(jobs),(2,3))
         self.assertTrue(jobs.empty())
+
+    def test_offline_batch_geometry_consistency_is_not_a_recognition_vote(self):
+        from reviewed_native_audit import capture_geometry_status
+        from ocr_evidence import capture_batch_provenance
+        context=('2026-12-09T10:00:00',16,(14,3,False),True,85,345)
+        def sample(segments,physical=1):
+            return dict(physical_rows=physical,capture_batch=capture_batch_provenance(segments))
+        self.assertEqual(capture_geometry_status({},(14,345,3)),'legacy_unavailable')
+        self.assertEqual(capture_geometry_status(sample(((2,context),)),(14,345,3)),'consistent')
+        self.assertEqual(capture_geometry_status(sample(((1,context),(1,None)),2),(28,345,3)),'partial')
+        self.assertEqual(capture_geometry_status(sample(((1,context),(1,context)),2),(28,345,3)),'consistent')
+        self.assertEqual(capture_geometry_status(sample(((1,context),),2),(28,345,3)),'inconsistent')
+        self.assertEqual(capture_geometry_status(sample(((2,context),)),(17,345,3)),'inconsistent')
+        self.assertEqual(capture_geometry_status(sample(((2,context),)),(14,346,3)),'inconsistent')
+        self.assertEqual(capture_geometry_status(sample(((100,context),)),(14,345,3)),'inconsistent')
+        for malformed in (None,[],[{}],[{'physical_rows':True,'geometry':None}]):
+            self.assertEqual(capture_geometry_status({'capture_batch':malformed},(14,345,3)),'invalid')
