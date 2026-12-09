@@ -10,6 +10,7 @@ from datetime import datetime,timezone
 import numpy as np
 from PIL import Image
 from target_tracking import canonical,_name_view
+from diagnostic_json import strict_loads
 
 MAX_SAMPLES=32
 RECENT_RESERVE=8
@@ -206,7 +207,7 @@ def read_evidence(path):
         names={i.filename for i in infos}
         if 'manifest.json' not in names or z.getinfo('manifest.json').file_size>64*1024:
             raise ValueError('Missing or oversized target evidence manifest')
-        manifest=json.loads(z.read('manifest.json'))
+        manifest=strict_loads(z.read('manifest.json'))
         if (not isinstance(manifest,dict) or set(manifest)!={'schema','dropped','samples'}
                 or type(manifest['schema']) is not int or manifest['schema']!=SCHEMA
                 or type(manifest['dropped']) is not int or manifest['dropped']<0
