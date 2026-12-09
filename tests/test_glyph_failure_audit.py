@@ -84,3 +84,39 @@ class GlyphFailureAuditTests(unittest.TestCase):
             self.assertNotIn(label,json.dumps(failures))
         self.assertEqual(seen_shots,set(shot_positions))
         self.assertEqual(seen_items,{'Animal Bone','Animal Skin','Necklace of Devotion Chain'})
+
+    def test_reward_failure_roles_and_numeric_gap_policy(self):
+        from glyph_failure_audit import reward_token_failures
+        mask=np.ones((9,25),bool)
+        spans=[(i*5,i*5+3) for i in range(5)]
+        paired=(('You','verified'),(None,'no_common_segmentation'),('earned','verified'),
+                (None,'no_common_segmentation'),('Adena.','verified'))
+        alternate=(('You','strict'),('have','independent_agreement'),('earned','strict'),
+                   (None,'no_common_segmentation'),('Adena.','strict'))
+        with patch('glyph_failure_audit.threshold_failure',return_value={'reason':'compared'}) as audit:
+            result=reward_token_failures(mask,mask,spans,'adena',paired,alternate)
+            self.assertEqual([r['role'] for r in result],['context','number'])
+            self.assertEqual([r['alternate_readable'] for r in result],[True,False])
+            self.assertEqual([c.kwargs['max_gap'] for c in audit.call_args_list],[3,4])
+        changed=list(alternate);changed[3]=('78','independent_agreement')
+        with self.assertRaisesRegex(ValueError,'changed strict token'):
+            reward_token_failures(mask,mask,spans,'adena',paired,changed)
+
+    def test_fresh_numeric_token_failures_never_leak_labels_or_infer_amounts(self):
+        from test_reviewed_06355_0415_foregrounds import cases as fresh
+        from reviewed_native_audit import numeric_comparison
+        seen=[]
+        for i,p,event,row,_,_ in fresh():
+            if event[0] not in ('xp','adena'):continue
+            report=numeric_comparison(row,p,event)
+            failures=report['word_failures']
+            if i==1:self.assertIsNone(failures)
+            else:
+                self.assertIsInstance(failures,list)
+                self.assertTrue(all(not f['alternate_readable'] for f in failures if f['role']=='number'))
+                if i in (6,7,10,18):self.assertTrue(any(f['role']=='context' for f in failures))
+                self.assertNotIn('Adena.',json.dumps(failures))
+                self.assertNotIn('acquired',json.dumps(failures))
+            seen.append(i)
+            print('fresh token coverage',i,failures)
+        self.assertEqual(seen,[1,6,7,10,18])
