@@ -1,7 +1,7 @@
 """Independent labels and conservative target-name replay metrics."""
 import argparse,json,hashlib,re
 from collections import Counter
-from target_evidence import read_evidence,read_bundle_evidence
+from target_evidence import read_evidence,read_bundle_evidence,check_archive_size,MAX_CONTAINER_BYTES,MAX_BYTES
 from target_tracking import clean_target,name_crop,read_target_name,target_name_masks
 
 
@@ -29,6 +29,7 @@ def _bound_samples(path,document,bundle):
             or not re.fullmatch('[0-9a-f]{64}',document['sha256'])):
         raise ValueError('Invalid bound target label document')
     with open(path,'rb') as source:
+        check_archive_size(source,MAX_CONTAINER_BYTES if bundle else 2*MAX_BYTES)
         if hashlib.file_digest(source,'sha256').hexdigest()!=document['sha256']:
             raise ValueError('Target label archive digest mismatch')
         source.seek(0)
