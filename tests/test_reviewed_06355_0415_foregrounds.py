@@ -134,3 +134,46 @@ class Fresh0415ForegroundTests(unittest.TestCase):
         self.assertEqual(high['occupied_height'],3)
         empty=reward_edge_audit(np.zeros_like(row),'xp')
         self.assertTrue(all(r['occupied_height']==0 and r['first_ink_row'] is None for r in empty))
+
+    def test_clipped_badge_rows_and_later_intact_controls_share_word_extents(self):
+        from reviewed_native_audit import item_geometry_audit
+        from shared_item import _aligned_item_layout
+        from chat_native import parts
+        by_id={i:(p,row,lo,hi) for i,p,_,row,lo,hi in cases()}
+        for index,control,bottom_counts in ((2,12,(2,1)),(3,13,(2,2)),(4,12,(2,2))):
+            p,row,lo,hi=by_id[index]
+            _,valid,clo,chi=by_id[control]
+            audit=item_geometry_audit(row,p)
+            self.assertEqual(audit['status'],'edge_pixels')
+            self.assertEqual(tuple(v['bottom'] for v in audit['thresholds']),bottom_counts)
+            self.assertEqual(tuple(v['height'] for v in audit['thresholds']),(11,11))
+            self.assertIsNone(_aligned_item_layout(row,p))
+            good=item_geometry_audit(valid,p)
+            self.assertEqual(good['status'],'layout_verified')
+            self.assertEqual(tuple(v['height'] for v in good['thresholds']),(12,12))
+            for a,b in ((lo,clo),(hi,chi)):
+                self.assertEqual(parts(a,4),parts(b,4))
+
+    def test_item_geometry_audit_reports_distinct_gate_failures_without_decoding(self):
+        from reviewed_native_audit import item_geometry_audit
+        from shared_item import _item_layout_details,_aligned_item_layout
+        row=np.zeros((19,100,3),np.uint8)
+        for x in (10,25,40,55):
+            row[4:13,x:x+9]=(255,255,0)
+        def check(image,reason):
+            self.assertEqual(_item_layout_details(image,'adena')[1],reason)
+            self.assertEqual(item_geometry_audit(image,'adena')['status'],reason)
+            self.assertEqual(_aligned_item_layout(image,'adena') is None,reason!='layout_verified')
+        check(row,'layout_verified')
+        check(np.zeros_like(row),'glyph_height')
+        changed=row.copy();changed[-1,10]=(255,255,0);check(changed,'edge_pixels')
+        changed=row.copy();changed[4,10:19]=(190,190,0);changed[4,25:34]=(190,190,0)
+        changed[4,40:49]=(190,190,0);changed[4,55:64]=(190,190,0)
+        # Preserve a valid high-mask glyph height but move the baseline.
+        changed[:]=0
+        changed[3:15,10:19]=(190,190,0)
+        changed[4:13,10:19]=(255,255,0)
+        check(changed,'threshold_geometry')
+        changed=row.copy();changed[4:13,19]=(190,190,0);check(changed,'word_bounds')
+        changed=row.copy();changed[:,55:64]=0;changed[4:13,70:79]=(255,255,0)
+        check(changed,'word_spacing')
