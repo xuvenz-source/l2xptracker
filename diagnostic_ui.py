@@ -99,6 +99,22 @@ class DiagnosticActions:
         return prepare_bundle(evidence,getattr(self,'resource_monitor',None),metadata,report,
             target_evidence=sampler.evidence if sampler is not None else None)
 
+    def diagnostic_session_replacement_allowed(self):
+        """Never silently discard evidence after a failed automatic save."""
+        if not getattr(self,'_diagnostic_save_failed',False):return True
+        if getattr(self,'diagnostic_export_busy',False):
+            messagebox.showinfo('Diagnostics','Finish the diagnostic export first.',parent=self.root)
+            return False
+        return messagebox.askyesno('Unsaved diagnostics',
+            'The automatic diagnostic bundle was not saved. Use Export diagnostics with All retained selected to retry. Continue without saving the retained evidence?',parent=self.root)
+
+    def acknowledge_full_diagnostic_save(self,path,evidence,run_id):
+        """Only a successful full save of the same stopped collection clears a failed stop."""
+        if (getattr(self,'_diagnostic_save_failed',False) and not self.running and not self.pending
+                and evidence is getattr(self,'ocr_evidence',None) and run_id==getattr(self,'run_id',None)):
+            self.ocr_evidence_saved=path
+            self._diagnostic_save_failed=False
+
     def finalize_diagnostic_collection(self):
         """Save one complete local bundle when opted-in session workers finish.
 
@@ -115,7 +131,9 @@ class DiagnosticActions:
             with diagnostic_memory('diagnostic_bundle_prepare'):prepared=self.diagnostic_bundle_payload()
             with diagnostic_memory('diagnostic_bundle'):
                 self.ocr_evidence_saved,_=write_bundle(evidence_directory(),prepared)
+            self._diagnostic_save_failed=False
         except Exception:
+            self._diagnostic_save_failed=True
             diagnostic('Automatic diagnostic bundle save failed',exc_info=True)
             messagebox.showwarning('Diagnostics','Automatic diagnostic export failed. Use Export diagnostics before starting another session or closing.',parent=self.root)
             return False
@@ -287,9 +305,10 @@ class DiagnosticActions:
             return False
         return True
 
-    def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note):
+    def start_diagnostic_export(self,title,operation,writer,directory,prepared,success_note,*,on_saved=None):
         def complete(value):
             path,counts=value
+            if on_saved is not None:on_saved(path)
             self.diagnostic_export_state('Diagnostic export saved.')
             if counts is None:message='Saved '+str(path)
             else:
@@ -313,7 +332,11 @@ class DiagnosticActions:
             with diagnostic_memory('diagnostic_bundle_prepare'):
                 prepared=self.diagnostic_bundle_payload()
                 directory=evidence_directory()
-            self.start_diagnostic_export('Full diagnostic bundle','diagnostic_bundle',write_bundle,directory,prepared,'Full reports and retained evidence are unchanged.')
+            extra={}
+            if getattr(self,'_diagnostic_save_failed',False) and not self.running and not self.pending:
+                evidence=getattr(self,'ocr_evidence',None);run_id=getattr(self,'run_id',None)
+                extra['on_saved']=lambda path:self.acknowledge_full_diagnostic_save(path,evidence,run_id)
+            self.start_diagnostic_export('Full diagnostic bundle','diagnostic_bundle',write_bundle,directory,prepared,'Full reports and retained evidence are unchanged.',**extra)
         except Exception as exc:
             diagnostic('Full diagnostic bundle preparation failed',exc_info=True)
             messagebox.showerror('Full diagnostic bundle',str(exc),parent=self.root)
