@@ -42,3 +42,30 @@ def coverage(rgb):
 
 def word_candidates(rgb):
     return _word_candidates(rgb,target_index)
+
+
+# Separate temporal expansion from sample72, never added to the fixed
+# sample71 baseline. Same independently labelled enemy, verified isolated
+# M/m runs at the original crop positions 23:30 and 53:60.
+TEMPORAL_RECORDS=(
+    ('M',7,'c78e2d593260c10000','878e0d593260c10000'),
+    ('m',7,'0003b4993264c90000','000294993264c90000'),
+)
+
+@lru_cache(maxsize=2)
+def temporal_index(profile,threshold,height):
+    base=target_index(profile,threshold,height)
+    additions={}
+    for label,width,low,high in TEMPORAL_RECORDS:
+        bits=bytes.fromhex(low if threshold==160 else high)
+        additions.setdefault(width,{}).setdefault(bits,set()).add(label)
+    return frozen_index(base,additions,preserve_existing=False)
+
+def temporal_candidate(rgb):
+    return compare_name(rgb,temporal_index)
+
+def temporal_coverage(rgb):
+    return audit_name_glyphs(rgb,temporal_index)
+
+def temporal_words(rgb):
+    return _word_candidates(rgb,temporal_index)
