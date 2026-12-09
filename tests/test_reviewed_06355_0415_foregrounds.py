@@ -74,3 +74,63 @@ class Fresh0415ForegroundTests(unittest.TestCase):
             # a wrong candidate if one appears. Do not train from these rows.
             print('0415 paired',index,p,status(before,expected),reason,status(after,expected),after_reason)
         self.assertEqual(seen,[i for i,_,_,_ in META])
+
+    def test_fresh_reviewed_candidate_outcomes_are_pinned(self):
+        # Baseline and fixed shadow results from successful CI48236139036.
+        expected={1:('abstained','abstained','edge_pixels'),
+                  2:('abstained','abstained','layout'),
+                  3:('abstained','abstained','layout'),
+                  4:('abstained','abstained','layout'),
+                  5:('abstained','abstained','unresolved'),
+                  6:('abstained','abstained','context_no_common_segmentation'),
+                  7:('abstained','correct','context_no_common_segmentation'),
+                  8:('correct','correct','candidate'),
+                  10:('abstained','correct','context_no_common_segmentation'),
+                  11:('abstained','abstained','name_no_common_segmentation'),
+                  12:('abstained','correct','name_no_common_segmentation'),
+                  13:('abstained','abstained','name_no_common_segmentation'),
+                  18:('abstained','abstained','context_no_common_segmentation')}
+        seen=set()
+        for i,p,event,row,_,_ in cases():
+            seen.add(i)
+            if event[0] in ('xp','adena'):
+                target=tuple(event[3:5]) if p=='xp' else (event[3],)
+                before,reason,_=reward_details(row,p)
+                after=(numeric_candidate(row)[0] if p=='adena' else reward_details(row,p,alternate=True)[0])
+            elif p=='shot':
+                target='Use '+event[2]+'.'
+                before,reason,_=strict_shot_token_audit(row)
+                after=blue_candidate(row)[0]
+            else:
+                target=tuple(event[1:4])
+                before,reason=personal_item_context_details(row,p)
+                after=(name_candidate if p=='adena' else green_candidate)(row)[0]
+            self.assertEqual((status(before,target),status(after,target),reason),expected[i],i)
+        self.assertEqual(seen,set(expected))
+
+    def test_partial_xp_edge_veto_localizes_original_masks_without_repair(self):
+        from reviewed_native_audit import reward_edge_audit,numeric_comparison
+        row=next(row for i,_,_,row,_,_ in cases() if i==1)
+        original=row.copy()
+        event=labels()['row-01']['event']
+        result=numeric_comparison(row,'xp',event)
+        self.assertEqual(result['layout'],'edge_pixels')
+        self.assertEqual(result['paired'],'abstained')
+        audit=result['edge_audit']
+        self.assertEqual(audit,reward_edge_audit(row,'xp'))
+        self.assertEqual([r['threshold'] for r in audit],[235,245])
+        self.assertTrue(any(r['top'] or r['bottom'] or r['left'] or r['right'] for r in audit))
+        print('0415 partial XP original edge occupancy',audit)
+        np.testing.assert_array_equal(row,original)
+
+    def test_edge_audit_distinguishes_bottom_side_and_empty_without_numeric_truth(self):
+        from reviewed_native_audit import reward_edge_audit
+        row=np.zeros((17,30,3),np.uint8)
+        row[-1,7:10]=(244,0,244);row[2:5,0]=(255,0,255)
+        low,high=reward_edge_audit(row,'xp')
+        self.assertEqual((low['top'],low['bottom'],low['left'],low['right']), (0,3,3,0))
+        self.assertEqual((high['top'],high['bottom'],high['left'],high['right']), (0,0,3,0))
+        self.assertEqual((low['first_ink_row'],low['last_ink_row'],low['occupied_height']), (2,16,15))
+        self.assertEqual(high['occupied_height'],3)
+        empty=reward_edge_audit(np.zeros_like(row),'xp')
+        self.assertTrue(all(r['occupied_height']==0 and r['first_ink_row'] is None for r in empty))
