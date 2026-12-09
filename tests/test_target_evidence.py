@@ -118,6 +118,39 @@ class TargetEvidenceTests(unittest.TestCase):
             path=Path(tmp)/'diverse.zip';self.e.export(path)
             self.assertEqual([m['id'] for m,_ in read_evidence(path)],ids)
 
+    def test_frame_diversity_is_secondary_to_name_diversity_and_recent_tail(self):
+        from target_evidence import RECENT_RESERVE
+        self.e=TargetEvidence(diverse=True,preserve_frame_variants=True)
+        self.frame.fill(10);self.record()
+        self.frame.fill(20);self.record()
+        self.frame[20,0]=99;self.record()
+        self.frame[20,0]=0
+        for _ in range(MAX_SAMPLES+10):self.record()
+        snap=self.e.snapshot();ids=[m['id'] for m,_ in snap['samples']]
+        self.assertTrue({1,2,3}.issubset(ids))
+        self.assertEqual(ids[-RECENT_RESERVE:],list(range(self.e.sequence-RECENT_RESERVE+1,self.e.sequence+1)))
+        report=self.e.summary()
+        self.assertEqual(report['unique_name_crops'],2)
+        self.assertEqual(report['unique_frame_variants'],4)
+        self.assertEqual(report['frame_duplicate_evictions'],13)
+        self.assertEqual(report['duplicate_evictions'],13)
+        self.assertEqual(len(self.e.frame_identities),MAX_SAMPLES)
+        self.e.clear()
+        self.assertEqual(self.e.summary()['unique_frame_variants'],0)
+        self.assertEqual(self.e.summary()['frame_duplicate_evictions'],0)
+        self.assertFalse(self.e.frame_identities)
+
+    def test_frame_diversity_falls_back_to_name_duplicates_when_all_frames_differ(self):
+        self.e=TargetEvidence(diverse=True,preserve_frame_variants=True)
+        self.frame.fill(42);self.record()
+        for i in range(MAX_SAMPLES+3):
+            self.frame.fill(0);self.frame[20,0]=i;self.record()
+        ids=[m['id'] for m,_ in self.e.snapshot()['samples']]
+        self.assertIn(1,ids)
+        self.assertEqual(self.e.summary()['unique_frame_variants'],MAX_SAMPLES)
+        self.assertEqual(self.e.summary()['frame_duplicate_evictions'],0)
+        self.assertEqual(self.e.summary()['duplicate_evictions'],4)
+
     def test_diverse_retention_still_bounds_bytes_and_resets_metadata(self):
         self.e=TargetEvidence(diverse=True)
         self.frame=np.zeros((256,1024,3),np.uint8)
