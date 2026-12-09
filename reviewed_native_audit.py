@@ -57,7 +57,11 @@ def numeric_comparison(row,kind,event):
     from numeric_threshold_audit import numeric_threshold_audit
     threshold_audit=numeric_threshold_audit(row,kind,expected,_mask_for=mask)
     reviewed={}
-    if kind=='adena':
+    if kind=='xp':
+        from reviewed_xp_context import candidate as reviewed_xp_candidate
+        expanded,expanded_reason=reviewed_xp_candidate(row,_geometry_for=geometry)
+        reviewed=dict(reviewed_xp_context=status(expanded,expected),reviewed_xp_context_reason=expanded_reason)
+    elif kind=='adena':
         from reviewed_yellow_shadow import numeric_candidate
         expanded,expanded_reason=numeric_candidate(row,_geometry_for=geometry)
         combined,combined_reason=numeric_candidate(row,_geometry_for=geometry,alternate_context=True)
@@ -153,7 +157,7 @@ def shot_comparison(row,event):
 
 # Fixed reader names prevent report keys from depending on OCR text or labels.
 READERS={
-    'xp':('native','strict_large','paired','context_alternate'),
+    'xp':('native','strict_large','paired','context_alternate','reviewed_xp_context'),
     'adena':('native','strict_large','paired','context_alternate','reviewed_digit','reviewed_digit_context'),
     'item':('pooled','strict','context_alternate','yellow_pooled','yellow_strict','yellow_context_alternate','reviewed_yellow_name','reviewed_green_name'),
     'consumable':('pooled','strict','paired_line','reviewed_blue'),
