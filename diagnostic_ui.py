@@ -42,6 +42,29 @@ def diagnostic_memory(operation):
 
 
 class DiagnosticActions:
+    def diagnostic_collection_requested(self,*,target=False):
+        if hasattr(self,'diagnostics_enabled'):return self.diagnostics_enabled
+        # Compatibility with existing callers and lifecycle test fixtures.
+        choice=getattr(self,'target_evidence_var' if target else 'ocr_evidence_var',None)
+        return bool(choice is not None and choice.get())
+
+    def unified_diagnostic_export_controls(self,parent):
+        if not hasattr(self,'snapshot_window'):
+            self.snapshot_window=tk.StringVar(master=self.root,value='All retained')
+        row=ttk.Frame(parent)
+        ttk.Label(row,text='Export range:').pack(side='left',padx=(0,6))
+        ttk.Combobox(row,textvariable=self.snapshot_window,values=('All retained','5 minutes','15 minutes','30 minutes'),state='readonly',width=15).pack(side='left')
+        ttk.Button(row,text='Export diagnostics',command=self.export_diagnostics).pack(side='left',padx=(8,0))
+        if not hasattr(self,'diagnostic_export_status'):
+            self.diagnostic_export_status=tk.StringVar(master=self.root,value='')
+        ttk.Label(row,textvariable=self.diagnostic_export_status,style='Muted.TLabel').pack(side='left',padx=(8,0))
+        return row
+
+    def export_diagnostics(self):
+        if self.snapshot_window.get() in ('5 minutes','15 minutes','30 minutes'):
+            self.export_evidence_snapshot()
+        else:self.export_diagnostic_bundle()
+
     def change_diagnostics_preference(self):
         """Apply a single collection policy only when session workers are idle."""
         enabled=bool(self.diagnostics_var.get())
