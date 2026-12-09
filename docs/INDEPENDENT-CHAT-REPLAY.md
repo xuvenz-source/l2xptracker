@@ -541,3 +541,48 @@ plus total observation count. No extra capture, OCR, or full-frame
 retention. Full recognition report only; recent snapshots retain their
 existing window semantics. Not row-level provenance; no attempt to
 repair clipping or weaken edge gates. New combined CI pending.
+
+## Capture-batch provenance and context lattice audit
+
+The 35-commit checkpoint 79bd1a0 passed Windows CI48248032381
+(2143 tests run, two skips, no failures). Subsequent diagnostic jobs
+carry optional immutable capture-time geometry: captured timestamp,
+configured pitch, adopted pitch/phase/confidence, clipping flag and
+source dimensions. The bounded Sweeper lookahead preserves the
+original prefix context on flush, and both source contexts when
+joining two physical rows. Ordinary jobs with diagnostics off retain
+the original two-field shape. Worker adapters attach validated batch
+geometry to retained samples; this is job-level provenance, not an
+assertion of a sample's exact index in a multi-row batch. Legacy replay
+and unread queue accounting remain compatible. No additional screenshot,
+OCR pass or acceptance decision is introduced.
+
+Offline chat_alignment_audit.py compares fixed calibrated foreground
+counts at explicitly supplied lattice cuts, including adjacent
+same-column connections and ink outside complete slots. Run:
+python chat_alignment_audit.py <bundle.zip> --lattice 16 14 --lattice 14 3
+It reads the bounded latest queued chat context and recorded alignment,
+rejects nonstandard reward palettes and emits only geometry/counters
+and source SHA-256. This is not a live alignment selector.
+
+Reopened exact 0415 archive SHA 4b8e2e189ecc3b9f198780bacc53d7c7001743faf13ba2f0bd9e58494cb64947.
+Latest queued RGB context 113x345, PNG SHA
+ab95344b8469382d598dac27a65b3574268b546e0509332401e6264ac43d5248.
+Recorded configured pitch16, adopted [17,14,true]. At 17/14 the
+complete-slot extent is -3..99 (exclusive), with no internal cut
+contacts across all eight fixed foreground profiles. The incomplete
+bottom tail contains 438/415 green foreground pixels (230/250); it is
+not evidence of a missed credited reward. At illustrative 16/14,
+XP cut62 crosses one connected pixel at both thresholds; cash cut78
+contacts ink above but no connected crossing. At illustrative 14/3,
+XP cut59 crosses26 pixels per threshold; cash cut73 crosses33.
+Alternative phases are hypothetical on this later frame, not the
+measured earlier short-row lattice. Pinned sparse vertical counts and
+adjacent-column intersections, not raw RGB or player names, in fixture
+chat_alignment_06355_0415_context.json. No claim of a live clipping fix.
+
+Lattice fitting now reuses exact pairwise centre offsets across candidate
+pitches, avoiding repeated subtraction; floating arithmetic order and
+tie-breaking unchanged. Reference parity covers 468 deterministic
+sparse/jittered/noisy centre sets. No measured Windows CPU improvement.
+Combined new CI pending; 0.63.55 published remains unchanged.
