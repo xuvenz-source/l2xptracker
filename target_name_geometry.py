@@ -12,7 +12,11 @@ from target_tracking import target_name_mask_details,clean_target
 THRESHOLDS=(160,190)
 
 def name_layout(rgb):
-    masks,reason=target_name_mask_details(rgb)
+    return layout_from_masks(*target_name_mask_details(rgb))
+
+
+def layout_from_masks(masks,reason):
+    """Reuse the already validated pair from target_name_mask_details."""
     if masks is None:return None,reason
     low,high=masks
     a=ink_bounds(low);b=ink_bounds(high)
@@ -46,6 +50,10 @@ def word_candidates(rgb,lookup):
     suppress evidence about other words. No expected label enters decoding.
     """
     geometry,reason=name_layout(rgb)
+    return _word_candidates_layout(geometry,lookup)
+
+
+def _word_candidates_layout(geometry,lookup):
     if geometry is None:return []
     low,high,spans=geometry
     result=[]
@@ -59,6 +67,10 @@ def word_candidates(rgb,lookup):
 def audit_name_glyphs(rgb,lookup):
     """Score isolated common column runs without guessing joined characters."""
     geometry,reason=name_layout(rgb)
+    return _audit_layout(geometry,reason,lookup)
+
+
+def _audit_layout(geometry,reason,lookup):
     if geometry is None:return dict(status=reason,words=[])
     low,high,spans=geometry
     words=[]
@@ -76,3 +88,21 @@ def audit_name_glyphs(rgb,lookup):
             labels.append(dict(width=y-x,status=status))
         words.append(dict(width=b-a,runs=labels))
     return dict(status=reason,words=words)
+
+
+def analyze_layout(geometry,reason,lookup):
+    """One layout, one complete-word pass, separate isolated-run coverage.
+
+    Preserve the first failing word reason of compare_name; diagnostic
+    later words are still evaluated. Call only with validated name_layout.
+    """
+    words=_word_candidates_layout(geometry,lookup)
+    coverage=_audit_layout(geometry,reason,lookup)
+    if geometry is None:actual=None
+    else:
+        failed=next((word for word in words if word['candidate'] is None),None)
+        if failed is not None:actual=None;reason=failed['reason']
+        else:
+            actual=clean_target(' '.join(word['candidate'] for word in words))
+            reason='candidate' if actual is not None else 'grammar'
+    return dict(actual=actual,reason=reason,words=words,coverage=coverage)
