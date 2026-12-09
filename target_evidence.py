@@ -9,12 +9,13 @@ from pathlib import Path
 from datetime import datetime,timezone
 import numpy as np
 from PIL import Image
-from target_tracking import canonical,name_crop
+from target_tracking import canonical,_name_view
 
 MAX_SAMPLES=32
 RECENT_RESERVE=8
 MAX_BYTES=8*1024*1024
 MAX_FRAME_PIXELS=1024*256
+MAX_CONTAINER_BYTES=128*1024*1024
 SCHEMA=1
 
 
@@ -49,7 +50,7 @@ class TargetEvidence:
             return None
         try:
             captured=canonical(captured)
-            crop=name_crop(frame,region)
+            crop=_name_view(frame,region)
             if crop is None:return None
         except (TypeError,ValueError):return None
         data=frame.tobytes()
@@ -134,7 +135,8 @@ def write_members(z,snapshot):
         filename=f"frame-{meta['id']:06d}.png"
         image=Image.frombytes('RGB',(meta['width'],meta['height']),data)
         out=io.BytesIO();image.save(out,format='PNG',compress_level=3)
-        z.writestr(filename,out.getvalue())
+        # PNG is already compressed; do not deflate it a second time.
+        z.writestr(filename,out.getvalue(),compress_type=zipfile.ZIP_STORED)
         manifest['samples'].append(dict(meta,file=filename))
     z.writestr('manifest.json',json.dumps(manifest,indent=2))
 
@@ -147,9 +149,24 @@ def evidence_zip_bytes(snapshot):
     return out.getvalue()
 
 
+def check_archive_size(source,limit):
+    """Bound ZIP metadata work before opening or hashing an archive."""
+    if hasattr(source,'seek'):
+        position=source.tell()
+        try:
+            source.seek(0,os.SEEK_END);size=source.tell()
+        finally:source.seek(position)
+    else:size=Path(source).stat().st_size
+    if not 0<size<=limit:raise ValueError('Unsupported target evidence archive size')
+
+
 def read_bundle_evidence(path):
     """Read only the explicitly named nested component, never extract."""
+    check_archive_size(path,MAX_CONTAINER_BYTES)
     with zipfile.ZipFile(path) as outer:
+        infos=outer.infolist()
+        if len(infos)>1024 or len({i.filename for i in infos})!=len(infos):
+            raise ValueError('Unexpected or duplicate diagnostic archive members')
         matches=[i for i in outer.infolist() if i.filename=='target-evidence.zip']
         if len(matches)!=1 or matches[0].file_size>2*MAX_BYTES:
             raise ValueError('Missing, duplicate or oversized target evidence component')
@@ -158,6 +175,7 @@ def read_bundle_evidence(path):
 
 def read_evidence(path):
     """Strict bounded replay input, no extraction, no implicit trust in ZIP."""
+    check_archive_size(path,2*MAX_BYTES)
     with zipfile.ZipFile(path) as z:
         infos=z.infolist()
         if len(infos)>MAX_SAMPLES+1 or len({i.filename for i in infos})!=len(infos):
@@ -196,7 +214,7 @@ def read_evidence(path):
                 frame=np.asarray(image).copy()
             if hashlib.sha256(frame.tobytes()).hexdigest()!=meta['sha256']:
                 raise ValueError('Target frame digest mismatch')
-            if name_crop(frame,meta['name']) is None:
+            if _name_view(frame,meta['name']) is None:
                 raise ValueError('Invalid target name crop')
             seen.add(filename);samples.append((meta,frame))
         if seen!=names:raise ValueError('Unexpected target evidence file')
