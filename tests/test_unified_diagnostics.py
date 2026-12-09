@@ -189,3 +189,62 @@ class UnifiedDiagnosticsTests(unittest.TestCase):
             manifest=json.loads(z.read('manifest.json'))['bundle']
             self.assertEqual(manifest['counts'],counts)
             self.assertEqual(manifest['components']['vital_observations'],'l2-tahoma-diagnostics.json')
+
+
+    def test_unified_manual_retry_can_save_in_alternate_folder(self):
+        a=self.app;a._diagnostic_save_failed=True;a.run_id=4;a.ocr_evidence=OcrEvidence()
+        a.ocr_evidence_metadata=Mock(return_value={})
+        a.build_tahoma_report=Mock(return_value={'performance':{}})
+        alternate=self.folder/'alternate';alternate.mkdir()
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch(
+                'diagnostic_ui.evidence_directory',side_effect=OSError('read only')),patch(
+                'diagnostic_ui.filedialog.askdirectory',return_value=str(alternate)) as picker,patch(
+                'diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showinfo'):
+            a.export_diagnostic_bundle()
+            picker.assert_called_once()
+            self.assertTrue(a._diagnostic_save_failed)
+            thread.call_args.kwargs['target']()
+            a.root.after.call_args.args[1]()
+            self.assertFalse(a._diagnostic_save_failed)
+            self.assertEqual(a.ocr_evidence_saved.parent,alternate)
+            self.assertTrue(a.ocr_evidence_saved.is_file())
+
+    def test_existing_read_only_folder_falls_back_and_cancel_does_not_prepare(self):
+        a=self.app;a.diagnostic_bundle_payload=Mock()
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch(
+                'diagnostic_ui.evidence_directory',return_value=self.folder),patch(
+                'tempfile.TemporaryFile',side_effect=PermissionError('read only')),patch(
+                'diagnostic_ui.filedialog.askdirectory',return_value='') as picker:
+            a.export_diagnostic_bundle()
+            picker.assert_called_once()
+            a.diagnostic_bundle_payload.assert_not_called()
+        self.assertFalse(getattr(a,'diagnostic_export_busy',False))
+
+    def test_fallback_directory_dialog_rechecks_lifecycle_before_preparation(self):
+        a=self.app;a.diagnostic_bundle_payload=Mock()
+        def choose(*args,**kwargs):
+            a.update_busy=True
+            return str(self.folder)
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch(
+                'diagnostic_ui.evidence_directory',side_effect=OSError('unavailable')),patch(
+                'diagnostic_ui.filedialog.askdirectory',side_effect=choose),patch(
+                'diagnostic_ui.messagebox.showinfo'):
+            a.export_diagnostic_bundle()
+            a.diagnostic_bundle_payload.assert_not_called()
+
+    def test_recent_export_uses_alternate_folder_without_changing_full_save_state(self):
+        a=self.app;a.snapshot_window=Mock();a.snapshot_window.get.return_value='5 minutes'
+        a._diagnostic_save_failed=True
+        a.ocr_evidence=OcrEvidence()
+        a.ocr_evidence_metadata=Mock(return_value={})
+        with patch('diagnostic_ui.messagebox.askokcancel',return_value=True),patch(
+                'diagnostic_ui.evidence_directory',side_effect=OSError('unavailable')),patch(
+                'diagnostic_ui.filedialog.askdirectory',return_value=str(self.folder)),patch(
+                'evidence_snapshot.prepare_snapshot',return_value=('frozen',)),patch(
+                'evidence_snapshot.write_snapshot',return_value=(self.folder/'recent.zip',dict(ocr_rows=1,resource_samples=0))) as save,patch(
+                'diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showinfo'):
+            a.export_evidence_snapshot()
+            thread.call_args.kwargs['target']()
+            a.root.after.call_args.args[1]()
+            save.assert_called_once_with(self.folder,('frozen',))
+            self.assertTrue(a._diagnostic_save_failed)
