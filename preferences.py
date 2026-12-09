@@ -110,3 +110,17 @@ def load_ocr_evidence(path=None,*,snapshot=None):
 def save_ocr_evidence(value,path=None):
     if type(value) is not bool:raise ValueError('Expected a boolean')
     write_preference('ocr_evidence_opt_in',value,path)
+
+def load_diagnostics(path=None,*,snapshot=None):
+    """Unified collection includes images; require explicit new consent.
+
+    Legacy resource-only or chat-only consent is not permission to record
+    target frames. Keep the previous keys intact until the user chooses.
+    """
+    return read_bool('diagnostics_opt_in',False,path,snapshot=snapshot)
+
+def save_diagnostics(value,path=None):
+    if type(value) is not bool:raise ValueError('Expected a boolean')
+    # Preserve rollback compatibility for the two previous persisted flags.
+    write_preferences(dict(diagnostics_opt_in=value,ocr_evidence_opt_in=value,
+                           resource_monitor_opt_in=value),path)
