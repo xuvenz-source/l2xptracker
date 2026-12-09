@@ -2612,9 +2612,10 @@ class App(DiagnosticActions):
         def enqueue_captured(entries):
             nonlocal batches
             dropped=False
-            for stamp,rows in entries:
+            for entry in entries:
+                rows=entry[1]
                 try:
-                    jobs.put_nowait((stamp,rows));batches+=1
+                    jobs.put_nowait(entry);batches+=1
                     performance.observe_queue(jobs.qsize())
                 except queue.Full:
                     dropped=True
@@ -2746,7 +2747,10 @@ class App(DiagnosticActions):
                                     # than rely on the periodic alignment sample.
                                     if continuous and sweep_buffer.pending is not None:
                                         continuous=not bottom_clipped(rgb,*alignment[:2],colours)
-                                    entries=sweep_buffer.observe(stamp,now,row_rgb,old,new,shift,colours,continuous)
+                                    context=None
+                                    if shift and alignment is not None and getattr(self,'ocr_evidence',None) is not None:
+                                        context=(stamp,pitch,tuple(alignment),bool(clipped),*rgb.shape[:2])
+                                    entries=sweep_buffer.observe(stamp,now,row_rgb,old,new,shift,colours,continuous,**({'context':context} if context is not None else {}))
                                     before=batches
                                     if not enqueue_captured(entries):
                                         # Never bridge a queue-overflow gap; report any
@@ -2801,7 +2805,7 @@ class App(DiagnosticActions):
             job=deferred if deferred is not None else jobs.get()
             deferred=None
             if job is None:break
-            ts,rows=job
+            ts,rows=job[:2]
             colours=getattr(self,'session_colours',None)
             # Configured OCR is row-oriented. Keep each physical capture
             # independent, so a failed job cannot consume later captures.
@@ -2822,6 +2826,9 @@ class App(DiagnosticActions):
                 performance.observe_queue(jobs.qsize()+(deferred is not None))
                 evidence=getattr(self,'ocr_evidence',None)
                 if colours and evidence is not None:
+                    if len(job)==3:
+                        from ocr_evidence import BatchEvidence
+                        evidence=BatchEvidence(evidence,job[2])
                     results=configured_ocr_rows(rows,colours,use_templates=getattr(self,'session_templates',False),evidence=evidence)
                 elif colours:
                     results=(configured_ocr_rows(rows,colours,use_templates=True) if getattr(self,'session_templates',False) else configured_ocr_rows(rows,colours))
