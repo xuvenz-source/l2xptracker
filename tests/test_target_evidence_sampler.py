@@ -80,7 +80,23 @@ class TargetEvidenceSamplerTests(unittest.TestCase):
         with patch.object(self.gate,'accepts',side_effect=AssertionError('not due')):
             self.assertFalse(self.poll(1.5,0))
         self.guard.assert_called_once()
-        self.assertEqual(self.sampler.evidence.summary(),dict(retained=1,raw_bytes=9000,dropped=0,unique_name_crops=1,duplicate_evictions=0))
+        self.assertEqual(self.sampler.evidence.summary(),dict(retained=1,raw_bytes=9000,dropped=0,unique_name_crops=1,duplicate_evictions=0,
+            unique_frame_variants=1,frame_duplicate_evictions=0))
+
+    def test_opt_in_sampler_prefers_distinct_frames_without_extra_capture(self):
+        from target_evidence import MAX_SAMPLES
+        self.frame[20,6:20]=[255,0,0]
+        self.assertTrue(self.poll(1))
+        self.frame[20,6:20]=0
+        for i in range(MAX_SAMPLES+4):
+            self.assertTrue(self.poll(3+i*2))
+        report=self.sampler.diagnostics()
+        self.assertEqual(report['unique_name_crops'],1)
+        self.assertEqual(report['unique_frame_variants'],2)
+        self.assertEqual(report['retained'],MAX_SAMPLES)
+        self.assertEqual(report['frame_duplicate_evictions'],5)
+        self.assertEqual(report['accepted'],self.guard.call_count)
+        self.assertEqual(self.sampler.evidence.snapshot()['samples'][0][0]['id'],1)
 
     def test_diagnostics_distinguish_empty_capture_and_guard_rejection(self):
         self.guard.return_value=None
