@@ -168,3 +168,59 @@ class TargetEvidenceTests(unittest.TestCase):
                 dict(state='target',status='unavailable',count=1)])
             self.assertEqual(result['counts'],{'target_correct':3})
             self.assertEqual(reader.call_count,3)
+
+    def test_name_view_is_private_and_public_crop_still_owned(self):
+        from target_tracking import _name_view,name_crop
+        frame=np.arange(30*100*3,dtype=np.uint8).reshape(30,100,3)[:,::-1]
+        view=_name_view(frame,self.region);owned=name_crop(frame,self.region)
+        self.assertTrue(np.shares_memory(view,frame))
+        self.assertFalse(np.shares_memory(owned,frame))
+        np.testing.assert_array_equal(view,owned)
+        self.e=TargetEvidence(diverse=True)
+        self.assertTrue(self.e.record('2026-12-08T07:00:01',frame,self.region))
+        first=self.e.snapshot()
+        frame[:]=0
+        self.assertNotEqual(first['samples'][0][1],frame.tobytes())
+        self.assertEqual(first,self.e.snapshot())
+
+    def test_target_pngs_are_stored_and_legacy_deflated_members_still_read(self):
+        import io
+        from target_evidence import evidence_zip_bytes
+        self.frame[:]=np.random.default_rng(6356).integers(0,256,self.frame.shape,dtype=np.uint8)
+        self.record();data=evidence_zip_bytes(self.e.snapshot())
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertEqual(z.getinfo('frame-000001.png').compress_type,zipfile.ZIP_STORED)
+            members={n:z.read(n) for n in z.namelist()}
+        out=io.BytesIO()
+        with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as z:
+            for n,value in members.items():z.writestr(n,value)
+        for raw in (data,out.getvalue()):
+            samples=read_evidence(io.BytesIO(raw))
+            self.assertEqual(len(samples),1)
+            np.testing.assert_array_equal(samples[0][1],self.frame)
+
+    def test_oversized_target_inputs_rejected_before_hash_or_zip_open(self):
+        from target_evidence import MAX_BYTES,MAX_CONTAINER_BYTES,read_bundle_evidence
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'oversize.zip'
+            for bundle,limit,read in ((False,2*MAX_BYTES,read_evidence),(True,MAX_CONTAINER_BYTES,read_bundle_evidence)):
+                with path.open('wb') as f:f.truncate(limit+1)
+                with patch('target_evidence.zipfile.ZipFile') as open_zip:
+                    with self.assertRaisesRegex(ValueError,'archive size'):read(path)
+                    open_zip.assert_not_called()
+                labels=dict(schema=1,sha256='0'*64,labels={})
+                with patch('target_replay.hashlib.file_digest') as digest:
+                    with self.assertRaisesRegex(ValueError,'archive size'):replay(path,labels,Mock(),bundle=bundle)
+                    digest.assert_not_called()
+
+    def test_outer_bundle_rejects_duplicate_members_before_nested_read(self):
+        import warnings
+        from target_evidence import read_bundle_evidence,evidence_zip_bytes
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'bundle.zip';self.record()
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore',UserWarning)
+                with zipfile.ZipFile(path,'w') as z:
+                    z.writestr('manifest.json','{}');z.writestr('manifest.json','{}')
+                    z.writestr('target-evidence.zip',evidence_zip_bytes(self.e.snapshot()))
+            with self.assertRaisesRegex(ValueError,'duplicate'):read_bundle_evidence(path)
