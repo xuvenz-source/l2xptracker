@@ -91,6 +91,54 @@ class TargetGlyphProfile:
             previous=stop
         if previous!=w or ''.join(words)!=expected:
             raise ValueError('Groups do not cover independently labelled name')
+        return self._commit(additions)
+
+    def learn_words(self,rgb,name,word_groups):
+        """Explicitly reviewed complete words of an independently labelled name.
+
+        Use only reviewed 10px geometry. Coordinates are tight full-name
+        columns, as shown by the review ruler. Every selected word must be
+        consumed at both thresholds. Unselected words teach nothing.
+        Validate the entire selection before committing any shapes.
+        """
+        prepared=prepared_name(rgb)
+        if clean_target(name)!=name or not isinstance(name,str) or prepared is None:
+            raise ValueError('Invalid native target word training sample')
+        low,high,_=prepared
+        if low.shape[0]!=10:raise ValueError('Word training requires reviewed 10px layout')
+        spans=column_spans(np.flatnonzero(low.any(0)),4)
+        words=name.split(' ')
+        if len(words)!=len(spans) or not isinstance(word_groups,dict) or not 1<=len(word_groups)<=len(words):
+            raise ValueError('Invalid target word selection')
+        additions=[]
+        for key,groups in word_groups.items():
+            if type(key) is not int or not 0<=key<len(words) or not isinstance(groups,list) or not 1<=len(groups)<=64:
+                raise ValueError('Invalid target word group list')
+            a,b=spans[key];previous=a;labels=[]
+            for group in groups:
+                if not isinstance(group,(tuple,list)) or len(group)!=3:
+                    raise ValueError('Invalid target word group')
+                label,start,stop=group
+                if (not isinstance(label,str) or not re.fullmatch(r"[A-Za-z0-9'’-]{1,16}",label)
+                        or type(start) is not int or type(stop) is not int
+                        or not previous<=start<stop<=b or stop-start>128):
+                    raise ValueError('Invalid target word group boundaries')
+                gap=start-previous
+                if (not labels and gap!=0) or (labels and not 1<=gap<=3) or low[:,previous:start].any():
+                    raise ValueError('Unconsumed target word ink')
+                if len(column_spans(np.flatnonzero(low[:,start:stop].any(0)),4))!=1:
+                    raise ValueError('Invalid target word interior')
+                if not high[:,start].any() or not high[:,stop-1].any():
+                    raise ValueError('Unverified strong glyph boundary')
+                labels.append(label)
+                for t,mask in zip(THRESHOLDS,(low,high)):
+                    additions.append((t,10,stop-start,np.packbits(mask[:,start:stop]).tobytes(),label))
+                previous=stop
+            if previous!=b or ''.join(labels)!=words[key]:
+                raise ValueError('Groups do not cover independently labelled word')
+        return self._commit(additions)
+
+    def _commit(self,additions):
         fresh={(t,h,w,b) for t,h,w,b,_ in additions
                if b not in self.lookup(None,t,h).get(w,{})}
         # Distinct shape count alone cannot bound conflicting labels for
