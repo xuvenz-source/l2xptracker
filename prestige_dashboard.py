@@ -96,10 +96,13 @@ class GrossRateFrame:
     """
     def __init__(self,seconds,xp,sp,adena):
         self.args=(seconds,xp,sp,adena)
+        self.decimal=any(isinstance(v,Decimal) for v in self.args)
         self.snapshot=None
 
     def get(self):
-        key=metric_key(*self.args)
+        # Inputs belong to this one refresh. Only Decimal operands need a
+        # policy check: history.rate uses ordinary arithmetic otherwise.
+        key=metric_key() if self.decimal else None
         if self.snapshot is None or self.snapshot[0]!=key:
             seconds,*totals=self.args
             values=tuple(rate(n,seconds) for n in totals)
