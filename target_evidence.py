@@ -6,6 +6,7 @@ are supplied independently by the reviewer, never by the recognizer.
 import hashlib,io,json,os,tempfile,zipfile,threading
 from collections import deque,Counter
 from pathlib import Path
+from datetime import datetime,timezone
 import numpy as np
 from PIL import Image
 from target_tracking import canonical,name_crop
@@ -27,6 +28,7 @@ class TargetEvidence:
         with self.lock:
             self.entries=deque()
             self.identities={}
+            self.recorded_at={}
             self.duplicate_evictions=0
             self.bytes=0
             self.sequence=0
@@ -62,6 +64,7 @@ class TargetEvidence:
         meta,data,identity=prepared
         with self.lock:
             self.sequence+=1;meta=dict(meta,id=self.sequence)
+            self.recorded_at[self.sequence]=datetime.now(timezone.utc).isoformat()
             if self.diverse:self.identities[self.sequence]=identity
             self.entries.append((meta,data));self.bytes+=len(data)
             while len(self.entries)>MAX_SAMPLES or self.bytes>MAX_BYTES:
@@ -87,12 +90,13 @@ class TargetEvidence:
         meta,old=self.entries[index]
         del self.entries[index]
         self.identities.pop(meta['id'],None)
+        self.recorded_at.pop(meta['id'],None)
         self.bytes-=len(old);self.dropped+=1
 
-    def snapshot(self):
+    def snapshot(self,*,predicate=None):
         from copy import deepcopy
         with self.lock:
-            entries=list(self.entries);dropped=self.dropped
+            entries=[entry for entry in self.entries if predicate is None or predicate(self.recorded_at[entry[0]['id']])];dropped=self.dropped
         return dict(schema=SCHEMA,dropped=dropped,samples=deepcopy(entries))
 
     def count(self):
