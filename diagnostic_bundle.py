@@ -21,11 +21,19 @@ def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None,target_evidence=N
     # Freeze nested recognition metadata before handing it to a worker.
     # Do not duplicate the resource timeline: it lives in its own member.
     tahoma=deepcopy({key:value for key,value in tahoma.items() if key!='resource_monitor'})
+    # Count retained distinct observations, not the duplicated latest-bar
+    # views or lifetime miss counters. The payload is already detached.
+    vital=tahoma.get('vital_native_misses')
+    if isinstance(vital,dict):
+        observations=sum(len(rows) for key in ('history','missing_fill_history','success_controls')
+                         for rows in vital.get(key,{}).values())
+        if observations:counts['vital_observations']=observations
     tahoma['resource_report_file']='l2-resource-diagnostics.json' if resources is not None else None
     scope=dict(kind='full_diagnostic_bundle',channel=BUILD_CHANNEL,created_at=end.isoformat(),counts=counts,
                components=dict(ocr_collection_available=evidence is not None,ocr_rows=bool(entries),latest_chat_crop=context is not None,
                                recognition_report='l2-tahoma-diagnostics.json',resource_report=tahoma['resource_report_file']),
                note='Full aggregate diagnostics and bounded retained OCR evidence. Aggregate counters may span the application lifetime; chat rows cover the current collection only. Nothing reset or uploaded. No session archive or preference files.')
+    if 'vital_observations' in counts:scope['components']['vital_observations']='l2-tahoma-diagnostics.json'
     if target is not None:
         scope['components']['target_evidence']='target-evidence.zip'
         scope['note']+=' Target crops are sparse evidence only, not synchronized kill attribution.'
