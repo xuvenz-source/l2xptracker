@@ -56,3 +56,28 @@ class ChatAlignmentAuditTests(unittest.TestCase):
                     self.assertEqual(fit_lattice(centres,pitch),reference(centres,pitch))
                     noisy=np.sort(np.append(centres,rng.uniform(0,n*actual,2)))
                     self.assertEqual(fit_lattice(noisy,pitch),reference(noisy,pitch))
+
+    def test_context_archive_binds_latest_frame_and_rejects_nonstandard_palette(self):
+        import tempfile,zipfile,io,hashlib
+        from PIL import Image
+        from chat_alignment_audit import audit_context_archive
+        rgb=np.zeros((32,40,3),np.uint8);rgb[9:12,5:10]=(255,0,255)
+        out=io.BytesIO();Image.fromarray(rgb).save(out,format='PNG')
+        manifest=dict(samples=[],context=dict(configured_pitch=10,alignment=[10,0,True]),
+            colours={'xp':'#FF00FF','adena':'#FFFF00','item':'#00FF00','consumable':'#00AAFF'})
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'evidence.zip'
+            def write():
+                with zipfile.ZipFile(path,'w') as z:
+                    z.writestr('manifest.json',json.dumps(manifest))
+                    z.writestr('latest-queued-chat.png',out.getvalue())
+            write()
+            result=audit_context_archive(path,[(10,0),(10,3)])
+            self.assertEqual(result['sha256'],hashlib.sha256(path.read_bytes()).hexdigest())
+            self.assertEqual(result['adopted'],[10,0,True])
+            self.assertEqual(len(result['reports']),2)
+            self.assertEqual(result['reports'][0]['profiles'][0]['connected_pixels'],5)
+            manifest['colours']['xp']='#FFFFFF';write()
+            with self.assertRaisesRegex(ValueError,'Nonstandard'):audit_context_archive(path)
+            manifest['context']=None;write()
+            with self.assertRaisesRegex(ValueError,'No retained'):audit_context_archive(path)
