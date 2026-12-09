@@ -62,6 +62,10 @@ def item_profile_comparison(row,event,profile):
         from reviewed_yellow_shadow import name_candidate
         expanded,expanded_reason=name_candidate(row,_layout_for=layout)
         reviewed=dict(reviewed_yellow_name=status(expanded,expected),reviewed_yellow_name_reason=expanded_reason)
+    elif profile=='item':
+        from reviewed_colour_shadow import green_candidate
+        expanded,expanded_reason=green_candidate(row,_layout_for=layout)
+        reviewed=dict(reviewed_green_name=status(expanded,expected),reviewed_green_name_reason=expanded_reason)
     return dict(**reviewed,pooled=status(claim,expected),pooled_reason=reason,
                 strict=status(claim if strict is not None else None,expected),
                 context_alternate=status(alternate,expected),context_reason=why,
@@ -90,7 +94,9 @@ def shot_comparison(row,event):
     if layout is not None:
         low,high,lo,hi=layout
         if lo==hi:failures=word_failures(low,high,lo,'consumable',prefix_count=1,paired_results=tokens)
-    return dict(pooled=status(canonical,expected),
+    from reviewed_colour_shadow import blue_candidate
+    reviewed,reviewed_reason=blue_candidate(row,_layout_for=lambda:layout)
+    return dict(reviewed_blue=status(reviewed,expected),reviewed_blue_reason=reviewed_reason,pooled=status(canonical,expected),
                 strict=status(canonical if candidate is not None and candidate[2] is True else None,expected),
                 paired_line=status(strict,expected),paired_reason=reason,
                 token_reasons=[dict(position=i,reason=why) for i,(_,why) in enumerate(tokens)],
@@ -100,8 +106,8 @@ def shot_comparison(row,event):
 READERS={
     'xp':('native','strict_large','paired','context_alternate'),
     'adena':('native','strict_large','paired','context_alternate','reviewed_digit'),
-    'item':('pooled','strict','context_alternate','yellow_pooled','yellow_strict','yellow_context_alternate','reviewed_yellow_name'),
-    'consumable':('pooled','strict','paired_line'),
+    'item':('pooled','strict','context_alternate','yellow_pooled','yellow_strict','yellow_context_alternate','reviewed_yellow_name','reviewed_green_name'),
+    'consumable':('pooled','strict','paired_line','reviewed_blue'),
 }
 BASELINES={
     'xp':('paired','context_alternate'),
@@ -137,6 +143,25 @@ def comparison_summary(rows):
                                 counts=[dict(baseline=a,alternate=b,count=pairs[a,b])
                                         for a in OUTCOMES for b in OUTCOMES if pairs[a,b]]))
     return dict(readers=readers,transitions=transitions)
+
+def reviewed_colour_summary(rows):
+    """Compare the fixed blue/green overlays on the same labelled rows."""
+    result=[]
+    for kind,baseline,alternate in (
+            ('consumable','paired_line','reviewed_blue'),
+            ('item','context_alternate','reviewed_green_name')):
+        cohort=[r for r in rows if r.get('kind')==kind]
+        if not cohort:continue
+        def outcome(row,reader):
+            value=row.get('comparison',{}).get(reader) if row.get('status')=='compared' else None
+            return value if value in OUTCOMES else 'unavailable'
+        pairs=Counter((outcome(r,baseline),outcome(r,alternate)) for r in cohort)
+        result.append(dict(kind=kind,baseline=baseline,alternate=alternate,rows=len(cohort),
+            comparable=sum(n for (a,b),n in pairs.items() if 'unavailable' not in (a,b)),
+            counts=[dict(baseline=a,alternate=b,count=pairs[a,b])
+                    for a in OUTCOMES for b in OUTCOMES if pairs[a,b]]))
+    return result
+
 
 def reviewed_shape_summary(rows):
     """Score fixed 1716 shadow readers on independently labelled rows.
@@ -192,7 +217,8 @@ def audit_archive(path,labels):
     counts=Counter((r.get('kind','unclassified'),r['status']) for r in results)
     return dict(schema=1,scope='Independent semantic labels score candidate readers only. No credit authority, OCR votes, text, amounts, names or pixels in output.',
                 rows=len(results),counts=[dict(kind=k,status=s,count=n) for (k,s),n in sorted(counts.items())],
-                comparison_summary=comparison_summary(results),reviewed_shape_transitions=reviewed_shape_summary(results),details=results)
+                comparison_summary=comparison_summary(results),reviewed_shape_transitions=reviewed_shape_summary(results),
+                reviewed_colour_transitions=reviewed_colour_summary(results),details=results)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
