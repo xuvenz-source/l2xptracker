@@ -45,7 +45,10 @@ def numeric_comparison(row,kind,event):
     tokens,layout=audit_reward_tokens(row,kind,_geometry_for=geometry)
     positions=(3,6) if kind=='xp' else (3,)
     from contextual_glyph_replay import reward_details
-    alternate,alternate_reason,_=reward_details(row,kind,alternate=True,_geometry_for=geometry)
+    alternate,alternate_reason,alternate_tokens=reward_details(row,kind,alternate=True,_geometry_for=geometry)
+    aligned,_=geometry()
+    from glyph_failure_audit import reward_token_failures
+    failures=None if aligned is None else reward_token_failures(*aligned,kind,tokens,alternate_tokens)
     number_tokens=[]
     if tokens is not None:
         for pos,target in zip(positions,expected):
@@ -63,7 +66,7 @@ def numeric_comparison(row,kind,event):
     return dict(**reviewed,native=status(native,expected),strict_large=status(None if strict is None else strict[0],expected),
                 paired=status(paired,expected),paired_reason=reason,layout=layout,numeric_tokens=number_tokens,
                 context_alternate=status(alternate,expected),context_reason=alternate_reason,
-                numeric_threshold_audit=threshold_audit,
+                numeric_threshold_audit=threshold_audit,word_failures=failures,
                 boundary_audit=word_boundary_audit(row,kind,_mask_for=mask) if layout=='word_bounds' else None,
                 edge_audit=reward_edge_audit(row,kind,_mask_for=mask) if layout=='edge_pixels' else None)
 
