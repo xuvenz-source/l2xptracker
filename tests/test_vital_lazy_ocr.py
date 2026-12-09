@@ -83,6 +83,8 @@ class LazyVitalOCRTests(unittest.TestCase):
                 self.assertEqual((actual,ocr.call_count),(expected,calls),(votes,short))
                 self.assertEqual(stats.vital_input_audit['ocr_calls'],calls)
                 self.assertEqual(sum(stats.vital_pass_paths.values()),1)
+                self.assertEqual(stats.operation('vital_ocr_standard_masks')['calls'],1)
+                self.assertEqual(stats.operation('vital_ocr_alternate_masks')['calls'],int(calls>3))
 
     def test_actual_prepared_image_bytes_and_configs_match_eager_reference(self):
         from PIL import Image,ImageOps
@@ -123,3 +125,17 @@ class LazyVitalOCRTests(unittest.TestCase):
         self.assertEqual(len(set(configs[:3])),1)
         self.assertEqual(len(set(configs[3:])),1)
         self.assertNotEqual(configs[0],configs[-1])
+
+
+    def test_mask_stage_timers_visible_in_resource_interval(self):
+        from resource_monitor import ResourceMonitor
+        stats=PerformanceStats();monitor=ResourceMonitor(True)
+        bar=np.zeros((12,100,3),np.uint8)
+        monitor.poll(stats,{},wall=0,cpu=0,memory=lambda:None,gui=lambda:(None,None))
+        with patch('vitals.performance',stats),patch('pytesseract.image_to_string',return_value='50/100'):
+            self.assertEqual(read_vital_pair(bar,.5),(50,100))
+        monitor.poll(stats,{},wall=.5,cpu=.2,memory=lambda:None,gui=lambda:(None,None))
+        report=stats.report()['operations']
+        self.assertEqual(report['vital_ocr_standard_masks']['calls'],1)
+        self.assertEqual(report['vital_ocr_alternate_masks']['calls'],0)
+        self.assertEqual(report['vital_ocr_standard_masks']['thread_cpu_samples'],1)
