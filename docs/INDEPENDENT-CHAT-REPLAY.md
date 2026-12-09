@@ -783,3 +783,25 @@ edge_pixels. Pinned these exact outcomes in regression tests.
 The new target isolated-run and native-only replay tests also
 passed at this checkpoint. Later bar geometry tests and final
 combined workflow remain pending. No live promotion.
+
+
+## Per-word target evidence reporting
+
+Native-only target replay now records the exact full-name abstention
+reason, per-sample name layout and bar witness status (columns only
+when the strict anchored witness is present), and independently
+decoded complete word candidates. A failed word does not conceal
+evidence about other words; no partial name is returned by the full
+reader. Word outcomes compare by position only when the independent
+label has the same word count. Unaligned outcomes are not correctness
+claims. Expected name diversity and conflicting labels on identical
+valid paired masks are reported separately from frame counts and
+distinct mask pairs. The 0902 cohort still represents just one
+enemy name, not eleven independent identity tests.
+
+Regression checks pin the sample71 expected Ol / Mahum / abstained
+Captain word results, unchanged full-name abstention and non-target
+geometry rejection, and verify a conflicting-label duplicate is
+counted once as a distinct pair. No additional training, fuzzy
+repair, presence/HP inference, live OCR changes or kill authority.
+These new assertions require confirmation by combined CI.
