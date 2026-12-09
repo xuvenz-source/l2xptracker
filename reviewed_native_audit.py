@@ -12,6 +12,26 @@ from replay_diagnostic_zip import (MAX_ARCHIVE,MAX_RAW_PIXELS,validated_samples,
 def status(value,expected):
     return 'abstained' if value is None else 'correct' if value==expected else 'wrong'
 
+def reward_edge_audit(row,kind,*,_mask_for=None):
+    """Localize the existing edge veto without padding or deleting ink."""
+    import numpy as np
+    from paired_glyphs import THRESHOLDS
+    from chat_native import colour_mask
+    if kind not in ('xp','adena') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or min(row.shape[:2])<3:
+        return []
+    result=[]
+    for threshold in THRESHOLDS[kind]:
+        mask=colour_mask(row,kind,threshold) if _mask_for is None else _mask_for(threshold)
+        ys=np.flatnonzero(mask.any(1));xs=np.flatnonzero(mask.any(0))
+        result.append(dict(threshold=threshold,top=int(mask[0].sum()),bottom=int(mask[-1].sum()),
+                           left=int(mask[:,0].sum()),right=int(mask[:,-1].sum()),
+                           occupied_height=int(ys[-1]-ys[0]+1) if len(ys) else 0,
+                           occupied_width=int(xs[-1]-xs[0]+1) if len(xs) else 0,
+                           first_ink_row=int(ys[0]) if len(ys) else None,
+                           last_ink_row=int(ys[-1]) if len(ys) else None))
+    return result
+
+
 def numeric_comparison(row,kind,event):
     from chat_native import recognise,reward_mask_reader
     from numeric_templates import strict_reward
@@ -42,7 +62,8 @@ def numeric_comparison(row,kind,event):
                 paired=status(paired,expected),paired_reason=reason,layout=layout,numeric_tokens=number_tokens,
                 context_alternate=status(alternate,expected),context_reason=alternate_reason,
                 numeric_threshold_audit=threshold_audit,
-                boundary_audit=word_boundary_audit(row,kind,_mask_for=mask) if layout=='word_bounds' else None)
+                boundary_audit=word_boundary_audit(row,kind,_mask_for=mask) if layout=='word_bounds' else None,
+                edge_audit=reward_edge_audit(row,kind,_mask_for=mask) if layout=='edge_pixels' else None)
 
 def item_profile_comparison(row,event,profile):
     from shared_item import item_candidate_details,strict_item_candidate,item_layout_reader,item_mask_reader
