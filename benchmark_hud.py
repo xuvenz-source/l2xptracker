@@ -4,6 +4,32 @@ from statistics import median
 from pathlib import Path
 from ornate_globe import render_globe,liquid_layer,_render
 
+def placement_key_benchmark(count=10000):
+    """Compare previous and current exact rectangle keys, not native calls."""
+    from hud import rect_key
+    def previous(rect):
+        return tuple(rect[k] for k in ('left','top','width','height')) if rect else None
+    rects=(dict(left=-1920,top=0,width=3840,height=1080),
+           dict(left=20,top=640,width=400,height=180),
+           *(dict(left=100*i,top=12,width=120,height=120) for i in range(6)))
+    def old():
+        return tuple(previous(r) for r in rects)
+    def new():
+        return tuple(map(rect_key,rects))
+    assert old()==new()
+    samples=[[],[]]
+    fns=(old,new)
+    for i in range(6):
+        for j in ((0,1) if i%2==0 else (1,0)):
+            start=time.perf_counter()
+            for _ in range(count):fns[j]()
+            samples[j].append((time.perf_counter()-start)*1000000/count)
+    before,after=map(median,samples)
+    return dict(previous_us=round(before,3),candidate_us=round(after,3),
+                iterations=count,rectangles=len(rects),identical=True,
+                reduction_pct=round(100*(1-after/before),2))
+
+
 def placement_benchmark(count=2000):
     """Compare exact cached and uncached placement on the same runner."""
     from hud import Hud,hud_position
@@ -361,7 +387,7 @@ def run(count=12):
                 render_globe(kind,d,fraction,f'{round(fraction*100)}%')
                 times.append((time.perf_counter()-start)*1000)
             changing.append(dict(diameter=d,kind=kind,median_ms=round(median(times),3),frames=count))
-    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),overview_forecasts=forecast_benchmark(),shader=shader_benchmark(),scanline_shader=scanline_benchmark(),partial_fill_index=partial_fill_index_benchmark(),vital_fill=vital_fill_benchmark())
+    return dict(scope='CPU render only, fixed and changing liquid fill; excludes Win32 presentation',results=results,changing_fill=changing,placement=placement_benchmark(),placement_keys=placement_key_benchmark(),overview_forecasts=forecast_benchmark(),shader=shader_benchmark(),scanline_shader=scanline_benchmark(),partial_fill_index=partial_fill_index_benchmark(),vital_fill=vital_fill_benchmark())
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path);a=p.parse_args()
