@@ -39,6 +39,23 @@ def compare_name(rgb,lookup):
     name=clean_target(' '.join(words))
     return (name,'candidate') if name is not None else (None,'grammar')
 
+def word_candidates(rgb,lookup):
+    """Offline word-level diagnostics, never a partial name acceptance path.
+
+    Each complete word is compared independently; an unknown word does not
+    suppress evidence about other words. No expected label enters decoding.
+    """
+    geometry,reason=name_layout(rgb)
+    if geometry is None:return []
+    low,high,spans=geometry
+    result=[]
+    for a,b in spans:
+        value,reason=decode_masks_with_index(low[:,a:b],high[:,a:b],'target',3,
+                                           lookup,thresholds=THRESHOLDS)
+        result.append(dict(width=b-a,candidate=value,reason=reason))
+    return result
+
+
 def audit_name_glyphs(rgb,lookup):
     """Score isolated common column runs without guessing joined characters."""
     geometry,reason=name_layout(rgb)
