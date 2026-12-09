@@ -1711,7 +1711,7 @@ class App(DiagnosticActions):
         ttk.Button(content,text='View / edit bound areas',command=self.select).pack(anchor='w',pady=(0,8))
         ttk.Button(content,text='Calibrate target frame (experimental)',command=lambda:self.select('target_frame')).pack(anchor='w',pady=(0,4))
         if TAHOMA_EXPERIMENT:
-            ttk.Label(content,text='Calibrate the frame and enemy-name region, then enable optional target evidence for your next session. Automatic target recognition and kill attribution are not enabled.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,4))
+            ttk.Label(content,text='Calibrate the frame and enemy-name region, then enable Collect diagnostic information before your next session. Automatic target recognition and kill attribution are not enabled.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,4))
             ttk.Button(content,text='Target evidence settings →',command=lambda:self.open_settings_section('Advanced'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
         else:
             ttk.Label(content,text='Save target geometry for testing. Live target evidence is available only in Experimental.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,8))
@@ -1798,7 +1798,7 @@ class App(DiagnosticActions):
         if TAHOMA_EXPERIMENT:
             ttk.Button(advancedpage,text='Check target evidence status',command=self.show_target_evidence_status,style='Compact.TButton').pack(anchor='w',pady=(2,4))
         self.unified_diagnostic_export_controls(advancedpage).pack(anchor='w',pady=(8,0))
-        ttk.Label(advancedpage,text='Full export includes all retained diagnostic components. Recent export limits retained chat, resource and vital observations to the selected time window. Review files before sharing.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,6))
+        ttk.Label(advancedpage,text='Full export includes all retained diagnostic components. Recent export limits retained chat, resource, vital and target evidence to the selected time window. Review files before sharing.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,6))
         ttk.Label(advancedpage,text='Diagnostic files',style='Section.TLabel').pack(anchor='w',pady=(12,4))
         actions=ttk.Frame(advancedpage);actions.pack(anchor='w',pady=(5,0))
         ttk.Button(actions,text='Open diagnostics folder',command=self.open_diagnostic_folder).pack(side='left')
