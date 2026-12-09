@@ -119,6 +119,58 @@ class DiagnosticBundleTests(unittest.TestCase):
             error.assert_called_once()
             self.assertFalse(app.diagnostic_export_busy)
 
+    def test_filesystem_failure_offers_alternate_directory_and_success_clears_recovery(self):
+        app=DiagnosticActions();app.root=Mock()
+        writer=Mock(side_effect=OSError('disk full'))
+        with patch('diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showerror') as error,patch('diagnostic_ui.messagebox.showinfo'),patch('diagnostic_ui.evidence_directory',return_value=self.folder) as default,patch('diagnostic_ui.filedialog.askdirectory',side_effect=['',str(self.folder)]) as picker:
+            self.assertEqual(app.manual_bundle_directory(),self.folder)
+            picker.assert_not_called()
+            app.start_diagnostic_export('Test','diagnostic_bundle',writer,self.folder,(), '')
+            worker=thread.call_args.kwargs['target'];poll=app.root.after.call_args.args[1]
+            worker()
+            self.assertFalse(getattr(app,'_diagnostic_choose_folder',False))
+            poll()
+            self.assertTrue(app._diagnostic_choose_folder)
+            self.assertIn('choose another local folder',error.call_args.args[1])
+            self.assertFalse(app.diagnostic_export_busy)
+            default.reset_mock()
+            self.assertIsNone(app.manual_bundle_directory())
+            self.assertTrue(app._diagnostic_choose_folder)
+            selected=app.manual_bundle_directory()
+            self.assertEqual(selected,self.folder)
+            default.assert_not_called()
+            writer.side_effect=None;writer.return_value=(self.folder/'saved.zip',None)
+            app.start_diagnostic_export('Test','diagnostic_bundle',writer,selected,(), '')
+            thread.call_args.kwargs['target']()
+            app.root.after.call_args.args[1]()
+            self.assertFalse(app._diagnostic_choose_folder)
+            self.assertEqual(app.manual_bundle_directory(),self.folder)
+            self.assertEqual(picker.call_count,2)
+
+    def test_nonfilesystem_or_unrelated_failure_does_not_redirect_bundle_exports(self):
+        for operation,exc in (('diagnostic_bundle',ValueError('invalid payload')),('resource_export',OSError('disk'))):
+            app=DiagnosticActions();app.root=Mock()
+            with self.subTest(operation=operation),patch('diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showerror') as error:
+                app.start_diagnostic_export('Test',operation,Mock(side_effect=exc),self.folder,(), '')
+                thread.call_args.kwargs['target']();app.root.after.call_args.args[1]()
+                self.assertFalse(getattr(app,'_diagnostic_choose_folder',False))
+                self.assertEqual(error.call_args.args[1],str(exc))
+
+    def test_recent_export_failure_preserves_failed_full_save_state(self):
+        app=DiagnosticActions();app.root=Mock()
+        app._diagnostic_save_failed=True
+        writer=Mock(side_effect=OSError('disk full'))
+        with patch('diagnostic_ui.threading.Thread') as thread,patch('diagnostic_ui.messagebox.showerror'),patch('diagnostic_ui.messagebox.showinfo'):
+            app.start_diagnostic_export('Recent','evidence_snapshot',writer,self.folder,(), '')
+            thread.call_args.kwargs['target']();app.root.after.call_args.args[1]()
+            self.assertTrue(app._diagnostic_choose_folder)
+            self.assertTrue(app._diagnostic_save_failed)
+            writer.side_effect=None;writer.return_value=(self.folder/'recent.zip',None)
+            app.start_diagnostic_export('Recent','evidence_snapshot',writer,self.folder,(), '')
+            thread.call_args.kwargs['target']();app.root.after.call_args.args[1]()
+            self.assertFalse(app._diagnostic_choose_folder)
+            self.assertTrue(app._diagnostic_save_failed)
+
     def test_dialog_timings_are_distinct_from_preparation_and_writing(self):
         app=DiagnosticActions();app.root=Mock();app.ocr_evidence=self.evidence;app.resource_monitor=self.monitor
         app.ocr_evidence_metadata=Mock(return_value={})
