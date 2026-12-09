@@ -707,3 +707,70 @@ split_anchor. No basis to lower colour thresholds or infer zero
 HP/MP from missing fill. Covered/window-unavailable 46653 capture
 results (46647 preflight skips). Need prospective evidence to
 distinguish capture unavailability from real empty bars. No release.
+
+## First target-only glyph index and 0902 context investigation
+
+71-commit checkpoint 8b9515e passed Windows CI48269124062
+(2169 tests run, two skipped, zero failures). On the original
+0902 partial 701 XP / 34 SP row, both strict paired numeric slots
+are correct; independent numeric thresholds agree. The contextual
+words at positions 1 and 4 ('have', 'XP') have lower-threshold
+missing coverage and unique upper spellings. The later row3 of
+the same reward has an exact context-alternate candidate. All
+four other 0902 XP rows are correct in the existing alternate
+comparison, seven Adena rows correct in strict paired and reviewed
+digit readers, Black Cross Badge comparison still abstains.
+These are offline candidates, not verified live credit policy.
+
+Reopened original 0902 raw PNGs. Proposed three explicitly reviewed
+isolated lower XP context shapes: v in have (width6,
+00085049000c000000), X (width5,0454e23951000000) and P (width5,
+e423197210800000). Original 12-pixel body, no cut through touching
+ink. Exact low-only overlay retains original competing labels;
+requires missing original low spelling, unique original upper
+spelling and unique equal expanded low spelling. Baseline verified
+context reads unchanged; only XP context slots can use it. Both
+amounts still require original strict paired numeric slots and
+full reward grammar. No live import/authority or numeric training.
+Compare the 0902 training row and existing 0415/0902 controls;
+combined CI pending.
+
+Target glyph research is separate from chat libraries: observed
+white text has 10-pixel body, 3 common word spans (widths9,37,39)
+and at least four blank columns between words. The first frame71
+contains 12 isolated letter observations representing ten distinct
+labels (O,l,M,a,h,u,m,C,i,n). Fixed target-only immutable threshold
+indexes store ten exact shapes at each of 160/190. Touching 'pt'
+columns79..88 (exclusive) in Captain have upper-threshold boundary
+loss; do not invent a split or learn a joined group. Use existing
+strict paired search with explicit target thresholds, no chat
+index, whole-name witness, or name dictionary. Reopened all
+11 positive frames: 3 distinct lower masks, 6 upper masks, 8
+distinct pairs. Independent exact comparisons against the frame71
+isolated records verify 12/12 isolated positions in frame71,
+and 104/120 positions across frames72–81 (temporal controls of
+the same enemy). Full native name remains unresolved; no target
+presence or absence authority. Native-only replay CLI:
+python target_replay.py <bundle.zip> <bound-labels.json> --bundle --native-only
+Reports isolated-run coverage, distinct exact pairs and bar
+geometry separately from name results, without OCR.
+
+Original target bar masks: frame160x45, exact name region
+x19,y4,w125,h18; original rows25..31, R>95, R-G>45, R-B>45.
+Packed 4480 bytes across32 samples SHA
+2ea0fe26f8134b30a57f4d0413a1373883942e1dca3e136ab19fdfae82e20369.
+Frames71–78 show equal contiguous red extents in four body rows
+27..30, anchored at x6, widths150,133,125,98,80,54,28,1.
+Row26 bevel lies within that extent (or empty in sample78).
+Rows25/31 are empty. Frames79–81 have an intact name-like layout
+but no red witness. All other21 frames fail name geometry;
+no red fill result inferred. Added offline bar audit for precisely
+this reviewed crop geometry, rejects detached ink, unequal body
+rows, unknown geometry. No HP fraction or kill count emitted.
+Native-only replay includes aggregate witness status. No live
+sampling or archive schema change. No measured UI speedup:
+reviewed dashboard/HUD hot paths but did not change live refresh
+cadences on this evidence. Intermediate CI48270365314 failed one
+assertion expecting missing instead of boundary on the touching
+target run; fixed in 138f835 (actual boundary loss). Remaining
+combined CI pending. No publication.
