@@ -1,0 +1,238 @@
+"""Explicit local L2Hub catalogue compiler. Never called by the tracker.
+
+Requires Python 3.10+ and Pillow. Obey source access conditions and robots.txt;
+do not retry blocked requests or bypass challenges. No automatic uploads.
+"""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import time
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.robotparser import RobotFileParser
+
+HOST = 'https://l2hub.info'
+AGENT = 'L2LegacyTrackerPersonalIconImporter'
+CHRONICLES = ('lu4','c1','c2','c3','c4','c5','il','ct1','gf')
+ICON_PATH = re.compile(r'/s/icons/[A-Za-z0-9_.-]+\.png\Z', re.I)
+PAGE_LIMIT = 2_000_000
+ICON_LIMIT = 1024*1024
+MANIFEST_LIMIT = 256*1024
+MAX_PAGES = 250
+
+
+def key(name):
+    return ' '.join(name.split()).casefold()
+
+
+def scoped_url(value, base, pattern):
+    u = urlsplit(urljoin(base, value))
+    if (u.scheme != 'https' or u.netloc != 'l2hub.info' or u.fragment
+            or not pattern.fullmatch(u.path) or u.query):
+        return None
+    return HOST + u.path
+
+
+class ItemRows(HTMLParser):
+    """Extract name, item slug and icon from the same physical table row."""
+    def __init__(self, chronicle):
+        super().__init__(convert_charrefs=True)
+        self.item_path = re.compile('/'+re.escape(chronicle)+r'/items/[A-Za-z0-9_.~%+-]+\Z')
+        self.rows=[];self.inside=False;self.links=[];self.icons=set();self.anchor=None
+        self.next_pages=set();self.chronicle=chronicle
+
+    def handle_starttag(self, tag, attrs):
+        a=dict(attrs)
+        if tag=='tr':
+            self.inside=True;self.links=[];self.icons=set();self.anchor=None
+        if tag=='a':
+            href=a.get('href') or ''
+            u=urlsplit(urljoin(HOST,href))
+            if (u.scheme=='https' and u.netloc=='l2hub.info'
+                    and u.path=='/'+self.chronicle+'/items'
+                    and re.fullmatch(r'p=[0-9]+',u.query)):
+                self.next_pages.add(int(u.query[2:]))
+            if not self.inside:return
+            item=scoped_url(href,HOST,self.item_path)
+            icon=scoped_url(href,HOST,ICON_PATH)
+            if icon:self.icons.add(icon)
+            self.anchor=(item,[]) if item else None
+        if tag=='img' and self.inside:
+            for attr in ('src','data-src'):
+                icon=scoped_url(a.get(attr) or '',HOST,ICON_PATH)
+                if icon:self.icons.add(icon)
+
+    def handle_data(self, data):
+        if self.anchor is not None:self.anchor[1].append(data)
+
+    def handle_endtag(self, tag):
+        if tag=='a' and self.anchor is not None:
+            url,parts=self.anchor
+            name=' '.join(''.join(parts).split())
+            if name and len(name)<=256:self.links.append((url,name))
+            self.anchor=None
+        if tag=='tr' and self.inside:
+            links=set(self.links)
+            if len(links)==1 and len(self.icons)==1:
+                url,name=next(iter(links))
+                self.rows.append((url,name,next(iter(self.icons))))
+            self.inside=False;self.anchor=None
+
+
+def parse_page(html,chronicle):
+    parser=ItemRows(chronicle);parser.feed(html);parser.close()
+    return parser.rows,parser.next_pages
+
+
+def atomic_bytes(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd,name=tempfile.mkstemp(prefix='.catalogue-',suffix='.tmp',dir=path.parent)
+    try:
+        with os.fdopen(fd,'wb') as out:
+            out.write(data);out.flush();os.fsync(out.fileno())
+        os.replace(name,path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def json_bytes(value):
+    return (json.dumps(value,ensure_ascii=False,sort_keys=True,indent=2)+'\n').encode('utf-8')
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+
+
+class Site:
+    def __init__(self,delay):
+        self.opener=build_opener(NoRedirect())
+        self.delay=max(1.,delay);self.last=None
+        self.robots=RobotFileParser(HOST+'/robots.txt')
+        raw=self._get(HOST+'/robots.txt',128*1024)
+        self.robots.parse(raw.decode('utf-8').splitlines())
+        wait=self.robots.crawl_delay(AGENT) or self.robots.crawl_delay('*') or 0
+        rate=self.robots.request_rate(AGENT) or self.robots.request_rate('*')
+        if rate:
+            if rate.requests<=0:raise ValueError('Invalid robots request rate')
+            wait=max(wait,rate.seconds/rate.requests)
+        self.delay=max(self.delay,wait)
+
+    def _get(self,url,limit):
+        if self.last is not None:time.sleep(max(0,self.delay-(time.monotonic()-self.last)))
+        self.last=time.monotonic()
+        request=Request(url,headers={'User-Agent':AGENT})
+        with self.opener.open(request,timeout=25) as response:
+            data=response.read(limit+1)
+        if not 0<len(data)<=limit:raise ValueError('Empty or oversized response: '+url)
+        return data
+
+    def get(self,url,limit):
+        if not self.robots.can_fetch(AGENT,url):raise PermissionError('robots.txt disallows '+url)
+        return self._get(url,limit)
+
+
+def checked_png(data):
+    from PIL import Image
+    with Image.open(io.BytesIO(data),formats=['PNG']) as img:
+        if img.format!='PNG' or not 1<=img.width<=256 or not 1<=img.height<=256 or getattr(img,'n_frames',1)!=1:
+            raise ValueError('Invalid icon PNG')
+        img.load()
+    return data
+
+
+def compile_manifest(records, filenames):
+    """Ambiguous names fail closed unless all observed records share artwork."""
+    names={}
+    for _,name,url in records:
+        if url not in filenames:continue
+        bucket=names.setdefault(key(name),[name,set()])
+        bucket[1].add(filenames[url])
+    return {name:next(iter(files)) for name,files in names.values() if len(files)==1}, sum(len(files)!=1 for _,files in names.values())
+
+
+def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
+    if chronicle not in CHRONICLES or not 1<=max_pages<=MAX_PAGES:raise ValueError('Invalid scope')
+    root=Path(root).resolve()
+    catalogue=root/'catalogue'/chronicle
+    records=[];seen=set();page=1
+    while True:
+        url=f'{HOST}/{chronicle}/items'+(f'?p={page}' if page>1 else '')
+        rows,links=parse_page(site.get(url,PAGE_LIMIT).decode('utf-8'),chronicle)
+        if not rows:raise ValueError(f'No valid item/icon rows on page {page}; stop before publishing')
+        for row in rows:
+            if row[0] in seen:raise ValueError('Repeated item page identity; stop before publishing')
+            seen.add(row[0]);records.append(row)
+        print(f'Page {page}: {len(records)} item records',flush=True)
+        if page+1 not in links:
+            if any(n>page for n in links):raise ValueError('Unexpected pagination gap')
+            break
+        if page>=max_pages:raise ValueError('Page limit reached before final page')
+        page+=1
+    # Fetch only once per unique icon URL, reuse verified previous URL cache.
+    # Separate source metadata from the reader's name-to-PNG manifest.
+    cachefile=catalogue/'source-cache.json'
+    cached={}
+    if cachefile.is_file():
+        try:
+            if cachefile.stat().st_size<=2_000_000:
+                cached=json.loads(cachefile.read_text(encoding='utf-8'))
+                if not isinstance(cached,dict):cached={}
+        except (OSError,ValueError):pass
+    filenames={}
+    urls=sorted({url for _,_,url in records})
+    for i,url in enumerate(urls,1):
+        file=cached.get(url)
+        if isinstance(file,str) and re.fullmatch(r'icon-[a-f0-9]{64}\.png',file):
+            path=catalogue/file
+            if path.is_file() and path.stat().st_size<=ICON_LIMIT:
+                try:
+                    raw=checked_png(path.read_bytes())
+                    if hashlib.sha256(raw).hexdigest()==file[5:-4]:
+                        filenames[url]=file
+                        continue
+                except (OSError,ValueError):pass
+        raw=checked_png(site.get(url,ICON_LIMIT))
+        file='icon-'+hashlib.sha256(raw).hexdigest()+'.png'
+        destination=catalogue/file
+        if not destination.is_file() or destination.read_bytes()!=raw:
+            atomic_bytes(destination,raw)
+        filenames[url]=file
+        # Resume on interruption without rewriting manual artwork.
+        atomic_bytes(cachefile,json_bytes({**cached,**filenames}))
+        if i%50==0 or i==len(urls):print(f'Icons: {i}/{len(urls)}',flush=True)
+    manifest,ambiguous=compile_manifest(records,filenames)
+    if not manifest:raise ValueError('No unambiguous artwork mappings')
+    data=json_bytes(manifest)
+    if len(data)>MANIFEST_LIMIT:raise ValueError('Catalogue exceeds tracker manifest limit')
+    provenance=dict(source=HOST,chronicle=chronicle,pages=page,item_records=len(records),
+                    mapped_names=len(manifest),ambiguous_names=ambiguous,
+                    unique_images=len(set(filenames.values())),
+                    records=[dict(item_url=u,name=n,icon_url=i,file=filenames[i]) for u,n,i in records])
+    atomic_bytes(catalogue/'provenance.json',json_bytes(provenance))
+    atomic_bytes(catalogue/'manifest.json',data)
+    atomic_bytes(root/'active-catalogue.json',json_bytes({'chronicle':chronicle}))
+    return {k:v for k,v in provenance.items() if k!='records'}
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--chronicle',choices=CHRONICLES,default='c1')
+    p.add_argument('--root',type=Path,default=Path(os.environ.get('LOCALAPPDATA') or Path.home())/'L2LegacyTracker'/'item-icons')
+    p.add_argument('--delay',type=float,default=2.)
+    p.add_argument('--confirm-permitted',action='store_true',help='Confirm source access conditions permit this personal bulk import')
+    args=p.parse_args()
+    if not args.confirm_permitted:p.error('Check source access conditions before using --confirm-permitted')
+    if not 1<=args.delay<=120:p.error('Delay must be 1–120 seconds')
+    try:
+        print(json.dumps(compile_catalogue(Site(args.delay),args.root,args.chronicle),indent=2))
+    except (OSError,ValueError) as exc:p.exit(1,f'Import stopped: {exc}\n')
+
+
+if __name__=='__main__':main()
