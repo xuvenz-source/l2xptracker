@@ -106,7 +106,8 @@ jobs:
           assert request == {'chronicle':'c1','public_experimental':True,'owner_requests_publication':True,'attempt':3}
           PY
       - run: python -m pip install Pillow
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: icon_cache
         with:
           path: |
             item-icons/catalogue/c1/icon-*.png
@@ -115,6 +116,13 @@ jobs:
           restore-keys: c1-icon-downloads-
       - name: Compile C1 artwork and provenance
         run: python compile_item_icons.py --chronicle c1 --root item-icons --confirm-permitted
+      - uses: actions/cache/save@v4
+        if: '!cancelled() && steps.icon_cache.outputs.cache-hit != ''true'''
+        with:
+          path: |
+            item-icons/catalogue/c1/icon-*.png
+            item-icons/catalogue/c1/source-cache.json
+          key: c1-icon-downloads-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify and package standalone library
         run: |
           python - <<'PY'
