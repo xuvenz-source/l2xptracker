@@ -10,7 +10,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from diagnostic_json import strict_loads
-from observed_glyph_pairs import inspect_row,observed_index
+from observed_glyph_pairs import inspect_row
+from reward_digit_audit import inspect_observed_fields
+from chat_native import colour_mask
+from paired_glyphs import THRESHOLDS
 
 MAX_ARCHIVE=128*1024*1024
 MAX_MEMBER=4*1024*1024
@@ -22,6 +25,17 @@ def _read_labels(path):
     if len(raw)>MAX_LABEL_BYTES:raise ValueError('Oversized label document')
     return strict_loads(raw.decode('utf-8'))
 
+def numeric_labels(profile,text):
+    """Independent reviewer text is used only for scoring decoded fields."""
+    if profile=='xp':
+        match=re.fullmatch(r'You have acquired ((?:[1-9][0-9]{0,6})|(?:[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2})) XP and (0|[1-9][0-9]{0,6}) SP\\.',text)
+        if match and len(match[1].replace(',',''))<=7:
+            return dict(xp=int(match[1].replace(',','')),sp=int(match[2]))
+    elif profile=='adena_numeric':
+        match=re.fullmatch(r'You have (?:obtained|earned) ([1-9][0-9]{0,6}) Adena\\.',text)
+        if match:return dict(adena=int(match[1]))
+    return None
+
 def validate_labels(document):
     if (not isinstance(document,dict) or set(document)!={'schema','sha256','rows'}
             or type(document['schema']) is not int or document['schema']!=1
@@ -32,16 +46,18 @@ def validate_labels(document):
     for folder,row in document['rows'].items():
         if (not isinstance(folder,str) or not re.fullmatch(r'row-[0-9]{2,6}',folder)
                 or not isinstance(row,dict) or set(row)!={'profile','text','cohort'}
-                or row['profile'] not in ('adena','consumable')
+                or row['profile'] not in ('adena','consumable','xp','adena_numeric')
                 or row['cohort'] not in ('baseline','expansion','control','negative')
                 or not isinstance(row['text'],str) or not 1<=len(row['text'])<=160
                 or ' '.join(row['text'].split())!=row['text']):
             raise ValueError('Invalid independent glyph row label')
+        if row['profile'] in ('xp','adena_numeric') and numeric_labels(row['profile'],row['text']) is None:
+            raise ValueError('Invalid independent numeric label')
     return document
 
 def replay(path,document):
     labels=validate_labels(document)
-    counts=Counter();word_counts=Counter();details=[]
+    counts=Counter();word_counts=Counter();field_counts=Counter();details=[]
     with Path(path).open('rb') as source:
         source.seek(0,2)
         if source.tell()>MAX_ARCHIVE:raise ValueError('Oversized archive')
@@ -65,6 +81,23 @@ def replay(path,document):
                     row=np.asarray(img).copy()
                 profile,expected,cohort=(label[k] for k in ('profile','text','cohort'))
                 entry=dict(row=folder,profile=profile,cohort=cohort,expected=expected)
+                if profile in ('xp','adena_numeric'):
+                    kind='xp' if profile=='xp' else 'adena'
+                    expected_fields=numeric_labels(profile,expected)
+                    masks=tuple(colour_mask(row,kind,t) for t in THRESHOLDS[kind])
+                    report=inspect_observed_fields(masks,kind)
+                    fields={f['field']:f for f in report['fields']}
+                    for mode in ('baseline','temporal'):
+                        results={}
+                        for field,truth in expected_fields.items():
+                            actual=fields.get(field,{}).get(mode,{}).get('value')
+                            reason=fields.get(field,{}).get(mode,{}).get('reason',report['status'])
+                            outcome='abstained' if actual is None else 'correct' if actual==truth else 'wrong'
+                            field_counts[profile,cohort,mode,field,outcome]+=1
+                            results[field]=dict(value=actual,expected=truth,reason=reason,outcome=outcome)
+                        entry[mode]=dict(fields=results,status=report['status'])
+                    details.append(entry)
+                    continue
                 expected_words=expected.split()
                 for mode in ('baseline','temporal'):
                     report=inspect_row(row,profile,temporal=mode=='temporal')
@@ -82,6 +115,7 @@ def replay(path,document):
     return dict(rows=len(details),details=details,
                 row_counts=[dict(profile=p,cohort=c,mode=m,outcome=o,count=n) for (p,c,m,o),n in sorted(counts.items())],
                 word_counts=[dict(profile=p,cohort=c,mode=m,outcome=o,count=n) for (p,c,m,o),n in sorted(word_counts.items())],
+                field_counts=[dict(profile=p,cohort=c,mode=m,field=f,outcome=o,count=n) for (p,c,m,f,o),n in sorted(field_counts.items())],
                 scope='Exact observed-pair offline comparison. Cohort labels describe reviewed evidence, not independent gameplay accuracy.')
 
 if __name__=='__main__':
