@@ -1,0 +1,93 @@
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from PIL import Image
+from compile_item_icons import HOST,parse_page,compile_catalogue,checked_png,Site,ICON_LIMIT
+from inventory_tiles import ItemIcons,import_item_icon
+
+
+def icon(color):
+    stream=io.BytesIO()
+    Image.new('RGBA',(32,32),color).save(stream,format='PNG')
+    return stream.getvalue()
+
+
+def row(slug,name,art):
+    return f'<tr><td><a href="/s/icons/{art}.png"><img src="/s/icons/{art}.png"></a></td><td><a href="/c1/items/{slug}">{name}</a><span>D</span></td></tr>'
+
+
+class FixtureSite:
+    def __init__(self,repeat=False):
+        first=row('ore','Iron Ore','ore')+row('a','Thread','thread')+row('amb1','Ambiguous','ore')
+        second=row('b','thread','thread')+row('amb2','Ambiguous','other')+row('c','Bone','bone')
+        self.pages={HOST+'/c1/items':(first+'<a href="?p=2">Next</a>').encode(),
+                    HOST+'/c1/items?p=2':((first if repeat else second)).encode()}
+        self.icons={HOST+'/s/icons/'+name+'.png':icon(color) for name,color in
+                    [('ore','gray'),('thread','white'),('other','red'),('bone','gray')]}
+        self.calls=[]
+    def get(self,url,limit):
+        self.calls.append(url)
+        return (self.pages|self.icons)[url]
+
+
+class CatalogueTests(unittest.TestCase):
+    def test_parse_same_row_and_relative_pagination(self):
+        html=row('ore','Iron &amp; Ore','ore')+'<a href="?p=2">Next</a>'
+        html+='<tr><a href="/c1/items/bad">Bad</a><img src="https://other.example/s/icons/a.png"></tr>'
+        rows,pages,skipped=parse_page(html,'c1')
+        self.assertEqual(rows,[(HOST+'/c1/items/ore','Iron & Ore',HOST+'/s/icons/ore.png')])
+        self.assertEqual(pages,{2});self.assertEqual(skipped,1)
+
+    def test_compile_dedup_ambiguity_cache_and_manual_precedence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            manual=root/'manual.png';manual.write_bytes(icon('blue'))
+            import_item_icon(root,'Iron Ore',manual)
+            original=(root/'manifest.json').read_bytes()
+            site=FixtureSite()
+            report=compile_catalogue(site,root,'c1')
+            self.assertEqual((report['item_records'],report['mapped_names'],report['ambiguous_names'],report['unique_images']),(6,3,1,3))
+            self.assertEqual((root/'manifest.json').read_bytes(),original)
+            loaded=ItemIcons(root)
+            self.assertEqual(loaded.image('Iron Ore').getpixel((0,0)),(0,0,255,255))
+            self.assertEqual(loaded.image('Thread').getpixel((0,0)),(255,255,255,255))
+            self.assertIsNone(loaded.image('Ambiguous'))
+            self.assertIsNotNone(loaded.image('Bone'))
+            again=FixtureSite();compile_catalogue(again,root,'c1')
+            self.assertEqual(again.calls,[HOST+'/c1/items',HOST+'/c1/items?p=2'])
+
+    def test_repeated_page_cannot_activate_partial_catalogue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            with self.assertRaises(ValueError):compile_catalogue(FixtureSite(True),root,'c1')
+            self.assertFalse((root/'active-catalogue.json').exists())
+
+    def test_bad_png_rejected(self):
+        with self.assertRaises(OSError):checked_png(b'<html>challenge</html>')
+        with self.assertRaises(ValueError):checked_png(self.large_png())
+    @staticmethod
+    def large_png():
+        stream=io.BytesIO()
+        Image.new('RGB',(257,1)).save(stream,format='PNG')
+        return stream.getvalue()
+
+    def test_robots_disallow_and_invalid_response(self):
+        from unittest.mock import patch
+        with patch.object(Site,'_get',return_value=b'User-agent: *\nDisallow: /s/icons/\n') as fetch:
+            site=Site(2)
+            with self.assertRaises(PermissionError):site.get(HOST+'/s/icons/a.png',ICON_LIMIT)
+            self.assertEqual(fetch.call_count,1)
+        with patch.object(Site,'_get',return_value=b'<html>challenge</html>'):
+            with self.assertRaises(ValueError):Site(2)
+
+    def test_inactive_and_invalid_catalogue_preserve_local_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);site=FixtureSite()
+            compile_catalogue(site,root,'c1')
+            (root/'active-catalogue.json').write_text(json.dumps({'chronicle':'../c1'}))
+            self.assertIsNone(ItemIcons(root).image('Thread'))
+
+
+if __name__=='__main__':unittest.main()
