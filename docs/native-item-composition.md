@@ -7,8 +7,11 @@ threshold-specific competing-path check; legacy shapes cannot supply
 missing observed pairs. The isolated character-only mode exposes actual
 composition independently of legacy complete-word indexes.
 
-The 10:53 diagnostic provides 16 green name intervals and six yellow
-observations of Ax/e. Repeated pairs are not counted as new variants.
+The 10:53 diagnostic provides 16 green name intervals and 51 yellow
+observations across the three full names. All 45 additional groups were
+extracted from the original ZIP. The row 04 e pair and row 07 compressed
+control were corrected against the source after CI exposed transcription
+errors; all five yellow fixtures now have exact foreground digest checks. Repeated pairs are not counted as new variants.
 The bounded groups include internal blank columns (e.g. r, O). The
 yellow Ax observations have intact common outer bounds, unlike the
 previously excluded weak-edge examples. Rows 07/08 remain held out.

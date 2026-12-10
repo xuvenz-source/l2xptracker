@@ -1,5 +1,5 @@
 """Retained native foregrounds and identity-held-out name composition."""
-import base64,zlib,unittest
+import base64,zlib,unittest,hashlib
 from unittest.mock import patch
 import numpy as np
 from glyph_core import unpack_mask
@@ -15,11 +15,20 @@ YELLOW={
     2:("eJxrY2BQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFz5x2PBEneHh8YiCD0ru/XItXGkFHBueVCZZiKR0CDJ5TjBi6ZhpxOI5W82T0WUmo6DCTCWHRo5AJoWTSiyOE4VUHD4qOnUquCQpKKkIqXgYKHIpuJxUP/BzklJNh+ASjUAV/p4aFpcil04jFkUXjokSDQJKLh6CTCKtXMqMgh0MHY0eE1Uc2jIbhZQlmFlOdDYpuM00cklI9GwQFNAUUpkpUPFBySbxgU2loJwN/8THx3s4LOexK1XKufTDfAoDjFDagQEDQJVKYMrwQCg+IAYASco+gQ==","eJxrYmBQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFY84bHiizvDwaETBByX3PrkWrpQCjg1PKpMsRFI6BJk8BYxYOmYqsXBOVvFkdJnIKKgwU8mhkSOQScFTicVxopCKw0dFp04FlyQFJRUhFQ8DRS4Fl5PqB35OUqrpEFiiEajC31PD4lLk0mnEoujCMVGiQUDJxUOQSaSVS5lRsIOho9FjoopDm0ejkLIEM4tHJ5OC20wjlwRHzwZBAU0hlU6BggtKJokPbDIF5Wz4Jz5u7+HQnMeuVCnn0gvzKQwwQmkHBgwAVSqBKcMDofiAGACRQzqS"),
     4:("eJxrY2BQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFz5x+PBEneHx0YqCD0ru/XItXGkFHBueVCZZiKR1CDJ5TjBi6ZhpxHJyspono8tMRkGFmUoOzRyBTAonlVgcJwqpOHxUdOpUcElSUFIRUvEwUORScHmpfuDnJKWaDsElGoEq/D01LC5FLp1GLIouHBMlGgSUXDwEmURauZQZBTsYOho9Jqo4tGU2CiVLMLOc6GxScJtp5JKQ6NkgKKAppDJToOKDkk3iA5tKQTkb/omPj/dwWM5jV6qUc+mH+RQGGKG0AwMGgCqVwJThgVB8QAwATp0/vQ==","eJxrY2BQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFz5x2PBEneHh0YiCD0rufHItXCkFHBueVCZZiKR0CDJ5TjBi6ZhpxOI5WcWT0WUmo6DCRCWHRo5AJoWTSiyOE4VUHD4qOnUquCQpKKkIqXgIKHIpuJxUP/BzklJNh+ASjUAV/p4aFpcil04jFkUXjokSDQJKLh6CTCKtXMqMgh0MHY0eE1Uc2jwahZQlmFlOdDIpuM00cklw9GwQFNAUUukUqLigZJL4wKZSUM6Gf+Lj9h4OzXnsSpVyLr0wn8IAI5R2YMAAUKUcmDI8EIoPiAEPOjxv"),
     6:("eJxrY2BQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFx5x2PBEneHh0YiCD0ru/XItXCkFHBueVCZZiKR0CDJ5TjBi6ZhpxOI5WS2S0WUmo6DCTCWHRo5AJoWTSiyOE4VUHD4qOnUquCQpKKkIqXgYKHIpuJxUP/BzklJNh+ASjUAV/p4aFpcil04jFkUXjokSDQJKLh6CTCKtXMqMgh0MHY0eE1Uc2jwahZQlmFk8OpsU3GYauyQ4ejYICmgKqXQKFFxQMkl8YJMpKGfDP/Hx8R4OSzl2pUo5l16YT2GAEUo7MGAAqFIJTBkeCMUHxACCmDzT","eJxrYmBQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFY84bHiizvDwaETBByV3PrkWLpUCjg1PKpMsRFI6BJk8BZRYOmYqsXBOVvNkdJnIKKgwUcmhkSOQScFTicVhopCKw0dFp04FliQFJRUhFQ8BRS4Fl5PqB35OUqrpEFiiEajC31PD4lLk0mnEoujCMVGiQUDJxUOQSaSVS5lRsIOho9FjoopDm0ejkLIAE4tHJ5OC20wjlwRGTwZBAU0hlU6BggtKJokPbDIF5Wz4Jx5u7+FQlGNXqpRz6YX5FAYYobQDAwZAV4oA0EDhA2IA5BE3yg=="),
-    7:("eJxrY2BQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFx5x2PBEneHh0YiCD0rufHItXCkFHBueVCZZiKR0CDJ5TjBi6ZhpxOI5Wc2T0WUmo6DCTCWHRo5AJoWTSiyOE4VUHD4qOnUquCQpKKkIqXgYKHIpuJxUP/BzklJNh+ASjUAV/p4aFpcil04jFkUXjokSDQJKLh6CTCKtXMqMgh0MHY0eE1Uc2jwbhZQlmFk8OpsU3GYauSQwejYICmgKqXQKFFxQMkl8YJMpKGfDP/Hx8R4Oy3nsSpVyLr0wn8IAI5R2YMAAUKUSmDLQQOEDYgAEhjx5","eJxrYmBQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAwYGBwAPEYFY84bHiizvDwaETBByV3PrkWLpUCjg1PKpMsRFI6BJk8BZRYOiYqsXBOVvNkdJnIKKgwUcmhkSOQScFTicVhopCKw0dFp04FliQFJRUhFQ8BRS4Fl5PqB35OUqrpEFiiEajC31PD4lLk0mnEoujCMVGiQUDJxUOQSaSVS5lRsIOho9FjoopDm0ejkLIAE4tHJ5OC20wjlwRGTwZBAU0hlU6BggtKJokPbDIF5Uz4BQ+39XAoyrErVcq59MJ8CgOMUNqBAQOgK8UAfEAMAGT0NvM="),
+    7:("eJxrY2BQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFx5x2PBEneHh0YiCD0rufHItXCkFHBueVCZZiKR0CDJ5TjBi6ZhpxOI5Wc2T0WUmo6DCTCWHRo5AJoWTSiyOE4VUHD4qOnUquCQpKKkIqXgYKHIpuJxUP/BzklJNh8ASjUAV/p4aFpcil04jFkUXjokSDQJKLh6CTCKtXMqMgh0MHY0eE1Uc2jwbhZQlmFk8OpsU3GYauSQwejYICmgKqXQKFFxQMkl8YJMpKGfDP/Hx8R4Oy3nsSpVyLr0wn8IAI5R2YMAAUKUSmDLQQOEDYgAEhjx5","eJxrYmBQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAwYGBwAPEYFY84bHiizvDwaETBByV3PrkWLpUCjg1PKpMsRFI6BJk8BZRYOiYqsXBOVvNkdJnIKKgwUcmhkSOQScFTicVhopCKw0dFp04FliQFJRUhFQ8BRS4Fl5PqB35OUqrpEFiiEajC31PD4lLk0mnEoujCMVGiQUDJxUOQSaSVS5lRsIOho9FjoopDm0ejkLIAE4tHJ5OC20wjlwRGTwZBAU0hlU6BggtKJokPbDIF5Uz4BQ+39XAoyrErVcq59MJ8CgOMUNqBAQOgK8UAfEAMAGT0NvM="),
     8:("eJxrY2BQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFx5x2PBEneHh0YiCD0ru/XItXGkFHB+eVCZZiKR0CDJ5TjBi6ZhpxOI52cyT0WUmo6DCTCWHRo5AJoWTSiyOE4VUHD4qOnUquCQpKKkIqXgYKHIpuJxUP/BzklJNh+ASjUAV/p4aFpcil04rFkUXjokSDQJKLh6CTCKtXMqMgh0MHY0eE1Uc2jIbhZQlmFlOdDYpuM3c5JLg6NkgKKAppNIpUPFBySbxgU2loJwN/8THx3s4LOexK1XKufTDfAoDjFDagQEDQJVKYMrwQCg+IAYAlYo+/w==","eJxrYmBQYIAAFn4BBoYGRgYGdgYg0cDRwMAClWFoFGJgEGAoYGBwAPEYFx5x2PBEneHh0YiCD0rufHItXCkFHBueVCZZiKR0CDJ5TjBi6ZioxMI5Wc2T0WUio6DCTCWHRo5AJoWTSiyOE4VUHD4qOnUqsCQpKKkIqXgYKHIpuJxUP/BzklJNh8ASjUAV/p4aFpcil04jFkUXjokSDQJKLh6CTCKtXMqMgh0MHY0eE1Uc2jwbhZQlmFk8OpsU3GYauSQwejYICmgKqXQKVHxQMkl8YJMpKGfDP/Fxew+Hphy7UqWcSy/MpzDACKUdGDAAVKkEpgw0UPiAGABDIzst"),
 }
 def yellow_row(i):
     lo,hi=(unpack_mask(zlib.decompress(base64.b64decode(v)),12,211) for v in YELLOW[i])
+    expected={
+        2:('605cddb5dd8e45fd18b8b1b1fd401bca0f5145d6eb9b5b61effb756c04204a90','fb064767b538850c6ea4aed5916f5a3c9a4fdc446366a15f4f3122a001d359d0'),
+        4:('5022296d148159800ee62224fe27092ff88c68c9b9037d1ca1765f7429786061','ca17f3ddd980f88bb3eef6de7f6b65c897ebc60ff8bc9b93cb012ecf4c2bfd7a'),
+        6:('e1ac82592eeafc3727e8874596139a83106ac7092be22bd133e43e94460d0588','f8ac3ea77d2229f173053876bad02600e70303e452b5cc3809d8cd0a125f2372'),
+        7:('987af53a92fa9dd945cdd535943937698d8e9df0d06cb85e171b9e5a412a8e4c','68aaa7d5d076fdcc768308b53ac071f1b1529889759b2567b242c685b14417a0'),
+        8:('76081eb16dbd41987b3f761cc8876a680fca6d978d4df7b3bfc1a54cea72a3a8','ca024e5a885cd3812f3be0d30e6da8ab8e4d327c374da4818d8b4c0586b1c7e9'),
+    }[i]
+    if tuple(hashlib.sha256(np.packbits(m).tobytes()).hexdigest() for m in (lo,hi))!=expected:
+        raise ValueError('1053 retained foreground integrity')
     row=np.zeros((18,345,3),np.uint8);y=4 if i==8 else 5
     view=row[y:y+12,23:234];view[lo]=(185,185,0);view[hi]=(255,255,0)
     return row
@@ -49,7 +58,18 @@ class CompositionalItemTests(unittest.TestCase):
                 self.assertTrue(m[:,a+x].any() and m[:,a+y-1].any())
                 self.assertFalse(m[h:,a+x:a+y].any())
                 self.assertEqual(np.packbits(m[:h,a+x:a+y]).tobytes().hex(),bits)
+        self.assertEqual(len(RECORDS),67)
         for i in (2,4,6):
+            layout,_=_item_layout_details(yellow_row(i),'adena')
+            low,high,spans=layout
+            for word in (3,4,5):
+                a,b=spans[word];covered=np.zeros(b-a,bool)
+                groups=sorted((x,y,label) for source,_,_,j,label,x,y,*_ in RECORDS if source==i and j==word)
+                self.assertEqual(''.join(label for _,_,label in groups),('Bloody','Axe','Insignia.')[word-3])
+                for x,y,_ in groups:
+                    self.assertFalse(covered[x:y].any());covered[x:y]=True
+                self.assertFalse(low[:,a:b][:,~covered].any())
+                self.assertFalse(high[:,a:b][:,~covered].any())
             self.assertEqual(recognise(yellow_row(i),'adena'),'You have earned Bloody Axe Insignia.')
         for i in (7,8):
             self.assertIsNone(recognise(yellow_row(i),'adena'))
