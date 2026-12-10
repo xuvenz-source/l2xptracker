@@ -2514,7 +2514,7 @@ class App(DiagnosticActions):
             messagebox.showwarning('Select area','Open the saved game at the original client size, or bind the game and select chat. If several matching clients are open, close the others or bind manually.'); return
         try:
             pitch=rollover['pitch'] if rollover is not None else int(self.pitch.get()); assert 10<=pitch<=40 and self.region['height']//pitch>=3
-            pytesseract.get_tesseract_version()
+            self.check_ocr_runtime()
         except Exception as e: messagebox.showerror('Setup',f'Check line height and Tesseract installation.\n{e}'); return
         if rollover is None:
             try: self.persist()
