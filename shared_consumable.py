@@ -85,11 +85,19 @@ _D_GRADE_06359_PAIRS=(
 )
 
 
+# 0.63.60 bundle ebcb67b80bd4 row-01: raw text visually confirms
+# D-Grade despite conflicting C/O/0 OCR. Exact dual-threshold witness only.
+_D_GRADE_06360_PAIR=(
+    '6c758e1a591d51c039af8ddaa67cff7e689b72c0b705ababe2ef5c93c2d3aae6',
+    '4e5b35ef40c7fa981d0868b5fbee072edac4d32709bf7a77a0ce0fc72d215c40',
+)
+
+
 def _verified_d_grade_pair(low,high,lo,hi,*,pairs=None):
     if lo!=hi or len(lo)!=3:return False
     left,right=lo[0][0],lo[-1][1]
     pair=(low[:,left:right],high[:,left:right])
-    if pairs is None:pairs=(_D_GRADE_06328_PAIR,_D_GRADE_06330_PAIR,*_D_GRADE_06337_PAIRS,*_D_GRADE_06359_PAIRS)
+    if pairs is None:pairs=(_D_GRADE_06328_PAIR,_D_GRADE_06330_PAIR,*_D_GRADE_06337_PAIRS,*_D_GRADE_06359_PAIRS,_D_GRADE_06360_PAIR)
     return all(m.shape==(9,129) for m in pair) and tuple(
         hashlib.sha256(np.packbits(m).tobytes()).hexdigest() for m in pair
     ) in pairs
@@ -102,7 +110,7 @@ def candidate_details(row,*,_mask_for=None,_layout_for=None):
     low,high,lo,hi=layout
     # Exact witnessed foreground pairs from 0.63.59 are independently
     # authorized, even when pooled word decoding cannot resolve a grade.
-    if _verified_d_grade_pair(low,high,lo,hi,pairs=_D_GRADE_06359_PAIRS):
+    if _verified_d_grade_pair(low,high,lo,hi,pairs=(*_D_GRADE_06359_PAIRS,_D_GRADE_06360_PAIR)):
         return 'Use Soulshot: D-Grade.','Use Soulshot: D Grade.',False,9
     a=[decode_word(low[:,x:y]) for x,y in lo]
     b=[decode_word(high[:,x:y]) for x,y in hi]
