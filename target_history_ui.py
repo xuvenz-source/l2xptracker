@@ -5,6 +5,7 @@ from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,inventory_colum
 from settings import settings_path
 from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection,association_coverage,association_text,monster_rollup
 from scroll_ui import table_scroll
+from workspace_widgets import PageHeader,wrapped_label
 
 class TargetHistoryWindow:
     def __init__(self,history,parent=None):
@@ -23,8 +24,8 @@ class TargetHistoryWindow:
         self.scope_ids=None
         self.loot_page=0;self.loot_key=None;self.loot_row=None
         self.loot_pages=LootPageCache();self.loot_view_key=None
-        header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
-        ttk.Label(header,text='Monster history',style='Title.TLabel').pack(side='left')
+        page_header=PageHeader(self.win,'Monster history','Estimated kills are personal XP/SP reward events. Target associations are not confirmed enemy deaths.',padding=(4,0))
+        page_header.pack(fill='x',pady=(0,8));header=page_header.actions
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
         if self.embedded:
             ttk.Button(header,text='Item artwork →',command=lambda:history.app.navigate('item_library')).pack(side='right',padx=4)
@@ -33,7 +34,6 @@ class TargetHistoryWindow:
             self.icon_import_button.pack(side='right',padx=4)
         ttk.Button(header,text='Selected sessions',command=self.use_selected).pack(side='right',padx=4)
         ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
-        ttk.Label(self.win,text='Estimated kills = personal XP/SP reward events. Target associations are not confirmed enemy deaths.',wraplength=900).pack(anchor='w',padx=10)
         filters=ttk.Frame(self.win,padding=(10,6));filters.pack(fill='x')
         self.filters=[];self.filter_traces=[]
         for label in ('Character','Monster','Loot item'):
@@ -48,9 +48,9 @@ class TargetHistoryWindow:
         self.by_monster=tk.BooleanVar(master=self.win,value=True)
         ttk.Checkbutton(modes,text='Combine matching characters by monster',variable=self.by_monster,command=self.render).pack(side='left')
         self.status=tk.StringVar(master=self.win,value='')
-        ttk.Label(self.win,textvariable=self.status,wraplength=900).pack(anchor='w',padx=10)
+        wrapped_label(self.win,textvariable=self.status,limit=900,style='TLabel').pack(fill='x',padx=4)
         self.coverage_label=tk.StringVar(master=self.win,value='')
-        ttk.Label(self.win,textvariable=self.coverage_label,wraplength=900,style='Muted.TLabel').pack(anchor='w',padx=10)
+        wrapped_label(self.win,textvariable=self.coverage_label,limit=900).pack(fill='x',padx=4)
         split=ttk.Panedwindow(self.win,orient='vertical');split.pack(fill='both',expand=True,padx=10,pady=8)
         top=ttk.Frame(split);split.add(top,weight=3)
         columns=(('character','Character',160),('target','Monster',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
@@ -60,11 +60,11 @@ class TargetHistoryWindow:
         table_scroll(top,self.tree)
         bottom=ttk.Frame(split);split.add(bottom,weight=2)
         self.detail=tk.StringVar(master=self.win,value='Select a target or unattributed row.')
-        ttk.Label(bottom,textvariable=self.detail,wraplength=900).pack(anchor='w')
+        wrapped_label(bottom,textvariable=self.detail,limit=900,style='TLabel').pack(fill='x')
         self.character_coverage=tk.StringVar(master=self.win,value='')
-        ttk.Label(bottom,textvariable=self.character_coverage,wraplength=900,style='Muted.TLabel').pack(anchor='w')
+        wrapped_label(bottom,textvariable=self.character_coverage,limit=900).pack(fill='x')
         self.yield_summary=tk.StringVar(master=self.win,value='')
-        ttk.Label(bottom,textvariable=self.yield_summary,wraplength=900,style='Muted.TLabel').pack(anchor='w',pady=(2,4))
+        wrapped_label(bottom,textvariable=self.yield_summary,limit=900).pack(fill='x',pady=(2,4))
         details=ttk.Panedwindow(bottom,orient='horizontal');details.pack(fill='both',expand=True)
         session_frame=ttk.Frame(details);details.add(session_frame,weight=1)
         ttk.Label(session_frame,text='Original sessions (double-click to locate)').pack(anchor='w')
@@ -74,9 +74,9 @@ class TargetHistoryWindow:
         self.session_list.bind('<Double-1>',self.locate_session)
         loot_frame=ttk.Frame(details);details.add(loot_frame,weight=2)
         ttk.Label(loot_frame,text='Associated personal loot').pack(anchor='w')
-        ttk.Label(loot_frame,text='Hover or focus an item for its full quantity. Right-click or Shift+F10 to manage artwork.',style='Muted.TLabel',wraplength=450).pack(anchor='w')
+        wrapped_label(loot_frame,text='Hover or focus for exact quantity. Right-click or Shift+F10 to manage artwork.',limit=450).pack(fill='x')
         self.loot_summary=tk.StringVar(master=self.win,value='')
-        ttk.Label(loot_frame,textvariable=self.loot_summary,wraplength=450).pack(anchor='w')
+        wrapped_label(loot_frame,textvariable=self.loot_summary,limit=450,style='TLabel').pack(fill='x')
         loot_controls=ttk.Frame(loot_frame);loot_controls.pack(fill='x',pady=3)
         self.loot_query=tk.StringVar(master=self.win,value='')
         self.loot_order=tk.StringVar(master=self.win,value='quantity')
