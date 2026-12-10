@@ -165,6 +165,23 @@ PAIRS={
 ("shot",9,129,"c41d8a6849ee816d270dc1694c5f4c545f6bc93e86bfff439450a93879535074","8a3fb3f576db07c5be3a6d78809a65f986e79c3adaf008c6db52d3870876f4fb"):"Use Soulshot: D Grade.",
 ("shot",9,129,"cf63ce57ae1e2f2e721da76660e9e6ad51ac7d7d0cd2c51e061c3475af45c310","011281069e001d2df57c8541e245e4021a9d5e256dea5bf98fda6fd018e8f68d"):"Use Soulshot: D Grade.",
 ("shot",9,129,"98b574426b36c828f57f07733e44fee3cfef1f5a782d71bd5088a624ee3383d7","011281069e001d2df57c8541e245e4021a9d5e256dea5bf98fda6fd018e8f68d"):"Use Soulshot: D Grade.",
+# 0.63.58 07:28 UTC bundle rows 01–05: visually reviewed complete masks.
+("adena",12,211,"abf759c93160ea91253b748d2c2a90952f798c3a22e35f0b892ca892c8af246c","984c0ba3e0b38103ecc82819003e6eb57df481748f3cdac8f1570f2ec37951a1"):"You have earned Bloody Axe Insignia.",
+("adena",12,211,"0fb83c080b88cd5bb7642e9c2df1badf8cb5dc67aa601a6c7e7ac98890f1d033","26ba279d439a95bd12db971b09f77b9f1b494acb7351033face40d2026eda123"):"You have earned Bloody Axe Insignia.",
+("adena",12,211,"eb91e2b21d1d47ea1560bc6dcf0afae53a0c127903c18ccd03e530ba3d852557","0cbe69ff00e756f647d1d2d9271f0b96b79dadc16bc0c72000acb2bb63ed2f0a"):"You have earned Bloody Axe Insignia.",
+("adena",12,211,"0275df869449ae87cc97ecabb1eb5e137a759ba5142b8e7a05c486c350379037","64a0fab410b41a8395ba0924a1c422f8f65081fca535ed95c338a896da402194"):"You have earned Bloody Axe Insignia.",
+("item",9,151,"7d06a0669f347b8050829af16d922eb1097a54d7d6c055ec482f484b2b9e1a42","f263217dfbcc825c93fced9ea20f4b586663442660fdf13824b742236e959d8d"):"You have obtained Varnish.",
+# 0.63.58 10:53 UTC, raw images visually reviewed; rows 07/08 reserved.
+("item",9,157,"b4e39215da3d0335bb9736e31e37938834d7857d190dc5ef1efd398ec83690c4","8774d3fc58e143416c1fc307ac517d6871c5e30037b7ae2dfcfb5a375c832537"):"You have obtained Iron Ore.", # row 1
+("adena",12,211,"605cddb5dd8e45fd18b8b1b1fd401bca0f5145d6eb9b5b61effb756c04204a90","fb064767b538850c6ea4aed5916f5a3c9a4fdc446366a15f4f3122a001d359d0"):"You have earned Bloody Axe Insignia.", # row 2
+("item",9,151,"ee752291cda673d760d9c0f7e6ed74a42b1f30992460d45086996ed8d00c875f","f64dad2a447cc7e9a4934efebba52230abc51f36cbaaf40031a060560ae5573e"):"You have obtained Varnish.", # row 3
+("adena",12,211,"5022296d148159800ee62224fe27092ff88c68c9b9037d1ca1765f7429786061","ca17f3ddd980f88bb3eef6de7f6b65c897ebc60ff8bc9b93cb012ecf4c2bfd7a"):"You have earned Bloody Axe Insignia.", # row 4
+("adena",9,169,"3ad91f7d0112301345e96d9aa255978efec800f5edeac0899145758530f85ec8","7a5b4eaee99a57ac24300fee9716ba23b7663d90d08ba1185ba631a21c851747"):"You have obtained 228 Adena.", # row 5
+("adena",12,211,"e1ac82592eeafc3727e8874596139a83106ac7092be22bd133e43e94460d0588","f8ac3ea77d2229f173053876bad02600e70303e452b5cc3809d8cd0a125f2372"):"You have earned Bloody Axe Insignia.", # row 6
+# 0.63.58 11:49 bundle: visually checked rows 01, 05, 18.
+("adena",9,160,"f2df9d9ee38a435d12d59d13f67c957a71df2a9a4e1ce4599af8222a066e3ec2","fdefb683f64f8b2ef9b28c4e7ff5f68fc9e00cd7aabb39598bafc360c4a1423c"):"You have earned 358 Adena.",
+("adena",9,169,"0e3cb68d4ebf88e3e3ca647cd1bad186cb65d21cdeb355b1225f8f875a7b858d","7efd7c9d468144b17e88cfab421d0615cd3ce9a56112b791c8c7b3110b4dbbf4"):"You have obtained 468 Adena.",
+("adena",12,211,"7aa148ff720f3b2a266245f360f75de70545a22f2e3c52513c848874f64f168c","33f6665194fe38fa839fc8ff6603b36f542027968519f47640950d858f758843"):"You have earned Bloody Axe Insignia.",
 }
 # Exact complete Blessed descender pairs from edge-touching 16px rows only.
 BLESSED_EDGE_PAIRS=frozenset((k[3],k[4]) for k in PAIRS if k[:3]==('shot',12,190) and k[3] in {

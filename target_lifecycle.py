@@ -96,8 +96,12 @@ class TargetCaptureLifecycle:
             except Exception:
                 # Optional diagnostic collection must not alter attribution.
                 self.counts['evidence_errors']+=1
+        return self._observe_frame(key,captured,started,now,frame,c['name'],current,clock)
+
+    def _observe_frame(self,key,captured,started,now,frame,region,current,clock):
+        """Legacy single-flight OCR path; native research may override dispatch."""
         was_busy=self.worker.busy
-        submitted=self.worker.submit(key,captured,started,now,frame,c['name'])
+        submitted=self.worker.submit(key,captured,started,now,frame,region)
         if submitted:self.counts['submitted']+=1
         if was_busy:self.counts['busy_samples']+=1
         # Only drain previously in-flight work here. Even synchronous test

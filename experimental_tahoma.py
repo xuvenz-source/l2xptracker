@@ -63,7 +63,9 @@ def report():
     from expanded_reward_shadow import cache_summary as expanded_cache_summary
     cache=_decode_packed.cache_info()
     paired=_paired_packed.cache_info()
-    return dict(expanded_reward_shadow_cache=expanded_cache_summary(),**deepcopy(_static_corpus_report()),paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counters(),scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
+    from native_shadow_summary import summarize
+    counts=counters()
+    return dict(native_composition_summary=summarize(counts),expanded_reward_shadow_cache=expanded_cache_summary(),**deepcopy(_static_corpus_report()),paired_glyph_cache=dict(hits=paired.hits,misses=paired.misses,entries=paired.currsize,capacity=paired.maxsize),shared_glyph_cache=dict(hits=cache.hits,misses=cache.misses,entries=cache.currsize,capacity=cache.maxsize),schema=1,version=VERSION,channel=BUILD_CHANNEL,active=active(),profiles=PROFILES,counts=counts,scope='Current process only; counts are observations, not unique game events or measured accuracy.',glyph_coverage={p:coverage(p,candidates(p),known_shapes(p)) for p in PROFILES})
 
 def count(label):
     # Snapshot the milestone under the lock, but never make recognition
@@ -73,6 +75,17 @@ def count(label):
         _counts[label]+=1
         total=sum(_counts.values())
         if total%100==0:snapshot=dict(_counts)
+    if snapshot is not None:diagnostic('Experimental Tahoma aggregate counters: %s',snapshot)
+
+def count_many(labels):
+    """Commit one complete observation; log outside the lock."""
+    labels=tuple(labels)
+    if not labels:return
+    snapshot=None
+    with _lock:
+        before=sum(_counts.values())
+        _counts.update(labels)
+        if before//100!=(before+len(labels))//100:snapshot=dict(_counts)
     if snapshot is not None:diagnostic('Experimental Tahoma aggregate counters: %s',snapshot)
 
 def counters():
@@ -308,6 +321,32 @@ def compare_reviewed_yellow_name(row,expected,*,_layout_for=None):
             count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))
     except Exception:
         count(prefix+'error')
+
+
+def compare_native_stack_composition(row,accepted,*,_layout_for=None):
+    """Evidence-only stack shadow; neither quantity nor candidate is returned."""
+    if not active():return
+    try:
+        from native_stack_shadow import compare,counters as labels
+        from performance_stats import performance
+        with performance.timed('recognition_native_stack_shadow'):
+            results=compare(row,_layout_for=_layout_for)
+        count_many(labels(results,accepted))
+    except Exception:
+        count('native_stack_composition_error')
+
+
+def compare_native_item_composition(row,profile,accepted,*,_layout_for=None):
+    """Evidence-only post-decision shadow; no candidate leaves this hook."""
+    if not active() or profile not in ('item','adena'):return
+    try:
+        from native_item_shadow import compare,counters as labels
+        from performance_stats import performance
+        with performance.timed('recognition_native_composition_shadow'):
+            results=compare(row,profile,_layout_for=_layout_for)
+        count_many(labels(profile,results,accepted))
+    except Exception:
+        count('native_composition_'+profile+'_error')
 
 
 def compare_item_context(row,pooled,*,_layout_for=None):

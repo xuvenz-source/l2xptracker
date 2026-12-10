@@ -141,4 +141,34 @@ class ObservedPairTests(unittest.TestCase):
         self.assertEqual(decode_masks_with_index(word,word,'adena',3,lookup,observed_pairs=pairs),('ll','verified'))
         self.assertEqual(decode_masks_with_index(word,word,'adena',3,lookup),('ll','verified'))
 
+
+    def test_observed_search_prepares_geometry_and_indexes_once(self):
+        from paired_glyphs import decode_observed_masks
+        glyph=np.ones((9,1),bool)
+        word=np.concatenate((glyph,np.zeros((9,1),bool),glyph),axis=1)
+        key=np.packbits(glyph).tobytes()
+        joined=np.packbits(word).tobytes()
+        pair={1:{(key,key):{'l'}}}
+        for ambiguous in (False,True):
+            index={1:{key:{'l'}}}
+            if ambiguous:index[3]={joined:{'ll'}}
+            with patch('paired_glyphs.next_ink_columns',wraps=__import__('glyph_core').next_ink_columns) as following,patch(
+                    'paired_glyphs.segment_end_columns',wraps=__import__('glyph_core').segment_end_columns) as ends,patch(
+                    'paired_glyphs._search_prepared',wraps=__import__('paired_glyphs')._search_prepared) as search:
+                lookup=unittest.mock.Mock(return_value=index)
+                actual=decode_observed_masks(word,word,'adena',3,lookup,pair)
+                self.assertEqual(actual,(None,'independent_path_conflict') if ambiguous else ('ll','verified'))
+                self.assertEqual(lookup.call_args_list,[unittest.mock.call('adena',180,9),unittest.mock.call('adena',195,9)])
+                following.assert_called_once()
+                ends.assert_called_once()
+                self.assertEqual(search.call_count,2)
+        lookup=unittest.mock.Mock(return_value=index)
+        self.assertEqual(decode_observed_masks(word,np.zeros_like(word),'adena',3,lookup,pair),(None,'boundary'))
+        lookup.assert_not_called()
+
+    def test_malformed_packed_hex_whitespace_rejected(self):
+        for raw in ('ff  ','  ff','    '):
+            with self.subTest(raw=raw),self.assertRaisesRegex(ValueError,'Incorrect glyph byte count'):
+                build_pair_index([('l',9,1,raw,'ff80')],9)
+
 if __name__=='__main__':unittest.main()

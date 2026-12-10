@@ -61,6 +61,8 @@ def validate_smoke_report(result,returncode,version,channel):
         raise RuntimeError('Frozen app version/channel does not match the source candidate')
     if channel=='experimental' and result.get('reviewed_indexes') is not True:
         raise RuntimeError('Frozen reviewed glyph index self-test did not complete')
+    if channel=='experimental' and result.get('composition_indexes') is not True:
+        raise RuntimeError('Frozen native composition self-test did not complete')
 
 
 def main():

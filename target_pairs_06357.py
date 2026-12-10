@@ -9,7 +9,7 @@ from functools import lru_cache
 import numpy as np
 from glyph_core import ink_bounds,column_spans
 from observed_glyph_pairs import build_pair_index
-from paired_glyphs import decode_observed_masks
+from observed_word_cache import read as cached_word
 from reviewed_target_glyphs8 import RECORDS,TEMPORAL_RECORDS
 from target_tracking import clean_target
 
@@ -65,32 +65,41 @@ def index(expanded=False,reviewed=False,followup=False):
              *(FOLLOWUP if followup else ()))
     return build_pair_index(((label,8,w,lo,hi) for label,w,lo,hi in records),8,allow_weak_high_edges=True)
 
-def analyze(masks,reason,*,expanded=False,reviewed=False,followup=False):
-    def result(candidate,why,words=()):
-        return dict(candidate=candidate,reason=why,words=list(words))
-    if masks is None:return result(None,reason)
+def name_layout(masks,reason):
+    """Geometry-only 8px layout shared by decoding and evidence auditing."""
+    if masks is None:return None,reason
+    if not isinstance(masks,(tuple,list)) or len(masks)!=2:return None,'geometry'
     low,high=masks
-    if (low.dtype!=bool or high.dtype!=bool or low.ndim!=2 or low.shape!=high.shape
-            or not 7<=low.shape[0]<=32 or not 12<=low.shape[1]<=512):return result(None,'geometry')
-    if np.any(high & ~low):return result(None,'non_nested')
+    if (not isinstance(low,np.ndarray) or not isinstance(high,np.ndarray)
+            or low.dtype!=bool or high.dtype!=bool or low.ndim!=2 or low.shape!=high.shape
+            or not 7<=low.shape[0]<=32 or not 12<=low.shape[1]<=512):return None,'geometry'
+    if np.any(high & ~low):return None,'non_nested'
     if any(m[0].any() or m[-1].any() or m[:,0].any() or m[:,-1].any() for m in masks):
-        return result(None,'edge_pixels')
+        return None,'edge_pixels'
     bounds=ink_bounds(low)
-    if bounds is None or bounds!=ink_bounds(high):return result(None,'threshold_bounds')
+    if bounds is None or bounds!=ink_bounds(high):return None,'threshold_bounds'
     y,z,x,w=bounds
-    if z-y!=8:return result(None,'unreviewed_height')
+    if z-y!=8:return None,'unreviewed_height'
     low,high=low[y:z,x:w],high[y:z,x:w]
     # Fixed narrow-gap hypothesis: internal gaps <=2, word gaps >=3.
     # The existing target profile remains unchanged; do not use labels to
     # choose a gap. The upper mask may lose edges, but cannot add ink.
     spans=column_spans(np.flatnonzero(low.any(0)),3)
-    if not 1<=len(spans)<=16 or any(b-a>128 for a,b in spans):return result(None,'word_geometry')
-    if any(not 3<=b-c<=8 for (_,c),(b,_) in zip(spans,spans[1:])):return result(None,'word_spacing')
-    a,b,pairs=index(expanded or reviewed or followup,reviewed or followup,followup)
-    def lookup(profile,t,h):return a if t==160 else b if t==190 else {}
+    if not 1<=len(spans)<=16 or any(b-a>128 for a,b in spans):return None,'word_geometry'
+    if any(not 3<=b-c<=8 for (_,c),(b,_) in zip(spans,spans[1:])):return None,'word_spacing'
+    return (low,high,spans),'layout_verified'
+
+
+def analyze(masks,reason,*,expanded=False,reviewed=False,followup=False):
+    def result(candidate,why,words=()):
+        return dict(candidate=candidate,reason=why,words=list(words))
+    layout,why=name_layout(masks,reason)
+    if layout is None:return result(None,why)
+    low,high,spans=layout
+    indexes=index(expanded or reviewed or followup,reviewed or followup,followup)
     words=[]
     for left,right in spans:
-        value,why=decode_observed_masks(low[:,left:right],high[:,left:right],'target',2,lookup,pairs,
+        value,why=cached_word(low[:,left:right],high[:,left:right],'target',2,indexes,
                                        thresholds=(160,190),weak_edges=True)
         words.append(dict(candidate=value,reason=why))
     failed=next((w for w in words if w['candidate'] is None),None)

@@ -1,9 +1,9 @@
 """On-demand, read-only target history; no automatic archive scan per UI tick."""
 import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
-from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,import_item_icon
+from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,import_item_icon,remove_item_icon
 from settings import settings_path
-from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection
+from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection,association_coverage,association_text
 from scroll_ui import table_scroll
 
 class TargetHistoryWindow:
@@ -12,7 +12,7 @@ class TargetHistoryWindow:
         self.win=tk.Toplevel(history.win)
         self.win.title('Target history & kill tracker — experimental')
         self.win.geometry('1000x680');self.win.minsize(760,520)
-        self.report=None;self.visible=[];self.sessions=[]
+        self.report=None;self.coverage=None;self.visible=[];self.sessions=[]
         self.table_projection=None;self.filter_job=None;self.loot_job=None
         self.session_projection=();self.session_row_key=None
         self.win.bind('<Destroy>',self.on_destroy,add='+')
@@ -38,6 +38,8 @@ class TargetHistoryWindow:
         ttk.Checkbutton(filters,text='Unattributed',variable=self.include,command=self.render).pack(side='left')
         self.status=tk.StringVar(master=self.win,value='')
         ttk.Label(self.win,textvariable=self.status,wraplength=900).pack(anchor='w',padx=10)
+        self.coverage_label=tk.StringVar(master=self.win,value='')
+        ttk.Label(self.win,textvariable=self.coverage_label,wraplength=900,style='Muted.TLabel').pack(anchor='w',padx=10)
         split=ttk.Panedwindow(self.win,orient='vertical');split.pack(fill='both',expand=True,padx=10,pady=8)
         top=ttk.Frame(split);split.add(top,weight=3)
         columns=(('character','Character',160),('target','Target',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
@@ -48,6 +50,8 @@ class TargetHistoryWindow:
         bottom=ttk.Frame(split);split.add(bottom,weight=2)
         self.detail=tk.StringVar(master=self.win,value='Select a target or unattributed row.')
         ttk.Label(bottom,textvariable=self.detail,wraplength=900).pack(anchor='w')
+        self.character_coverage=tk.StringVar(master=self.win,value='')
+        ttk.Label(bottom,textvariable=self.character_coverage,wraplength=900,style='Muted.TLabel').pack(anchor='w')
         self.yield_summary=tk.StringVar(master=self.win,value='')
         ttk.Label(bottom,textvariable=self.yield_summary,wraplength=900,style='Muted.TLabel').pack(anchor='w',pady=(2,4))
         details=ttk.Panedwindow(bottom,orient='horizontal');details.pack(fill='both',expand=True)
@@ -59,7 +63,7 @@ class TargetHistoryWindow:
         self.session_list.bind('<Double-1>',self.locate_session)
         loot_frame=ttk.Frame(details);details.add(loot_frame,weight=2)
         ttk.Label(loot_frame,text='Personal item drops').pack(anchor='w')
-        ttk.Label(loot_frame,text='Right-click an item square to assign local PNG artwork.',style='Muted.TLabel',wraplength=450).pack(anchor='w')
+        ttk.Label(loot_frame,text='Right-click an item square (or focus it and press Shift+F10) to manage local artwork.',style='Muted.TLabel',wraplength=450).pack(anchor='w')
         self.loot_summary=tk.StringVar(master=self.win,value='')
         ttk.Label(loot_frame,textvariable=self.loot_summary,wraplength=450).pack(anchor='w')
         loot_controls=ttk.Frame(loot_frame);loot_controls.pack(fill='x',pady=3)
@@ -82,7 +86,7 @@ class TargetHistoryWindow:
         self.loot_canvas=cv
         scroll=ttk.Scrollbar(loot_frame,orient='vertical',command=cv.yview)
         cv.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');cv.pack(fill='both',expand=True)
-        self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')),on_icon_import=self.assign_icon)
+        self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')),on_icon_import=self.assign_icon,on_icon_remove=self.remove_icon)
         window=cv.create_window(0,0,anchor='nw',window=self.grid)
         self.grid.bind('<Configure>',lambda e:cv.configure(scrollregion=cv.bbox('all')))
         cv.bind('<Configure>',lambda e:cv.itemconfigure(window,width=e.width))
@@ -113,7 +117,7 @@ class TargetHistoryWindow:
             history.target_history_window=None
         # Release potentially large archive projections and PIL images
         # even if an external reference to the closed window remains.
-        self.report=None;self.visible=[];self.sessions=[]
+        self.report=None;self.coverage=None;self.visible=[];self.sessions=[]
         self.table_projection=None;self.session_projection=()
         self.loot_row=None
         grid=getattr(self,'grid',None)
@@ -145,10 +149,12 @@ class TargetHistoryWindow:
             if self.history.app.session_id and not self.history.app.save_session():return
             scope=ids if change_scope else self.scope_ids
             report=self.archive.target_history(scope)
+            coverage=association_coverage(report['rows'])
         except Exception as exc:
             messagebox.showerror('Target history',str(exc),parent=self.win);return
         self.scope_ids=scope
-        self.report=report
+        self.report=report;self.coverage=coverage
+        self.coverage_label.set('Session scope (before filters) · '+association_text(coverage['total']))
         self.grid.reload_icons()
         if hasattr(self,'loot_pages'):self.loot_pages.invalidate()
         self.render()
@@ -190,6 +196,7 @@ class TargetHistoryWindow:
         if not selection:
             self.update_sessions(None)
             self.detail.set('Select a target or unattributed row.');self.yield_summary.set('');self.loot_summary.set('')
+            self.character_coverage.set('')
             self.loot_row=None;self.loot_key=None;self.loot_page=0;self.render_loot();return
         index=int(selection[0])
         if not 0<=index<len(self.visible):return
@@ -200,6 +207,8 @@ class TargetHistoryWindow:
             if reasons:
                 description+=" · "+'; '.join(f"{REASON_LABELS[k]}: {n:,}" for k,n in reasons.most_common())
         self.detail.set(description)
+        counts=self.coverage['characters'][row['character_key']]
+        self.character_coverage.set('Character group in session scope · '+association_text(counts))
         metrics=comparison_metrics(row)
         if row['target'] is None:self.yield_summary.set('Unattributed rewards have no enemy-specific yield.')
         else:self.yield_summary.set(
@@ -275,6 +284,16 @@ class TargetHistoryWindow:
             self.grid.reload_icons()
             self.render_loot()
         except (OSError,ValueError,RuntimeError,Image.DecompressionBombError) as exc:
+            messagebox.showerror('Item artwork',str(exc),parent=self.win)
+
+    def remove_icon(self,name):
+        if self.loot_row is None or name not in self.loot_row['loot']:return
+        if not messagebox.askyesno('Item artwork',f'Remove the local artwork assignment for {name}? Item quantities and PNG files will be kept.',parent=self.win):return
+        try:
+            if not self.win.winfo_exists() or self.loot_row is None or name not in self.loot_row['loot']:return
+            if remove_item_icon(self.grid.icons.root,name):
+                self.grid.reload_icons();self.render_loot()
+        except (OSError,ValueError,RuntimeError) as exc:
             messagebox.showerror('Item artwork',str(exc),parent=self.win)
 
     def locate_session(self,*_):

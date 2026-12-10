@@ -49,7 +49,7 @@ def item_name_review_reason(event):
     if not name or not name[0].isalnum():return 'leading_symbol'
     # 0.63.25 reported accepted Iron Cre instead of Iron Ore. No original
     # chat pixels yet: this is a review veto, not an OCR correction rule.
-    if name.casefold() in ('iron cre','iron gre','yarnish','hecklace of anguish chain'):
+    if name.casefold() in ('iron cre','iron gre','yarnish','hecklace of anguish chain','bloody age insignia'):
         return 'observed_spelling'
     # Actual 0.63.25 party capture: 5 Animal Bone was read as S Animal
     # Bone twice. Do not accept it as a different singular item, or

@@ -10,7 +10,7 @@ from functools import lru_cache
 import numpy as np
 
 from chat_glyphs import inventory
-from glyph_core import add_variants,memoized_paths,next_ink_columns,unpack_mask
+from glyph_core import add_variants,memoized_paths,next_ink_columns,unpack_mask,segment_end_columns
 from immutable_glyph_index import frozen_index
 
 THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp': (235,245)}
@@ -149,21 +149,37 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     return decode_masks_with_index(low,high,profile,max_gap,lookup)
 
 
+def _paired_search_context(low,high,profile,lookup,thresholds,weak_edges):
+    """Prepare one exact geometry/index snapshot for both path searches."""
+    h,w=low.shape
+    ink=low.any(0);strong=ink if low is high else high.any(0)
+    if not (ink[0] and ink[-1] and (weak_edges or (strong[0] and strong[-1]))):return None
+    t1,t2=THRESHOLDS[profile] if thresholds is None else thresholds
+    a=lookup(profile,t1,h);b=lookup(profile,t2,h)
+    widths=tuple(sorted(a.keys() & b.keys()))
+    # Every group boundary is constrained by the same lower-mask gap.
+    # A joined glyph may contain interior blank columns, but a stop must
+    # consume the last ink column of a run.
+    ends=segment_end_columns(ink,None if weak_edges else strong)
+    return (ink,strong,a,b,widths,ends,next_ink_columns(ink))
+
+
 def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,observed_pairs=None,_segment_cache=None,_weak_edges=False):
     """Strict search on already unpacked, validated exact word masks.
 
     Optional same-capture pair indexes further restrict admissible paths.
     Default callers retain independent per-threshold matching semantics.
     """
-    h,w=low.shape
-    identical=low is high
-    ink=low.any(0);strong=ink if identical else high.any(0)
-    if not (ink[0] and ink[-1] and (_weak_edges or (strong[0] and strong[-1]))):return None,'boundary'
-    t1,t2=THRESHOLDS[profile] if thresholds is None else thresholds
-    a=lookup(profile,t1,h);b=lookup(profile,t2,h)
-    widths=sorted(a.keys() & b.keys() if observed_pairs is None else
-                  a.keys() & b.keys() & observed_pairs.keys())
-    following=next_ink_columns(ink)
+    context=_paired_search_context(low,high,profile,lookup,thresholds,_weak_edges)
+    if context is None:return None,'boundary'
+    return _search_prepared(low,high,max_gap,context,observed_pairs,_segment_cache,_weak_edges)
+
+
+def _search_prepared(low,high,max_gap,context,observed_pairs,_segment_cache,_weak_edges):
+    ink,strong,a,b,widths,ends,following=context
+    w=len(ink)
+    if observed_pairs is not None:widths=tuple(width for width in widths if width in observed_pairs)
+
     def paths(recurse,start):
         if start==w:return ('',)
         if not _weak_edges and not strong[start]:return ()
@@ -172,8 +188,7 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,ob
             stop=start+width
             if stop>w:
                 break
-            if (not ink[stop-1] if _weak_edges else not strong[stop-1]) or (stop<w and ink[stop]):
-                continue
+            if not ends[stop-1]:continue
             # The same invalid gap rejects every label of this width.
             # Check it before packing a glyph or consulting either index.
             nxt=following[stop]
@@ -218,11 +233,12 @@ def decode_observed_masks(low,high,profile,max_gap,lookup,observed_pairs,*,thres
     # successful and failed independent segment lookups only for this call.
     if weak_edges and (profile!='target' or low.shape[0]!=8 or thresholds!=(160,190)):
         return None,'unsupported_weak_edges'
+    context=_paired_search_context(low,high,profile,lookup,thresholds,weak_edges)
+    if context is None:return None,'boundary'
     cache={}
-    value,reason=decode_masks_with_index(low,high,profile,max_gap,lookup,
-                                       thresholds=thresholds,observed_pairs=observed_pairs,_segment_cache=cache,_weak_edges=weak_edges)
+    value,reason=_search_prepared(low,high,max_gap,context,observed_pairs,cache,weak_edges)
     if value is None:return value,reason
-    broad,why=decode_masks_with_index(low,high,profile,max_gap,lookup,thresholds=thresholds,_segment_cache=cache,_weak_edges=weak_edges)
+    broad,why=_search_prepared(low,high,max_gap,context,None,cache,weak_edges)
     if broad!=value or why!='verified':return None,'independent_path_conflict'
     return value,reason
 

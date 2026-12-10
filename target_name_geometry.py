@@ -18,9 +18,16 @@ def name_layout(rgb):
 def layout_from_masks(masks,reason,*,heights=(10,)):
     """Reuse the already validated pair from target_name_mask_details."""
     if masks is None:return None,reason
+    if not isinstance(masks,(tuple,list)) or len(masks)!=2:return None,'geometry'
     low,high=masks
+    if (not isinstance(low,np.ndarray) or not isinstance(high,np.ndarray)
+            or low.dtype!=bool or high.dtype!=bool or low.ndim!=2 or low.shape!=high.shape
+            or not 7<=low.shape[0]<=32 or not 12<=low.shape[1]<=512):return None,'geometry'
+    if np.any(high & ~low):return None,'non_nested'
+    if any(m[0].any() or m[-1].any() or m[:,0].any() or m[:,-1].any() for m in masks):
+        return None,'edge_pixels'
     a=ink_bounds(low);b=ink_bounds(high)
-    if a!=b:return None,'threshold_bounds'
+    if a is None or a!=b:return None,'threshold_bounds'
     y1,y2,x1,x2=a
     if y2-y1 not in heights:return None,'unreviewed_height'
     low=low[y1:y2,x1:x2];high=high[y1:y2,x1:x2]

@@ -405,18 +405,23 @@ def repeated_row_indices(processed):
 def legacy_ocr_rows(rows):
     # Map OCR words back to fixed row positions, even when a row is omitted.
     processed=[row_images(row) for row in rows]
-    h,w=rows.shape[1:3]; step=h+28
-    sheet=np.full((len(rows)*step+10,w+24),255,np.uint8)
-    for i,(im,is_yellow) in enumerate(processed):
-        if not is_yellow: sheet[14+i*step:14+i*step+h,12:12+w]=im
-    scale=4
-    big=Image.fromarray(sheet).resize((sheet.shape[1]*scale,sheet.shape[0]*scale),Image.Resampling.LANCZOS)
-    data=pytesseract.image_to_data(big,config='--psm 6',output_type=pytesseract.Output.DICT,timeout=10)
     lines=[[] for _ in rows]
-    for word,top,height in zip(data['text'],data['top'],data['height']):
-        if word.strip():
-            idx=int((top+height/2)/scale//step)
-            if 0<=idx<len(lines): lines[idx].append(word)
+    # Yellow rows are deliberately omitted from the shared sheet and
+    # always receive isolated reads. When every row is yellow there is
+    # no batch hint to recover; avoid the blank sheet and OCR subprocess.
+    # Mixed sheets retain their exact original dimensions and positions.
+    if any(not is_yellow for _,is_yellow in processed):
+        h,w=rows.shape[1:3]; step=h+28
+        sheet=np.full((len(rows)*step+10,w+24),255,np.uint8)
+        for i,(im,is_yellow) in enumerate(processed):
+            if not is_yellow: sheet[14+i*step:14+i*step+h,12:12+w]=im
+        scale=4
+        big=Image.fromarray(sheet).resize((sheet.shape[1]*scale,sheet.shape[0]*scale),Image.Resampling.LANCZOS)
+        data=pytesseract.image_to_data(big,config='--psm 6',output_type=pytesseract.Output.DICT,timeout=10)
+        for word,top,height in zip(data['text'],data['top'],data['height']):
+            if word.strip():
+                idx=int((top+height/2)/scale//step)
+                if 0<=idx<len(lines): lines[idx].append(word)
     repeats=repeated_row_indices(processed)
     for i,(row,(im,is_yellow),words) in enumerate(zip(rows,processed,lines)):
         batch=' '.join(words)
@@ -905,6 +910,34 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     count(prefix+'ocr_'+shadow_ocr_outcome(shared_item,reads))
                 except Exception:
                     diagnostic('Strict item outcome comparison failed; existing recognition unchanged',exc_info=True)
+            # Evidence-only composition comparison, after the final row
+            # decision. Only the calibrated shared-item fallback path;
+            # never use a stale rejected event as an accepted control.
+            if (evidence is not None and use_templates and tahoma_active()
+                    and shared_kind in ('item','adena')
+                    and (kind=='uncertain:item' or
+                         kind in ('line','template_line') and event is not None
+                         and event[0]=='item' and event[1]=='You' and event[3]==1)):
+                try:
+                    from experimental_tahoma import compare_native_item_composition
+                    compare_native_item_composition(row,shared_kind,
+                        None if kind=='uncertain:item' else tuple(event[1:4]),
+                        _layout_for=shared_layout_for)
+                except Exception:
+                    diagnostic('Native composition comparison failed; recognition unchanged',exc_info=True)
+            # Explicit green stack diagnostics use OCR/pooled quantity
+            # hints only for scheduling; independent pixel readers never
+            # receive them. Preserve the singular comparison cohort.
+            if evidence is not None and use_templates and tahoma_active() and shared_kind=='item':
+                try:
+                    from native_stack_shadow import eligible
+                    if eligible(kind,event,reads,shared_item):
+                        from experimental_tahoma import compare_native_stack_composition
+                        compare_native_stack_composition(row,
+                            None if kind=='uncertain:item' else tuple(event[1:4]),
+                            _layout_for=shared_layout_for)
+                except Exception:
+                    diagnostic('Native stack comparison failed; recognition unchanged',exc_info=True)
             # Observe the new prefix-only reader on unresolved personal
             # green singular acquisitions, after all credit decisions.
             if (evidence is not None and use_templates and tahoma_active()
@@ -3628,6 +3661,7 @@ def portable_self_test(report):
         # Exercise lazy runtime-only comparison modules in the frozen app,
         # rather than trusting source imports or bundling the training tools.
         reviewed_indexes=False
+        composition_indexes=False
         if BUILD_CHANNEL=='experimental':
             from reviewed_yellow_shadow import DIGITS,NAMES,numeric_index,name_index,numeric_candidate,name_candidate
             from reviewed_colour_shadow import RECORDS,colour_index,blue_candidate,green_candidate
@@ -3644,9 +3678,12 @@ def portable_self_test(report):
             if any(reader(blank)[0] is not None for reader in (numeric_candidate,name_candidate,blue_candidate,green_candidate)):
                 raise RuntimeError('Frozen reviewed glyph blank control failed')
             reviewed_indexes=True
+            from native_candidate_selftest import verify
+            verify()
+            composition_indexes=True
         with mss.mss() as capture:
             if not capture.monitors: raise RuntimeError('Screen capture unavailable')
-        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'archive_backup': True,'archive_lease': True,'reviewed_indexes':reviewed_indexes,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
+        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'archive_backup': True,'archive_lease': True,'reviewed_indexes':reviewed_indexes,'composition_indexes':composition_indexes,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
         return 0
     except Exception as exc:
         output.write_text(json.dumps({'ok': False, 'error': repr(exc)}, indent=2), encoding='utf-8')
