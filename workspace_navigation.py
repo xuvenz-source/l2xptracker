@@ -32,3 +32,10 @@ def primary_caption(group,collapsed=False,reviews=0):
 def child_caption(page,label,reviews):
     if page=='review' and reviews:return f'{label} ({reviews})'
     return label
+
+# Keep established settings keys; use task-oriented captions and groups.
+SETTINGS_GROUPS=(
+    ('GAME',(('Tracking','Capture & tracking'),('Recognition','Chat recognition'))),
+    ('DISPLAY',(('HUD','Game HUD'),('Player status','Health & mana'),('Appearance','Theme'))),
+    ('APPLICATION',(('Updates','Updates'),('Advanced','Diagnostics & data'))),
+)
