@@ -21,3 +21,11 @@ ADENA_PAIRS=(
     ('6', 9, 6, '39083e8e187270', '39083e8e185270'),
     ('7', 9, 6, 'fc108210421840', 'fc108210421840'),
 )
+
+# Reviewed after scoring reserved rows 22–26/28. These three new pairs
+# are in-sample for the reviewed mode, never independent holdout credit.
+ADENA_REVIEWED=(
+    ('2',9,5,'7042111198f8','7042111190f8'), # row 22
+    ('0',9,5,'74a318c63270','74a318c63270'), # rows 23–25,28
+    ('9',9,6,'72286185f00270','72286185f00270'), # row 28
+)
