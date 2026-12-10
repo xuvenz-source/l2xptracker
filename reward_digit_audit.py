@@ -76,7 +76,7 @@ def inspect_mask(mask,kind,threshold):
                             exact_text=value if status=='exact' else None,**extra))
     return dict(status='inspected',fields=results,context=context)
 
-def inspect_observed_fields(masks,kind,*,latest=False,reviewed=False,followup=False):
+def inspect_observed_fields(masks,kind,*,latest=False,reviewed=False,followup=False,coverage=None,sample_id=None):
     """Compare numeric fields on aligned masks, without a word/grammar claim."""
     from observed_numeric_pairs import decode_field
     if kind not in THRESHOLDS or len(masks)!=2:return dict(status='geometry',fields=[])
@@ -123,6 +123,14 @@ def inspect_observed_fields(masks,kind,*,latest=False,reviewed=False,followup=Fa
                                           field,temporal=mode=='temporal',latest=mode=='expanded_06357',
                                           reviewed=mode=='reviewed_06357',followup=mode=='followup_06357')
             row[mode]=dict(value=value,reason=reason)
+        if coverage is not None:
+            if field=='sp' and lo[9:].any():
+                coverage.inspect(lo[:9],hi[:9],field,sample_id=sample_id,result=(None,'descender_ink'))
+            else:
+                latest_result=row.get('followup_06357')
+                result=None if latest_result is None else (latest_result['value'],latest_result['reason'])
+                coverage.inspect(lo[:9] if field=='sp' else lo,hi[:9] if field=='sp' else hi,
+                                 field,sample_id=sample_id,result=result)
         if (latest or reviewed or followup) and not (field=='sp' and lo[9:].any()):
             from numeric_pair_gap_audit import inspect_field
             row['pair_gaps']=inspect_field(lo[:9] if field=='sp' else lo,

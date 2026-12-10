@@ -55,8 +55,12 @@ def validate_labels(document):
             raise ValueError('Invalid independent numeric label')
     return document
 
-def replay(path,document,*,latest=False,reviewed=False,followup=False):
+def replay(path,document,*,latest=False,reviewed=False,followup=False,glyph_coverage=False):
     labels=validate_labels(document)
+    coverage=None
+    if glyph_coverage:
+        from numeric_glyph_coverage import NumericGlyphCoverage
+        coverage=NumericGlyphCoverage()
     counts=Counter();word_counts=Counter();field_counts=Counter();details=[]
     with Path(path).open('rb') as source:
         source.seek(0,2)
@@ -85,7 +89,8 @@ def replay(path,document,*,latest=False,reviewed=False,followup=False):
                     kind='xp' if profile=='xp' else 'adena'
                     expected_fields=numeric_labels(profile,expected)
                     masks=tuple(colour_mask(row,kind,t) for t in THRESHOLDS[kind])
-                    report=inspect_observed_fields(masks,kind,latest=latest,reviewed=reviewed,followup=followup)
+                    report=inspect_observed_fields(masks,kind,latest=latest,reviewed=reviewed,followup=followup,
+                                                   coverage=coverage,sample_id=folder)
                     fields={f['field']:f for f in report['fields']}
                     modes=('baseline','temporal')+(('expanded_06357',) if latest or reviewed or followup else ())
                     if reviewed or followup:modes+=('reviewed_06357',)
@@ -119,11 +124,14 @@ def replay(path,document,*,latest=False,reviewed=False,followup=False):
                     entry[mode]=dict(outcome=outcome,**report)
                 details.append(entry)
     from observed_numeric_pairs import coverage_summary
-    return dict(rows=len(details),details=details,numeric_coverage=coverage_summary(),
+    report=dict(rows=len(details),details=details,numeric_coverage=coverage_summary(),
                 row_counts=[dict(profile=p,cohort=c,mode=m,outcome=o,count=n) for (p,c,m,o),n in sorted(counts.items())],
                 word_counts=[dict(profile=p,cohort=c,mode=m,outcome=o,count=n) for (p,c,m,o),n in sorted(word_counts.items())],
                 field_counts=[dict(profile=p,cohort=c,mode=m,field=f,outcome=o,count=n) for (p,c,m,f,o),n in sorted(field_counts.items())],
                 scope='Exact observed-pair offline comparison. Cohort labels describe reviewed evidence, not independent gameplay accuracy. reviewed_06357 includes previously reserved captures; followup_06357 includes the separately staged 04:21 training rows.')
+
+    if coverage is not None:report['numeric_glyph_review']=coverage.summary()
+    return report
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
@@ -131,5 +139,6 @@ if __name__=='__main__':
     p.add_argument('--latest',action='store_true',help='Include separately scored 0.63.57 numeric expansion')
     p.add_argument('--reviewed',action='store_true',help='Include in-sample reviewed pairs; not holdout results')
     p.add_argument('--followup',action='store_true',help='Include staged 04:21 evidence pairs; not an independent holdout')
+    p.add_argument('--glyph-coverage',action='store_true',help='Rank unresolved numeric glyph pairs separately by field')
     args=p.parse_args()
-    print(json.dumps(replay(args.evidence,_read_labels(args.labels),latest=args.latest,reviewed=args.reviewed,followup=args.followup),indent=2))
+    print(json.dumps(replay(args.evidence,_read_labels(args.labels),latest=args.latest,reviewed=args.reviewed,followup=args.followup,glyph_coverage=args.glyph_coverage),indent=2))

@@ -5,24 +5,10 @@ cuts, label exports, corpus writes or presence/identity authority. Counts
 are descriptive, not accuracy measurements or independent training samples.
 """
 from collections import Counter
-from hashlib import sha256
+from glyph_review_queue import ReviewQueue,fingerprint,run_status
 import numpy as np
 from glyph_core import column_spans
 from paired_glyphs import decode_observed_masks
-
-
-def run_status(low,high,width,a,b,pairs):
-    """Classify an exact packed run, without returning any label."""
-    one=a.get(width,{}).get(low,())
-    two=b.get(width,{}).get(high,())
-    if not one or not two:
-        return 'missing_both' if not one and not two else 'missing_low' if not one else 'missing_high'
-    common=set(one).intersection(two)
-    if not common:return 'threshold_conflict'
-    if len(one)!=1 or len(two)!=1:return 'ambiguous_label'
-    witnesses=pairs.get(width,{}).get((low,high),())
-    if not common.intersection(witnesses):return 'unwitnessed_pair'
-    return 'witnessed'
 
 
 def profile_indexes(height):
@@ -41,7 +27,7 @@ REVIEW_LIMIT=50
 
 def shape_id(height,width,low,high):
     """Domain-separated identity of exact masks; dimensions prevent padding aliases."""
-    return sha256(b'target-glyph-pair-v1\\0'+bytes((height,))+width.to_bytes(2,'big')+low+high).hexdigest()
+    return fingerprint(b'target-glyph-pair-v1\\0',height,width,low,high)
 
 
 class GlyphCoverageAudit:
@@ -50,7 +36,7 @@ class GlyphCoverageAudit:
         self.runs=Counter()
         self.unique=set()
         self.unique_counts=Counter()
-        self.review={}
+        self.review=ReviewQueue(b'target-glyph-pair-v1\\0')
         self.sample_count=0
 
     def inspect(self,layout,*,sample_id=None):
@@ -85,18 +71,9 @@ class GlyphCoverageAudit:
                         self.unique_counts[h,status]+=1
                     row['runs'].append(dict(start=left+x,stop=left+y,status=status,
                                             first_seen=new))
-                    if status!='witnessed':
-                        entry=self.review.get(key)
-                        if entry is None:
-                            entry=dict(id=shape_id(*key),height=h,width=width,status=status,
-                                       occurrences=0,samples=0,last_sample=None,words=set(),
-                                       first_example=dict(sample_id=sample_id,sample_ordinal=sample,
-                                           word_start=left,word_stop=right,start=left+x,stop=left+y))
-                            self.review[key]=entry
-                        entry['occurrences']+=1
-                        if entry['last_sample']!=sample:
-                            entry['samples']+=1;entry['last_sample']=sample
-                        entry['words'].add(word_id)
+                    self.review.record(key,status,word_id,sample,
+                        dict(sample_id=sample_id,sample_ordinal=sample,
+                             word_start=left,word_stop=right,start=left+x,stop=left+y))
             output.append(row)
         return output
 
@@ -106,15 +83,7 @@ class GlyphCoverageAudit:
         A repeated target or word is not independent evidence. No proposed
         character labels, pixel bytes or automatic training are emitted.
         """
-        entries=sorted(self.review.values(),key=lambda e:(-len(e['words']),-e['samples'],
-                                                          -e['occurrences'],e['id']))
-        rows=[]
-        for e in entries[:REVIEW_LIMIT]:
-            row={k:v for k,v in e.items() if k not in ('words','last_sample')}
-            row['distinct_failed_word_shapes']=len(e['words'])
-            rows.append(row)
-        return dict(total=len(entries),omitted=max(0,len(entries)-REVIEW_LIMIT),limit=REVIEW_LIMIT,entries=rows,
-                    note='Review priority, not expected accuracy gain. Repeated samples and distinct word shapes are not independent captures or verified labels.')
+        return self.review.report(REVIEW_LIMIT)
 
     def summary(self):
         def by_height(counter):
