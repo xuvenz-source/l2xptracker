@@ -77,4 +77,26 @@ class ObservedPairTests(unittest.TestCase):
         with patch('observed_glyph_pairs.profile_index',return_value={1:{bytes.fromhex('ff80'):{'I'}}}):
             self.assertEqual(observed_word(mask,mask,'consumable'),(None,'ambiguous_segmentation'))
 
+    def test_unwitnessed_legacy_segmentation_still_vetoes(self):
+        from observed_glyph_pairs import observed_word
+        # A witnessed 'll' with two isolated l's is also recognized as
+        # one joined group by the old corpus. Same spelling, two paths.
+        mask=np.ones((9,1),bool)
+        word=np.concatenate((mask,np.zeros((9,1),bool),mask),axis=1)
+        joined=np.packbits(word).tobytes()
+        with patch('observed_glyph_pairs.profile_index',return_value={3:{joined:{'ll'}}}):
+            self.assertEqual(observed_word(word,word,'consumable'),(None,'independent_path_conflict'))
+
+    def test_original_target_same_capture_pair_controls(self):
+        from observed_target_pairs import analyze
+        from target_tracking import target_name_mask_details
+        for key in ('target275','target281'):
+            lo,hi=masks(key,(18,125))
+            gray=np.zeros(lo.shape,np.uint8);gray[lo]=160;gray[hi]=190
+            rgb=np.repeat(gray[:,:,None],3,axis=2)
+            pair,reason=target_name_mask_details(rgb)
+            self.assertIsNone(analyze(pair,reason)['candidate'])
+            self.assertEqual(analyze(pair,reason,temporal=True)['candidate'],'Ol Mahum Guerilla')
+        self.assertIsNone(analyze(None,'empty',temporal=True)['candidate'])
+
 if __name__=='__main__':unittest.main()
