@@ -42,10 +42,10 @@ class Green1328Tests(unittest.TestCase):
 
 
     def test_profile_specific_gap_audit_preserves_production_indexes(self):
-        from copy import deepcopy
+        from immutable_glyph_index import mutable_index_copy
         from glyph_gap_audit import audit_pair
         from paired_glyphs import profile_index
-        before={t:deepcopy(profile_index('item',t,12)) for t in (230,250)}
+        before={t:mutable_index_copy(profile_index('item',t,12)) for t in (230,250)}
         audits=[]
         for source,expected,row,_ in cases():
             low,high,spans=_aligned_item_layout(row,'item')
