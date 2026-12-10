@@ -28,6 +28,21 @@ def price(value):
         raise ValueError('Enter a non-negative Adena cost (up to four decimal places), or leave blank to remove it.')
     return format(Decimal(value).normalize(),'f')
 
+def activation_price(value):
+    """Accept a total per activation, or explicit per-unit price × unit count.
+
+    Stored values remain total Adena per activation. Only interactive cost
+    entry uses this parser; old session snapshots and CSV schema are unchanged.
+    """
+    value=str(value).strip()
+    expression=re.fullmatch(r'([0-9]{1,12}(?:\.[0-9]{1,4})?)\s*[xX×*]\s*([0-9]{1,4})',value)
+    if expression is None:return price(value)
+    count=int(expression[2])
+    if not 1<=count<=9999:raise ValueError('Units per activation must be a positive whole number (1–9999).')
+    total=Decimal(price(expression[1]))*count
+    return price(format(total,'f'))
+
+
 def clean_prices(value):
     result={}
     if isinstance(value,dict):
