@@ -1,0 +1,72 @@
+"""Offline exact reward failure inspection; never a recognition fallback.
+
+Report each threshold separately, including the SP field even when an
+earlier XP word fails. Pixel signatures are local research output only.
+No expected value is used to select a layout or infer a digit.
+"""
+import numpy as np
+from small_reward import (THRESHOLDS,PATTERNS,adena_word_layouts,
+                          small_xp_library,small_adena_library)
+from chat_native import colour_mask,parts,signature
+
+def inspect_mask(mask,kind,threshold):
+    if kind not in THRESHOLDS or threshold not in THRESHOLDS[kind]:
+        raise ValueError('Unsupported reward profile')
+    if (not isinstance(mask,np.ndarray) or mask.dtype!=bool or mask.ndim!=2
+            or not (14 if kind=='xp' else 11)<=mask.shape[0]<=40
+            or not 30<=mask.shape[1]<=2048):
+        return dict(status='geometry',fields=[])
+    if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
+        return dict(status='edge_pixels',fields=[])
+    ys=np.flatnonzero(mask.any(1))
+    if not len(ys) or int(ys[-1]-ys[0])+1!=(12 if kind=='xp' else 9):
+        return dict(status='glyph_height',fields=[])
+    if kind=='xp':
+        pattern=PATTERNS[kind]
+        words=parts(mask,5)
+        if len(words)!=len(pattern) or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):
+            return dict(status='word_spacing',fields=[])
+        fields={3:'xp',6:'sp'}
+        data=small_xp_library(threshold)
+    else:
+        layouts=adena_word_layouts(mask)
+        if len(layouts)!=1:return dict(status='word_spacing',fields=[])
+        words=layouts[0]
+        pattern=('You','have',('earned','obtained'),None,'Adena.')
+        fields={3:'adena'}
+        data=small_adena_library(threshold)
+    results=[];context=[]
+    for i,(label,(a,b)) in enumerate(zip(pattern,words)):
+        word=mask[:,a:b]
+        if label is not None:
+            labels=label if isinstance(label,tuple) else (label,)
+            sig=signature(word)
+            matches=[k for k in labels if sig in data.get('w:'+k,())]
+            context.append(dict(position=i,expected=list(labels),matches=matches))
+            continue
+        digits=parts(word,1)
+        if not 1<=len(digits)<=7 or any(not 1<=b2-c<=4 for (_,c),(b2,_) in zip(digits,digits[1:])):
+            results.append(dict(field=fields[i],status='digit_spacing',digits=[]));continue
+        details=[]
+        for left,right in digits:
+            sig=signature(word[:,left:right])
+            valid=sig is not None and sig[0].startswith('9x')
+            choices=[d for d in '0123456789' if sig in data.get('d:'+d,())] if valid else []
+            status=('digit_height' if not valid else 'unknown' if not choices else
+                    'ambiguous' if len(choices)>1 else 'exact')
+            details.append(dict(left=a+left,right=a+right,status=status,choices=choices,
+                                signature=None if sig is None else [sig[0],format(sig[1],'x')]))
+        value=''.join(d['choices'][0] for d in details) if all(d['status']=='exact' for d in details) else None
+        status='unresolved' if value is None else 'leading_zero' if len(value)>1 and value.startswith('0') else 'exact'
+        results.append(dict(field=fields[i],status=status,digits=details,
+                            exact_text=value if status=='exact' else None))
+    return dict(status='inspected',fields=results,context=context)
+
+def inspect_reward(row,kind):
+    if (kind not in THRESHOLDS or not isinstance(row,np.ndarray) or row.dtype!=np.uint8
+            or row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40
+            or not 30<=row.shape[1]<=2048):
+        return dict(status='geometry',thresholds=[])
+    return dict(status='inspected',thresholds=[
+        dict(threshold=t,**inspect_mask(colour_mask(row,kind,t),kind,t))
+        for t in THRESHOLDS[kind]],scope='Offline exact shapes only; not accepted rewards.')
