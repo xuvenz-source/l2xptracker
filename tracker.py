@@ -24,7 +24,7 @@ from item_quantity import item_name_review_reason
 from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
 from capture_continuity import SweepCaptureBuffer
 from table_updates import sync_rows, row_id, OwnedTableSnapshot
-from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
+from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, activation_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
 from runtime_ocr import configure_ocr
@@ -1619,10 +1619,10 @@ class App(DiagnosticActions):
         cost_controls=ttk.Frame(usage);cost_controls.pack(fill='x')
         ttk.Button(cost_controls,text='Edit selected cost…',command=self.edit_consumable_cost).pack(side='left')
         ttk.Button(cost_controls,text='Set default cost…',command=self.edit_default_cost).pack(side='left',padx=6)
-        ttk.Label(usage,text='Adena per activation; double-click a row to edit.',style='Muted.TLabel').pack(anchor='w',pady=3)
+        ttk.Label(usage,text='Counts are activations, not physical units. Enter combined cost, or unit price × units (e.g. 8 x 2).',style='Muted.TLabel').pack(anchor='w',pady=3)
         cost_table=ttk.Frame(usage);cost_table.pack(fill='x')
         self.consumable_tree=ttk.Treeview(cost_table,columns=('item','uses','unit','cost'),show='headings',height=4,selectmode='browse')
-        for c,label,w in [('item','Consumable',310),('uses','Uses',80),('unit','Adena / use',120),('cost','Known cost',130)]:
+        for c,label,w in [('item','Consumable',310),('uses','Activations',90),('unit','Adena / activation',145),('cost','Known cost',130)]:
             self.consumable_tree.heading(c,text=label);self.consumable_tree.column(c,width=w,anchor='w' if c=='item' else 'e',stretch=c=='item')
         self.consumable_tree.bind('<Double-1>',self.edit_consumable_cost)
         table_scroll(cost_table,self.consumable_tree)
@@ -3314,7 +3314,7 @@ class App(DiagnosticActions):
         if value is None:return
         try:
             defaults=dict(self.default_loot_prices)
-            if value.strip():defaults[k]=validate_price(value)
+            if value.strip():defaults[k]=activation_price(value)
             else:defaults.pop(k,None)
             save_loot_prices(defaults);self.default_loot_prices=defaults
         except (ValueError,OSError) as e:messagebox.showwarning('Item value',str(e),parent=self.root);return
@@ -3326,10 +3326,10 @@ class App(DiagnosticActions):
         if not selection:
             messagebox.showinfo('Consumable costs','Select a recorded consumable first, or use Set default cost to enter a price before use.',parent=self.root);return
         name=self.consumable_tree.item(selection[0],'values')[0];k=cost_key(name)
-        value=simpledialog.askstring('Consumable cost',f'{name}: Adena per observed activation. If each use consumes multiple units, enter their combined cost. Blank removes the price. Applies to all uses in this session.',initialvalue=self.session_prices.get(k,''),parent=self.root)
+        value=simpledialog.askstring('Consumable cost',f'{name}: Adena per observed activation. Enter the combined cost, or unit price x units (e.g. 8 x 2 for two shots). Blank removes the price. Applies to ALL recorded activations in this session; do not use a single rate across different weapons.',initialvalue=self.session_prices.get(k,''),parent=self.root)
         if value is None:return
         try:
-            if value.strip():self.session_prices[k]=validate_price(value)
+            if value.strip():self.session_prices[k]=activation_price(value)
             else:self.session_prices.pop(k,None)
         except ValueError as e:messagebox.showwarning('Consumable cost',str(e),parent=self.root);return
         # A historical edit must not silently reprice future sessions.
@@ -3348,7 +3348,7 @@ class App(DiagnosticActions):
         name=simpledialog.askstring('Default consumable cost','Enter the consumable name exactly as shown in game (e.g. Soulshot: No Grade).',initialvalue=initial,parent=self.root)
         if name is None or not cost_key(name):return
         k=cost_key(name)
-        value=simpledialog.askstring('Default cost',f'{name}: Adena per activation for future sessions. Blank removes the default. This does not reprice saved sessions.',initialvalue=self.default_prices.get(k,''),parent=self.root)
+        value=simpledialog.askstring('Default cost',f'{name}: Adena per activation for future sessions. Enter total, or unit price x units (e.g. 8 x 2). Blank removes the default. This does not reprice saved sessions.',initialvalue=self.default_prices.get(k,''),parent=self.root)
         if value is None:return
         try:
             defaults=dict(self.default_prices)
