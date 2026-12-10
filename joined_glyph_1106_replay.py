@@ -5,7 +5,7 @@ The overlay is never imported by production. Repeated full captures are
 not necessarily independent glyph shapes or a held-out accuracy sample.
 """
 from collections import defaultdict
-from copy import deepcopy
+from immutable_glyph_index import mutable_index_copy
 from unittest.mock import patch
 import numpy as np
 import paired_glyphs as paired
@@ -54,7 +54,7 @@ def overlay(records,lookup):
                    sources=sorted(sources[(t,h,w,bits)]),existing=sorted(existing),eligible=eligible)
         report.append(entry)
         if eligible:
-            index=indexes.setdefault(('adena',t,h),deepcopy(original))
+            index=indexes.setdefault(('adena',t,h),mutable_index_copy(original))
             index.setdefault(w,{})[bits]=set(names)
     return indexes,report
 
