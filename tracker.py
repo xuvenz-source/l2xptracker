@@ -405,18 +405,23 @@ def repeated_row_indices(processed):
 def legacy_ocr_rows(rows):
     # Map OCR words back to fixed row positions, even when a row is omitted.
     processed=[row_images(row) for row in rows]
-    h,w=rows.shape[1:3]; step=h+28
-    sheet=np.full((len(rows)*step+10,w+24),255,np.uint8)
-    for i,(im,is_yellow) in enumerate(processed):
-        if not is_yellow: sheet[14+i*step:14+i*step+h,12:12+w]=im
-    scale=4
-    big=Image.fromarray(sheet).resize((sheet.shape[1]*scale,sheet.shape[0]*scale),Image.Resampling.LANCZOS)
-    data=pytesseract.image_to_data(big,config='--psm 6',output_type=pytesseract.Output.DICT,timeout=10)
     lines=[[] for _ in rows]
-    for word,top,height in zip(data['text'],data['top'],data['height']):
-        if word.strip():
-            idx=int((top+height/2)/scale//step)
-            if 0<=idx<len(lines): lines[idx].append(word)
+    # Yellow rows are deliberately omitted from the shared sheet and
+    # always receive isolated reads. When every row is yellow there is
+    # no batch hint to recover; avoid the blank sheet and OCR subprocess.
+    # Mixed sheets retain their exact original dimensions and positions.
+    if any(not is_yellow for _,is_yellow in processed):
+        h,w=rows.shape[1:3]; step=h+28
+        sheet=np.full((len(rows)*step+10,w+24),255,np.uint8)
+        for i,(im,is_yellow) in enumerate(processed):
+            if not is_yellow: sheet[14+i*step:14+i*step+h,12:12+w]=im
+        scale=4
+        big=Image.fromarray(sheet).resize((sheet.shape[1]*scale,sheet.shape[0]*scale),Image.Resampling.LANCZOS)
+        data=pytesseract.image_to_data(big,config='--psm 6',output_type=pytesseract.Output.DICT,timeout=10)
+        for word,top,height in zip(data['text'],data['top'],data['height']):
+            if word.strip():
+                idx=int((top+height/2)/scale//step)
+                if 0<=idx<len(lines): lines[idx].append(word)
     repeats=repeated_row_indices(processed)
     for i,(row,(im,is_yellow),words) in enumerate(zip(rows,processed,lines)):
         batch=' '.join(words)
