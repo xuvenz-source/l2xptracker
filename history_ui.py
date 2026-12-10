@@ -300,15 +300,17 @@ class HistoryWindow:
         self._detail_view=None
         self.loot.delete(*self.loot.get_children())
         inventory=getattr(self,'inventory',None)
-        if inventory is not None:inventory.set_report(None)
         if not ids:
+            if inventory is not None:inventory.set_report(None)
             self.detail_cache=None
             self.details.set('No matching entries.' if self.filtering() and not self.row_records else 'Select a saved session to inspect its details.');self._detail_view=view;return
         if len(ids)!=1:
+            if inventory is not None:inventory.set_report(None)
             self.detail_cache=None
             self.details.set(f'{len(ids)} selected. Select one to inspect loot, or merge two or more.');self._detail_view=view;return
         record=self.records[ids[0]]
         if record['kind']=='folder':
+            if inventory is not None:inventory.set_report(None)
             self.detail_cache=None
             children=[r for r in self.records.values() if r.get('folder')==record['id']]
             self.details.set(f"{record['name']}  |  {sum(r['kind']=='folder' for r in children)} folders  |  {sum(r['kind']!='folder' for r in children)} sessions/reports\nOrganisational folder — statistics are not merged.")
@@ -321,6 +323,7 @@ class HistoryWindow:
             s=self.detail_cache[1];t=s['totals']
             if inventory is not None:inventory.set_report(s['loot_report'])
         except Exception as e:
+            if inventory is not None:inventory.set_report(None)
             self.details.set('Could not load session details: '+str(e));return
         summary=f"{s['name']}  |  {len(s['sources'])} original session(s)  |  Active {duration(s['seconds'])}  |  EXP {t['You','XP / SP']:,}  |  SP {t['You','SP']:,}  |  Adena {t['You','Adena']:,}\nPending reviews: {s['pending']}  |  Capture/OCR warnings: {s['gaps']}"+('\nExpand the group above to inspect individual sessions.' if s['kind']=='merged' else '')
         names=s.get('characters',[])
