@@ -19,3 +19,7 @@ Ten history actions now occupy two contextual menus (Organise and Session action
 ## Shared visual hierarchy
 
 Main dashboard, progression, loot, activity, settings, session history, monster history and artwork use a shared title/help/action header with a consistent divider. Contextual navigation and the settings index use dedicated selected styles rather than gold primary-action buttons. Chat palette controls reflow based on measured requested cell width without recreating inputs or changing settings; longer monster-history and artwork explanations wrap to the allocated width. No capture logic changes. Small-window, Windows DPI and both-theme visual verification remain required.
+
+## Reusable price library
+
+Library → Prices & valuations offers searchable defaults with add/edit/remove operations. Item estimates are per physical item; consumable costs are per observed activation, with explicit multiplication accepted at entry. Writes use existing preference storage, update the in-memory default map only after successful persistence, and do not touch current or archived session snapshots. The Loot & Adena page retains session-specific edits and links to Library for defaults. No market-price feed or weapon-specific time intervals are implied.
