@@ -8,7 +8,7 @@ No live reward authority, no cross-colour reuse, no generated glyphs.
 from functools import lru_cache
 from types import MappingProxyType
 import numpy as np
-from glyph_core import add_variants,unpack_mask,column_spans
+from glyph_core import pad_packed,unpack_mask,column_spans
 from immutable_glyph_index import frozen_index
 from paired_glyphs import THRESHOLDS,profile_index,decode_observed_masks
 from observed_glyph_data_06356 import RECORDS,TEMPORAL_RECORDS
@@ -50,9 +50,7 @@ def build_pair_index(records,height,*,allow_baseline_padding=False,allow_weak_hi
         # validation; never pad an 8/10px target profile into another.
         packed=[]
         for raw,index in ((lo,low),(hi,high)):
-            temp={}
-            add_variants(temp,{label:((h,w,raw),)},height)
-            key=next(iter(temp[w]))
+            key=pad_packed(bytes.fromhex(raw),h,w,height)
             index.setdefault(w,{}).setdefault(key,set()).add(label)
             packed.append(key)
         pairs.setdefault(w,{}).setdefault(tuple(packed),set()).add(label)
