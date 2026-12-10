@@ -80,6 +80,26 @@ class WorkspaceNavigationTests(unittest.TestCase):
         self.assertEqual(App.matching_commands(commands,'unmatched'),[])
         self.assertEqual(App.matching_commands(commands,'  '),commands)
 
+    def test_command_search_indexes_visible_settings_captions(self):
+        from tracker import App
+        from unittest.mock import Mock
+        app=App.__new__(App)
+        app.nav_labels={'dashboard':'Dashboard'}
+        app.settings_scroll=dict.fromkeys(key for _,entries in SETTINGS_GROUPS for key,_ in entries)
+        app.sidebar_collapsed=False
+        app.navigate=Mock();app.open_settings_section=Mock()
+        app.open_monster_reviews=Mock();app.toggle_sidebar=Mock()
+        commands=app.navigation_commands()
+        self.assertEqual(len(commands),len(dict(commands)))
+        for _,entries in SETTINGS_GROUPS:
+            for key,caption in entries:
+                dict(commands)[caption+' settings']()
+                app.open_settings_section.assert_called_with(key)
+        for query,expected in (('diagnostics','Diagnostics & data settings'),
+                               ('health mana','Health & mana settings'),
+                               ('theme','Theme settings')):
+            self.assertIn(expected,[label for label,_ in app.matching_commands(commands,query)])
+
     def test_settings_deep_link_keys_preserved(self):
         keys=[key for _,entries in SETTINGS_GROUPS for key,_ in entries]
         self.assertEqual(len(keys),len(set(keys)))
