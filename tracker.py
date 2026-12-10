@@ -1603,7 +1603,7 @@ class App(DiagnosticActions):
         loot_header=ttk.Frame(dash);loot_header.pack(fill='x',pady=(2,8))
         ttk.Label(loot_header,text='Session loot',style='Section.TLabel').pack(side='left')
         ttk.Button(loot_header,text='Export CSV',command=self.export,style='Compact.TButton').pack(side='right')
-        ttk.Button(loot_header,text='Default value…',command=self.edit_default_loot_value,style='Compact.TButton').pack(side='right',padx=5)
+        ttk.Button(loot_header,text='Price library →',command=lambda:self.navigate('price_library'),style='Compact.TButton').pack(side='right',padx=5)
         ttk.Button(loot_header,text='Edit value…',command=self.edit_loot_value,style='Compact.TButton').pack(side='right',padx=5)
         loot=ttk.Frame(dash);loot.pack(fill='both',expand=True)
         self.tree=ttk.Treeview(loot,columns=('who','item','qty','unit','value'),show='headings',height=9,selectmode='browse')
@@ -1616,7 +1616,7 @@ class App(DiagnosticActions):
         usage=ttk.LabelFrame(dash,text='Consumables used (observed activations)',padding=6);usage.pack(fill='x',pady=(8,0))
         cost_controls=ttk.Frame(usage);cost_controls.pack(fill='x')
         ttk.Button(cost_controls,text='Edit selected cost…',command=self.edit_consumable_cost).pack(side='left')
-        ttk.Button(cost_controls,text='Set default cost…',command=self.edit_default_cost).pack(side='left',padx=6)
+        ttk.Button(cost_controls,text='Price library →',command=lambda:self.navigate('price_library')).pack(side='left',padx=6)
         ttk.Label(usage,text='Counts are activations, not physical units. Enter combined cost, or unit price × units (e.g. 8 x 2).',style='Muted.TLabel').pack(anchor='w',pady=3)
         cost_table=ttk.Frame(usage);cost_table.pack(fill='x')
         self.consumable_tree=ttk.Treeview(cost_table,columns=('item','uses','unit','cost'),show='headings',height=4,selectmode='browse')
@@ -1782,10 +1782,26 @@ class App(DiagnosticActions):
                 self.item_library_page.pack(fill='both',expand=True)
                 self.appearance.restyle(self.pages['item_library'])
             else:self.item_library_page.refresh()
+        elif key=='price_library':
+            if not getattr(self,'price_library_page',None):
+                from price_library_ui import PriceLibraryPage
+                self.price_library_page=PriceLibraryPage(self.pages['price_library'],self.read_price_defaults,self.write_price_defaults)
+                self.price_library_page.pack(fill='both',expand=True)
+                self.appearance.restyle(self.pages['price_library'])
+            else:self.price_library_page.refresh()
         elif key=='kill_review':self.build_monster_reviews()
         elif key=='party':
             if not getattr(self,'party_setup_window',None):self.party_setup_window=PartySetup(self,self.pages['party'])
             else:self.party_setup_window.refresh_observed()
+    def read_price_defaults(self,consumable):
+        return dict(self.default_prices if consumable else self.default_loot_prices)
+    def write_price_defaults(self,consumable,values):
+        if self.update_busy:raise RuntimeError('Cannot change defaults during an application update.')
+        if consumable:
+            save_prices(values);self.default_prices=dict(values)
+        else:
+            save_loot_prices(values);self.default_loot_prices=dict(values)
+        self.status.set('Default prices saved for future sessions. Current and saved sessions are unchanged.')
     def refresh_history_artwork(self):
         history=getattr(self,'history_window',None)
         if history is None:return
@@ -3342,7 +3358,7 @@ class App(DiagnosticActions):
         if event is not None and self.consumable_tree.identify_region(event.x,event.y)!='cell':return
         selection=self.consumable_tree.selection()
         if not selection:
-            messagebox.showinfo('Consumable costs','Select a recorded consumable first, or use Set default cost to enter a price before use.',parent=self.root);return
+            messagebox.showinfo('Consumable costs','Select a recorded consumable first, or use Library → Prices & valuations to set a future default.',parent=self.root);return
         name=self.consumable_tree.item(selection[0],'values')[0];k=cost_key(name)
         value=simpledialog.askstring('Consumable cost',f'{name}: Adena per observed activation. Enter the combined cost, or unit price x units (e.g. 8 x 2 for two shots). Blank removes the price. Applies to ALL recorded activations in this session; do not use a single rate across different weapons.',initialvalue=self.session_prices.get(k,''),parent=self.root)
         if value is None:return
