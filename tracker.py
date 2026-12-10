@@ -3661,6 +3661,7 @@ def portable_self_test(report):
         # Exercise lazy runtime-only comparison modules in the frozen app,
         # rather than trusting source imports or bundling the training tools.
         reviewed_indexes=False
+        composition_indexes=False
         if BUILD_CHANNEL=='experimental':
             from reviewed_yellow_shadow import DIGITS,NAMES,numeric_index,name_index,numeric_candidate,name_candidate
             from reviewed_colour_shadow import RECORDS,colour_index,blue_candidate,green_candidate
@@ -3677,9 +3678,12 @@ def portable_self_test(report):
             if any(reader(blank)[0] is not None for reader in (numeric_candidate,name_candidate,blue_candidate,green_candidate)):
                 raise RuntimeError('Frozen reviewed glyph blank control failed')
             reviewed_indexes=True
+            from native_candidate_selftest import verify
+            verify()
+            composition_indexes=True
         with mss.mss() as capture:
             if not capture.monitors: raise RuntimeError('Screen capture unavailable')
-        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'archive_backup': True,'archive_lease': True,'reviewed_indexes':reviewed_indexes,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
+        output.write_text(json.dumps({'ok': True, 'ocr': version, 'text': result, 'game_text': game_result,'archive_backup': True,'archive_lease': True,'reviewed_indexes':reviewed_indexes,'composition_indexes':composition_indexes,'app_version':VERSION,'channel':BUILD_CHANNEL}, indent=2), encoding='utf-8')
         return 0
     except Exception as exc:
         output.write_text(json.dumps({'ok': False, 'error': repr(exc)}, indent=2), encoding='utf-8')
