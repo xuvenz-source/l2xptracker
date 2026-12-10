@@ -54,6 +54,16 @@ def replay(path,document,*,training=False,name_reader=None):
     report=dict(cohort='training' if training else 'evaluation',counts=dict(counts),reasons=dict(reasons),details=details,
                 scope='Offline positive icon witness only. No absence, name, HP, death or reward attribution authority. Distinct retained captures are not independent gameplay sessions.')
     if name_reader is not None:
+        from target_timeline_replay import compare_timeline
+        from target_interval_audit import compare_intervals
+        timeline_rows=[dict(id=r['id'],state=r['expected_state'],expected=r['expected_name'],
+                            ungated_name=r['ungated_name'],gated_name=r['gated_name']) for r in details]
+        continuity={}
+        for mode in ('ungated','gated'):
+            timeline=compare_timeline(samples,timeline_rows,field=mode+'_name')
+            timeline['interval_comparison']=compare_intervals(timeline['candidate_spans'],timeline['reference_spans'])
+            continuity[mode]=timeline
+        report['continuity_comparison']=continuity
         report['name_comparison']=dict(ungated=dict(baseline),gated=dict(gated),scope='Same-capture candidate comparison only; no live or kill authority.')
     return report
 
