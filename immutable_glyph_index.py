@@ -36,3 +36,9 @@ def frozen_index(original,additions,*,preserve_existing):
         if w not in result:
             result[w]=MappingProxyType({bits:freeze(labels) for bits,labels in extra.items()})
     return MappingProxyType(result)
+
+
+def mutable_index_copy(index):
+    """Detached mutable overlay for research; never mutate a cached base."""
+    return {w:{bits:set(labels) for bits,labels in bucket.items()}
+            for w,bucket in index.items()}
