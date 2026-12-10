@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 import numpy as np
-from consumable_overlap_audit import exact_hypotheses, ConsumableOverlapAudit
+from consumable_overlap_audit import exact_hypotheses, ConsumableOverlapAudit, anchored_consumable_shift, consumable_tail_period
 from tracker import overlap
 
 
@@ -21,6 +21,58 @@ class ConsumableOverlapTests(unittest.TestCase):
         old, new = burst()
         self.assertEqual(overlap(old, new), 0)
         self.assertEqual(exact_hypotheses(old, new), ((1, 1),))
+
+    @patch('consumable_overlap_audit.row_group',return_value=('consumable',))
+    def test_anchored_repeated_use_is_recovered(self,group):
+        old,new=burst()
+        rgb=np.zeros((*new.shape,3),dtype=np.uint8)
+        self.assertEqual(anchored_consumable_shift(old,new,rgb,{},overlap(old,new)),1)
+
+    def test_damage_following_use_is_queued_even_when_never_bottom(self):
+        from capture_continuity import SweepCaptureBuffer
+        from chat_style import CUSTOM_COLOURS
+        a,shot,damage,other_damage=(row(i) for i in range(4))
+        old=np.array([shot,damage]*32)
+        old[8]=a
+        new=np.array([*old[2:],shot,other_damage])
+        rgb=np.zeros((*new.shape,3),np.uint8)
+        for i,mask in enumerate(new):
+            rgb[i][mask]=(0,170,255) if np.array_equal(mask,shot) else (176,155,121)
+        self.assertEqual(overlap(old,new),0)
+        self.assertEqual(exact_hypotheses(old,new),((2,1),))
+        shift=anchored_consumable_shift(old,new,rgb,CUSTOM_COLOURS,0)
+        self.assertEqual(shift,2)
+        buffer=SweepCaptureBuffer()
+        jobs=buffer.observe('next',.05,rgb,old,new,shift,CUSTOM_COLOURS,True)
+        self.assertEqual(len(jobs),1)
+        np.testing.assert_array_equal(jobs[0][1],rgb[-2:])
+        self.assertEqual(anchored_consumable_shift(new,new,rgb,CUSTOM_COLOURS,0),0)
+
+    def test_alternating_enable_and_use_burst(self):
+        from chat_style import CUSTOM_COLOURS
+        anchor,shot,enabled=(row(i) for i in range(3))
+        old=np.array([shot,enabled]*16);old[8]=anchor
+        new=np.array([*old[2:],shot,enabled])
+        rgb=np.zeros((*new.shape,3),np.uint8)
+        for i,mask in enumerate(new):
+            rgb[i][mask]=(0,170,255) if np.array_equal(mask,shot) else (176,155,121)
+        self.assertEqual(consumable_tail_period(new,rgb,CUSTOM_COLOURS),2)
+        self.assertEqual(overlap(old,new),0)
+        self.assertEqual(anchored_consumable_shift(old,new,rgb,CUSTOM_COLOURS,0),2)
+        audit=ConsumableOverlapAudit()
+        audit.observe(old,new,rgb,CUSTOM_COLOURS,0,False,0.,effective_shift=2)
+        report=audit.report()
+        self.assertEqual(report['alternating_tail_samples'],1)
+        self.assertEqual(report['anchored_corrections'],1)
+        self.assertEqual(report['additional_queued_row_candidates'],2)
+
+    @patch('consumable_overlap_audit.row_group',return_value=('consumable',))
+    def test_stationary_or_unanchored_pattern_never_invents_uses(self,group):
+        old=np.array([row(1),row(2)]*8)
+        rgb=np.zeros((*old.shape,3),np.uint8)
+        self.assertEqual(anchored_consumable_shift(old,old,rgb,{},0),0)
+        changed=np.array([*old[1:],row(1)])
+        self.assertEqual(anchored_consumable_shift(old,changed,rgb,{},0),0)
 
     def test_identical_repeated_frame_is_ambiguous(self):
         old = np.array([row(2)]*8)
