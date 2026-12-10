@@ -14,6 +14,8 @@ ICON_SIZE=32
 CACHE_LIMIT=128
 PAGE_SIZE=48
 MANIFEST_LIMIT=256*1024
+CATALOGUE_MANIFEST_LIMIT=2*1024*1024
+CATALOGUE_CHRONICLES=('lu4','c1','c2','c3','c4','c5','il','ct1','gf')
 ICON_FILE_LIMIT=1024*1024
 
 def loot_tiles(loot):
@@ -239,12 +241,14 @@ def remove_item_icon(root,name):
 class ItemIcons:
     def __init__(self,root):
         self.root=Path(root).resolve()
-        self.mapping={};self.cache=OrderedDict()
+        self.mapping={};self.catalogue_mapping={};self.catalogue_root=None;self.cache=OrderedDict()
         self.reload()
 
     def reload(self):
         """Explicit user refresh; discard stale mapping and cached pixels."""
         self.mapping.clear();self.cache.clear()
+        self.catalogue_mapping={};self.catalogue_root=None
+        self.load_catalogue()
         try:
             path=self.root/'manifest.json'
             if path.is_symlink() or not path.is_file():return
@@ -265,14 +269,39 @@ class ItemIcons:
                 self.mapping[key]=file
         except (OSError,ValueError,TypeError):pass
 
+    def load_catalogue(self):
+        """Read the explicitly activated local catalogue, separate from overrides."""
+        try:
+            active=self.root/'active-catalogue.json'
+            if active.is_symlink() or not active.is_file():return
+            value=json.loads(_read_bounded(active,4096).decode('utf-8'))
+            if not isinstance(value,dict) or value.get('chronicle') not in CATALOGUE_CHRONICLES:return
+            directory=(self.root/'catalogue'/value['chronicle']).resolve()
+            if directory.parent!=(self.root/'catalogue') or not directory.is_dir():return
+            manifest=directory/'manifest.json'
+            if manifest.is_symlink() or not manifest.is_file():return
+            raw=json.loads(_read_bounded(manifest,CATALOGUE_MANIFEST_LIMIT).decode('utf-8'),object_pairs_hook=_ManifestPairs)
+            if not isinstance(raw,_ManifestPairs):return
+            result={}
+            for name,file in raw:
+                if not isinstance(name,str) or not name.strip() or len(name)>256:continue
+                k=icon_key(name)
+                result[k]=file if k not in result and _safe_filename(file) else None
+            self.catalogue_mapping=result;self.catalogue_root=directory
+        except (OSError,ValueError,TypeError):pass
+
     def image(self,name):
         from PIL import Image
         if not isinstance(name,str):return None
-        file=self.mapping.get(icon_key(name))
-        if not file:return None
+        k=icon_key(name)
+        if k in self.mapping:
+            root=self.root;file=self.mapping[k]
+        else:
+            root=self.catalogue_root;file=self.catalogue_mapping.get(k)
+        if not file or root is None:return None
         try:
-            path=(self.root/file).resolve()
-            if path.parent!=self.root or not path.is_file():return None
+            path=(root/file).resolve()
+            if path.parent!=root or not path.is_file():return None
             stat=path.stat()
             if not 0<stat.st_size<=ICON_FILE_LIMIT:return None
             key=(path,stat.st_mtime_ns,stat.st_size)
