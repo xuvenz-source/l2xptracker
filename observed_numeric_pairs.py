@@ -11,7 +11,7 @@ from glyph_core import add_variants
 from immutable_glyph_index import frozen_index
 from observed_glyph_pairs import build_pair_index
 from observed_numeric_data_06356 import NUMERIC_RECORDS,NUMERIC_TEMPORAL
-from observed_numeric_data_06357 import ADENA_PAIRS
+from observed_numeric_data_06357 import ADENA_PAIRS,ADENA_REVIEWED
 from paired_glyphs import THRESHOLDS,profile_index,decode_observed_masks
 
 FIELDS={'xp':('xp',12),'sp':('xp',9),'adena':('adena',9)}
@@ -37,12 +37,13 @@ def legacy_numeric_index(profile,threshold,height):
     add_variants(index,records,height)
     return index
 
-@lru_cache(maxsize=9)
-def numeric_index(field,temporal,latest=False):
+@lru_cache(maxsize=12)
+def numeric_index(field,temporal,latest=False,reviewed=False):
     profile,height=FIELDS[field]
     records=NUMERIC_RECORDS[profile]
-    if temporal or latest:records=(*records,*NUMERIC_TEMPORAL[profile])
-    if latest and profile=='adena':records=(*records,*ADENA_PAIRS)
+    if temporal or latest or reviewed:records=(*records,*NUMERIC_TEMPORAL[profile])
+    if (latest or reviewed) and profile=='adena':records=(*records,*ADENA_PAIRS)
+    if reviewed and profile=='adena':records=(*records,*ADENA_REVIEWED)
     lo,hi,pairs=build_pair_index(records,height,allow_baseline_padding=height==12)
     a,b=THRESHOLDS[profile]
     # Do not hide a conflicting known letter/word segmentation merely
@@ -53,7 +54,7 @@ def numeric_index(field,temporal,latest=False):
         return frozen_index(base,extra,preserve_existing=False)
     return merge(a,lo),merge(b,hi),pairs
 
-def decode_field(low,high,field,*,temporal=False,latest=False):
+def decode_field(low,high,field,*,temporal=False,latest=False,reviewed=False):
     if field not in FIELDS:return None,'unsupported_field'
     profile,height=FIELDS[field]
     if (not isinstance(low,np.ndarray) or not isinstance(high,np.ndarray)
@@ -62,7 +63,7 @@ def decode_field(low,high,field,*,temporal=False,latest=False):
             or not 1<=low.shape[1]<=70):
         return None,'geometry'
     if np.any(high & ~low):return None,'non_nested'
-    a,b,pairs=numeric_index(field,temporal,latest)
+    a,b,pairs=numeric_index(field,temporal,latest,reviewed)
     t1,t2=THRESHOLDS[profile]
     def lookup(p,t,h):return a if t==t1 else b if t==t2 else {}
     value,reason=decode_observed_masks(low,high,profile,4,lookup,pairs)
@@ -86,8 +87,8 @@ def coverage_summary():
     """
     results=[]
     for field in FIELDS:
-        for mode,temporal,latest in (('baseline',False,False),('temporal',True,False),('expanded_06357',True,True)):
-            a,b,pairs=numeric_index(field,temporal,latest)
+        for mode,temporal,latest,reviewed in (('baseline',False,False,False),('temporal',True,False,False),('expanded_06357',True,True,False),('reviewed_06357',True,True,True)):
+            a,b,pairs=numeric_index(field,temporal,latest,reviewed)
             expected=set('0123456789'+(',' if field=='xp' else ''))
             observed=set();unique=set();conflicted=set();total=0
             for w,bucket in pairs.items():
