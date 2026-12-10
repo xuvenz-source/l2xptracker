@@ -17,6 +17,23 @@ class WorkspaceWidgetTests(unittest.TestCase):
         footer.grid_configure.assert_called_once_with(row=3,column=0,columnspan=2)
         for cell in cells:cell.destroy.assert_not_called()
 
+    def test_hud_order_reflow_is_stable_and_does_not_write_preferences(self):
+        from tracker import App
+        app=App.__new__(App)
+        app._hud_list_columns=None
+        app.hud_order_rows=[Mock(winfo_reqwidth=Mock(return_value=195)) for _ in range(5)]
+        app.hud_order=['a','b','c','d','e']
+        app.apply_hud_config=Mock()
+        app.reflow_hud_list(410)
+        self.assertEqual(app._hud_list_columns,2)
+        app.hud_order_rows[4].grid_configure.assert_called_once_with(row=2,column=0,sticky='w')
+        app.reflow_hud_list(420)
+        app.hud_order_rows[4].grid_configure.assert_called_once()
+        app.reflow_hud_list(210)
+        self.assertEqual(app._hud_list_columns,1)
+        self.assertEqual(app.hud_order,['a','b','c','d','e'])
+        app.apply_hud_config.assert_not_called()
+
     def test_header_wraps_at_allocated_width_and_keeps_action(self):
         try:root=tk.Tk()
         except tk.TclError:self.skipTest('No desktop display')
