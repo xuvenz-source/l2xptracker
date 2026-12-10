@@ -1702,7 +1702,6 @@ class App(DiagnosticActions):
     def navigation_commands(self):
         commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]
         commands.extend((('Session history',lambda:self.navigate('history')),
-                         ('Monster library',lambda:self.navigate('monsters')),
                          ('Party',lambda:self.navigate('party')),
                          ('Reviews',lambda:self.navigate('review')),
                          ('Settings',lambda:self.navigate('settings')),
@@ -1782,14 +1781,30 @@ class App(DiagnosticActions):
     def open_settings_section(self,label):
         if self.update_busy:return
         self.navigate('settings');self.settings_tabs.select(self.settings_scroll[label])
+    def sync_settings_navigation(self,*_):
+        active=self.settings_tabs.select()
+        for label,button in self.settings_buttons.items():
+            button.configure(style='Primary.TButton' if str(self.settings_scroll[label])==active else 'Compact.TButton')
     def build_settings(self,win,*,snapshot=None):
         if snapshot is None:snapshot=read_preferences()
         ttk.Label(win,text='Settings',style='Title.TLabel').pack(anchor='w',pady=(0,3))
         ttk.Label(win,text='Capture, overlays, appearance and application preferences',style='Muted.TLabel').pack(anchor='w',pady=(0,8))
-        settings_tabs=self.settings_tabs=ttk.Notebook(win);settings_tabs.pack(fill='both',expand=True)
-        self.settings_scroll={}
-        for label in ('Tracking','HUD','Player status','Appearance','Updates','Recognition','Advanced'):
-            page=ScrollPage(settings_tabs,padding=8);settings_tabs.add(page,text=label);self.settings_scroll[label]=page
+        from workspace_navigation import SETTINGS_GROUPS
+        layout=ttk.Frame(win);layout.pack(fill='both',expand=True)
+        index=ttk.Frame(layout,padding=(0,0,8,0));index.pack(side='left',fill='y')
+        settings_tabs=self.settings_tabs=ttk.Notebook(layout,style='Workspace.TNotebook')
+        settings_tabs.pack(side='left',fill='both',expand=True)
+        self.settings_scroll={};self.settings_buttons={}
+        for heading,entries in SETTINGS_GROUPS:
+            ttk.Label(index,text=heading,style='Muted.TLabel').pack(anchor='w',pady=(7,3))
+            for label,caption in entries:
+                page=ScrollPage(settings_tabs,padding=8);settings_tabs.add(page,text=caption)
+                self.settings_scroll[label]=page
+                button=ttk.Button(index,text=caption,style='Compact.TButton',
+                    command=lambda name=label:self.open_settings_section(name))
+                button.pack(fill='x',pady=(0,3));self.settings_buttons[label]=button
+        settings_tabs.bind('<<NotebookTabChanged>>',self.sync_settings_navigation,add='+')
+        self.sync_settings_navigation()
         content,hudpage,playerpage,appearancepage,updatepage,recognitionpage,advancedpage=(self.settings_scroll[k].content for k in ('Tracking','HUD','Player status','Appearance','Updates','Recognition','Advanced'))
         ttk.Label(content,text='Session tracking',style='Section.TLabel').pack(anchor='w')
         ttk.Label(content,text='Game binding and pause behaviour.',style='Muted.TLabel').pack(anchor='w',pady=(2,10))
