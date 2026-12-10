@@ -11,6 +11,7 @@ import numpy as np
 
 from chat_glyphs import inventory
 from glyph_core import add_variants,memoized_paths,next_ink_columns,unpack_mask
+from immutable_glyph_index import frozen_index
 
 THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp': (235,245)}
 
@@ -25,7 +26,7 @@ def profile_index(profile,threshold,height):
         # Keep this yellow-only; do not introduce it into the pooled index.
         # Retain every existing competing label rather than overriding it.
         add_yellow_variants(index,height,threshold)
-    return index
+    return frozen_index({},index,preserve_existing=False)
 
 
 def add_yellow_variants(index,height,threshold):
