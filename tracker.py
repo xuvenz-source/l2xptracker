@@ -1715,6 +1715,14 @@ class App(DiagnosticActions):
             commands.append((section+' settings',lambda s=section:self.open_settings_section(s)))
         commands.append(('Game capture settings',lambda:self.open_settings_section('Tracking')))
         commands.append(('Chat recognition settings',lambda:self.open_settings_section('Recognition')))
+        from workspace_navigation import SETTINGS_GROUPS
+        existing={label for label,_ in commands}
+        for _,entries in SETTINGS_GROUPS:
+            for key,caption in entries:
+                label=caption+' settings'
+                if key in self.settings_scroll and label not in existing:
+                    commands.append((label,lambda k=key:self.open_settings_section(k)))
+                    existing.add(label)
         commands.append(('Expand sidebar' if self.sidebar_collapsed else 'Collapse sidebar',self.toggle_sidebar))
         return commands
     @staticmethod
@@ -1889,10 +1897,10 @@ class App(DiagnosticActions):
         wrapped_label(content,text='For busy system messages, show 10–12 lines if possible. Bind the text column only (exclude scrollbars, arrows and borders); leave room for long messages and the complete bottom line. Use Auto-fit chat after binding.').pack(fill='x',pady=(0,8))
         ttk.Button(content,text='Calibrate target frame (experimental)',command=lambda:self.select('target_frame')).pack(anchor='w',pady=(0,4))
         if TAHOMA_EXPERIMENT:
-            ttk.Label(content,text='Calibrate the frame and enemy-name region, then enable Collect diagnostic information before your next session. Automatic target recognition and kill attribution are not enabled.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,4))
+            wrapped_label(content,text='Calibrate the frame and enemy-name region, then enable Collect diagnostic information before your next session. Automatic target recognition and kill attribution are not enabled.',limit=440).pack(fill='x',pady=(0,4))
             ttk.Button(content,text='Target evidence settings →',command=lambda:self.open_settings_section('Advanced'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
         else:
-            ttk.Label(content,text='Save target geometry for testing. Live target evidence is available only in Experimental.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,8))
+            wrapped_label(content,text='Save target geometry for testing. Live target evidence is available only in Experimental.',limit=440).pack(fill='x',pady=(0,8))
         ttk.Button(content,text='Chat recognition settings →',command=lambda:self.open_settings_section('Recognition'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
         ttk.Label(recognitionpage,text='Chat recognition',style='Section.TLabel').pack(anchor='w',pady=(0,5))
         calibration=ttk.Frame(recognitionpage);calibration.pack(fill='x',pady=(0,6))
@@ -1927,16 +1935,16 @@ class App(DiagnosticActions):
         palette.bind('<Configure>',resize_palette,add='+')
         self.numeric_templates_var=tk.BooleanVar(value=load_numeric_templates(snapshot=snapshot))
         ttk.Checkbutton(recognitionpage,text='Native chat recognition — Large / Medium / Small (experimental)',variable=self.numeric_templates_var,command=self.change_numeric_templates).pack(anchor='w',pady=(3,0))
-        ttk.Label(recognitionpage,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
+        wrapped_label(recognitionpage,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',limit=680).pack(fill='x')
         if TAHOMA_EXPERIMENT:
             self.tahoma_var=tk.BooleanVar(value=tahoma_active())
             ttk.Checkbutton(recognitionpage,text='Enable experimental Tahoma candidates',variable=self.tahoma_var,command=self.change_tahoma).pack(anchor='w',pady=(3,0))
-            ttk.Label(recognitionpage,text='Enables experimental Tahoma recognition paths, including eligible chat rewards when native chat recognition is enabled. Uncertain readings may require review; ~ marks provisional HP/MP values. Disable to use the existing recognition paths.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
+            wrapped_label(recognitionpage,text='Enables experimental Tahoma recognition paths, including eligible chat rewards when native chat recognition is enabled. Uncertain readings may require review; ~ marks provisional HP/MP values. Disable to use the existing recognition paths.',limit=680).pack(fill='x')
         ttk.Label(recognitionpage,text='Match your game colours and text size; apply before starting a session.',style='Muted.TLabel').pack(anchor='w')
         ttk.Label(content,text='Tracking',style='Section.TLabel').pack(anchor='w',pady=(4,5))
         self.focus_pause_var=tk.BooleanVar(master=win,value=self.pause_on_blur)
         ttk.Checkbutton(content,text='Pause when Lineage 2 loses focus',variable=self.focus_pause_var,command=self.change_focus_policy).pack(anchor='w')
-        ttk.Label(content,text='Off by default. The session timer keeps running when chat is covered or the game is minimised. Rewards and player status are read only when their game regions are visible. Resized or closed windows still wait safely.',style='Muted.TLabel',wraplength=500).pack(anchor='w',pady=(3,10))
+        wrapped_label(content,text='Off by default. The session timer keeps running when chat is covered or the game is minimised. Rewards and player status are read only when their game regions are visible. Resized or closed windows still wait safely.',limit=500).pack(fill='x',pady=(3,10))
         hudappearance=ttk.LabelFrame(hudpage,text='General appearance',padding=8);hudappearance.pack(fill='x',pady=(0,8))
         ttk.Checkbutton(hudappearance,text='Show floating game HUD',variable=self.hud_enabled,command=self.apply_hud_config).pack(anchor='w',pady=(0,4))
         opacity=ttk.Frame(hudappearance);opacity.pack(fill='x')
@@ -1955,49 +1963,49 @@ class App(DiagnosticActions):
         ttk.Label(appearancepage,text='Desktop theme',style='Muted.TLabel').pack(anchor='w',pady=(10,4))
         for name,description in (('Prestige','Ornate gold accents, fantasy typography and decorative details.'),('Classic','Clean, compact panels, neutral colours and modern typography.')):
             ttk.Radiobutton(appearancepage,text=name,value=name,variable=self.desktop_theme,command=self.toggle_appearance).pack(anchor='w',pady=(5,0))
-            ttk.Label(appearancepage,text=description,style='Muted.TLabel',wraplength=560).pack(anchor='w',padx=(22,0))
+            wrapped_label(appearancepage,text=description,limit=560).pack(fill='x',padx=(22,0))
         ttk.Separator(appearancepage).pack(fill='x',pady=12)
         ttk.Label(appearancepage,text='Colour mode',style='Section.TLabel').pack(anchor='w')
         ttk.Checkbutton(appearancepage,text='Light mode',variable=self.dark_mode,onvalue=False,offvalue=True,command=self.toggle_appearance).pack(anchor='w',pady=(6,5))
         ttk.Label(updatepage,text='Updates',style='Section.TLabel').pack(anchor='w')
         self.auto_update_var=tk.BooleanVar(master=win,value=self.auto_update)
         ttk.Checkbutton(updatepage,text='Automatically install updates',variable=self.auto_update_var,command=self.change_update_policy).pack(anchor='w',pady=(6,3))
-        ttk.Label(updatepage,text='On by default. Checks GitHub on launch and every 30 minutes; installs published releases and restarts only when idle. Turn off to approve updates manually.',style='Muted.TLabel',wraplength=500).pack(anchor='w')
+        wrapped_label(updatepage,text='On by default. Checks GitHub on launch and every 30 minutes; installs published releases and restarts only when idle. Turn off to approve updates manually.',limit=500).pack(fill='x')
         channel_row=ttk.Frame(updatepage);channel_row.pack(fill='x',pady=(10,2))
         ttk.Label(channel_row,text='Update channel:').pack(side='left',padx=(0,8))
         self.update_channel_var=tk.StringVar(value=load_update_channel(snapshot=snapshot).title())
         channel_picker=ttk.Combobox(channel_row,textvariable=self.update_channel_var,values=('Stable','Experimental'),state='readonly',width=18);channel_picker.pack(side='left');channel_picker.bind('<<ComboboxSelected>>',self.change_update_channel)
-        ttk.Label(updatepage,text=f'Installed: {BUILD_CHANNEL.title()} v{VERSION}. Experimental builds may contain bugs or inaccurate tracking. Switching channels requires confirmation; future updates follow your selected channel. Return to Dashboard to install.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
+        wrapped_label(updatepage,text=f'Installed: {BUILD_CHANNEL.title()} v{VERSION}. Experimental builds may contain bugs or inaccurate tracking. Switching channels requires confirmation; future updates follow your selected channel. Return to Dashboard to install.',limit=620).pack(fill='x')
         backup_row=ttk.Frame(updatepage);backup_row.pack(fill='x',pady=(8,2))
         ttk.Label(backup_row,text='Keep installation backups:').pack(side='left',padx=(0,8))
         self.backup_retention_var=tk.StringVar(value={1:'1 previous version',2:'2 previous versions',0:'Keep all'}[load_backup_retention(snapshot=snapshot)])
         backup_picker=ttk.Combobox(backup_row,textvariable=self.backup_retention_var,values=('1 previous version','2 previous versions','Keep all'),state='readonly',width=22);backup_picker.pack(side='left');backup_picker.bind('<<ComboboxSelected>>',self.change_backup_retention)
-        ttk.Label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
+        wrapped_label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',limit=620).pack(fill='x')
         ttk.Label(updatepage,text='Preferences are saved automatically.',style='Muted.TLabel').pack(anchor='w',pady=(10,0))
         ttk.Label(advancedpage,text='Diagnostics',style='Section.TLabel').pack(anchor='w')
         if not hasattr(self,'diagnostics_var'):
             self.diagnostics_var=tk.BooleanVar(master=self.root,value=self.diagnostics_enabled)
         ttk.Checkbutton(advancedpage,text='Collect diagnostic information',variable=self.diagnostics_var,
                         command=self.change_diagnostics_preference).pack(anchor='w')
-        ttk.Label(advancedpage,text='Enable before starting a session. Collects bounded chat/OCR evidence, HP/MP diagnostics, CPU and memory samples, and calibrated target frames on Experimental. Automatically saves one ZIP on stop. Images may contain player names; nothing is uploaded. Change collection only while stopped.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,6))
+        wrapped_label(advancedpage,text='Enable before starting a session. Collects bounded chat/OCR evidence, HP/MP diagnostics, CPU and memory samples, and calibrated target frames on Experimental. Automatically saves one ZIP on stop. Images may contain player names; nothing is uploaded. Change collection only while stopped.',limit=650).pack(fill='x',pady=(2,6))
         self.resource_summary=tk.StringVar(value='Recording — collecting samples…' if self.resource_monitor.enabled else 'Recording disabled.')
-        ttk.Label(advancedpage,textvariable=self.resource_summary,style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,3))
+        wrapped_label(advancedpage,textvariable=self.resource_summary,limit=650).pack(fill='x',pady=(2,3))
         if TAHOMA_EXPERIMENT:
             ttk.Button(advancedpage,text='Check target evidence status',command=self.show_target_evidence_status,style='Compact.TButton').pack(anchor='w',pady=(2,4))
         self.unified_diagnostic_export_controls(advancedpage).pack(anchor='w',pady=(8,0))
-        ttk.Label(advancedpage,text='Full export includes all retained diagnostic components. Recent export limits retained chat, resource, vital and target evidence to the selected time window. Review files before sharing.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,6))
+        wrapped_label(advancedpage,text='Full export includes all retained diagnostic components. Recent export limits retained chat, resource, vital and target evidence to the selected time window. Review files before sharing.',limit=650).pack(fill='x',pady=(2,6))
         ttk.Label(advancedpage,text='Diagnostic files',style='Section.TLabel').pack(anchor='w',pady=(12,4))
         actions=ttk.Frame(advancedpage);actions.pack(anchor='w',pady=(5,0))
         ttk.Button(actions,text='Open diagnostics folder',command=self.open_diagnostic_folder).pack(side='left')
         ttk.Button(actions,text='Clean up outdated diagnostics…',command=self.clear_outdated_diagnostics).pack(side='left',padx=(8,0))
-        ttk.Label(advancedpage,text='Generated ZIPs older than 30 days can be removed after confirmation. The newest of each type, manually named exports and session history are kept.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
+        wrapped_label(advancedpage,text='Generated ZIPs older than 30 days can be removed after confirmation. The newest of each type, manually named exports and session history are kept.',limit=650).pack(fill='x',pady=(2,0))
         ttk.Button(advancedpage,text='Open application logs (AppData)',command=self.open_application_logs).pack(anchor='w',pady=(5,0))
         ttk.Label(advancedpage,text='Session archive',style='Section.TLabel').pack(anchor='w',pady=(12,4))
         ttk.Button(advancedpage,text='Check session archive integrity…',command=self.check_session_archive).pack(anchor='w')
         ttk.Button(advancedpage,text='Export session archive backup…',command=self.export_session_archive).pack(anchor='w',pady=(5,0))
         ttk.Button(advancedpage,text='Open automatic history backups',command=self.open_managed_backups).pack(anchor='w',pady=(5,0))
-        ttk.Label(advancedpage,text='Automatic local snapshots: once per UTC day while idle, up to seven healthy copies. Restore is not available yet.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
-        ttk.Label(advancedpage,text='Checks local history without repairing it. Backup includes saved sessions, folders, reviews and reports; it may contain player names and chat.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+        wrapped_label(advancedpage,text='Automatic local snapshots: once per UTC day while idle, up to seven healthy copies. Restore is not available yet.',limit=650).pack(fill='x')
+        wrapped_label(advancedpage,text='Checks local history without repairing it. Backup includes saved sessions, folders, reviews and reports; it may contain player names and chat.',limit=650).pack(fill='x')
 
         self.appearance.restyle(win)
     def build_hud_widgets(self,parent):
