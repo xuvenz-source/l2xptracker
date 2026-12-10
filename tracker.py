@@ -1954,51 +1954,78 @@ class App(DiagnosticActions):
 
         self.appearance.restyle(win)
     def build_hud_widgets(self,parent):
-        row=ttk.Frame(parent);row.pack(fill='x',pady=4)
         self.hud_size=tk.StringVar(value=self.hud_config['size']);self.hud_rows=tk.StringVar(value=row_choice(self.hud_config))
         self.hud_show={k:tk.BooleanVar(value=self.hud_config[k]) for k in ('show_xp','show_loot','show_vitals')}
         self.hud_panel_rows={k:tk.StringVar(value=self.hud_config['panel_rows'].get(k,'Shared default')) for k in ('progression','loot','vitals')}
-        visibility=ttk.Frame(parent);visibility.pack(fill='x',pady=4)
-        for k,label in [('show_xp','Show XP/SP'),('show_loot','Show Adena/Loot'),('show_vitals','Show HP/MP')]:ttk.Checkbutton(visibility,text=label,variable=self.hud_show[k],command=self.apply_hud_config).pack(side='left',padx=4)
         self.vital_modes={k:tk.StringVar(value=self.hud_config['vital_modes'][k]) for k in VITALS}
         self.vital_style=tk.StringVar(value=self.hud_config['vital_style'])
         self.globe_sizes=dict(self.hud_config['globe_sizes'])
-        vital_row=ttk.Frame(parent);vital_row.pack(fill='x',pady=4)
-        for label,var,options in [('HP/MP style',self.vital_style,('Numbers','Globes')),('HP text',self.vital_modes['hp'],DISPLAY_MODES),('MP text',self.vital_modes['mp'],DISPLAY_MODES)]:
-            ttk.Label(vital_row,text=label).pack(side='left',padx=4)
-            cb=ttk.Combobox(vital_row,textvariable=var,values=options,state='readonly',width=10)
-            cb.pack(side='left');cb.bind('<<ComboboxSelected>>',self.apply_hud_config)
-        globe_row=ttk.Frame(parent);globe_row.pack(fill='x',pady=4)
-        for kind in VITALS:
-            ttk.Button(globe_row,text='Move '+kind.upper()+' globe',command=lambda k=kind:self.place_globe(k)).pack(side='left',padx=3)
-            ttk.Button(globe_row,text='Resize '+kind.upper(),command=lambda k=kind:self.resize_globe(k)).pack(side='left',padx=3)
-        for label,var,options in [('Font',self.hud_size,('compact','standard','large')),('Default rows',self.hud_rows,ROW_OPTIONS)]:
-            ttk.Label(row,text=label).pack(side='left',padx=4)
-            cb=ttk.Combobox(row,textvariable=var,values=options,state='readonly',width=18 if var is self.hud_rows else 10);cb.pack(side='left');cb.bind('<<ComboboxSelected>>',self.apply_hud_config)
-        presets=ttk.Frame(parent);presets.pack(fill='x',pady=3)
-        for name in PRESETS:ttk.Button(presets,text=name,command=lambda n=name:self.hud_preset(n),style='Compact.TButton').pack(side='left',padx=3)
-        self.hud_order=list(self.hud_config['order']);self.hud_vars={k:tk.BooleanVar(value=k in self.hud_config['enabled']) for k in WIDGETS}
-        self.hud_list=ttk.Frame(parent);self.hud_list.pack(fill='x')
-        self.draw_hud_list()
-        row=ttk.Frame(parent);row.pack(fill='x',pady=4)
+        def group(title):
+            frame=ttk.LabelFrame(parent,text=title,padding=8);frame.pack(fill='x',pady=(4,8));return frame
+        def choices(frame,entries):
+            for i,(label,var,options) in enumerate(entries):
+                ttk.Label(frame,text=label).grid(row=i,column=0,sticky='w',padx=(0,10),pady=3)
+                cb=ttk.Combobox(frame,textvariable=var,values=options,state='readonly',width=18)
+                cb.grid(row=i,column=1,sticky='ew',pady=3);cb.bind('<<ComboboxSelected>>',self.apply_hud_config)
+            frame.columnconfigure(1,weight=1)
+        visibility=group('Visible panels')
+        for k,label in [('show_xp','XP / SP'),('show_loot','Adena / Loot'),('show_vitals','Health / Mana')]:
+            ttk.Checkbutton(visibility,text=label,variable=self.hud_show[k],command=self.apply_hud_config).pack(anchor='w',pady=2)
+        layout=group('Panel layout')
+        choices(layout,[('Font',self.hud_size,('compact','standard','large')),('Default widgets per row',self.hud_rows,ROW_OPTIONS)]+[
+            (title,self.hud_panel_rows[panel],('Shared default',*ROW_OPTIONS[:2],*tuple(str(i) for i in range(1,len(keys)+1))))
+            for panel,title,keys in (('progression','XP / SP rows',PROGRESSION),('loot','Adena / Loot rows',LOOT),('vitals','Health / Mana rows',VITALS))])
+        vitals=group('Health & mana appearance')
+        choices(vitals,[('HP/MP style',self.vital_style,('Numbers','Globes')),('HP text',self.vital_modes['hp'],DISPLAY_MODES),('MP text',self.vital_modes['mp'],DISPLAY_MODES)])
+        for i,kind in enumerate(VITALS,3):
+            buttons=ttk.Frame(vitals);buttons.grid(row=i,column=0,columnspan=2,sticky='w',pady=3)
+            ttk.Button(buttons,text='Move '+kind.upper()+' globe',command=lambda k=kind:self.place_globe(k)).pack(side='left',padx=(0,5))
+            ttk.Button(buttons,text='Resize '+kind.upper(),command=lambda k=kind:self.resize_globe(k)).pack(side='left')
+        controls=group('Session controls')
         self.hud_controls={k:tk.BooleanVar(value=self.hud_config[k]) for k in ('pause','reset')}
-        for k,v in self.hud_controls.items():ttk.Checkbutton(row,text='Show '+k,variable=v,command=self.apply_hud_config).pack(side='left',padx=4)
-        ttk.Button(row,text='Restore defaults',command=self.hud_defaults).pack(side='right')
-        ttk.Label(parent,text='Widget order • drag the handles or use arrows to reorder',style='Muted.TLabel').pack(anchor='w')
-        self.hud_preview= tk.Canvas(parent,height=110,bg='#454f35',highlightthickness=0);self.hud_preview.pack(fill='x',pady=4)
+        for k,v in self.hud_controls.items():ttk.Checkbutton(controls,text='Show '+k,variable=v,command=self.apply_hud_config).pack(anchor='w',pady=2)
+        ttk.Button(controls,text='Restore HUD defaults',command=self.hud_defaults).pack(anchor='w',pady=(6,0))
+        widgets=group('Widgets & presets')
+        presets=ttk.Frame(widgets);presets.pack(fill='x',pady=(0,4))
+        preset_buttons=[]
+        for i,name in enumerate(PRESETS):
+            button=ttk.Button(presets,text=name,command=lambda n=name:self.hud_preset(n),style='Compact.TButton')
+            button.grid(row=i//3,column=i%3,sticky='w',padx=(0,4),pady=2);preset_buttons.append(button)
+        def reflow_presets(event):
+            if event.width<=1:return
+            columns=fit_columns(event.width,max(b.winfo_reqwidth()+4 for b in preset_buttons),3)
+            if getattr(presets,'_columns',None)==columns:return
+            presets._columns=columns;reflow_controls(preset_buttons,columns)
+        presets.bind('<Configure>',reflow_presets,add='+')
+        wrapped_label(widgets,text='Choose visible widgets and use the handles or arrows to change their order.').pack(fill='x',pady=(2,4))
+        self.hud_order=list(self.hud_config['order']);self.hud_vars={k:tk.BooleanVar(value=k in self.hud_config['enabled']) for k in WIDGETS}
+        self.hud_list=ttk.Frame(widgets);self.hud_list.pack(fill='x')
+        self.hud_list.bind('<Configure>',lambda e:self.reflow_hud_list(e.width),add='+')
+        self.draw_hud_list()
+        preview=group('Live layout preview (sample values)')
+        self.hud_preview=tk.Canvas(preview,height=110,bg='#454f35',highlightthickness=0);self.hud_preview.pack(fill='x',pady=4)
         self.hud_preview.bind('<Configure>',lambda e:self.preview_hud())
         self.preview_hud()
     def draw_hud_list(self):
         for child in self.hud_list.winfo_children():child.destroy()
         self.hud_order_rows=[]
         for i,k in enumerate(self.hud_order):
-            r=ttk.Frame(self.hud_list);r.grid(row=i%4,column=i//4,sticky='ew',padx=5);self.hud_order_rows.append(r)
+            r=ttk.Frame(self.hud_list);r.grid(row=i,column=0,sticky='w',padx=(0,5),pady=1);self.hud_order_rows.append(r)
             grip=ttk.Label(r,text='☷',cursor='fleur');grip.pack(side='left',padx=3)
             grip.bind('<ButtonPress-1>',lambda e,j=i:setattr(self,'hud_drag_index',j))
             grip.bind('<ButtonRelease-1>',self.drop_widget)
             ttk.Checkbutton(r,text=WIDGETS[k][0],variable=self.hud_vars[k],command=self.apply_hud_config,width=24).pack(side='left')
             ttk.Button(r,text='↑',width=2,command=lambda j=i:self.move_widget(j,-1)).pack(side='left')
             ttk.Button(r,text='↓',width=2,command=lambda j=i:self.move_widget(j,1)).pack(side='left')
+        self._hud_list_columns=None
+        self.reflow_hud_list(self.hud_list.winfo_width())
+    def reflow_hud_list(self,width):
+        if width<=1 or not self.hud_order_rows:return
+        columns=fit_columns(width,max(r.winfo_reqwidth()+5 for r in self.hud_order_rows),3)
+        if self._hud_list_columns==columns:return
+        self._hud_list_columns=columns
+        # Match logical reading order; drag indices remain attached to rows.
+        reflow_controls(self.hud_order_rows,columns)
     def drop_widget(self,event):
         i=getattr(self,'hud_drag_index',None);self.hud_drag_index=None
         if i is None:return
