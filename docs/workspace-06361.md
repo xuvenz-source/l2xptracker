@@ -27,3 +27,7 @@ Library → Prices & valuations offers searchable defaults with add/edit/remove 
 ## HUD configuration organization
 
 Group controls by general appearance, visible panels, panel layout, health/mana appearance, session controls, widgets/presets, and preview. Existing per-panel row overrides are accessible from Settings as well as the in-game menu, sharing the same variables and persistence. Widget rows and preset buttons reflow using measured control widths; reflow does not write preferences, change widget order, or rebuild controls. The preview is explicitly labelled as sample data. Recognition and HUD runtime geometry remain unchanged. Windows verification is outstanding; a previous mapped-label wrap test failed and now initializes wrapping on Map and Configure with an updated geometry test.
+
+## Dashboard, Monster Library and Party Setup
+
+Dashboard shows the timer, net Adena/hour and kills/hour in its session panel by default; an explicit disclosure reveals exact XP/SP/Adena/loot totals and gross rates, which still update using the same variables. Monster Library uses shared headers and a selection-aware Farming roster menu, while its existing draft/apply safeguards and default monster selector stay intact. Party Setup separates detected loot recipients and configured roster into labelled panels and provides horizontal scrolling for narrow recipient tables. The optional roster remains eleven editable slots; no auto-party membership or accounting changes. Test small Windows windows and both themes before publication.
