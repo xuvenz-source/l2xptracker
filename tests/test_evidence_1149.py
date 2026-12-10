@@ -27,8 +27,12 @@ class Evidence1149Tests(unittest.TestCase):
         for height in (9,12):
             full=name_indexes('item',height,None,False)[2]
             held=name_indexes('item',height,NAME,False)[2]
-            self.assertFalse(any('N' in labels for b in held.values() for labels in b.values()))
-            self.assertTrue(any('N' in labels for b in full.values() for labels in b.values()))
+            # Other reviewed identities can now supply N. Verify
+            # exclusion of this specific Silver Nugget foreground pair.
+            _,h,w,lo,hi=next(r for r in rows if r[0]=='N')
+            pair=next(iter(build_pair_index([('N',h,w,lo,hi)],height,allow_baseline_padding=height==12)[2][w]))
+            self.assertNotIn(pair,held.get(w,{}))
+            self.assertEqual(full[w][pair],{'N'})
         self.assertFalse(any(s=='1149/row-23' for s,_,_ in observations('item')))
 
     def test_observed_wrong_item_is_reviewed_not_rewritten(self):
