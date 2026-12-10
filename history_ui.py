@@ -93,6 +93,10 @@ class HistoryWindow:
         self.detail_tabs=ttk.Notebook(lower,style='Compact.TNotebook');self.detail_tabs.pack(fill='both',expand=True)
         overview=ttk.Frame(self.detail_tabs);loot=ttk.Frame(self.detail_tabs)
         self.detail_tabs.add(overview,text='Summary');self.detail_tabs.add(loot,text='Loot & expenses')
+        from session_inventory import SessionInventory
+        self.inventory=SessionInventory(self.detail_tabs)
+        self.detail_tabs.add(self.inventory,text='Inventory')
+        self.detail_tabs.bind('<<NotebookTabChanged>>',self.refresh_inventory_artwork,add='+')
         self.details=tk.StringVar(value='Select a saved session.')
         self.summary_text=tk.Text(overview,height=5,wrap='word',state='disabled',takefocus=True)
         sb=ttk.Scrollbar(overview,orient='vertical',command=self.summary_text.yview);sb.pack(side='right',fill='y')
@@ -120,6 +124,9 @@ class HistoryWindow:
         if current is not None and current.win.winfo_exists():
             current.win.lift();current.refresh();return
         self.target_history_window=TargetHistoryWindow(self)
+
+    def refresh_inventory_artwork(self,*_):
+        if self.detail_tabs.select()==str(self.inventory):self.inventory.reload_artwork()
 
     def show_summary(self,*_):
         self.summary_text.configure(state='normal');self.summary_text.delete('1.0','end');self.summary_text.insert('1.0',self.details.get());self.summary_text.configure(state='disabled');self.summary_text.yview_moveto(0);self.schedule_summary_sync()
@@ -292,14 +299,18 @@ class HistoryWindow:
         if getattr(self,'_detail_view',None)==view:return
         self._detail_view=None
         self.loot.delete(*self.loot.get_children())
+        inventory=getattr(self,'inventory',None)
         if not ids:
+            if inventory is not None:inventory.set_report(None)
             self.detail_cache=None
             self.details.set('No matching entries.' if self.filtering() and not self.row_records else 'Select a saved session to inspect its details.');self._detail_view=view;return
         if len(ids)!=1:
+            if inventory is not None:inventory.set_report(None)
             self.detail_cache=None
             self.details.set(f'{len(ids)} selected. Select one to inspect loot, or merge two or more.');self._detail_view=view;return
         record=self.records[ids[0]]
         if record['kind']=='folder':
+            if inventory is not None:inventory.set_report(None)
             self.detail_cache=None
             children=[r for r in self.records.values() if r.get('folder')==record['id']]
             self.details.set(f"{record['name']}  |  {sum(r['kind']=='folder' for r in children)} folders  |  {sum(r['kind']!='folder' for r in children)} sessions/reports\nOrganisational folder — statistics are not merged.")
@@ -310,7 +321,9 @@ class HistoryWindow:
                 with performance.timed('history_detail'):
                     self.detail_cache=(ids[0],self.archive.summary(ids[0],include_payload=False))
             s=self.detail_cache[1];t=s['totals']
+            if inventory is not None:inventory.set_report(s['loot_report'])
         except Exception as e:
+            if inventory is not None:inventory.set_report(None)
             self.details.set('Could not load session details: '+str(e));return
         summary=f"{s['name']}  |  {len(s['sources'])} original session(s)  |  Active {duration(s['seconds'])}  |  EXP {t['You','XP / SP']:,}  |  SP {t['You','SP']:,}  |  Adena {t['You','Adena']:,}\nPending reviews: {s['pending']}  |  Capture/OCR warnings: {s['gaps']}"+('\nExpand the group above to inspect individual sessions.' if s['kind']=='merged' else '')
         names=s.get('characters',[])

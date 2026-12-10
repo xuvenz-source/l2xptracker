@@ -391,6 +391,30 @@ def row_bounds(height,pitch,phase):
     count=max(0,(height-start)//pitch)
     return start,start+count*pitch
 
+def stabilize_alignment(previous,measured,rgb,old_rgb,colours):
+    """Retain a confirmed phase for harmless one-pixel estimator jitter.
+
+    Never suppress pitch changes, row-count changes, newly clipped text,
+    or a boundary moving across visible palette ink in either frame.
+    """
+    if (previous is None or not previous[2] or not measured[2]
+            or previous[0]!=measured[0] or old_rgb is None
+            or old_rgb.shape!=rgb.shape or not colours):
+        return measured
+    pitch=measured[0]
+    a,b=row_bounds(len(rgb),pitch,previous[1])
+    c,d=row_bounds(len(rgb),pitch,measured[1])
+    if abs(a-c)!=1 or abs(b-d)!=1 or b-a!=d-c:return measured
+    # Only pixels reassigned between bands matter. Read narrow boundary
+    # strips rather than allocating a second complete frame mask.
+    for edge in range(min(a,c),min(b,d)+1,pitch):
+        lo=max(0,edge-1);hi=min(len(rgb),edge+2)
+        if lo>=hi:continue
+        for frame in (rgb,old_rgb):
+            if palette_union(frame[lo:hi],colours,tolerance=25).any():return measured
+    return previous
+
+
 def bottom_clipped(rgb,pitch,phase,colours):
     """Warn if the selected region ends amid a palette-matched text band."""
     _,end=row_bounds(len(rgb),pitch,phase)

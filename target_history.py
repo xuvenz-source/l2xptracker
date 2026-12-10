@@ -272,3 +272,29 @@ def session_projection(row,labels):
     if row is None:return ()
     ids=sorted(row['sessions'],key=lambda key:(labels[key]['start'],key),reverse=True)
     return tuple((key,f"{labels[key]['start'].replace('T',' ')} · {labels[key]['name']}") for key in ids)
+
+
+def monster_rollup(rows):
+    """Read-only aggregate across character groups of already deduplicated rows.
+
+    Unknown target rewards stay in their own bucket. Never collapse exact
+    item spellings or infer names. A session may contribute to several
+    monsters, so per-monster session counts are sets, not sums.
+    """
+    groups={}
+    for row in rows:
+        key=row['target'].casefold() if row['target'] else None
+        if key not in groups:
+            groups[key]=dict(character='All matching characters',
+                character_key=('monster_scope','all'),target=row['target'],
+                kills=0,xp=0,sp=0,adena=0,reward_events=0,observations=0,
+                xp_samples=0,sp_samples=0,loot=Counter(),sources=Counter(),
+                unattributed_reasons=Counter(),sessions=set(),character_groups=set())
+        total=groups[key]
+        for field in ('kills','xp','sp','adena','reward_events','observations','xp_samples','sp_samples'):
+            total[field]+=row[field]
+        for field in ('loot','sources','unattributed_reasons'):
+            total[field].update(row[field])
+        total['sessions'].update(row['sessions'])
+        total['character_groups'].add(row['character_key'])
+    return sorted(groups.values(),key=lambda r:(r['target'] is None,(r['target'] or '').casefold()))

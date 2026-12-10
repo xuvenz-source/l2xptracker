@@ -1,0 +1,192 @@
+name: Item icon catalogue
+on:
+  pull_request:
+    branches: [experimental]
+    paths:
+      - compile_item_icons.py
+      - .github/workflows/item-icons.yml
+  push:
+    branches: [dev/06360-consumable-continuity]
+    paths:
+      - .github/item-icon-requests/c1-initial.json
+  workflow_dispatch:
+    inputs:
+      redistribution_permitted:
+        description: Confirm permission for bulk collection and public redistribution of the artwork
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/06360-consumable-continuity'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check source access and first listing only
+        run: |
+          python - <<'PY'
+          from compile_item_icons import Site, HOST, PAGE_LIMIT, parse_page
+          site = Site(2)
+          import re
+          from collections import Counter
+          from html.parser import HTMLParser
+          from urllib.parse import urlsplit, urljoin
+          html=site.get(HOST+'/c1/items', PAGE_LIMIT).decode('utf-8')
+          rows, links, skipped, summary = parse_page(html, 'c1')
+          class Structure(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.tags=Counter(); self.item_links=Counter(); self.icon_attrs=Counter(); self.text=[]
+              def handle_starttag(self, tag, attrs):
+                  self.tags[tag]+=1
+                  for k,v in attrs:
+                      if not v:continue
+                      if tag=='a' and k=='href' and '/items/' in v:
+                          path=urlsplit(urljoin(HOST,v)).path
+                          self.item_links['c1_scope' if path.startswith('/c1/items/') else 'other_scope']+=1
+                      if '/s/icons/' in v:self.icon_attrs[tag+':'+k]+=1
+              def handle_data(self, data):self.text.append(data)
+          structure=Structure();structure.feed(html);structure.close()
+          plain=' '.join(' '.join(structure.text).split())
+          print(dict(bytes=len(html.encode()), parsed_rows=len(rows), skipped=skipped, summary=summary, next_pages=sorted(links), tags={k:structure.tags[k] for k in ('table','tr','td','a','img')}, item_link_scopes=dict(structure.item_links), icon_attributes=dict(structure.icon_attrs), range_fragments=re.findall(r'\b\d[\d, ]*\s*[-–]\s*\d[\d, ]*\s+of\s+\d[\d, ]*',plain,re.I)[:3]),flush=True)
+          if not rows or summary is None or summary[0] != 1 or len(rows)+skipped != summary[1]:
+              raise SystemExit('Source listing could not be reconciled')
+          print(dict(mapped=len(rows), skipped=skipped, listing_range=summary, next_page=2 in links,
+                     icon_path_allowed=site.robots.can_fetch('L2LegacyTrackerPersonalIconImporter',rows[0][2])))
+          # The first bulk run stopped on page 52. Examine only that
+          # transition, without downloading artwork or collecting the catalogue.
+          for page in (51,52):
+              html=site.get(HOST+'/c1/items?p='+str(page),PAGE_LIMIT).decode('utf-8')
+              rows,links,skipped,summary=parse_page(html,'c1')
+              class PageShape(HTMLParser):
+                  def __init__(self):
+                      super().__init__();self.in_row=False;self.samples=[];self.links=Counter();self.images=Counter()
+                  def handle_starttag(self,tag,attrs):
+                      a=dict(attrs)
+                      if tag=='tr':self.in_row=True
+                      if not self.in_row:return
+                      if tag=='a' and a.get('href'):
+                          u=urlsplit(urljoin(HOST,a['href']))
+                          self.links[u.path.rsplit('/',1)[0]]+=1
+                          if '/items/' in u.path and len(self.samples)<6:self.samples.append(('item',u.path[:160],bool(u.query)))
+                      if tag=='img' and a.get('src'):
+                          u=urlsplit(urljoin(HOST,a['src']))
+                          self.images[(u.path.rsplit('/',1)[0],u.path.rsplit('.',1)[-1],bool(u.query))]+=1
+                          if len(self.samples)<6:self.samples.append(('image',u.path[:160],bool(u.query)))
+                  def handle_endtag(self,tag):
+                      if tag=='tr':self.in_row=False
+              shape=PageShape();shape.feed(html);shape.close()
+              print(dict(page=page,parsed_rows=len(rows),skipped=skipped,summary=summary,links=dict(shape.links),images=repr(shape.images),samples=shape.samples),flush=True)
+          PY
+  compile:
+    if: (github.event_name == 'workflow_dispatch' && inputs.redistribution_permitted && github.ref == 'refs/heads/experimental') || (github.event_name == 'push' && github.ref == 'refs/heads/dev/06360-consumable-continuity')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify explicit one-time request
+        if: github.event_name == 'push'
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          request=json.loads(Path('.github/item-icon-requests/c1-initial.json').read_text())
+          assert request == {'chronicle':'c1','public_experimental':True,'owner_requests_publication':True,'attempt':3}
+          PY
+      - run: python -m pip install Pillow
+      - uses: actions/cache/restore@v4
+        id: icon_cache
+        with:
+          path: |
+            item-icons/catalogue/c1/icon-*.png
+            item-icons/catalogue/c1/source-cache.json
+          key: c1-icon-downloads-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: c1-icon-downloads-
+      - name: Compile C1 artwork and provenance
+        run: python compile_item_icons.py --chronicle c1 --root item-icons --confirm-permitted
+      - uses: actions/cache/save@v4
+        if: '!cancelled() && steps.icon_cache.outputs.cache-hit != ''true'''
+        with:
+          path: |
+            item-icons/catalogue/c1/icon-*.png
+            item-icons/catalogue/c1/source-cache.json
+          key: c1-icon-downloads-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify and package standalone library
+        run: |
+          python - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          from compile_item_icons import checked_png
+          root=Path('item-icons')
+          directory=root/'catalogue/c1'
+          manifest=json.loads((directory/'manifest.json').read_text())
+          provenance=json.loads((directory/'provenance.json').read_text())
+          if not manifest or len(manifest)!=provenance['mapped_names']:
+              raise SystemExit('Catalogue count mismatch')
+          files=set(manifest.values())
+          for name in files:
+              data=checked_png((directory/name).read_bytes())
+              if name!='icon-'+hashlib.sha256(data).hexdigest()+'.png':
+                  raise SystemExit('Icon integrity mismatch')
+          # Include the complete source catalogue, not just the unambiguous mappings.
+          files.update(r['file'] for r in provenance['records'] if r['file'] is not None)
+          if len(files)!=provenance['unique_images']:
+              raise SystemExit('Artwork count mismatch')
+          for name in files:
+              data=checked_png((directory/name).read_bytes())
+              if name!='icon-'+hashlib.sha256(data).hexdigest()+'.png':
+                  raise SystemExit('Icon integrity mismatch')
+          output=Path('L2_Item_Icons_C1.zip')
+          with zipfile.ZipFile(output,'w',compression=zipfile.ZIP_DEFLATED) as z:
+              for path in [root/'active-catalogue.json',directory/'manifest.json',directory/'provenance.json',*(directory/n for n in sorted(files))]:
+                  z.write(path,path.relative_to(root).as_posix())
+          with zipfile.ZipFile(output) as z:
+              if z.testzip() is not None:raise SystemExit('ZIP verification failed')
+          Path(output.name+'.sha256').write_text(hashlib.sha256(output.read_bytes()).hexdigest()+'  '+output.name+'\n')
+          PY
+      - name: Verify installer compatibility
+        run: |
+          python - <<'PY'
+          import tempfile
+          from icon_pack import install_icon_pack
+          with tempfile.TemporaryDirectory() as root:
+              print(install_icon_pack('L2_Item_Icons_C1.zip',root))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: L2-Item-Icons-C1
+          path: |
+            L2_Item_Icons_C1.zip
+            L2_Item_Icons_C1.zip.sha256
+          if-no-files-found: error
+  publish:
+    needs: compile
+    if: (github.event_name == 'workflow_dispatch' && inputs.redistribution_permitted && github.ref == 'refs/heads/experimental') || (github.event_name == 'push' && github.ref == 'refs/heads/dev/06360-consumable-continuity')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: L2-Item-Icons-C1
+      - name: Publish separate experimental artwork release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c L2_Item_Icons_C1.zip.sha256
+          unzip -tq L2_Item_Icons_C1.zip
+          tag="item-icons-c1-$GITHUB_RUN_ID"
+          gh release create "$tag" L2_Item_Icons_C1.zip L2_Item_Icons_C1.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Experimental C1 item artwork catalogue" --notes "Optional asset library, not an application update. Artwork rights belong to NCsoft. Source: L2Hub. Public experimental publication requested by the repository owner; not an independent licence certification. Extract into the tracker item-icons folder; existing manual mappings remain separate."

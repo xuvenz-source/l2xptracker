@@ -74,13 +74,25 @@ _D_GRADE_06337_PAIRS=(
      '0ce22f59a11ed3ae57d57b16ae2777da585f15082e555bc9daf17efacc6a9781'),
 )
 
-def _verified_d_grade_pair(low,high,lo,hi):
+# 0.63.59 diagnostic fa31879c1944 rows 01 and 06: visually verified
+# D-Grade, with OCR O/0 ambiguity. Both exact blue foreground masks
+# have the original three word bounds and 9x129 dimensions.
+_D_GRADE_06359_PAIRS=(
+    ('852a5f7e98388b78e814815ac8486d1edbd2fa56f3d4555f28c69f6817998382',
+     '0dd2acf806f031cdd992c063963d6878233e78c8e1c5b39289d3dc29803b3056'),
+    ('b628740830c8606b494681e502ea10ec9da2d895140ce6bf050ccd00763e3c08',
+     '8a3fb3f576db07c5be3a6d78809a65f986e79c3adaf008c6db52d3870876f4fb'),
+)
+
+
+def _verified_d_grade_pair(low,high,lo,hi,*,pairs=None):
     if lo!=hi or len(lo)!=3:return False
     left,right=lo[0][0],lo[-1][1]
     pair=(low[:,left:right],high[:,left:right])
+    if pairs is None:pairs=(_D_GRADE_06328_PAIR,_D_GRADE_06330_PAIR,*_D_GRADE_06337_PAIRS,*_D_GRADE_06359_PAIRS)
     return all(m.shape==(9,129) for m in pair) and tuple(
         hashlib.sha256(np.packbits(m).tobytes()).hexdigest() for m in pair
-    ) in (_D_GRADE_06328_PAIR,_D_GRADE_06330_PAIR,*_D_GRADE_06337_PAIRS)
+    ) in pairs
 
 
 def candidate_details(row,*,_mask_for=None,_layout_for=None):
@@ -88,6 +100,10 @@ def candidate_details(row,*,_mask_for=None,_layout_for=None):
     layout=(_blue_layout(row) if _mask_for is None else _blue_layout(row,_mask_for=_mask_for)) if _layout_for is None else _layout_for()
     if layout is None:return None
     low,high,lo,hi=layout
+    # Exact witnessed foreground pairs from 0.63.59 are independently
+    # authorized, even when pooled word decoding cannot resolve a grade.
+    if _verified_d_grade_pair(low,high,lo,hi,pairs=_D_GRADE_06359_PAIRS):
+        return 'Use Soulshot: D-Grade.','Use Soulshot: D Grade.',False,9
     a=[decode_word(low[:,x:y]) for x,y in lo]
     b=[decode_word(high[:,x:y]) for x,y in hi]
     # Preserve strict word diagnostics for successful pooled D-grade

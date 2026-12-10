@@ -65,7 +65,9 @@ from vital_globes import globe_rectangles
 from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, MAIN_TOTALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
-from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, aligned_rows_reusing_baseline, bottom_clipped
+from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, aligned_rows_reusing_baseline, bottom_clipped, stabilize_alignment
+from consumable_overlap_audit import anchored_consumable_shift
+from chat_capture_cadence import capture_interval,remaining_wait
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
@@ -783,6 +785,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
     Adjacent wrapped Sweeper rows may be paired only inside this capture.
     """
     rows=list(rows);skip_next=False
+    flow=getattr(evidence,'consumable_flow',None)
     for index,row in enumerate(rows):
         if skip_next:
             skip_next=False;continue
@@ -897,6 +900,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if kind.startswith('uncertain'):engine='review'
             elif kind in ('xp_partial','sp_partial'):engine='partial'
             performance.record_recognition(engine)
+            if flow is not None:flow.observe_outcome(group,kind,event,engine)
             if strict_item is not None or strict_stack is not None:
                 try:
                     from experimental_tahoma import count
@@ -1205,7 +1209,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 continue
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
             m=row_palette_mask(palette_for,tolerance,group)
-            if m is None:break
+            if m is None:
+                if flow is not None:flow.observe_outcome(group,None,None,None)
+                break
             text=read(ocr_mask_image(m),nearest=nearest)
             reads.append(text)
             if 'item' in allowed and (sweep_pixel or any(sweep_hint(x) for x in reads)):
@@ -2657,6 +2663,7 @@ class App(DiagnosticActions):
         last_rect=None;old_context=None
         sweep_buffer=SweepCaptureBuffer()
         target_sampler=getattr(self,'target_evidence_sampler',None)
+        flow=getattr(getattr(self,'ocr_evidence',None),'consumable_flow',None)
         def enqueue_captured(entries):
             nonlocal batches
             dropped=False
@@ -2665,9 +2672,13 @@ class App(DiagnosticActions):
                 try:
                     jobs.put_nowait(entry);batches+=1
                     performance.observe_queue(jobs.qsize())
+                    if flow is not None and getattr(self,'session_colours',None):
+                        flow.observe_queue(rows,self.session_colours,True)
                 except queue.Full:
                     dropped=True
                     performance.observe_queue(jobs.maxsize);performance.record_drop(len(rows))
+                    if flow is not None and getattr(self,'session_colours',None):
+                        flow.observe_queue(rows,self.session_colours,False)
                     self.inbox.put(('gap','OCR backlog full; some lines dropped.'))
             return not dropped
         def capture_state(value):
@@ -2725,7 +2736,8 @@ class App(DiagnosticActions):
                         if not pause_on_blur and reason and reason.startswith(BACKGROUND_WAIT):wait_background(reason)
                         else:pause(reason or 'Paused — window moved during capture; resynchronising.')
                         halt.wait(.05); continue
-                    if last_rect is not None and rect!=last_rect:
+                    rect_changed=last_rect is not None and rect!=last_rect
+                    if rect_changed:
                         enqueue_captured(sweep_buffer.flush())
                     last_rect=dict(rect)
                     reused=False;mask_context=None;measured=None
@@ -2734,6 +2746,7 @@ class App(DiagnosticActions):
                         if colours:
                             if alignment is None or tick-last_alignment_check>=2:
                                 measured=row_alignment(rgb,pitch,colours);last_alignment_check=tick
+                                chosen=stabilize_alignment(alignment,measured,rgb,old_rgb,colours) if not rect_changed else measured
                                 # Reproject the last committed frame onto the new
                                 # lattice instead of dropping messages that scrolled
                                 # in while the detector was establishing confidence.
@@ -2741,15 +2754,15 @@ class App(DiagnosticActions):
                                 # as a usable sparse anchor appears. Once confirmed,
                                 # only a confident lattice may replace it.
                                 refine=alignment is not None and not alignment[2] and not measured[2] and measured[1]!=0 and measured[0]==alignment[0] and alignment[1]==0
-                                if alignment is None or refine or (measured[2] and measured[:2]!=alignment[:2]):
+                                if alignment is None or refine or (chosen[2] and chosen[:2]!=alignment[:2]):
                                     enqueue_captured(sweep_buffer.flush())
                                     if old_rgb is not None and old_rgb.shape==rgb.shape:
-                                        old,_=aligned_rows(old_rgb,*measured[:2],colours)
-                                        old_context=(*measured[:2],tuple(colours.items()))
+                                        old,_=aligned_rows(old_rgb,*chosen[:2],colours)
+                                        old_context=(*chosen[:2],tuple(colours.items()))
                                     else:old=None;old_context=None
-                                    failures=0;alignment=measured
+                                    failures=0;alignment=chosen
                                     diagnostic('Chat row calibration: configured=%d detected=%d phase=%d confident=%s',pitch,*alignment)
-                                elif measured[2] and measured[:2]==alignment[:2]:alignment=measured
+                                elif chosen[2] and chosen[:2]==alignment[:2]:alignment=chosen
                                 clipped=bottom_clipped(rgb,*alignment[:2],colours)
                             new,row_rgb,mask_context,reused=aligned_rows_reusing_baseline(
                                 rgb,*alignment[:2],colours,old_rgb,old,old_context)
@@ -2762,6 +2775,7 @@ class App(DiagnosticActions):
                             enqueue_captured(sweep_buffer.flush())
                             old=None;old_rgb=None; failures=0; last_active=None; alignment=None;obscured_since=None;continue
                         now=time.monotonic()
+                        frame_interval=now-last_active if last_active is not None else None
                         if last_active is not None: self.active_seconds+=max(0,now-last_active)
                         last_active=now;frames+=1
                         if colours:performance.record_chat_mask_frame(reused)
@@ -2776,10 +2790,26 @@ class App(DiagnosticActions):
                         if clipped:
                             status('Chat bottom is clipped. Rebind the system-message panel and use Auto-fit chat, or include the full last line and a small margin. Tracking complete rows only.')
                         else:status(f'Tracking {target.title} — '+('focused only.' if pause_on_blur else 'visible chat, including in background.'))
-                        if old is None:
+                        baseline=old is None;shift=None;stable=False
+                        if baseline:
                             old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
                         else:
                             with performance.timed('chat_overlap'):shift=overlap(old,new)
+                            live_shift=shift
+                            stable=bool(colours and alignment and alignment[2] and not clipped and not returning
+                                        and not failures and not rect_changed and measured is None
+                                        and old_context==mask_context)
+                            if stable and not reused and live_shift is not None:
+                                with performance.timed('chat_repeat_continuity'):
+                                    shift=anchored_consumable_shift(old,new,row_rgb,colours,live_shift)
+                            evidence=getattr(self,'ocr_evidence',None)
+                            audit=getattr(evidence,'consumable_overlap',None)
+                            if stable and audit is not None:
+                                audit.observe(old,new,row_rgb,colours,live_shift,reused,now,effective_shift=shift)
+                                trace=getattr(evidence,'consumable_transition_trace',None)
+                                if trace is not None and not reused:
+                                    trace.observe(old,new,row_rgb,colours,live_shift,shift,now,frame_interval)
+                            if stable and flow is not None:flow.observe_interval(frame_interval)
                             if shift is None:
                                 enqueue_captured(sweep_buffer.flush())
                                 failures+=1;capture_state('SYNCING CHAT')
@@ -2821,7 +2851,12 @@ class App(DiagnosticActions):
                             diagnostic('Target evidence sampler disabled after failure',exc_info=True)
                             self.target_evidence_setup='poll_disabled_after_error'
                             target_sampler=None
-                    halt.wait(max(0,.05-(time.monotonic()-tick)))
+                    interval=capture_interval(len(new),configured=bool(colours),
+                                              confirmed=bool(alignment and alignment[2]),clipped=clipped,
+                                              backlog=jobs.qsize())
+                    if flow is not None and colours:
+                        flow.observe_frame(len(new),shift,stable=stable,reused=reused,fast_requested=interval<.05,baseline=baseline)
+                    halt.wait(remaining_wait(interval,time.monotonic()-tick))
         except Exception as e:
             diagnostic('capture exception',exc_info=True)
             self.inbox.put(('gap',f'Capture stopped: {e}')); halt.set()

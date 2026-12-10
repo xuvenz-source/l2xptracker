@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
 from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,import_item_icon,remove_item_icon
 from settings import settings_path
-from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection,association_coverage,association_text
+from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection,association_coverage,association_text,monster_rollup
 from scroll_ui import table_scroll
 
 class TargetHistoryWindow:
@@ -12,37 +12,44 @@ class TargetHistoryWindow:
         self.win=tk.Toplevel(history.win)
         self.win.title('Target history & kill tracker — experimental')
         self.win.geometry('1000x680');self.win.minsize(760,520)
+        self.icon_import_job=None;self.icon_import_result=None
         self.report=None;self.coverage=None;self.visible=[];self.sessions=[]
         self.table_projection=None;self.filter_job=None;self.loot_job=None
         self.session_projection=();self.session_row_key=None
         self.win.bind('<Destroy>',self.on_destroy,add='+')
-        self.sort_column='character';self.sort_descending=False
+        self.sort_column='target';self.sort_descending=False
+        self.monster_coverage=None
         self.scope_ids=None
         self.loot_page=0;self.loot_key=None;self.loot_row=None
         self.loot_pages=LootPageCache();self.loot_view_key=None
         header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
         ttk.Label(header,text='Target history & kill tracker',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
+        self.icon_import_button=ttk.Button(header,text='Install icon pack…',command=self.install_icon_pack)
+        self.icon_import_button.pack(side='right',padx=4)
         ttk.Button(header,text='Selected sessions',command=self.use_selected).pack(side='right',padx=4)
         ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
         ttk.Label(self.win,text='Estimated kills = personal XP/SP reward events. Target associations are not confirmed enemy deaths.',wraplength=900).pack(anchor='w',padx=10)
         filters=ttk.Frame(self.win,padding=(10,6));filters.pack(fill='x')
         self.filters=[];self.filter_traces=[]
-        for label in ('Character','Target','Loot item'):
+        for label in ('Character','Monster','Loot item'):
             ttk.Label(filters,text=label).pack(side='left')
             var=tk.StringVar(master=self.win);self.filters.append(var)
             entry=ttk.Entry(filters,textvariable=var,width=17)
             entry.pack(side='left',fill='x',expand=True,padx=(4,10))
             self.filter_traces.append((var,var.trace_add('write',self.schedule_filter)))
-        self.include=tk.BooleanVar(master=self.win,value=True)
+        self.include=tk.BooleanVar(master=self.win,value=False)
         ttk.Checkbutton(filters,text='Unattributed',variable=self.include,command=self.render).pack(side='left')
+        modes=ttk.Frame(self.win,padding=(10,0));modes.pack(fill='x')
+        self.by_monster=tk.BooleanVar(master=self.win,value=True)
+        ttk.Checkbutton(modes,text='Combine matching characters by monster',variable=self.by_monster,command=self.render).pack(side='left')
         self.status=tk.StringVar(master=self.win,value='')
         ttk.Label(self.win,textvariable=self.status,wraplength=900).pack(anchor='w',padx=10)
         self.coverage_label=tk.StringVar(master=self.win,value='')
         ttk.Label(self.win,textvariable=self.coverage_label,wraplength=900,style='Muted.TLabel').pack(anchor='w',padx=10)
         split=ttk.Panedwindow(self.win,orient='vertical');split.pack(fill='both',expand=True,padx=10,pady=8)
         top=ttk.Frame(split);split.add(top,weight=3)
-        columns=(('character','Character',160),('target','Target',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
+        columns=(('character','Character',160),('target','Monster',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
         self.tree=ttk.Treeview(top,columns=[x[0] for x in columns],show='headings',selectmode='browse')
         for key,title,width in columns:
             self.tree.heading(key,text=title,command=lambda k=key:self.sort_by(k));self.tree.column(key,width=width,minwidth=55,stretch=key in ('character','target'))
@@ -62,8 +69,8 @@ class TargetHistoryWindow:
         self.session_list.configure(yscrollcommand=sb.set);sb.pack(side='right',fill='y');self.session_list.pack(fill='both',expand=True)
         self.session_list.bind('<Double-1>',self.locate_session)
         loot_frame=ttk.Frame(details);details.add(loot_frame,weight=2)
-        ttk.Label(loot_frame,text='Personal item drops').pack(anchor='w')
-        ttk.Label(loot_frame,text='Right-click an item square (or focus it and press Shift+F10) to manage local artwork.',style='Muted.TLabel',wraplength=450).pack(anchor='w')
+        ttk.Label(loot_frame,text='Associated personal loot').pack(anchor='w')
+        ttk.Label(loot_frame,text='Hover or focus an item for its full quantity. Right-click or Shift+F10 to manage artwork.',style='Muted.TLabel',wraplength=450).pack(anchor='w')
         self.loot_summary=tk.StringVar(master=self.win,value='')
         ttk.Label(loot_frame,textvariable=self.loot_summary,wraplength=450).pack(anchor='w')
         loot_controls=ttk.Frame(loot_frame);loot_controls.pack(fill='x',pady=3)
@@ -71,6 +78,8 @@ class TargetHistoryWindow:
         self.loot_order=tk.StringVar(master=self.win,value='quantity')
         ttk.Label(loot_controls,text='Find:').pack(side='left')
         ttk.Entry(loot_controls,textvariable=self.loot_query,width=12).pack(side='left',fill='x',expand=True,padx=3)
+        self.compact_loot=tk.BooleanVar(master=self.win,value=True)
+        ttk.Checkbutton(loot_controls,text='Inventory',variable=self.compact_loot,command=self.change_loot_layout).pack(side='right')
         order=ttk.Combobox(loot_controls,textvariable=self.loot_order,values=('quantity','name'),state='readonly',width=9)
         order.pack(side='left',padx=2)
         order.bind('<<ComboboxSelected>>',self.reset_loot_page)
@@ -86,7 +95,7 @@ class TargetHistoryWindow:
         self.loot_canvas=cv
         scroll=ttk.Scrollbar(loot_frame,orient='vertical',command=cv.yview)
         cv.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');cv.pack(fill='both',expand=True)
-        self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')),on_icon_import=self.assign_icon,on_icon_remove=self.remove_icon)
+        self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')),on_icon_import=self.assign_icon,on_icon_remove=self.remove_icon,columns=6,compact=True)
         window=cv.create_window(0,0,anchor='nw',window=self.grid)
         self.grid.bind('<Configure>',lambda e:cv.configure(scrollregion=cv.bbox('all')))
         cv.bind('<Configure>',lambda e:cv.itemconfigure(window,width=e.width))
@@ -102,7 +111,7 @@ class TargetHistoryWindow:
 
     def on_destroy(self,event):
         if event.widget is not self.win:return
-        for name in ('filter_job','loot_job'):
+        for name in ('filter_job','loot_job','icon_import_job'):
             try:self.cancel_job(name)
             except tk.TclError:pass
         # Tk variable traces retain bound methods even after widget
@@ -117,7 +126,7 @@ class TargetHistoryWindow:
             history.target_history_window=None
         # Release potentially large archive projections and PIL images
         # even if an external reference to the closed window remains.
-        self.report=None;self.coverage=None;self.visible=[];self.sessions=[]
+        self.report=None;self.coverage=None;self.monster_coverage=None;self.visible=[];self.sessions=[]
         self.table_projection=None;self.session_projection=()
         self.loot_row=None
         grid=getattr(self,'grid',None)
@@ -162,7 +171,19 @@ class TargetHistoryWindow:
     def render(self,*_):
         self.cancel_job('filter_job')
         if self.report is None:return
-        rows=filter_targets(self.report['rows'],*(v.get() for v in self.filters),include_unattributed=self.include.get())
+        character,target,item=(v.get() for v in self.filters)
+        source=self.report['rows']
+        combined=getattr(self,'by_monster',None)
+        if combined is not None and combined.get():
+            # Character selection precedes aggregation. Monster/item search
+            # follows it, so a matching item never removes another
+            # character's contribution to the selected monster.
+            matching=filter_targets(source,character=character)
+            self.monster_coverage=association_coverage(matching)['total']
+            rows=filter_targets(monster_rollup(matching),target=target,item=item,include_unattributed=self.include.get())
+        else:
+            self.monster_coverage=None
+            rows=filter_targets(source,character,target,item,include_unattributed=self.include.get())
         selected=self.tree.selection()
         previous=None
         if selected and selected[0].isdigit() and int(selected[0])<len(self.visible):
@@ -207,8 +228,12 @@ class TargetHistoryWindow:
             if reasons:
                 description+=" · "+'; '.join(f"{REASON_LABELS[k]}: {n:,}" for k,n in reasons.most_common())
         self.detail.set(description)
-        counts=self.coverage['characters'][row['character_key']]
-        self.character_coverage.set('Character group in session scope · '+association_text(counts))
+        if row['character_key']==('monster_scope','all'):
+            counts=self.monster_coverage
+            self.character_coverage.set(f"{len(row['character_groups']):,} contributing character groups · Matching characters before monster/item filters · "+association_text(counts))
+        else:
+            counts=self.coverage['characters'][row['character_key']]
+            self.character_coverage.set('Character group in session scope · '+association_text(counts))
         metrics=comparison_metrics(row)
         if row['target'] is None:self.yield_summary.set('Unattributed rewards have no enemy-specific yield.')
         else:self.yield_summary.set(
@@ -240,6 +265,42 @@ class TargetHistoryWindow:
             index=self.sessions.index(previous)
             self.session_list.selection_set(index);self.session_list.see(index)
         self.session_projection=projection;self.session_row_key=key
+
+    def install_icon_pack(self):
+        if self.icon_import_result is not None:return
+        path=filedialog.askopenfilename(parent=self.win,title='Choose icon pack ZIP (with adjacent .sha256 file)',
+                                        filetypes=[('Icon pack ZIP','*.zip')])
+        if not path or not self.win.winfo_exists():return
+        import queue,threading
+        from icon_pack import install_icon_pack
+        results=queue.Queue(maxsize=1)
+        self.icon_import_result=results
+        root=self.grid.icons.root
+        self.icon_import_button.configure(state='disabled')
+        def work():
+            try:results.put((True,install_icon_pack(path,root)))
+            except Exception as exc:results.put((False,str(exc)))
+        threading.Thread(target=work,name='icon-pack-install',daemon=True).start()
+        self.icon_import_job=self.win.after(100,self.poll_icon_install)
+
+    def poll_icon_install(self):
+        import queue
+        self.icon_import_job=None
+        try:ok,result=self.icon_import_result.get_nowait()
+        except queue.Empty:
+            self.icon_import_job=self.win.after(100,self.poll_icon_install);return
+        self.icon_import_result=None
+        self.icon_import_button.configure(state='normal')
+        if ok:
+            self.grid.reload_icons();self.render_loot()
+            messagebox.showinfo('Item artwork',f"Installed {result['mapped_names']:,} item mappings and {result['unique_images']:,} unique icons.",parent=self.win)
+        else:messagebox.showerror('Item artwork',result,parent=self.win)
+
+    def change_loot_layout(self):
+        compact=self.compact_loot.get()
+        self.grid.set_compact(compact,6 if compact else 3)
+        self.render_loot()
+        self.loot_canvas.yview_moveto(0)
 
     def reset_loot_page(self,*_):
         self.cancel_job('loot_job')

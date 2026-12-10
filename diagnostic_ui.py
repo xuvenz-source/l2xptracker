@@ -203,6 +203,12 @@ class DiagnosticActions:
         evidence=getattr(self,'ocr_evidence',None)
         if evidence is not None and hasattr(evidence,'alignment_report'):
             report['chat_alignment']=evidence.alignment_report()
+        audit=getattr(evidence,'consumable_overlap',None)
+        if audit is not None:report['consumable_overlap_shadow']=audit.report()
+        flow=getattr(evidence,'consumable_flow',None)
+        if flow is not None:report['consumable_flow']=flow.report()
+        trace=getattr(evidence,'consumable_transition_trace',None)
+        if trace is not None:report['consumable_transition_trace']=trace.report()
         from vital_digits import native_cache_summary
         from chat_native import digit_cache_summary
         report['vital_native_mask_cache']=native_cache_summary()
