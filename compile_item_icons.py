@@ -23,7 +23,7 @@ CHRONICLES = ('lu4','c1','c2','c3','c4','c5','il','ct1','gf')
 ICON_PATH = re.compile(r'/s/icons/[A-Za-z0-9_.-]+\.png\Z', re.I)
 PAGE_LIMIT = 2_000_000
 ICON_LIMIT = 1024*1024
-MANIFEST_LIMIT = 256*1024
+MANIFEST_LIMIT = 2*1024*1024
 MAX_PAGES = 250
 
 
@@ -45,7 +45,7 @@ class ItemRows(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.item_path = re.compile('/'+re.escape(chronicle)+r'/items/[A-Za-z0-9_.~%+-]+\Z')
         self.rows=[];self.inside=False;self.links=[];self.icons=set();self.anchor=None
-        self.next_pages=set();self.chronicle=chronicle
+        self.next_pages=set();self.chronicle=chronicle;self.skipped=0
 
     def handle_starttag(self, tag, attrs):
         a=dict(attrs)
@@ -82,12 +82,13 @@ class ItemRows(HTMLParser):
             if len(links)==1 and len(self.icons)==1:
                 url,name=next(iter(links))
                 self.rows.append((url,name,next(iter(self.icons))))
+            elif links:self.skipped+=1
             self.inside=False;self.anchor=None
 
 
 def parse_page(html,chronicle):
     parser=ItemRows(chronicle);parser.feed(html);parser.close()
-    return parser.rows,parser.next_pages
+    return parser.rows,parser.next_pages,parser.skipped
 
 
 def atomic_bytes(path,data):
@@ -161,14 +162,17 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
     if chronicle not in CHRONICLES or not 1<=max_pages<=MAX_PAGES:raise ValueError('Invalid scope')
     root=Path(root).resolve()
     catalogue=root/'catalogue'/chronicle
-    records=[];seen=set();page=1
+    records=[];seen=set();page=1;skipped=0;page_signatures=set()
     while True:
         url=f'{HOST}/{chronicle}/items'+(f'?p={page}' if page>1 else '')
-        rows,links=parse_page(site.get(url,PAGE_LIMIT).decode('utf-8'),chronicle)
+        rows,links,unmapped=parse_page(site.get(url,PAGE_LIMIT).decode('utf-8'),chronicle)
+        skipped+=unmapped
         if not rows:raise ValueError(f'No valid item/icon rows on page {page}; stop before publishing')
+        signature=tuple(rows)
+        if signature in page_signatures:raise ValueError('Repeated item page; stop before publishing')
+        page_signatures.add(signature)
         for row in rows:
-            if row[0] in seen:raise ValueError('Repeated item page identity; stop before publishing')
-            seen.add(row[0]);records.append(row)
+            if row not in seen:seen.add(row);records.append(row)
         print(f'Page {page}: {len(records)} item records',flush=True)
         if page+1 not in links:
             if any(n>page for n in links):raise ValueError('Unexpected pagination gap')
@@ -201,18 +205,20 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
         raw=checked_png(site.get(url,ICON_LIMIT))
         file='icon-'+hashlib.sha256(raw).hexdigest()+'.png'
         destination=catalogue/file
-        if not destination.is_file() or destination.read_bytes()!=raw:
+        if destination.is_symlink():raise ValueError('Unsafe icon destination')
+        if not destination.is_file() or destination.stat().st_size!=len(raw) or destination.read_bytes()!=raw:
             atomic_bytes(destination,raw)
         filenames[url]=file
         # Resume on interruption without rewriting manual artwork.
-        atomic_bytes(cachefile,json_bytes({**cached,**filenames}))
+        cached[url]=file
+        atomic_bytes(cachefile,json_bytes(cached))
         if i%50==0 or i==len(urls):print(f'Icons: {i}/{len(urls)}',flush=True)
     manifest,ambiguous=compile_manifest(records,filenames)
     if not manifest:raise ValueError('No unambiguous artwork mappings')
     data=json_bytes(manifest)
     if len(data)>MANIFEST_LIMIT:raise ValueError('Catalogue exceeds tracker manifest limit')
     provenance=dict(source=HOST,chronicle=chronicle,pages=page,item_records=len(records),
-                    mapped_names=len(manifest),ambiguous_names=ambiguous,
+                    mapped_names=len(manifest),ambiguous_names=ambiguous,skipped_item_rows=skipped,
                     unique_images=len(set(filenames.values())),
                     records=[dict(item_url=u,name=n,icon_url=i,file=filenames[i]) for u,n,i in records])
     atomic_bytes(catalogue/'provenance.json',json_bytes(provenance))
