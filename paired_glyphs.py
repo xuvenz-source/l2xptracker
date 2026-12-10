@@ -186,6 +186,21 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,ob
     return result[0],'verified'
 
 
+def decode_observed_masks(low,high,profile,max_gap,lookup,observed_pairs,*,thresholds=None):
+    """Witnessed exact path plus full threshold-specific ambiguity veto.
+
+    Restricting the search to observed pairs cannot hide an alternative
+    complete path present in the independently indexed shapes. This
+    offline policy is shared by chat and target research.
+    """
+    value,reason=decode_masks_with_index(low,high,profile,max_gap,lookup,
+                                       thresholds=thresholds,observed_pairs=observed_pairs)
+    if value is None:return value,reason
+    broad,why=decode_masks_with_index(low,high,profile,max_gap,lookup,thresholds=thresholds)
+    if broad!=value or why!='verified':return None,'independent_path_conflict'
+    return value,reason
+
+
 def _anchor_context(low,high,profile):
     """Validate shared geometry once for both directions of anchor search."""
     if profile not in THRESHOLDS:return None
