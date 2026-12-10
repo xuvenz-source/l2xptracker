@@ -13,3 +13,7 @@ On the existing opt-in diagnostic path, examine repeated consumable-colour botto
 ## Next gate
 
 Run Windows CI and evaluate fresh gameplay evidence. Measure disagreement frequency and compare observed activations to independent ground truth. Recheck impact on capture timing, review queue and other reward types before any production overlap policy change. Do not infer missing usage from identical frames or from counts of shadow disagreements. No release authorized by this draft.
+
+## Capture-to-recognition funnel (second batch)
+
+The opt-in `consumable_flow` report keeps a fixed histogram of accepted active capture intervals (50, 75, 100, 250, 500 ms boundaries and overflow), plus the maximum. It uses the same continuous-geometry cohort as the overlap shadow; no new capture polling or queue changes. The exclusive consumable-colour recognition cohort reports native/OCR/recovery/other accepted decisions, reviews, other output and no-mask/no-output exits. Shared palettes and unknown/unclassified rows remain outside the cohort. Counters are per session, including the batch evidence adapter; exports are detached. A long capture interval, an overlap disagreement or a review is not an independently verified missed activation. Recognition counters precede the worker veto and session accounting, so do not equate them to usage totals. Compare them alongside existing queue drops and resource diagnostics. No change to acceptance, OCR vote counts or released build.
