@@ -85,7 +85,13 @@ def observed_word(low,high,profile,*,temporal=False):
     t1,t2=THRESHOLDS[profile]
     def lookup(p,t,h):
         return a if t==t1 else b if t==t2 else {}
-    return decode_masks_with_index(low,high,profile,3,lookup,observed_pairs=pairs)
+    value,reason=decode_masks_with_index(low,high,profile,3,lookup,observed_pairs=pairs)
+    if value is None:return value,reason
+    # Restricting to witnessed pairs must not conceal a viable competing
+    # segmentation in the complete threshold-specific shape indexes.
+    broad,why=decode_masks_with_index(low,high,profile,3,lookup)
+    if broad!=value or why!='verified':return None,'independent_path_conflict'
+    return value,reason
 
 
 def inspect_row(row,profile,*,temporal=False):
