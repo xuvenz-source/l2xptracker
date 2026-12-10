@@ -12,7 +12,8 @@ from immutable_glyph_index import frozen_index
 from observed_glyph_pairs import build_pair_index
 from observed_numeric_data_06356 import NUMERIC_RECORDS,NUMERIC_TEMPORAL
 from observed_numeric_data_06357 import ADENA_PAIRS,ADENA_REVIEWED
-from paired_glyphs import THRESHOLDS,profile_index,decode_observed_masks
+from paired_glyphs import THRESHOLDS,profile_index
+from observed_word_cache import read as cached_word
 
 FIELDS={'xp':('xp',12),'sp':('xp',9),'adena':('adena',9)}
 
@@ -73,10 +74,7 @@ def decode_field(low,high,field,*,temporal=False,latest=False,reviewed=False,fol
             or not 1<=low.shape[1]<=70):
         return None,'geometry'
     if np.any(high & ~low):return None,'non_nested'
-    a,b,pairs=numeric_index(field,temporal,latest,reviewed,followup)
-    t1,t2=THRESHOLDS[profile]
-    def lookup(p,t,h):return a if t==t1 else b if t==t2 else {}
-    value,reason=decode_observed_masks(low,high,profile,4,lookup,pairs)
+    value,reason=cached_word(low,high,profile,4,numeric_index(field,temporal,latest,reviewed,followup))
     if value is None:return None,reason
     # Exactly one to seven digits; a comma is allowed only in the XP
     # field, and only when every following group has three digits.

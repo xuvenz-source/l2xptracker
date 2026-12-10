@@ -5,7 +5,7 @@ generated shapes, chat colour pooling or live target authorization.
 """
 from functools import lru_cache
 from observed_glyph_pairs import build_pair_index
-from paired_glyphs import decode_observed_masks
+from observed_word_cache import read as cached_word
 from target_name_geometry import layout_from_masks
 from target_tracking import clean_target
 
@@ -24,12 +24,10 @@ def analyze(masks,reason,*,temporal=False):
     if layout is None:return dict(candidate=None,reason=why,height=None,words=[])
     low,high,spans=layout
     height=low.shape[0]
-    a,b,pairs=index(height,temporal)
-    def lookup(profile,t,h):
-        return a if t==160 else b if t==190 else {}
+    indexes=index(height,temporal)
     words=[]
     for x,y in spans:
-        value,why=decode_observed_masks(low[:,x:y],high[:,x:y],'target',3,lookup,pairs,
+        value,why=cached_word(low[:,x:y],high[:,x:y],'target',3,indexes,
                                        thresholds=(160,190))
         words.append(dict(candidate=value,reason=why))
     candidate=clean_target(' '.join(w['candidate'] for w in words)) if all(w['candidate'] is not None for w in words) else None

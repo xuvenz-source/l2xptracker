@@ -9,7 +9,7 @@ from functools import lru_cache
 import numpy as np
 from glyph_core import ink_bounds,column_spans
 from observed_glyph_pairs import build_pair_index
-from paired_glyphs import decode_observed_masks
+from observed_word_cache import read as cached_word
 from reviewed_target_glyphs8 import RECORDS,TEMPORAL_RECORDS
 from target_tracking import clean_target
 
@@ -96,11 +96,10 @@ def analyze(masks,reason,*,expanded=False,reviewed=False,followup=False):
     layout,why=name_layout(masks,reason)
     if layout is None:return result(None,why)
     low,high,spans=layout
-    a,b,pairs=index(expanded or reviewed or followup,reviewed or followup,followup)
-    def lookup(profile,t,h):return a if t==160 else b if t==190 else {}
+    indexes=index(expanded or reviewed or followup,reviewed or followup,followup)
     words=[]
     for left,right in spans:
-        value,why=decode_observed_masks(low[:,left:right],high[:,left:right],'target',2,lookup,pairs,
+        value,why=cached_word(low[:,left:right],high[:,left:right],'target',2,indexes,
                                        thresholds=(160,190),weak_edges=True)
         words.append(dict(candidate=value,reason=why))
     failed=next((w for w in words if w['candidate'] is None),None)

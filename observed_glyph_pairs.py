@@ -10,7 +10,8 @@ from types import MappingProxyType
 import numpy as np
 from glyph_core import pad_packed,unpack_mask,column_spans
 from immutable_glyph_index import frozen_index
-from paired_glyphs import THRESHOLDS,profile_index,decode_observed_masks
+from paired_glyphs import THRESHOLDS,profile_index
+from observed_word_cache import read as cached_word
 from observed_glyph_data_06356 import RECORDS,TEMPORAL_RECORDS
 
 
@@ -82,11 +83,7 @@ def observed_word(low,high,profile,*,temporal=False):
             or not 1<=low.shape[1]<=128):
         return None,'geometry'
     if np.any(high & ~low):return None,'non_nested'
-    a,b,pairs=observed_index(profile,low.shape[0],temporal)
-    t1,t2=THRESHOLDS[profile]
-    def lookup(p,t,h):
-        return a if t==t1 else b if t==t2 else {}
-    return decode_observed_masks(low,high,profile,3,lookup,pairs)
+    return cached_word(low,high,profile,3,observed_index(profile,low.shape[0],temporal))
 
 
 def row_layout(row,profile):
