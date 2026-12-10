@@ -56,6 +56,29 @@ class IconPackTests(unittest.TestCase):
             self.assertEqual(manifest.read_text(),'{"Iron Ore":"manual.png"}')
             self.assertEqual(ItemIcons(root).image('Iron Ore').getpixel((0,0)),(0,0,255,255))
 
+    def test_missing_source_record_is_explicit_and_cannot_supply_mapping(self):
+        def missing(m,p,n):
+            provenance=json.loads(m[p+'provenance.json'])
+            provenance['records'].append({'name':'Absent','file':None,
+                'icon_url':'https://l2hub.info/s/icons/absent.png','missing_http_status':404})
+            provenance.update(item_records=2,unavailable_item_records=1,
+                unavailable_names=1,unavailable_icon_urls=1)
+            m[p+'provenance.json']=json.dumps(provenance)
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp);source=base/'icons.zip';root=base/'local'
+            fixture(source,missing);install_icon_pack(source,root)
+            self.assertIsNone(ItemIcons(root).image('Absent'))
+            old=(root/'active-catalogue.json').read_bytes()
+            def wrong_mapping(m,p,n):
+                missing(m,p,n)
+                manifest=json.loads(m[p+'manifest.json']);manifest['Absent']=n
+                m[p+'manifest.json']=json.dumps(manifest)
+                provenance=json.loads(m[p+'provenance.json']);provenance['mapped_names']=2
+                m[p+'provenance.json']=json.dumps(provenance)
+            fixture(source,wrong_mapping)
+            with self.assertRaises(ValueError):install_icon_pack(source,root)
+            self.assertEqual((root/'active-catalogue.json').read_bytes(),old)
+
     def test_bad_checksum_never_activates(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp);source=base/'icons.zip';root=base/'local'
