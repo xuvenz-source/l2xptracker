@@ -248,7 +248,7 @@ def digits(threshold):
     return table
 
 
-def number(body,table):
+def number(body,table,*,group_text=False):
     """Full-ink segmentation, including exact internally split digits."""
     if body.ndim!=2 or body.shape[0]!=9 or not 1<=body.shape[1]<=70:
         return None
@@ -275,9 +275,46 @@ def number(body,table):
                     if len(found)>1:return tuple(sorted(found))
         return tuple(sorted(found))
     out=memoized_paths(paths,0)
-    if len(out)!=1 or not 1<=len(out[0])<=7 or (len(out[0])>1 and out[0][0]=='0'):
+    if len(out)!=1 or not 1<=len(out[0])<=7:
         return None
+    if group_text:return out[0]
+    if len(out[0])>1 and out[0][0]=='0':return None
     return int(out[0])
+
+
+def grouped_number(word,table):
+    """Exact comma-separated XP field, with native 2px comma below digit baseline.
+
+    No punctuation is discarded. All lower ink must be the observed comma,
+    with blank columns on either side and strict three-digit groups.
+    """
+    if word.ndim!=2 or word.shape[0]!=12 or not 1<=word.shape[1]<=70:return None
+    if not word[9:].any():return number(word[:9],table)
+    columns=np.flatnonzero(word[9:].any(0))
+    if not 1<=len(columns)<=2:return None
+    previous=0;groups=[]
+    for x in columns:
+        x=int(x)
+        if x<=previous or x>=word.shape[1]-1:return None
+        if word[:9,x].any() or word[9:,x].tolist()!=[True,True,False]:return None
+        if word[:,x-1].any() or word[:,x+1].any():return None
+        section=word[:9,previous:x]
+        occupied=np.flatnonzero(section.any(0))
+        if not len(occupied) or not 1<=x-(previous+int(occupied[-1])+1)<=4:return None
+        if previous and not 1<=int(occupied[0])+1<=4:return None
+        if not previous and occupied[0]!=0:return None
+        result=number(section[:,occupied[0]:occupied[-1]+1],table,group_text=True)
+        if result is None:return None
+        groups.append(result);previous=x+1
+    section=word[:9,previous:]
+    occupied=np.flatnonzero(section.any(0))
+    if not len(occupied) or occupied[-1]!=section.shape[1]-1 or not 1<=int(occupied[0])+1<=4:return None
+    result=number(section[:,occupied[0]:],table,group_text=True)
+    if result is None:return None
+    groups.append(result)
+    if not 1<=len(groups[0])<=3 or groups[0][0]=='0' or any(len(g)!=3 for g in groups[1:]):return None
+    text=''.join(groups)
+    return int(text) if len(text)<=7 else None
 
 
 def read_mask(mask,threshold,*,padded=False,descender_edge=False):
@@ -317,11 +354,13 @@ def read_mask(mask,threshold,*,padded=False,descender_edge=False):
         if label=='acquired':
             if not exact_word(word,label):return None
         else:
-            if word[9:].any():return None
             if label is not None:
-                if not exact_word(word[:9],label):return None
+                if word[9:].any() or not exact_word(word[:9],label):return None
             else:
-                value=number(word[:9],digits(threshold))
+                # Only the XP field has a witnessed thousands separator.
+                if not values:value=grouped_number(word,digits(threshold))
+                elif word[9:].any():return None
+                else:value=number(word[:9],digits(threshold))
                 if value is None:return None
                 values.append(value)
     if values[0]<=0:return None
