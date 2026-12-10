@@ -54,13 +54,18 @@ REVIEWED_CONTROLS=(
 ('K', 5, '8ca98e5a51', '8ca98a4251'),
 )
 
-@lru_cache(maxsize=3)
-def index(expanded=False,reviewed=False):
-    records=(*RECORDS,*TEMPORAL_RECORDS,*NEW,*(EXPANSION if expanded or reviewed else ()),
-             *(REVIEWED_CONTROLS if reviewed else ()))
+# 04:21 bundle frame 2246 only. Frames 2247/2251 share this exact
+# foreground pair; 2254 and 2262 remain reserved novel-variant controls.
+FOLLOWUP=(('G',6,'3918209e144f','3908209e144e'),)
+
+@lru_cache(maxsize=4)
+def index(expanded=False,reviewed=False,followup=False):
+    records=(*RECORDS,*TEMPORAL_RECORDS,*NEW,*(EXPANSION if expanded or reviewed or followup else ()),
+             *(REVIEWED_CONTROLS if reviewed or followup else ()),
+             *(FOLLOWUP if followup else ()))
     return build_pair_index(((label,8,w,lo,hi) for label,w,lo,hi in records),8,allow_weak_high_edges=True)
 
-def analyze(masks,reason,*,expanded=False,reviewed=False):
+def analyze(masks,reason,*,expanded=False,reviewed=False,followup=False):
     def result(candidate,why,words=()):
         return dict(candidate=candidate,reason=why,words=list(words))
     if masks is None:return result(None,reason)
@@ -81,7 +86,7 @@ def analyze(masks,reason,*,expanded=False,reviewed=False):
     spans=column_spans(np.flatnonzero(low.any(0)),3)
     if not 1<=len(spans)<=16 or any(b-a>128 for a,b in spans):return result(None,'word_geometry')
     if any(not 3<=b-c<=8 for (_,c),(b,_) in zip(spans,spans[1:])):return result(None,'word_spacing')
-    a,b,pairs=index(expanded or reviewed,reviewed)
+    a,b,pairs=index(expanded or reviewed or followup,reviewed or followup,followup)
     def lookup(profile,t,h):return a if t==160 else b if t==190 else {}
     words=[]
     for left,right in spans:
