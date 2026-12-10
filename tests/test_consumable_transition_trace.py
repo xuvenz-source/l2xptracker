@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 from consumable_transition_trace import (ConsumableTransitionTrace,row_identities,
-    overlap_scores,PER_REASON,MIN_INTERVAL)
+    overlap_scores,left_edge_probe,PER_REASON,MIN_INTERVAL)
 from chat_style import CUSTOM_COLOURS
 
 
@@ -59,6 +59,22 @@ class TransitionTraceTests(unittest.TestCase):
         with patch('consumable_transition_trace.row_group',return_value=('other',)):
             trace.observe(old,new,rgb,CUSTOM_COLOURS,0,0,3.)
         self.assertFalse(any(trace.report()['counts'].values()))
+
+    def test_edge_probe_is_shadow_only_and_recovers_exact_anchor_in_fixture(self):
+        old,new,rgb=fixture()
+        a=np.zeros((6,8,140),dtype=bool);b=a.copy()
+        a[:,:,20:60]=old;b[:,:,20:60]=new
+        # Stationary control differs by physical screen row, not message.
+        for i in range(6):a[i,:,i:i+5]=True;b[i,:,i:i+5]=True
+        original_a=a.copy();original_b=b.copy()
+        probe=left_edge_probe(a,b)
+        self.assertEqual(probe['trimmed_left_pixels'],20)
+        self.assertEqual(probe['old_removed_populations'],[40]*6)
+        self.assertIn([2,1],probe['exact_candidates'])
+        self.assertEqual(next(x for x in probe['candidates'] if x['shift']==2)['score'],1.)
+        self.assertTrue(np.array_equal(a,original_a))
+        self.assertTrue(np.array_equal(b,original_b))
+        self.assertIsNone(left_edge_probe(old,new))
 
     def test_exceptions_do_not_escape(self):
         old,new,rgb=fixture()
