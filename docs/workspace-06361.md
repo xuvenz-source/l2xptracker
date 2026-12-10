@@ -23,3 +23,7 @@ Main dashboard, progression, loot, activity, settings, session history, monster 
 ## Reusable price library
 
 Library → Prices & valuations offers searchable defaults with add/edit/remove operations. Item estimates are per physical item; consumable costs are per observed activation, with explicit multiplication accepted at entry. Writes use existing preference storage, update the in-memory default map only after successful persistence, and do not touch current or archived session snapshots. The Loot & Adena page retains session-specific edits and links to Library for defaults. No market-price feed or weapon-specific time intervals are implied.
+
+## HUD configuration organization
+
+Group controls by general appearance, visible panels, panel layout, health/mana appearance, session controls, widgets/presets, and preview. Existing per-panel row overrides are accessible from Settings as well as the in-game menu, sharing the same variables and persistence. Widget rows and preset buttons reflow using measured control widths; reflow does not write preferences, change widget order, or rebuild controls. The preview is explicitly labelled as sample data. Recognition and HUD runtime geometry remain unchanged. Windows verification is outstanding; a previous mapped-label wrap test failed and now initializes wrapping on Map and Configure with an updated geometry test.
