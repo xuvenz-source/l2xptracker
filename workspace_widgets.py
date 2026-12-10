@@ -25,12 +25,35 @@ class PageHeader(ttk.Frame):
     """Consistent title, optional status/actions and responsive help line."""
     def __init__(self,parent,title,description='',*,padding=0):
         super().__init__(parent,padding=padding)
-        heading=ttk.Frame(self);heading.pack(fill='x')
-        ttk.Label(heading,text=title,style='Title.TLabel').pack(side='left')
-        self.actions=ttk.Frame(heading);self.actions.pack(side='right')
+        self.heading=ttk.Frame(self);self.heading.pack(fill='x')
+        self.heading.columnconfigure(0,weight=1)
+        self.heading_title=ttk.Label(self.heading,text=title,style='Title.TLabel')
+        self.heading_title.grid(row=0,column=0,sticky='w')
+        self.actions=ttk.Frame(self.heading);self.actions.grid(row=0,column=1,sticky='e')
+        self.stacked=False
+        for widget in (self.heading,self.heading_title,self.actions):
+            widget.bind('<Configure>',self.reflow_header,add='+')
+            widget.bind('<Map>',self.reflow_header,add='+')
         if description:
             wrapped_label(self,text=description).pack(fill='x',pady=(3,0))
         ttk.Separator(self).pack(fill='x',pady=(8,0))
+
+
+    def reflow_header(self,event=None):
+        """Keep action widgets intact and move their container below the title."""
+        width=self.heading.winfo_width()
+        if width<=1:return
+        title_width=self.heading_title.winfo_reqwidth()
+        action_width=self.actions.winfo_reqwidth()
+        stacked=action_width>1 and width<title_width+action_width+12
+        if stacked==self.stacked:return
+        self.stacked=stacked
+        self.heading_title.grid_configure(columnspan=2 if stacked else 1)
+        self.actions.grid_configure(row=1 if stacked else 0,
+                                    column=0 if stacked else 1,
+                                    columnspan=2 if stacked else 1,
+                                    sticky='w' if stacked else 'e',
+                                    pady=(6,0) if stacked else 0)
 
 
 def reflow_controls(cells,columns,footer=None):
