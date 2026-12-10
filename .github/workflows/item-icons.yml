@@ -31,7 +31,27 @@ jobs:
           python - <<'PY'
           from compile_item_icons import Site, HOST, PAGE_LIMIT, parse_page
           site = Site(2)
-          rows, links, skipped, summary = parse_page(site.get(HOST+'/c1/items', PAGE_LIMIT).decode('utf-8'), 'c1')
+          import re
+          from collections import Counter
+          from html.parser import HTMLParser
+          from urllib.parse import urlsplit, urljoin
+          html=site.get(HOST+'/c1/items', PAGE_LIMIT).decode('utf-8')
+          rows, links, skipped, summary = parse_page(html, 'c1')
+          class Structure(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.tags=Counter(); self.item_links=Counter(); self.icon_attrs=Counter(); self.text=[]
+              def handle_starttag(self, tag, attrs):
+                  self.tags[tag]+=1
+                  for k,v in attrs:
+                      if not v:continue
+                      if tag=='a' and k=='href' and '/items/' in v:
+                          path=urlsplit(urljoin(HOST,v)).path
+                          self.item_links['c1_scope' if path.startswith('/c1/items/') else 'other_scope']+=1
+                      if '/s/icons/' in v:self.icon_attrs[tag+':'+k]+=1
+              def handle_data(self, data):self.text.append(data)
+          structure=Structure();structure.feed(html);structure.close()
+          plain=' '.join(' '.join(structure.text).split())
+          print(dict(bytes=len(html.encode()), parsed_rows=len(rows), skipped=skipped, summary=summary, next_pages=sorted(links), tags={k:structure.tags[k] for k in ('table','tr','td','a','img')}, item_link_scopes=dict(structure.item_links), icon_attributes=dict(structure.icon_attrs), range_fragments=re.findall(r'\b\d[\d, ]*\s*[-–]\s*\d[\d, ]*\s+of\s+\d[\d, ]*',plain,re.I)[:3]),flush=True)
           if not rows or summary is None or summary[0] != 1 or len(rows)+skipped != summary[1]:
               raise SystemExit('Source listing could not be reconciled')
           print(dict(mapped=len(rows), skipped=skipped, listing_range=summary, next_page=2 in links,
