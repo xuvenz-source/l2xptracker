@@ -55,7 +55,7 @@ def validate_labels(document):
             raise ValueError('Invalid independent numeric label')
     return document
 
-def replay(path,document):
+def replay(path,document,*,latest=False):
     labels=validate_labels(document)
     counts=Counter();word_counts=Counter();field_counts=Counter();details=[]
     with Path(path).open('rb') as source:
@@ -85,9 +85,9 @@ def replay(path,document):
                     kind='xp' if profile=='xp' else 'adena'
                     expected_fields=numeric_labels(profile,expected)
                     masks=tuple(colour_mask(row,kind,t) for t in THRESHOLDS[kind])
-                    report=inspect_observed_fields(masks,kind)
+                    report=inspect_observed_fields(masks,kind,latest=latest)
                     fields={f['field']:f for f in report['fields']}
-                    for mode in ('baseline','temporal'):
+                    for mode in (('baseline','temporal','expanded_06357') if latest else ('baseline','temporal')):
                         results={}
                         for field,truth in expected_fields.items():
                             actual=fields.get(field,{}).get(mode,{}).get('value')
@@ -122,5 +122,6 @@ def replay(path,document):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('evidence');p.add_argument('labels')
+    p.add_argument('--latest',action='store_true',help='Include separately scored 0.63.57 numeric expansion')
     args=p.parse_args()
-    print(json.dumps(replay(args.evidence,_read_labels(args.labels)),indent=2))
+    print(json.dumps(replay(args.evidence,_read_labels(args.labels),latest=args.latest),indent=2))
