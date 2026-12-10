@@ -128,4 +128,17 @@ class ObservedPairTests(unittest.TestCase):
         doc['rows']['../row-02']=doc['rows']['row-02']
         with self.assertRaises(ValueError):validate_labels(doc)
 
+    def test_observed_veto_reuses_exact_segment_packing(self):
+        from paired_glyphs import decode_observed_masks,decode_masks_with_index
+        shape=unpack_mask(bytes.fromhex('ff80'),9,1)
+        word=np.concatenate((shape,np.zeros((9,1),bool),shape),axis=1)
+        a,b,pairs=build_pair_index([('l',9,1,'ff80','ff80')],9)
+        lookup=lambda p,t,h:a if t==180 else b
+        with patch('paired_glyphs.np.packbits',wraps=np.packbits) as pack:
+            self.assertEqual(decode_observed_masks(word,word,'adena',3,lookup,pairs),('ll','verified'))
+            self.assertEqual(pack.call_count,2)
+        # Verify the cached result did not change the uncached policy.
+        self.assertEqual(decode_masks_with_index(word,word,'adena',3,lookup,observed_pairs=pairs),('ll','verified'))
+        self.assertEqual(decode_masks_with_index(word,word,'adena',3,lookup),('ll','verified'))
+
 if __name__=='__main__':unittest.main()
