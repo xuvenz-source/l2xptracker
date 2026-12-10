@@ -11,6 +11,7 @@ from glyph_core import add_variants
 from immutable_glyph_index import frozen_index
 from observed_glyph_pairs import build_pair_index
 from observed_numeric_data_06356 import NUMERIC_RECORDS,NUMERIC_TEMPORAL
+from observed_numeric_data_06357 import ADENA_PAIRS
 from paired_glyphs import THRESHOLDS,profile_index,decode_observed_masks
 
 FIELDS={'xp':('xp',12),'sp':('xp',9),'adena':('adena',9)}
@@ -36,11 +37,12 @@ def legacy_numeric_index(profile,threshold,height):
     add_variants(index,records,height)
     return index
 
-@lru_cache(maxsize=6)
-def numeric_index(field,temporal):
+@lru_cache(maxsize=9)
+def numeric_index(field,temporal,latest=False):
     profile,height=FIELDS[field]
     records=NUMERIC_RECORDS[profile]
-    if temporal:records=(*records,*NUMERIC_TEMPORAL[profile])
+    if temporal or latest:records=(*records,*NUMERIC_TEMPORAL[profile])
+    if latest and profile=='adena':records=(*records,*ADENA_PAIRS)
     lo,hi,pairs=build_pair_index(records,height,allow_baseline_padding=height==12)
     a,b=THRESHOLDS[profile]
     # Do not hide a conflicting known letter/word segmentation merely
@@ -51,7 +53,7 @@ def numeric_index(field,temporal):
         return frozen_index(base,extra,preserve_existing=False)
     return merge(a,lo),merge(b,hi),pairs
 
-def decode_field(low,high,field,*,temporal=False):
+def decode_field(low,high,field,*,temporal=False,latest=False):
     if field not in FIELDS:return None,'unsupported_field'
     profile,height=FIELDS[field]
     if (not isinstance(low,np.ndarray) or not isinstance(high,np.ndarray)
@@ -60,7 +62,7 @@ def decode_field(low,high,field,*,temporal=False):
             or not 1<=low.shape[1]<=70):
         return None,'geometry'
     if np.any(high & ~low):return None,'non_nested'
-    a,b,pairs=numeric_index(field,temporal)
+    a,b,pairs=numeric_index(field,temporal,latest)
     t1,t2=THRESHOLDS[profile]
     def lookup(p,t,h):return a if t==t1 else b if t==t2 else {}
     value,reason=decode_observed_masks(low,high,profile,4,lookup,pairs)
@@ -84,8 +86,8 @@ def coverage_summary():
     """
     results=[]
     for field in FIELDS:
-        for temporal in (False,True):
-            a,b,pairs=numeric_index(field,temporal)
+        for mode,temporal,latest in (('baseline',False,False),('temporal',True,False),('expanded_06357',True,True)):
+            a,b,pairs=numeric_index(field,temporal,latest)
             expected=set('0123456789'+(',' if field=='xp' else ''))
             observed=set();unique=set();conflicted=set();total=0
             for w,bucket in pairs.items():
@@ -95,7 +97,7 @@ def coverage_summary():
                     if len(labels)==1 and a[w][lo]==b[w][hi]==labels:
                         unique.update(labels)
                     else:conflicted.update(labels)
-            results.append(dict(field=field,mode='temporal' if temporal else 'baseline',
+            results.append(dict(field=field,mode=mode,
                 distinct_pairs=total,observed_labels=sorted(observed),
                 unambiguous_isolated_labels=sorted(unique),
                 conflicting_labels=sorted(conflicted),
