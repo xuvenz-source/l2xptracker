@@ -14,6 +14,7 @@ MAX_ROWS=16
 MAX_PIXELS=300_000
 PER_REASON=12
 MIN_INTERVAL=2.0
+EDGE_PROBE_PIXELS=20
 REASONS=('corrected','no_overlap','changed_zero','positive_with_consumable')
 
 
@@ -44,6 +45,25 @@ def overlap_scores(old,new):
                            score=round(float(dice.mean()),6),
                            passing_fraction=round(float((dice>=.55).mean()),6)))
     return result
+
+
+def left_edge_probe(old,new):
+    """Comparison only: match the same row masks without the left UI strip.
+
+    The 20-pixel probe reflects the observed 0.63.60 scrollbar crop.
+    It is not a validated text boundary and must never drive capture.
+    """
+    if old.shape!=new.shape or new.ndim!=3 or new.shape[2]<100:return None
+    width=EDGE_PROBE_PIXELS
+    a,b=old[:,:,width:],new[:,:,width:]
+    old_edge=old[:,:,:width].sum(axis=(1,2))
+    new_edge=new[:,:,:width].sum(axis=(1,2))
+    from consumable_overlap_audit import exact_hypotheses
+    return dict(trimmed_left_pixels=width,
+                old_removed_populations=[int(x) for x in old_edge],
+                new_removed_populations=[int(x) for x in new_edge],
+                exact_candidates=[list(x) for x in exact_hypotheses(a,b)],
+                candidates=overlap_scores(a,b))
 
 
 class ConsumableTransitionTrace:
@@ -79,7 +99,8 @@ class ConsumableTransitionTrace:
                         live_shift=live_shift,effective_shift=effective_shift,
                         interval_ms=round(interval*1000,3) if type(interval) in (int,float)
                             and math.isfinite(interval) and 0<=interval<=60 else None,
-                        candidates=overlap_scores(old,new))
+                        candidates=overlap_scores(old,new),
+                        left_edge_probe=left_edge_probe(old,new))
             with self.lock:
                 self.samples[reason].append(sample)
                 self.counts[reason]+=1
@@ -92,8 +113,9 @@ class ConsumableTransitionTrace:
         with self.lock:
             counts={reason:self.counts[reason] for reason in (*REASONS,'audit_errors')}
             samples={reason:deepcopy(list(values)) for reason,values in self.samples.items()}
-        return dict(schema=1,scope='Opt-in continuous short-panel transitions containing an exclusive consumable hue. '
+        return dict(schema=2,scope='Opt-in continuous short-panel transitions containing an exclusive consumable hue. '
                     'Exact binary masks only, anonymous IDs local to each pair; no text or images. '
                     'Changed frames sampled at most once per reason per two seconds, most recent 12 per reason. '
-                    'Candidate scores are observations, not evidence of a specific number of missed uses.',
+                    'Candidate scores are observations, not evidence of a specific number of missed uses. '
+                    'The optional left-edge probe removes 20 columns only for comparison; not a validated text boundary or live decision.',
                     retained_limit=PER_REASON,counts=counts,samples=samples)
