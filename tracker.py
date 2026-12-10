@@ -1700,7 +1700,8 @@ class App(DiagnosticActions):
         try:write_preference('sidebar_collapsed',self.sidebar_collapsed)
         except OSError as exc:self.status.set('Sidebar preference not saved: '+str(exc))
     def navigation_commands(self):
-        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]
+        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items() if key!='kill_review']
+        commands.append(('Monster reviews',self.open_monster_reviews))
         commands.extend((('Session history',lambda:self.navigate('history')),
                          ('Party',lambda:self.navigate('party')),
                          ('Reviews',lambda:self.navigate('review')),
