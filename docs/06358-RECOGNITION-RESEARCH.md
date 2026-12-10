@@ -72,3 +72,16 @@ Previous 46-commit branch passed Windows tests and portable build (48459491200).
 - Exact paired numeric fields are now included in reward audits and the SHA-bound glyph replay. Labels contain independent field values and are used only to score output. There is no complete reward authorization from a field match. Coverage summary reports missing digits and existing threshold label conflicts separately.
 - Observed and broader ambiguity-veto searches now reuse exact packed segment lookups within a single word, preserving the existing ambiguity rules and avoiding repeat packing; no cross-frame cache or persistent state. New tests cover exact grouped XP, conflicting labels, malformed punctuation and grouping, corpus integrity, independent field scoring, and the segment packing operation count.
 - No new live glyph authority or release version change. Full CI and additional independent evidence remain required.
+
+
+## 0.63.57 03:05 evidence and local source validation
+
+Source snapshot `1b751b86d5c2f008bddf44afb0613c006bdc5d2e` supplied as GitHub source ZIP (archive SHA-256 `394e8e4b93d8f6a9460f98f4fa4c6f64402949a996189b1393cfa72feb09ad7a`). Diagnostic bundle SHA-256 `02de5783815c022c87659cd5d7eb92a2469bef8c7ebe3c2e1308274584568dbc`; manifest version 0.63.57, 28 chat crops, 32 target captures, 34 vital observations and 3587 resource samples.
+
+Actual repository replay before these additions: all seven 1622 XP / 82 SP rows (02/03/05/06/08/10/14) already match the 0.63.58 exact XP fallback, including the erroneous accepted 62 SP in row 14. Row 11 359 Adena already matches the Small reader. New exact reusable word variants recover 185 Adena in row 09. Four new paired foreground witnesses recover the cropped 818 XP / 41 SP row 01 and Insignia rows 04/07/12. The 11px XP witness requires the original 14px bottom-edge geometry, and 16px Insignia edge exceptions require the specific reviewed hash pairs. No general clipping repair, no numeric tolerance widening.
+
+Adena observed-pair expansion uses rows 09,11,18–21,27 only: 17 distinct source records, 19 distinct combined pairs, all ten digits have an unambiguous isolated pair after the legacy-label veto. Reserved captures 22–26,28: baseline 0/6, expanded 1/6 (434 in row 26), five abstentions, no wrong candidates. Full-field coverage remains incomplete. Earlier replay generations remain unchanged by the explicit latest mode; the existing live numeric paths remain authoritative.
+
+Local recognition-focused tests: 32 passed, including five new foreground-only tests. All five modified source/test blobs were compared against the locally tested bytes. Full local test discovery had 214 errors caused by missing mss (1654 tests attempted, 16 skipped); do not claim full local platform validation. DNS remains unavailable; use the supplied checkout and authenticated GitHub connector. Windows CI remains required.
+
+Target review: nine visible Kadif Werewolf frames, 23 absent controls; actual 8px masks contain three blank columns between the words, which merge under current gap=4 segmentation. Several strong-mask boundaries erode, including W and terminal f; do not generalize gap or infer erased ink. Target and seven upper-threshold HP numeric misses remain next research tasks.
