@@ -214,9 +214,9 @@ def profile_geometry_audit(masks,pair):
                     compatible=compatible_pair(pair,weaker)),
                 scope='Offline geometry only; weaker paired masks and individual estimates have no live authority.')
 
-def replay_report(report,*,recent=False,glyph_coverage=False):
-    coverage=None
-    if glyph_coverage:
+def replay_report(report,*,recent=False,glyph_coverage=False,collector=None):
+    coverage=collector
+    if glyph_coverage and coverage is None:
         from vital_glyph_coverage import VitalGlyphCoverage
         coverage=VitalGlyphCoverage()
     results=[];seen=set();claims={};counts=Counter();dark_counts=Counter()
@@ -273,7 +273,7 @@ def replay_report(report,*,recent=False,glyph_coverage=False):
     if coverage is not None:report['vital_glyph_review']=coverage.summary()
     return report
 
-def replay_archive(path,*,glyph_coverage=False):
+def replay_archive(path,*,glyph_coverage=False,collector=None):
     path=Path(path)
     if not 0<path.stat().st_size<=MAX_ARCHIVE:raise ValueError('Unsupported diagnostic ZIP size')
     with zipfile.ZipFile(path) as archive:
@@ -281,11 +281,11 @@ def replay_archive(path,*,glyph_coverage=False):
         if len(names)>MAX_MEMBERS or len(names)!=len(set(names)):raise ValueError('Invalid archive members')
         if 'l2-vital-evidence.json' in names:
             report=json.loads(read_member(archive,'l2-vital-evidence.json',MAX_REPORT))
-            return replay_report(report,recent=True,glyph_coverage=glyph_coverage)
+            return replay_report(report,recent=True,glyph_coverage=glyph_coverage,collector=collector)
         if 'l2-tahoma-diagnostics.json' in names:
             report=json.loads(read_member(archive,'l2-tahoma-diagnostics.json',MAX_REPORT))
             if not isinstance(report,dict):raise ValueError('Invalid recognition report')
-            return replay_report(report.get('vital_native_misses',{}),glyph_coverage=glyph_coverage)
+            return replay_report(report.get('vital_native_misses',{}),glyph_coverage=glyph_coverage,collector=collector)
         raise ValueError('No vital evidence report')
 
 def main(argv=None):

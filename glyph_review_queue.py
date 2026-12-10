@@ -43,14 +43,40 @@ class ReviewQueue:
             entry['samples']+=1;entry['last_sample']=sample
         entry['words'].add(word_id)
 
+    def merge_source(self,other,source):
+        """Merge the full local queue, not its truncated report.
+
+        Source IDs are distinct archive identities, not independent
+        gameplay sessions. Call once per accepted archive/profile.
+        """
+        if self.namespace!=other.namespace:raise ValueError('Incompatible glyph namespaces')
+        for key,incoming in other.entries.items():
+            existing=self.entries.get(key)
+            if existing is not None and existing['status']!=incoming['status']:
+                raise ValueError('Incompatible glyph review classification')
+            if existing is not None and source in existing.get('sources',()):
+                raise ValueError('Duplicate glyph review source')
+        for key,incoming in other.entries.items():
+            entry=self.entries.get(key)
+            if entry is None:
+                entry={k:v for k,v in incoming.items() if k not in ('words','last_sample','first_example')}
+                entry.update(words=set(),occurrences=0,samples=0,last_sample=None,sources=set(),
+                             first_example=dict(incoming['first_example'],source=source))
+                self.entries[key]=entry
+            entry['words'].update(incoming['words'])
+            entry['occurrences']+=incoming['occurrences']
+            entry['samples']+=incoming['samples']
+            entry['sources'].add(source)
+
     def report(self,limit=50):
-        entries=sorted(self.entries.values(),key=lambda e:(-len(e['words']),-e['samples'],
+        entries=sorted(self.entries.values(),key=lambda e:(-len(e['words']),-len(e.get('sources',())),-e['samples'],
                                                           -e['occurrences'],e['id']))
         rows=[]
         for e in entries[:limit]:
-            row={k:v for k,v in e.items() if k not in ('words','last_sample')}
+            row={k:v for k,v in e.items() if k not in ('words','last_sample','sources')}
             row['first_example']=dict(row['first_example'])
             row['distinct_failed_word_shapes']=len(e['words'])
+            if 'sources' in e:row['distinct_source_archives']=len(e['sources'])
             rows.append(row)
         return dict(total=len(entries),omitted=max(0,len(entries)-limit),limit=limit,entries=rows,
                     note='Review priority, not expected accuracy gain. Repeated samples and distinct word shapes are not independent captures or verified labels.')

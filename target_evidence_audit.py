@@ -9,10 +9,10 @@ from target_pairs_06357 import name_layout as layout_8px
 from target_name_geometry import layout_from_masks
 
 
-def audit(samples,*,glyph_coverage=False):
+def audit(samples,*,glyph_coverage=False,collector=None):
     """Classify crop geometry, optionally audit offline glyph coverage; no names or absence."""
-    coverage=None
-    if glyph_coverage:
+    coverage=collector
+    if glyph_coverage and coverage is None:
         from target_glyph_coverage import GlyphCoverageAudit
         coverage=GlyphCoverageAudit()
     counts=Counter();sizes=Counter();heights=Counter();seen=set();details=[]

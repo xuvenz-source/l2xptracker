@@ -55,10 +55,10 @@ def validate_labels(document):
             raise ValueError('Invalid independent numeric label')
     return document
 
-def replay(path,document,*,latest=False,reviewed=False,followup=False,glyph_coverage=False):
+def replay(path,document,*,latest=False,reviewed=False,followup=False,glyph_coverage=False,collectors=None):
     labels=validate_labels(document)
-    coverage=None;chat_coverage=None
-    if glyph_coverage:
+    coverage,chat_coverage=collectors if collectors is not None else (None,None)
+    if glyph_coverage and collectors is None:
         from numeric_glyph_coverage import NumericGlyphCoverage
         coverage=NumericGlyphCoverage()
         from chat_glyph_coverage import ChatGlyphCoverage
