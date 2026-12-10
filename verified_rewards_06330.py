@@ -171,6 +171,13 @@ PAIRS={
 ("adena",12,211,"eb91e2b21d1d47ea1560bc6dcf0afae53a0c127903c18ccd03e530ba3d852557","0cbe69ff00e756f647d1d2d9271f0b96b79dadc16bc0c72000acb2bb63ed2f0a"):"You have earned Bloody Axe Insignia.",
 ("adena",12,211,"0275df869449ae87cc97ecabb1eb5e137a759ba5142b8e7a05c486c350379037","64a0fab410b41a8395ba0924a1c422f8f65081fca535ed95c338a896da402194"):"You have earned Bloody Axe Insignia.",
 ("item",9,151,"7d06a0669f347b8050829af16d922eb1097a54d7d6c055ec482f484b2b9e1a42","f263217dfbcc825c93fced9ea20f4b586663442660fdf13824b742236e959d8d"):"You have obtained Varnish.",
+# 0.63.58 10:53 UTC, raw images visually reviewed; rows 07/08 reserved.
+("item",9,157,"b4e39215da3d0335bb9736e31e37938834d7857d190dc5ef1efd398ec83690c4","8774d3fc58e143416c1fc307ac517d6871c5e30037b7ae2dfcfb5a375c832537"):"You have obtained Iron Ore.", # row 1
+("adena",12,211,"605cddb5dd8e45fd18b8b1b1fd401bca0f5145d6eb9b5b61effb756c04204a90","fb064767b538850c6ea4aed5916f5a3c9a4fdc446366a15f4f3122a001d359d0"):"You have earned Bloody Axe Insignia.", # row 2
+("item",9,151,"ee752291cda673d760d9c0f7e6ed74a42b1f30992460d45086996ed8d00c875f","f64dad2a447cc7e9a4934efebba52230abc51f36cbaaf40031a060560ae5573e"):"You have obtained Varnish.", # row 3
+("adena",12,211,"5022296d148159800ee62224fe27092ff88c68c9b9037d1ca1765f7429786061","ca17f3ddd980f88bb3eef6de7f6b65c897ebc60ff8bc9b93cb012ecf4c2bfd7a"):"You have earned Bloody Axe Insignia.", # row 4
+("adena",9,169,"3ad91f7d0112301345e96d9aa255978efec800f5edeac0899145758530f85ec8","7a5b4eaee99a57ac24300fee9716ba23b7663d90d08ba1185ba631a21c851747"):"You have obtained 228 Adena.", # row 5
+("adena",12,211,"e1ac82592eeafc3727e8874596139a83106ac7092be22bd133e43e94460d0588","f8ac3ea77d2229f173053876bad02600e70303e452b5cc3809d8cd0a125f2372"):"You have earned Bloody Axe Insignia.", # row 6
 }
 # Exact complete Blessed descender pairs from edge-touching 16px rows only.
 BLESSED_EDGE_PAIRS=frozenset((k[3],k[4]) for k in PAIRS if k[:3]==('shot',12,190) and k[3] in {
