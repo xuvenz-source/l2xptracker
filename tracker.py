@@ -2725,7 +2725,8 @@ class App(DiagnosticActions):
                         if not pause_on_blur and reason and reason.startswith(BACKGROUND_WAIT):wait_background(reason)
                         else:pause(reason or 'Paused — window moved during capture; resynchronising.')
                         halt.wait(.05); continue
-                    if last_rect is not None and rect!=last_rect:
+                    rect_changed=last_rect is not None and rect!=last_rect
+                    if rect_changed:
                         enqueue_captured(sweep_buffer.flush())
                     last_rect=dict(rect)
                     reused=False;mask_context=None;measured=None
@@ -2782,7 +2783,8 @@ class App(DiagnosticActions):
                             with performance.timed('chat_overlap'):shift=overlap(old,new)
                             audit=getattr(getattr(self,'ocr_evidence',None),'consumable_overlap',None)
                             if (audit is not None and colours and alignment and alignment[2]
-                                    and not clipped and not returning and not failures):
+                                    and not clipped and not returning and not failures
+                                    and not rect_changed and measured is None):
                                 audit.observe(old,new,row_rgb,colours,shift,reused,now)
                             if shift is None:
                                 enqueue_captured(sweep_buffer.flush())
