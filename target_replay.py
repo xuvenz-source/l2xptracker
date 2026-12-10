@@ -151,6 +151,9 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 threshold_inputs=[dict(state=s,status=t,count=n) for (s,t),n in sorted(threshold_counts.items())],
                 name_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(geometry_counts.items())])
     if native_only:
+        from target_timeline_replay import compare_timeline
+        result.update(continuity_comparison={field:compare_timeline(samples,details,field=field)
+                      for field in ('actual','temporal_actual','eight_actual')})
         result.update(reader='reviewed_target_native',
             distinct_name_mask_pairs=[dict(state=s,count=len(keys)) for s,keys in sorted(pair_keys.items())],
             isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_coverage.items())],
