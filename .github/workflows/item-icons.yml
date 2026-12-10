@@ -103,7 +103,7 @@ jobs:
           import json
           from pathlib import Path
           request=json.loads(Path('.github/item-icon-requests/c1-initial.json').read_text())
-          assert request == {'chronicle':'c1','public_experimental':True,'owner_requests_publication':True}
+          assert request == {'chronicle':'c1','public_experimental':True,'owner_requests_publication':True,'attempt':2}
           PY
       - run: python -m pip install Pillow
       - name: Compile C1 artwork and provenance
