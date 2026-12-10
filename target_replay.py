@@ -99,8 +99,8 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 observed_reasons[mode,state,observed['reason']]+=1
                 extra['observed_'+mode+'_actual']=actual_pair
                 extra['observed_'+mode+'_reason']=observed['reason']
-            for mode in ('baseline','expanded','reviewed'):
-                narrow=narrow_target(masks,geometry,expanded=mode=='expanded',reviewed=mode=='reviewed')
+            for mode in ('baseline','expanded','reviewed','followup'):
+                narrow=narrow_target(masks,geometry,expanded=mode=='expanded',reviewed=mode=='reviewed',followup=mode=='followup')
                 candidate=narrow['candidate']
                 outcome=('target_abstained' if candidate is None else 'target_correct' if candidate==expected else 'target_wrong') if state=='target' else state+('_abstained' if candidate is None else '_false_name')
                 narrow_counts[mode,outcome]+=1
@@ -174,7 +174,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
         from target_timeline_replay import compare_timeline
         result.update(continuity_comparison={field:compare_timeline(samples,details,field=field)
                       for field in ('actual','temporal_actual','eight_actual','observed_baseline_actual','observed_temporal_actual',
-                                    'narrow_baseline_actual','narrow_expanded_actual','narrow_reviewed_actual')})
+                                    'narrow_baseline_actual','narrow_expanded_actual','narrow_reviewed_actual','narrow_followup_actual')})
         result.update(reader='reviewed_target_native',
             distinct_name_mask_pairs=[dict(state=s,count=len(keys)) for s,keys in sorted(pair_keys.items())],
             isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_coverage.items())],
@@ -192,7 +192,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 reasons=[dict(mode=m,state=s,status=t,count=n) for (m,s,t),n in sorted(observed_reasons.items())],scope='Same-capture 8/10px glyph pairs; no cross-height padding or live authority.'),
             narrow_pair_comparison=dict(counts=[dict(mode=m,outcome=o,count=n) for (m,o),n in sorted(narrow_counts.items())],
                 reasons=[dict(mode=m,state=s,status=t,count=n) for (m,s,t),n in sorted(narrow_reasons.items())],
-                scope='8px narrow-gap exact pair research; reviewed mode includes all 0.63.57 visible frames and is not a holdout.'),
+                scope='8px narrow-gap exact pair research; reviewed mode includes all 03:05 visible frames; followup additionally includes the 04:21 training pair. Neither is an independent holdout.'),
             eight_pixel_comparison=dict(counts=dict(eight_counts),reasons=[dict(state=s,status=t,count=n) for (s,t),n in sorted(eight_reasons.items())],scope='Offline 8px profile from 0.63.56 frames 262–274; temporal controls only.'),
             eight_bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(eight_bar_counts.items())],
             raw_bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(raw_bar_counts.items())],
