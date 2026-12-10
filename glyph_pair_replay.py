@@ -112,7 +112,8 @@ def replay(path,document):
                         word_counts[profile,cohort,mode,result]+=1
                     entry[mode]=dict(outcome=outcome,**report)
                 details.append(entry)
-    return dict(rows=len(details),details=details,
+    from observed_numeric_pairs import coverage_summary
+    return dict(rows=len(details),details=details,numeric_coverage=coverage_summary(),
                 row_counts=[dict(profile=p,cohort=c,mode=m,outcome=o,count=n) for (p,c,m,o),n in sorted(counts.items())],
                 word_counts=[dict(profile=p,cohort=c,mode=m,outcome=o,count=n) for (p,c,m,o),n in sorted(word_counts.items())],
                 field_counts=[dict(profile=p,cohort=c,mode=m,field=f,outcome=o,count=n) for (p,c,m,f,o),n in sorted(field_counts.items())],
