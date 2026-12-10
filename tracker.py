@@ -1536,7 +1536,7 @@ class App(DiagnosticActions):
         self.sidebar_search.bind('<FocusIn>',lambda e:self.sidebar_hint.set('Search commands (Ctrl+K)'))
         self.sidebar_search.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
         self.apply_sidebar_layout()
-        root.bind('<Control-k>',lambda e:self.open_command_search())
+        root.bind('<Control-k>',self.command_shortcut)
         for number,(group,_,_,_) in enumerate(SECTIONS,1):
             root.bind(f'<Alt-Key-{number}>',lambda e,k=group:self.section_shortcut(k),add='+')
         self.dashboard_scroll=ScrollPage(self.pages['dashboard']);self.dashboard_scroll.pack(fill='both',expand=True)
@@ -1619,7 +1619,7 @@ class App(DiagnosticActions):
         cost_controls=ttk.Frame(usage);cost_controls.pack(fill='x')
         ttk.Button(cost_controls,text='Edit selected cost…',command=self.edit_consumable_cost).pack(side='left')
         ttk.Button(cost_controls,text='Price library →',command=lambda:self.navigate('price_library')).pack(side='left',padx=6)
-        ttk.Label(usage,text='Counts are activations, not physical units. Enter combined cost, or unit price × units (e.g. 8 x 2).',style='Muted.TLabel').pack(anchor='w',pady=3)
+        wrapped_label(usage,text='Counts are activations, not physical units. Enter combined cost, or unit price × units (e.g. 8 x 2).').pack(fill='x',pady=3)
         cost_table=ttk.Frame(usage);cost_table.pack(fill='x')
         self.consumable_tree=ttk.Treeview(cost_table,columns=('item','uses','unit','cost'),show='headings',height=4,selectmode='browse')
         for c,label,w in [('item','Consumable',310),('uses','Activations',90),('unit','Adena / activation',145),('cost','Known cost',130)]:
@@ -1723,28 +1723,63 @@ class App(DiagnosticActions):
         return [(label,cmd) for label,cmd in commands if all(word in label.casefold() for word in words)]
     def open_target_history_command(self):
         self.open_target_history_workspace()
+    def command_shortcut(self,event=None):
+        self.open_command_search()
+        return 'break'
+    def run_navigation_command(self,window,command):
+        if self.update_busy or self.selecting:return False
+        window.destroy()
+        command()
+        return True
     def open_command_search(self):
         if self.update_busy or self.selecting:return
         old=getattr(self,'command_window',None)
-        if old and old.winfo_exists():old.lift();return
-        win=self.command_window=tk.Toplevel(self.root);win.title('Quick navigation');win.transient(self.root);win.geometry('430x360')
+        if old and old.winfo_exists():
+            old.deiconify();old.lift();self.command_entry.focus_set()
+            return
+        win=self.command_window=tk.Toplevel(self.root);win.title('Quick navigation');win.transient(self.root);win.geometry('430x360');win.minsize(300,240)
         frame=ttk.Frame(win,padding=14);frame.pack(fill='both',expand=True)
-        query=tk.StringVar();entry=ttk.Entry(frame,textvariable=query);entry.pack(fill='x',pady=(0,8))
-        items=tk.Listbox(frame,exportselection=False,activestyle='none');items.pack(fill='both',expand=True)
+        ttk.Label(frame,text='Quick navigation',style='Title.TLabel').pack(anchor='w',pady=(0,5))
+        query=tk.StringVar();entry=self.command_entry=ttk.Entry(frame,textvariable=query);entry.pack(fill='x',pady=(0,8))
+        results=ttk.Frame(frame);results.pack(fill='both',expand=True)
+        items=tk.Listbox(results,exportselection=False,activestyle='none')
+        scroll=ttk.Scrollbar(results,orient='vertical',command=items.yview);items.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y');items.pack(side='left',fill='both',expand=True)
+        hint=tk.StringVar()
+        wrapped_label(frame,textvariable=hint).pack(fill='x',pady=(6,0))
         matches=[]
         commands=self.navigation_commands()
         def search(*_):
             matches[:]=self.matching_commands(commands,query.get());items.delete(0,'end')
             for label,_ in matches:items.insert('end',label)
-            if matches:items.selection_set(0)
+            if matches:
+                items.selection_set(0);items.activate(0);items.see(0)
+                hint.set(f'{len(matches)} commands · ↑ ↓ Navigate · Enter Open · Esc Close')
+            else:hint.set('No matching commands. Try a different search.')
         def choose(*_):
             sel=items.curselection()
-            if sel:cmd=matches[sel[0]][1];win.destroy();cmd()
+            if sel and sel[0]<len(matches):
+                self.run_navigation_command(win,matches[sel[0]][1])
+            return 'break'
+        def choose_pointer(event):
+            if matches:
+                index=items.nearest(event.y);bounds=items.bbox(index)
+                if bounds and bounds[1]<=event.y<bounds[1]+bounds[3]:
+                    items.selection_clear(0,'end');items.selection_set(index)
+                    return choose()
+            return 'break'
         def move(delta):
             if matches:
-                sel=items.curselection();i=max(0,min(len(matches)-1,(sel[0] if sel else 0)+delta));items.selection_clear(0,'end');items.selection_set(i);items.see(i)
+                sel=items.curselection();i=max(0,min(len(matches)-1,(sel[0] if sel else 0)+delta));items.selection_clear(0,'end');items.selection_set(i);items.activate(i);items.see(i)
             return 'break'
-        query.trace_add('write',search);entry.bind('<Down>',lambda e:move(1));entry.bind('<Up>',lambda e:move(-1));win.bind('<Return>',choose);win.bind('<Escape>',lambda e:win.destroy());items.bind('<Double-1>',choose)
+        def dismiss(*_):
+            win.destroy()
+            return 'break'
+        query.trace_add('write',search)
+        entry.bind('<Down>',lambda e:move(1));entry.bind('<Up>',lambda e:move(-1))
+        win.bind('<Return>',choose);win.bind('<Escape>',dismiss);items.bind('<Double-1>',choose_pointer)
+        win.bind('<Control-k>',self.command_shortcut)
+        win.protocol('WM_DELETE_WINDOW',dismiss)
         self.appearance.restyle(win);search();entry.focus_set()
     def navigate(self,key):
         if not self.update_busy:
