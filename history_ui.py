@@ -120,6 +120,8 @@ class HistoryWindow:
         self.tree.bind('<<TreeviewSelect>>',self.detail);self.refresh()
         if hasattr(app,'appearance'):app.appearance.restyle(self.win)
     def open_target_history(self):
+        if self.embedded and hasattr(self.app,'open_target_history_workspace'):
+            self.app.open_target_history_workspace();return
         from target_history_ui import TargetHistoryWindow
         current=getattr(self,'target_history_window',None)
         if current is not None and current.win.winfo_exists():
