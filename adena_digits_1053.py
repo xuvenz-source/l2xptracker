@@ -19,19 +19,23 @@ FOLLOWUP=(('3',9,5,'f042618423f0','7042618422f0'),
           ('6',9,6,'39083e8e187378','39083e8e187278'),
           ('8',9,5,'7463a74e3370','746387463170'))
 
-@lru_cache(maxsize=1)
-def index():
+@lru_cache(maxsize=2)
+def index(expanded=True):
     base=numeric_index('adena',True,True,True,True)
-    extra=build_pair_index((*RECORDS,*FOLLOWUP),9)
+    records=(*RECORDS,*FOLLOWUP)
+    if expanded:
+        from adena_digits_1149 import observations
+        records=(*records,*(record for _,record in observations()))
+    extra=build_pair_index(records,9)
     return tuple(frozen_index(a,b,preserve_existing=False) for a,b in zip(base,extra))
 
-def decode(low,high):
+def decode(low,high,*,expanded=True):
     if (not isinstance(low,np.ndarray) or not isinstance(high,np.ndarray)
             or low.dtype!=bool or high.dtype!=bool or low.ndim!=2 or low.shape!=high.shape
             or low.shape[0]!=9 or not 1<=low.shape[1]<=70):
         return None,'geometry'
     if np.any(high & ~low):return None,'non_nested'
-    text,reason=read(low,high,'adena',4,index())
+    text,reason=read(low,high,'adena',4,index(expanded))
     if text is None:return None,reason
     if not re.fullmatch(r'[1-9][0-9]{0,6}',text):return None,'numeric_grammar'
     return int(text),'verified'
