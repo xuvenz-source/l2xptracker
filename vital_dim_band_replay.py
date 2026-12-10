@@ -58,7 +58,6 @@ def replay(document):
     return dict(rows=rows,counts=[dict(cohort=c,kind=k,outcome=o,count=n) for (c,k,o),n in sorted(counts.items())],
                 scope='Narrow in-sample dim-band hypothesis. No live fill authority or independent ground truth.')
 
-
 if __name__=='__main__':
     import argparse,json
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('diagnostics')
