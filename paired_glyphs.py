@@ -54,7 +54,7 @@ def nested_word_masks(low,high):
     return (low,high),None
 
 
-def matching_labels(low,high,start,stop,a,b):
+def matching_labels(low,high,start,stop,a,b,*,observed=None):
     """Independent threshold lookups; share packing only for identical arrays.
 
     A disjoint label pair must remain visible to partial-anchor validation.
@@ -63,8 +63,15 @@ def matching_labels(low,high,start,stop,a,b):
     key=np.packbits(low[:,start:stop]).tobytes()
     one=a.get(key)
     if not one:return None
-    two=b.get(key if low is high else np.packbits(high[:,start:stop]).tobytes())
-    return (one,two) if two else None
+    high_key=key if low is high else np.packbits(high[:,start:stop]).tobytes()
+    two=b.get(high_key)
+    if not two:return None
+    if observed is not None:
+        witnesses=observed.get((key,high_key),())
+        # Exact same-capture pair required. Do not erase competing labels
+        # from either threshold merely because a preferred pair exists.
+        if not any(label in one and label in two for label in witnesses):return None
+    return one,two
 
 
 def common_label(one,two):
@@ -126,15 +133,20 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     return decode_masks_with_index(low,high,profile,max_gap,lookup)
 
 
-def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None):
-    """Strict search on already unpacked, validated exact word masks."""
+def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,observed_pairs=None):
+    """Strict search on already unpacked, validated exact word masks.
+
+    Optional same-capture pair indexes further restrict admissible paths.
+    Default callers retain independent per-threshold matching semantics.
+    """
     h,w=low.shape
     identical=low is high
     ink=low.any(0);strong=ink if identical else high.any(0)
     if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
     t1,t2=THRESHOLDS[profile] if thresholds is None else thresholds
     a=lookup(profile,t1,h);b=lookup(profile,t2,h)
-    widths=sorted(a.keys() & b.keys())
+    widths=sorted(a.keys() & b.keys() if observed_pairs is None else
+                  a.keys() & b.keys() & observed_pairs.keys())
     following=next_ink_columns(ink)
     def paths(recurse,start):
         if start==w:return ('',)
@@ -150,7 +162,8 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None):
             # Check it before packing a glyph or consulting either index.
             nxt=following[stop]
             if stop<w and not 1<=nxt-stop<=max_gap:continue
-            labels=matching_labels(low,high,start,stop,a[width],b[width])
+            labels=(matching_labels(low,high,start,stop,a[width],b[width]) if observed_pairs is None else
+                    matching_labels(low,high,start,stop,a[width],b[width],observed=observed_pairs[width]))
             if labels is None:continue
             one,two=labels
             matched=common_label(one,two)
