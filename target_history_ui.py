@@ -1,7 +1,7 @@
 """On-demand, read-only target history; no automatic archive scan per UI tick."""
 import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
-from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,import_item_icon,remove_item_icon
+from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,inventory_columns,import_item_icon,remove_item_icon
 from settings import settings_path
 from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection,association_coverage,association_text,monster_rollup
 from scroll_ui import table_scroll
@@ -102,7 +102,7 @@ class TargetHistoryWindow:
         self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')),on_icon_import=self.assign_icon,on_icon_remove=self.remove_icon,columns=6,compact=True)
         window=cv.create_window(0,0,anchor='nw',window=self.grid)
         self.grid.bind('<Configure>',lambda e:cv.configure(scrollregion=cv.bbox('all')))
-        cv.bind('<Configure>',lambda e:cv.itemconfigure(window,width=e.width))
+        cv.bind('<Configure>',lambda e:self.resize_inventory(window,e.width))
         self.tree.bind('<<TreeviewSelect>>',self.show_detail)
         if hasattr(history.app,'appearance'):history.app.appearance.restyle(self.win)
         self.refresh()
@@ -300,9 +300,13 @@ class TargetHistoryWindow:
             messagebox.showinfo('Item artwork',f"Installed {result['mapped_names']:,} item mappings and {result['unique_images']:,} unique icons.",parent=self.win)
         else:messagebox.showerror('Item artwork',result,parent=self.win)
 
+    def resize_inventory(self,window,width):
+        self.loot_canvas.itemconfigure(window,width=width)
+        self.grid.reflow(width,6 if self.compact_loot.get() else 3)
+
     def change_loot_layout(self):
         compact=self.compact_loot.get()
-        self.grid.set_compact(compact,6 if compact else 3)
+        self.grid.set_compact(compact,inventory_columns(self.loot_canvas.winfo_width(),compact,6 if compact else 3))
         self.render_loot()
         self.loot_canvas.yview_moveto(0)
 
