@@ -76,7 +76,7 @@ def inspect_mask(mask,kind,threshold):
                             exact_text=value if status=='exact' else None,**extra))
     return dict(status='inspected',fields=results,context=context)
 
-def inspect_observed_fields(masks,kind,*,latest=False,reviewed=False,followup=False,coverage=None,sample_id=None):
+def inspect_observed_fields(masks,kind,*,latest=False,reviewed=False,followup=False,staged=False,coverage=None,sample_id=None):
     """Compare numeric fields on aligned masks, without a word/grammar claim."""
     from observed_numeric_pairs import decode_field
     if kind not in THRESHOLDS or len(masks)!=2:return dict(status='geometry',fields=[])
@@ -112,11 +112,15 @@ def inspect_observed_fields(masks,kind,*,latest=False,reviewed=False,followup=Fa
         a,b=layouts[0][i]
         lo,hi=(m[top:bottom,a:b] for m in masks)
         row=dict(field=field,width=b-a)
-        modes=('baseline','temporal')+ (('expanded_06357',) if latest or reviewed or followup else ())
-        if reviewed or followup:modes+=('reviewed_06357',)
-        if followup:modes+=('followup_06357',)
+        modes=('baseline','temporal')+ (('expanded_06357',) if latest or reviewed or followup or staged else ())
+        if reviewed or followup or staged:modes+=('reviewed_06357',)
+        if followup or staged:modes+=('followup_06357',)
+        if staged:modes+=('staged_06359',)
         for mode in modes:
             if field=='sp' and lo[9:].any():value,reason=None,'descender_ink'
+            elif mode=='staged_06359':
+                from staged_field_replay import decode_numeric
+                value,reason=decode_numeric(lo[:9] if field=='sp' else lo,hi[:9] if field=='sp' else hi,field)
             else:
                 value,reason=decode_field(lo[:9] if field=='sp' else lo,
                                           hi[:9] if field=='sp' else hi,
