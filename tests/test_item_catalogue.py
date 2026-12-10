@@ -40,6 +40,15 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(rows,[(HOST+'/c1/items/ore','Iron & Ore',HOST+'/s/icons/ore.png')])
         self.assertEqual(pages,{2});self.assertEqual(skipped,1);self.assertEqual(summary,(1,2,4))
 
+    def test_literal_apostrophe_slugs_and_unmapped_rows(self):
+        html="1 - 3 of 3"+row("apprentice's_wand","Apprentice's Wand","wand")
+        html+=row("apprentice's_rod","Apprentice's Rod","rod")
+        html+=row("unsupported@slug","Unknown","unknown")
+        rows,pages,skipped,summary=parse_page(html,'c1')
+        self.assertEqual([r[1] for r in rows],["Apprentice's Wand","Apprentice's Rod"])
+        self.assertEqual(skipped,1)
+        self.assertEqual(summary,(1,3,3))
+
     def test_compile_dedup_ambiguity_cache_and_manual_precedence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
