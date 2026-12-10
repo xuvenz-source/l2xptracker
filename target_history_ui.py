@@ -5,7 +5,7 @@ from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,inventory_colum
 from settings import settings_path
 from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection,association_coverage,association_text,monster_rollup
 from scroll_ui import table_scroll
-from workspace_widgets import PageHeader,wrapped_label
+from workspace_widgets import PageHeader,wrapped_label,fit_columns
 
 class TargetHistoryWindow:
     def __init__(self,history,parent=None):
@@ -35,18 +35,24 @@ class TargetHistoryWindow:
         ttk.Button(header,text='Selected sessions',command=self.use_selected).pack(side='right',padx=4)
         ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
         filters=ttk.Frame(self.win,padding=(10,6));filters.pack(fill='x')
-        self.filters=[];self.filter_traces=[]
-        for label in ('Character','Monster','Loot item'):
-            ttk.Label(filters,text=label).pack(side='left')
+        self.filters=[];self.filter_traces=[];self.filter_cells=[];self.filter_columns=None
+        for i,label in enumerate(('Character','Monster','Loot item')):
+            cell=ttk.Frame(filters);self.filter_cells.append(cell)
+            cell.grid(row=0,column=i,sticky='ew',padx=(0,6))
+            ttk.Label(cell,text=label).pack(anchor='w')
             var=tk.StringVar(master=self.win);self.filters.append(var)
-            entry=ttk.Entry(filters,textvariable=var,width=17)
-            entry.pack(side='left',fill='x',expand=True,padx=(4,10))
+            entry=ttk.Entry(cell,textvariable=var,width=17)
+            entry.pack(fill='x',expand=True)
             self.filter_traces.append((var,var.trace_add('write',self.schedule_filter)))
-        self.include=tk.BooleanVar(master=self.win,value=False)
-        ttk.Checkbutton(filters,text='Unattributed',variable=self.include,command=self.render).pack(side='left')
+        self.filter_frame=filters
+        for i in range(3):filters.columnconfigure(i,weight=1,uniform='target_filters')
+        filters.bind('<Configure>',lambda e:self.reflow_filters(e.width),add='+')
         modes=ttk.Frame(self.win,padding=(10,0));modes.pack(fill='x')
+        self.include=tk.BooleanVar(master=self.win,value=False)
+        ttk.Checkbutton(modes,text='Include unattributed',variable=self.include,command=self.render).pack(side='left',padx=(0,10))
         self.by_monster=tk.BooleanVar(master=self.win,value=True)
         ttk.Checkbutton(modes,text='Combine matching characters by monster',variable=self.by_monster,command=self.render).pack(side='left')
+        ttk.Button(modes,text='Clear search',style='Compact.TButton',command=self.clear_search).pack(side='right')
         self.status=tk.StringVar(master=self.win,value='')
         wrapped_label(self.win,textvariable=self.status,limit=900,style='TLabel').pack(fill='x',padx=4)
         self.coverage_label=tk.StringVar(master=self.win,value='')
@@ -140,6 +146,23 @@ class TargetHistoryWindow:
         if hasattr(self,'loot_pages'):self.loot_pages.invalidate()
         self.loot_view_key=None
 
+    def reflow_filters(self,width):
+        cell_width=max(cell.winfo_reqwidth() for cell in self.filter_cells)+6
+        columns=fit_columns(width,cell_width,3)
+        if columns==self.filter_columns:return
+        self.filter_columns=columns
+        for i in range(3):
+            self.filter_frame.columnconfigure(i,weight=1 if i<columns else 0,
+                                              uniform='target_filters' if i<columns else '')
+        for i,cell in enumerate(self.filter_cells):
+            cell.grid_configure(row=i//columns,column=i%columns)
+
+    def clear_search(self):
+        # Preserve session scope, grouping, attribution and sort preferences.
+        for variable in self.filters:
+            if variable.get():variable.set('')
+        self.render()
+
     def schedule_filter(self,*_):
         self.cancel_job('filter_job')
         self.filter_job=self.win.after(120,self.render)
@@ -220,7 +243,8 @@ class TargetHistoryWindow:
         selection=self.tree.selection()
         if not selection:
             self.update_sessions(None)
-            self.detail.set('Select a target or unattributed row.');self.yield_summary.set('');self.loot_summary.set('')
+            self.detail.set('Select a monster or unattributed row.' if self.visible else
+                            'No matching monster history. Clear search, check the session scope or include unattributed rewards.');self.yield_summary.set('');self.loot_summary.set('')
             self.character_coverage.set('')
             self.loot_row=None;self.loot_key=None;self.loot_page=0;self.render_loot();return
         index=int(selection[0])
