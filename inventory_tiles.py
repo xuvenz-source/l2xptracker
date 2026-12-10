@@ -276,7 +276,11 @@ class ItemIcons:
             if active.is_symlink() or not active.is_file():return
             value=json.loads(_read_bounded(active,4096).decode('utf-8'))
             if not isinstance(value,dict) or value.get('chronicle') not in CATALOGUE_CHRONICLES:return
-            directory=(self.root/'catalogue'/value['chronicle']).resolve()
+            pack=value.get('pack')
+            if pack is not None:
+                import re
+                if not isinstance(pack,str) or not re.fullmatch(r'pack-[a-z0-9_]{8,32}',pack):return
+            directory=(self.root/'catalogue'/(pack or value['chronicle'])).resolve()
             if directory.parent!=(self.root/'catalogue') or not directory.is_dir():return
             manifest=directory/'manifest.json'
             if manifest.is_symlink() or not manifest.is_file():return
