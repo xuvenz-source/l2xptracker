@@ -410,10 +410,23 @@ def recognise_fallback(row,*,_mask_for=None):
     mask cache, new geometry exception, or recognition policy is introduced.
     Return the existing successful reader's diagnostic suffix separately.
     """
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:
+        return None,None
     from chat_native import reward_mask_reader
     mask_for=reward_mask_reader(row,'xp',_make=colour_mask) if _mask_for is None else _mask_for
-    for suffix,reader in (('exact17',recognise),('exact_padded',recognise_padded),
-                          ('exact_descender_edge',recognise_descender_edge)):
-        result=reader(row,_mask_for=mask_for)
-        if result is not None:return result,suffix
-    return None,None
+    height=row.shape[0]
+    if height==17:
+        result=recognise(row,_mask_for=mask_for)
+        if result is not None:return result,'exact17'
+    # Padded rows require two blank bottom edges; the reviewed descender
+    # exception requires two occupied edges and only 16/17px capture pitch.
+    # Once exact17 has had its original priority, neither remaining reader
+    # can succeed on mixed edges. Do not run an impossible segmentation.
+    if height in (16,17):
+        edges=tuple(bool(mask_for(t)[-1].any()) for t in (235,245))
+        if edges[0]!=edges[1]:return None,None
+        if edges[0]:
+            result=recognise_descender_edge(row,_mask_for=mask_for)
+            return (result,'exact_descender_edge') if result is not None else (None,None)
+    result=recognise_padded(row,_mask_for=mask_for)
+    return (result,'exact_padded') if result is not None else (None,None)
