@@ -60,7 +60,8 @@ class HistoryWindow:
         header=ttk.Frame(self.win);header.pack(fill='x',padx=4,pady=(0,5))
         ttk.Label(header,text='Session history',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh,style='Compact.TButton').pack(side='right')
-        ttk.Button(header,text='Target / kill tracker',command=self.open_target_history,style='Compact.TButton').pack(side='right',padx=5)
+        if not self.embedded or not hasattr(app,'section_frames'):
+            ttk.Button(header,text='Target / kill tracker',command=self.open_target_history,style='Compact.TButton').pack(side='right',padx=5)
         tools=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,5));tools.pack(fill='x',pady=(0,4))
         for title,cmd in [('New section',self.new_section),('New folder',self.new_folder),('Move to…',self.move_selected),('Rename…',self.rename),('Delete…',self.delete_selected),('New logs here…',self.choose_destination)]:
             ttk.Button(tools,text=title,command=cmd,style='Compact.TButton').pack(side='left',padx=(0,5))
