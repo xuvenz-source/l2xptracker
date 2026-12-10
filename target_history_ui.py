@@ -1,7 +1,7 @@
 """On-demand, read-only target history; no automatic archive scan per UI tick."""
 import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
-from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,import_item_icon
+from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,import_item_icon,remove_item_icon
 from settings import settings_path
 from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection
 from scroll_ui import table_scroll
@@ -59,7 +59,7 @@ class TargetHistoryWindow:
         self.session_list.bind('<Double-1>',self.locate_session)
         loot_frame=ttk.Frame(details);details.add(loot_frame,weight=2)
         ttk.Label(loot_frame,text='Personal item drops').pack(anchor='w')
-        ttk.Label(loot_frame,text='Right-click an item square to assign local PNG artwork.',style='Muted.TLabel',wraplength=450).pack(anchor='w')
+        ttk.Label(loot_frame,text='Right-click an item square (or focus it and press Shift+F10) to manage local artwork.',style='Muted.TLabel',wraplength=450).pack(anchor='w')
         self.loot_summary=tk.StringVar(master=self.win,value='')
         ttk.Label(loot_frame,textvariable=self.loot_summary,wraplength=450).pack(anchor='w')
         loot_controls=ttk.Frame(loot_frame);loot_controls.pack(fill='x',pady=3)
@@ -82,7 +82,7 @@ class TargetHistoryWindow:
         self.loot_canvas=cv
         scroll=ttk.Scrollbar(loot_frame,orient='vertical',command=cv.yview)
         cv.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');cv.pack(fill='both',expand=True)
-        self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')),on_icon_import=self.assign_icon)
+        self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')),on_icon_import=self.assign_icon,on_icon_remove=self.remove_icon)
         window=cv.create_window(0,0,anchor='nw',window=self.grid)
         self.grid.bind('<Configure>',lambda e:cv.configure(scrollregion=cv.bbox('all')))
         cv.bind('<Configure>',lambda e:cv.itemconfigure(window,width=e.width))
@@ -275,6 +275,16 @@ class TargetHistoryWindow:
             self.grid.reload_icons()
             self.render_loot()
         except (OSError,ValueError,RuntimeError,Image.DecompressionBombError) as exc:
+            messagebox.showerror('Item artwork',str(exc),parent=self.win)
+
+    def remove_icon(self,name):
+        if self.loot_row is None or name not in self.loot_row['loot']:return
+        if not messagebox.askyesno('Item artwork',f'Remove the local artwork assignment for {name}? Item quantities and PNG files will be kept.',parent=self.win):return
+        try:
+            if not self.win.winfo_exists() or self.loot_row is None or name not in self.loot_row['loot']:return
+            if remove_item_icon(self.grid.icons.root,name):
+                self.grid.reload_icons();self.render_loot()
+        except (OSError,ValueError,RuntimeError) as exc:
             messagebox.showerror('Item artwork',str(exc),parent=self.win)
 
     def locate_session(self,*_):
