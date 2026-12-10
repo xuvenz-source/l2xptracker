@@ -19,9 +19,10 @@ class NativeItemCoverageTests(unittest.TestCase):
                 self.assertTrue(set(result['verified_single_labels'])<=set(result['single_labels']))
                 self.assertTrue(result['missing_letters'])
         held=inventory('adena',12,'Bloody Axe Insignia')
-        self.assertEqual(held['observations'],0)
-        self.assertEqual(held['distinct_pairs'],0)
-        self.assertEqual(len(held['missing_letters']),52)
+        self.assertEqual(held['observations'],7)
+        self.assertEqual(held['distinct_pairs'],7)
+        self.assertEqual(set(held['single_labels']),set('CargoB.'))
+        self.assertEqual(len(held['missing_letters']),46)
 
     def test_label_composition_accounts_for_joined_groups(self):
         self.assertTrue(spelling_possible('Axe.',{'Ax','e','.'}))

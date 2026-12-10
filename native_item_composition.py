@@ -10,6 +10,7 @@ import numpy as np
 from glyph_data_06358 import RECORDS as EARLIER
 from item_glyph_data_1053 import RECORDS as LATEST
 from item_glyph_data_1149 import RECORDS as NEW,NAME as NEW_NAME
+from item_glyph_data_1149_variety import RECORDS as VARIETY
 from observed_glyph_pairs import build_pair_index
 from paired_glyphs import THRESHOLDS,profile_index,nested_word_masks
 from immutable_glyph_index import frozen_index
@@ -32,6 +33,9 @@ def observations(profile):
     if profile=='item':
         for source,word,label,x,y,h,lo,hi in NEW:
             yield '1149/row-%02d'%source,NEW_NAME,(label,h,y-x,lo,hi)
+    for source,p,name,word,label,x,y,h,lo,hi in VARIETY:
+        if p==profile:
+            yield '1149/row-%02d'%source,name,(label,h,y-x,lo,hi)
 
 
 def compile_groups(records,height):

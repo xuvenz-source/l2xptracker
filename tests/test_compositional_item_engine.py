@@ -101,7 +101,8 @@ class CompositionalItemTests(unittest.TestCase):
         held=name_indexes('item',9,'Varnish',False)[2]
         self.assertGreater(sum(map(len,full.values())),sum(map(len,held.values())))
         self.assertFalse(any('V' in labels for b in held.values() for labels in b.values()))
-        self.assertFalse(name_indexes('adena',12,'Bloody Axe Insignia',False)[2])
+        yellow=name_indexes('adena',12,'Bloody Axe Insignia',False)[2]
+        self.assertEqual({v for b in yellow.values() for owners in b.values() for v in owners},set('Carg oB.'.replace(' ','')))
         retained=[('1053/01','item','Iron Ore',green_row(1)),('1053/03','item','Varnish',green_row(3))]
         retained.extend((source+'/%d'%i,kind,label,row) for source,i,kind,label,row,_,_ in cases() if kind=='item')
         retained.extend(('1053/%02d'%i,'adena','Bloody Axe Insignia',yellow_row(i)) for i in (7,8))
