@@ -7,11 +7,12 @@ from target_history import filter_targets,sort_targets,target_row_key,visible_to
 from scroll_ui import table_scroll
 
 class TargetHistoryWindow:
-    def __init__(self,history):
-        self.history=history;self.archive=history.archive
-        self.win=tk.Toplevel(history.win)
-        self.win.title('Target history & kill tracker — experimental')
-        self.win.geometry('1000x680');self.win.minsize(760,520)
+    def __init__(self,history,parent=None):
+        self.history=history;self.archive=history.archive;self.embedded=parent is not None
+        self.win=parent if self.embedded else tk.Toplevel(history.win)
+        if not self.embedded:
+            self.win.title('Target history & kill tracker — experimental')
+            self.win.geometry('1000x680');self.win.minsize(760,520)
         self.icon_import_job=None;self.icon_import_result=None
         self.report=None;self.coverage=None;self.visible=[];self.sessions=[]
         self.table_projection=None;self.filter_job=None;self.loot_job=None
@@ -23,7 +24,7 @@ class TargetHistoryWindow:
         self.loot_page=0;self.loot_key=None;self.loot_row=None
         self.loot_pages=LootPageCache();self.loot_view_key=None
         header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
-        ttk.Label(header,text='Target history & kill tracker',style='Title.TLabel').pack(side='left')
+        ttk.Label(header,text='Monster history',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
         self.icon_import_button=ttk.Button(header,text='Install icon pack…',command=self.install_icon_pack)
         self.icon_import_button.pack(side='right',padx=4)
@@ -362,4 +363,5 @@ class TargetHistoryWindow:
         if not selected:return
         self.history.clear_filters()
         self.history.refresh(select=[self.sessions[selected[0]]])
+        if getattr(self,'embedded',False):self.history.app.navigate('history')
         self.history.win.winfo_toplevel().lift()
