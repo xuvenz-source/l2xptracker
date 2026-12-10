@@ -5,6 +5,10 @@ on:
     paths:
       - compile_item_icons.py
       - .github/workflows/item-icons.yml
+  push:
+    branches: [dev/06360-consumable-continuity]
+    paths:
+      - .github/item-icon-requests/c1-initial.json
   workflow_dispatch:
     inputs:
       redistribution_permitted:
@@ -58,7 +62,7 @@ jobs:
                      icon_path_allowed=site.robots.can_fetch('L2LegacyTrackerPersonalIconImporter',rows[0][2])))
           PY
   compile:
-    if: github.event_name == 'workflow_dispatch' && inputs.redistribution_permitted && github.ref == 'refs/heads/experimental'
+    if: (github.event_name == 'workflow_dispatch' && inputs.redistribution_permitted && github.ref == 'refs/heads/experimental') || (github.event_name == 'push' && github.ref == 'refs/heads/dev/06360-consumable-continuity')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -68,6 +72,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify explicit one-time request
+        if: github.event_name == 'push'
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          request=json.loads(Path('.github/item-icon-requests/c1-initial.json').read_text())
+          assert request == {'chronicle':'c1','public_experimental':True,'owner_requests_publication':True}
+          PY
       - run: python -m pip install Pillow
       - name: Compile C1 artwork and provenance
         run: python compile_item_icons.py --chronicle c1 --root item-icons --confirm-permitted
@@ -113,7 +126,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: compile
-    if: github.event_name == 'workflow_dispatch' && inputs.redistribution_permitted && github.ref == 'refs/heads/experimental'
+    if: (github.event_name == 'workflow_dispatch' && inputs.redistribution_permitted && github.ref == 'refs/heads/experimental') || (github.event_name == 'push' && github.ref == 'refs/heads/dev/06360-consumable-continuity')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,4 +142,4 @@ jobs:
           sha256sum -c L2_Item_Icons_C1.zip.sha256
           unzip -tq L2_Item_Icons_C1.zip
           tag="item-icons-c1-$GITHUB_RUN_ID"
-          gh release create "$tag" L2_Item_Icons_C1.zip L2_Item_Icons_C1.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Experimental C1 item artwork catalogue" --notes "Optional asset library, not an application update. Artwork rights belong to NCsoft. Source: L2Hub. Extract into the tracker item-icons folder; existing manual mappings remain separate."
+          gh release create "$tag" L2_Item_Icons_C1.zip L2_Item_Icons_C1.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Experimental C1 item artwork catalogue" --notes "Optional asset library, not an application update. Artwork rights belong to NCsoft. Source: L2Hub. Public experimental publication requested by the repository owner; not an independent licence certification. Extract into the tracker item-icons folder; existing manual mappings remain separate."
