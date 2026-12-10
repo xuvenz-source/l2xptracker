@@ -51,7 +51,7 @@ class ConsolidatedGlyphTests(unittest.TestCase):
             a,b,c=(Path(root)/x for x in ('a.zip','b.zip','copy.zip'))
             for i,path in enumerate((a,b)):
                 ev=TargetEvidence()
-                self.assertTrue(ev.record(f'2026-12-08T07:00:0{i}+00:00',frame,region))
+                self.assertTrue(ev.record(f'2026-12-08T07:00:0{i}',frame,region))
                 ev.export(path)
             c.write_bytes(a.read_bytes())
             with patch('target_glyph_coverage.profile_indexes',return_value=({},{},{})):
