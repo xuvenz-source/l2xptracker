@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from inventory_tiles import ItemIcons
 from settings import settings_path
+from workspace_widgets import PageHeader,wrapped_label
 
 PACK_URL='https://github.com/xuvenz-source/l2xptracker/releases/tag/item-icons-c1-48580006339'
 
@@ -20,20 +21,19 @@ class ItemLibraryPage(ttk.Frame):
         self.on_installed=on_installed
         self.icons=ItemIcons(settings_path().with_name('item-icons'))
         self.result=None;self.poll_job=None
-        ttk.Label(self,text='Item artwork',style='Title.TLabel').pack(anchor='w',pady=(0,5))
-        ttk.Label(self,text='Install the optional Chronicle 1 icon library once for all inventory views. Artwork is local; gameplay does not download images.',style='Muted.TLabel',wraplength=540).pack(anchor='w',pady=(0,10))
+        PageHeader(self,'Item artwork','Install the optional Chronicle 1 icon library once for all inventory views. Artwork is local; gameplay does not download images.').pack(fill='x',pady=(0,10))
         panel=ttk.LabelFrame(self,text='Installed catalogue',padding=12)
         panel.pack(fill='x',pady=(0,8))
         self.summary=tk.StringVar(master=self)
         ttk.Label(panel,textvariable=self.summary,wraplength=540).pack(anchor='w')
         self.status=tk.StringVar(master=self)
-        ttk.Label(panel,textvariable=self.status,style='Muted.TLabel',wraplength=540).pack(anchor='w',pady=(4,8))
+        wrapped_label(panel,textvariable=self.status,limit=540).pack(fill='x',pady=(4,8))
         actions=ttk.Frame(panel);actions.pack(anchor='w')
         self.install_button=ttk.Button(actions,text='Install icon pack…',style='Primary.TButton',command=self.install)
         self.install_button.pack(side='left')
         ttk.Button(actions,text='Refresh',command=self.refresh).pack(side='left',padx=6)
         ttk.Button(panel,text='Get icon library',command=self.download).pack(anchor='w',pady=(10,0))
-        ttk.Label(panel,text='Keep the ZIP and its .sha256 file together. Select the ZIP; the installer verifies it before activation. Existing manual artwork assignments are preserved.',style='Muted.TLabel',wraplength=540).pack(anchor='w',pady=(6,0))
+        wrapped_label(panel,text='Keep the ZIP and its .sha256 file together. Select the ZIP; the installer verifies it before activation. Existing manual artwork assignments are preserved.',limit=540).pack(fill='x',pady=(6,0))
         self.bind('<Destroy>',self.cleanup,add='+')
         self.refresh()
 
