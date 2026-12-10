@@ -25,7 +25,9 @@ def transitions(rows):
                 change=('unchanged' if columns==last_columns else 'red_to_empty' if columns==0 else
                         'empty_to_red' if last_columns==0 else 'increase' if columns>last_columns else 'decrease')
                 counts[change]+=1
-                changes.append(dict(previous_id=last_id,id=ident,name=name,before=last_columns,after=columns,change=change))
+                changes.append(dict(previous_id=last_id,id=ident,name=name,before=last_columns,after=columns,change=change,
+                                    previous_captured=last_time.isoformat(timespec='microseconds'),
+                                    captured=time.isoformat(timespec='microseconds')))
         previous=(ident,time,geometry,name,columns)
     return dict(counts=dict(counts),changes=changes,scope='Adjacent same-name rendered bar changes only; not same enemy identity, HP or death proof.')
 
