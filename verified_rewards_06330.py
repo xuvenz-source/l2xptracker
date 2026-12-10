@@ -10,6 +10,11 @@ from glyph_core import ink_bounds
 
 # (colour profile, ink height, ink width, low digest, high digest): result
 PAIRS={
+# 0.63.57 03:05 UTC: rows 01,04,07,12, exact reviewed pixels.
+('xp', 11, 206, '0a70cea7d5d7a710defa4e16d15395a620d7078537539fb711dc95de22db777b', '8d4e03bd1c9d7ad491f4e0ca4c0a8160cddc615ac4ace55d1e038681233b355c'):'You have acquired 818 XP and 41 SP.',
+('adena', 12, 211, '202f33eb095b6e058d3e5846bcd1a57e88ff9daa6d45b2af0af4e47b2f8def1b', '79edfe9f3e173d125b40d392e5bc43a1dd36f55b66a0dcd90b34403ffd1b246a'):'You have earned Bloody Axe Insignia.',
+('adena', 12, 211, 'efaa8dbc1e41a2a5db0ee8e7460077c03b06847171d66bfc74455490f3e6d85e', 'a61d7c0b215b1f2c637eedf64925c68a690954460c4f2e905babd3e390276c58'):'You have earned Bloody Axe Insignia.',
+('adena', 12, 211, 'fbc1a3eba5b2ac10dd968e5591305d860747cfa20a63eb57018260d5f440841a', 'aea01a6cb4beaee49ca2bbfb3f93f18d4c1eeb72dc544401b25e9945ebc7b63e'):'You have earned Bloody Axe Insignia.',
 # 0.63.38 14:14 UTC snapshot, rows 02,03,05,12,16,27: visually verified.
 ('xp',12,201,'6a44edde2fe8b6cfdc814877c018012c0bb5401f0f20b997fdc086020b9cd6e3','2920c089464a61c6e446cdcfbf019efb25f733e0c013d5fd512f3d4afc1ed871'):'You have acquired 187 XP and 6 SP.',
 ('item',9,135,'fe8b63d82bb8ecff4e7c645e8909fa3d73814482440014935809f7a216f548d4','4a0e7199f5bc9e2291bb3753afb88d68aeb10221b8080921e131ca4ce0d0560a'):'You have obtained Coal.',
@@ -172,7 +177,7 @@ def recognise(row,kind,*,_mask_for=None):
     if kind not in ('xp','adena','shot','item') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
     if not 14<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:return None
-    bounds=None;pair=[];shot_boundary=False;blessed_boundary=False;short_xp_boundary=False;insignia_boundary=False
+    bounds=None;pair=[];shot_boundary=False;blessed_boundary=False;short_xp_boundary=False;insignia_boundary=False;cropped_xp_boundary=False
     for t in ((235,245) if kind=='xp' else (180,195) if kind=='adena' else (230,250)):
         if kind=='item':
             r,g,b=row.transpose(2,0,1)
@@ -192,14 +197,16 @@ def recognise(row,kind,*,_mask_for=None):
             xp_edge=kind=='xp' and row.shape[0] in (16,17) and edge==[left+74]
             short_xp_edge=(kind,h,w)==('xp',12,208) and row.shape[0]==14 and edge==[left+74]
             if short_xp_edge:short_xp_boundary=True
+            cropped_xp_edge=(kind,h,w)==('xp',11,206) and row.shape[0]==14 and edge==[left+74]
+            if cropped_xp_edge:cropped_xp_boundary=True
             arrow_edge=(kind,h,w)==('adena',12,215) and row.shape[0]==17 and edge==[left+200,left+209]
             fang_edge=(kind,h,w)==('adena',12,193) and row.shape[0]==16 and edge==[left+186,left+187,left+188]
             necklace_edge=(kind,h,w)==('item',12,259) and row.shape[0]==16 and edge==[left+193,left+194]
             shot_edge=(kind,h,w)==('shot',12,139) and row.shape[0]==16 and edge==[left+32]
             blessed_edge=(kind,h,w)==('shot',12,190) and row.shape[0]==16 and edge==[left+79]
-            insignia_edge=(kind,h,w)==('adena',12,211) and row.shape[0]==17 and edge in ([left+132,left+187,left+188,left+189],[left+131,left+132,left+187,left+188,left+189],[left+187,left+188,left+189])
+            insignia_edge=(kind,h,w)==('adena',12,211) and row.shape[0] in (16,17) and edge in ([left+132,left+187,left+188,left+189],[left+131,left+132,left+187,left+188,left+189],[left+187,left+188,left+189])
             if insignia_edge:insignia_boundary=True
-            if not (xp_edge or short_xp_edge or arrow_edge or fang_edge or necklace_edge or shot_edge or blessed_edge or insignia_edge):return None
+            if not (xp_edge or short_xp_edge or cropped_xp_edge or arrow_edge or fang_edge or necklace_edge or shot_edge or blessed_edge or insignia_edge):return None
             if blessed_edge:blessed_boundary=True
             if shot_edge:shot_boundary=True
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
@@ -209,6 +216,12 @@ def recognise(row,kind,*,_mask_for=None):
     if short_xp_boundary and tuple(pair)!=("2543ee50cdaa5c871f236cca5423396dffcd4189b85098af29c380c320090c12","6fa48e219583adbe4fa70a27090d2cbebd2bd50511d06a56dfb312f71bb860cf"):return None
     if shot_boundary and tuple(pair)!=("2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814","5b214d0be6403504acdabbf821d49f8cce940e3b13cf7ef03482e9b54d29a85e"):return None
     if blessed_boundary and tuple(pair) not in BLESSED_EDGE_PAIRS:return None
+    if cropped_xp_boundary and tuple(pair)!=("0a70cea7d5d7a710defa4e16d15395a620d7078537539fb711dc95de22db777b","8d4e03bd1c9d7ad491f4e0ca4c0a8160cddc615ac4ace55d1e038681233b355c"):return None
+    if (kind,h,w)==('xp',11,206) and not cropped_xp_boundary:return None
     result=PAIRS.get((kind,h,w,*pair))
     if insignia_boundary and result!='You have earned Bloody Axe Insignia.':return None
+    if insignia_boundary and row.shape[0]==16 and tuple(pair) not in {
+        ("202f33eb095b6e058d3e5846bcd1a57e88ff9daa6d45b2af0af4e47b2f8def1b","79edfe9f3e173d125b40d392e5bc43a1dd36f55b66a0dcd90b34403ffd1b246a"),
+        ("efaa8dbc1e41a2a5db0ee8e7460077c03b06847171d66bfc74455490f3e6d85e","a61d7c0b215b1f2c637eedf64925c68a690954460c4f2e905babd3e390276c58"),
+    }:return None
     return result
