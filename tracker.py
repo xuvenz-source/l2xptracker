@@ -783,6 +783,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
     Adjacent wrapped Sweeper rows may be paired only inside this capture.
     """
     rows=list(rows);skip_next=False
+    flow=getattr(evidence,'consumable_flow',None)
     for index,row in enumerate(rows):
         if skip_next:
             skip_next=False;continue
@@ -897,6 +898,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
             if kind.startswith('uncertain'):engine='review'
             elif kind in ('xp_partial','sp_partial'):engine='partial'
             performance.record_recognition(engine)
+            if flow is not None:flow.observe_outcome(group,kind,event,engine)
             if strict_item is not None or strict_stack is not None:
                 try:
                     from experimental_tahoma import count
@@ -1205,7 +1207,9 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 continue
         for tolerance,nearest in ((40,False),(55,True),(30,False)):
             m=row_palette_mask(palette_for,tolerance,group)
-            if m is None:break
+            if m is None:
+                if flow is not None:flow.observe_outcome(group,None,None,None)
+                break
             text=read(ocr_mask_image(m),nearest=nearest)
             reads.append(text)
             if 'item' in allowed and (sweep_pixel or any(sweep_hint(x) for x in reads)):
@@ -2763,6 +2767,7 @@ class App(DiagnosticActions):
                             enqueue_captured(sweep_buffer.flush())
                             old=None;old_rgb=None; failures=0; last_active=None; alignment=None;obscured_since=None;continue
                         now=time.monotonic()
+                        frame_interval=now-last_active if last_active is not None else None
                         if last_active is not None: self.active_seconds+=max(0,now-last_active)
                         last_active=now;frames+=1
                         if colours:performance.record_chat_mask_frame(reused)
@@ -2786,6 +2791,8 @@ class App(DiagnosticActions):
                                     and not clipped and not returning and not failures
                                     and not rect_changed and measured is None):
                                 audit.observe(old,new,row_rgb,colours,shift,reused,now)
+                                flow=getattr(self.ocr_evidence,'consumable_flow',None)
+                                if flow is not None:flow.observe_interval(frame_interval)
                             if shift is None:
                                 enqueue_captured(sweep_buffer.flush())
                                 failures+=1;capture_state('SYNCING CHAT')
