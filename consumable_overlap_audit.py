@@ -1,7 +1,7 @@
 """Opt-in, count-only shadow audit of repeated consumable chat rows.
 
-Exact mask hypotheses are observations, never accounting decisions. Even a
-unique exact displacement can be misleading after repaint or resynchronisation.
+Exact mask hypotheses support a narrowly gated capture correction and
+count-only shadow diagnostics. Stationary/ambiguous frames never create uses.
 """
 from collections import Counter
 from threading import Lock
@@ -40,6 +40,53 @@ def exact_hypotheses(old, new):
         result.append((shift, anchors))
     return tuple(result)
 
+def repeated_tail_period(frame):
+    """Detect identical adjacent rows or a complete alternating ABAB tail."""
+    if frame.ndim!=3 or not 3<=len(frame)<=MAX_ROWS or frame.size>MAX_PIXELS:return 0
+    if int(frame[-1].sum())<=12:return 0
+    if np.array_equal(frame[-1],frame[-2]):return 1
+    if (len(frame)>=4 and int(frame[-2].sum())>12
+            and np.array_equal(frame[-1],frame[-3])
+            and np.array_equal(frame[-2],frame[-4])):
+        return 2
+    return 0
+
+
+def consumable_tail_period(frame,rows,colours):
+    period=repeated_tail_period(frame)
+    if period==1 and all(row_group(rows[i],colours)==('consumable',) for i in (-1,-2)):
+        return 1
+    if period==2:
+        groups=[row_group(rows[i],colours) for i in (-4,-3,-2,-1)]
+        if groups in ([('consumable',),('other',),('consumable',),('other',)],
+                      [('other',),('consumable',),('other',),('consumable',)]):
+            return 2
+    return 0
+
+
+def anchored_consumable_shift(old,new,rows,colours,live_shift):
+    """Recover only an exact, uniquely anchored positive displacement.
+
+    Called on uninterrupted stable geometry, after the ordinary detector.
+    Never count a stationary frame or infer a full repeating cycle from elapsed time.
+    A unique active anchor must be present in both entire frames.
+    """
+    if (live_shift!=0 or old.shape!=new.shape or len(rows)!=len(new)
+            or old.dtype!=np.bool_ or new.dtype!=np.bool_
+            or new.ndim!=3 or not 3<=len(new)<=MAX_ROWS or new.size>MAX_PIXELS
+            or not repeated_tail_period(new) or np.array_equal(old,new)):
+        return live_shift
+    if not consumable_tail_period(new,rows,colours):return live_shift
+    hypotheses=exact_hypotheses(old,new)
+    if len(hypotheses)!=1:return live_shift
+    shift,anchors=hypotheses[0]
+    if shift<=0 or not anchors:return live_shift
+    # The normal recognition pipeline must still validate each incoming row.
+    # Do not directly create cost events from colour or pixel matches.
+    if not any(row_group(row,colours)==('consumable',) for row in rows[-shift:]):
+        return live_shift
+    return shift
+
 
 class ConsumableOverlapAudit:
     """Bounded counters only; no pixels, names, hashes or inferred activations."""
@@ -48,7 +95,7 @@ class ConsumableOverlapAudit:
         self.counts = Counter()
         self.last_stationary_sample = None
 
-    def observe(self, old, new, rows, colours, shift, reused, now):
+    def observe(self, old, new, rows, colours, shift, reused, now, *, effective_shift=None):
         # Only the capture producer calls observe; exporters may read concurrently.
         # Exact baseline reuse is sampled, changed masks are examined immediately.
         try:
@@ -61,12 +108,14 @@ class ConsumableOverlapAudit:
                         and now - self.last_stationary_sample < STATIONARY_SAMPLE_SECONDS):
                     return
                 self.last_stationary_sample = now
-            repeated = (int(new[-1].sum()) > 12 and np.array_equal(new[-1], new[-2])
-                        and row_group(rows[-1], colours) == ('consumable',)
-                        and row_group(rows[-2], colours) == ('consumable',))
+            period=consumable_tail_period(new,rows,colours)
             delta = Counter(sampled_frames=1)
-            if repeated:
+            if period:
                 delta['repeated_consumable_tail_samples'] += 1
+                delta['adjacent_tail_samples' if period==1 else 'alternating_tail_samples'] += 1
+                if effective_shift is not None and effective_shift!=shift:
+                    delta['anchored_corrections'] += 1
+                    delta['additional_queued_row_candidates'] += effective_shift-(shift or 0)
                 delta['live_no_overlap' if shift is None else
                       'live_zero_shift' if shift == 0 else 'live_positive_shift'] += 1
                 hypotheses = exact_hypotheses(old, new)
@@ -98,14 +147,16 @@ class ConsumableOverlapAudit:
     def report(self):
         names = ('sampled_frames', 'repeated_consumable_tail_samples', 'live_no_overlap',
                  'live_zero_shift', 'live_positive_shift', 'no_exact_overlap',
+                 'adjacent_tail_samples','alternating_tail_samples','anchored_corrections',
+                 'additional_queued_row_candidates',
                  'multiple_exact_overlaps', 'zero_and_positive_exact',
                  'unique_zero_exact', 'unique_positive_exact', 'unique_positive_with_anchor',
                  'anchored_disagreement', 'anchored_positive_live_zero',
                  'live_incoming_rows_on_repeated_tail', 'audit_errors')
         with self.lock:
             counts = {name: self.counts[name] for name in names}
-        return dict(schema=1, scope='Session diagnostic shadow on continuous configured chat; '
+        return dict(schema=2, scope='Session diagnostic shadow on continuous configured chat; '
                     'changed frames examined immediately; exact baseline reuse sampled at most four times per second. '
                     'Identical consumable-colour tail masks are not verified text or missed uses. '
-                    'Exact displacement disagreements never change accounting.',
+                    'Anchored corrections count candidate rows queued through normal recognition, not proven uses.',
                     **counts)
