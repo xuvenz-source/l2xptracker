@@ -228,7 +228,7 @@ class TargetHistoryTests(unittest.TestCase):
         labels={key:dict(start=t(0),name='Same') for key in ('a','b')}
         w=TargetHistoryWindow.__new__(TargetHistoryWindow)
         w.report=dict(session_labels=labels);w.sessions=[]
-        w.session_projection=();w.session_row_key=None;w.session_list=Mock()
+        w.session_projection=();w.session_row_key=None;w.session_list=Mock();w.locate_button=Mock()
         w.session_list.curselection.return_value=()
         w.update_sessions(row)
         self.assertEqual(w.sessions,['b','a'])
@@ -242,6 +242,54 @@ class TargetHistoryTests(unittest.TestCase):
         w.session_list.selection_set.assert_called_once_with(0)
         w.update_sessions(None)
         self.assertEqual(w.sessions,[])
+
+    def test_target_sort_headers_follow_direction_without_changing_commands(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.tree=Mock();w.render=Mock();w.sort_column='target';w.sort_descending=False
+        w.sort_by('kills')
+        self.assertTrue(w.sort_descending)
+        w.tree.heading.assert_any_call('kills',text='Est. kills ▼')
+        w.tree.heading.assert_any_call('target',text='Monster')
+        w.sort_by('kills')
+        w.tree.heading.assert_any_call('kills',text='Est. kills ▲')
+        self.assertEqual(w.render.call_count,2)
+
+    def test_locate_session_rejects_stale_selection_and_busy_state(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.sessions=['a','b'];w.session_list=Mock();w.locate_button=Mock()
+        w.history=Mock();w.embedded=True
+        w.history.app.update_busy=False;w.history.app.selecting=False
+        w.session_list.curselection.return_value=(2,)
+        w.sync_session_action();w.locate_session()
+        w.locate_button.configure.assert_called_with(state='disabled')
+        w.history.refresh.assert_not_called()
+        w.session_list.curselection.return_value=(1,)
+        w.sync_session_action()
+        w.locate_button.configure.assert_called_with(state='normal')
+        w.history.app.update_busy=True;w.locate_session()
+        w.history.refresh.assert_not_called()
+        w.history.app.update_busy=False
+        self.assertEqual(w.locate_session_event(None),'break')
+        w.history.refresh.assert_called_once_with(select=['b'])
+        w.history.app.navigate.assert_called_once_with('history')
+
+    def test_locate_double_click_ignores_blank_list_space(self):
+        from unittest.mock import Mock
+        from target_history_ui import TargetHistoryWindow
+        w=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        w.sessions=['a','b'];w.session_list=Mock()
+        w.locate_session=Mock();w.sync_session_action=Mock()
+        w.session_list.nearest.return_value=1
+        w.session_list.bbox.return_value=(0,20,100,16)
+        self.assertEqual(w.locate_pointer_session(SimpleNamespace(y=90)),'break')
+        w.locate_session.assert_not_called()
+        w.locate_pointer_session(SimpleNamespace(y=25))
+        w.session_list.selection_set.assert_called_once_with(1)
+        w.locate_session.assert_called_once_with()
 
     def test_target_window_destroy_releases_owned_traces_and_large_references(self):
         from unittest.mock import Mock
