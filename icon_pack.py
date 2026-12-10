@@ -99,11 +99,22 @@ def install_icon_pack(source,root):
                     or type(provenance.get('mapped_names')) is not int or provenance['mapped_names']!=len(manifest)
                     or not isinstance(records,list) or len(records)!=provenance.get('item_records')):
                 raise ValueError('Inconsistent catalogue provenance')
-            files=set()
+            files=set();unavailable=set();missing_count=0;missing_urls=set()
             for record in records:
-                if not isinstance(record,dict) or not isinstance(record.get('file'),str) or not ICON.fullmatch(record['file']):
-                    raise ValueError('Invalid artwork record')
+                if not isinstance(record,dict) or 'file' not in record:raise ValueError('Invalid artwork record')
+                if record['file'] is None:
+                    name=record.get('name');url=record.get('icon_url')
+                    if (record.get('missing_http_status') not in (404,410) or not isinstance(name,str) or not name.strip()
+                            or not isinstance(url,str) or not url.startswith('https://l2hub.info/s/icons/')):
+                        raise ValueError('Invalid missing artwork record')
+                    unavailable.add(icon_key(name));missing_count+=1;missing_urls.add(url)
+                    continue
+                if not isinstance(record['file'],str) or not ICON.fullmatch(record['file']):raise ValueError('Invalid artwork record')
                 files.add(record['file'])
+            if (seen & unavailable or missing_count!=provenance.get('unavailable_item_records',0)
+                    or len(missing_urls)!=provenance.get('unavailable_icon_urls',0)
+                    or len(unavailable)!=provenance.get('unavailable_names',0)):
+                raise ValueError('Inconsistent missing artwork provenance')
             if (not set(manifest.values())<=files or len(files)!=provenance.get('unique_images')
                     or set(members)!={'active-catalogue.json',prefix+'manifest.json',prefix+'provenance.json',*(prefix+n for n in files)}):
                 raise ValueError('Unexpected or missing artwork members')
