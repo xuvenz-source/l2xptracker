@@ -11,7 +11,7 @@ import numpy as np
 from glyph_core import add_variants,unpack_mask,column_spans
 from immutable_glyph_index import frozen_index
 from paired_glyphs import THRESHOLDS,profile_index,decode_masks_with_index
-from observed_glyph_data_06356 import RECORDS
+from observed_glyph_data_06356 import RECORDS,TEMPORAL_RECORDS
 
 
 def _shape(raw,h,w):
@@ -59,11 +59,12 @@ def build_pair_index(records,height,*,allow_baseline_padding=False):
     return frozen_index({},low,preserve_existing=False),frozen_index({},high,preserve_existing=False),witness
 
 
-@lru_cache(maxsize=4)
-def observed_index(profile,height):
+@lru_cache(maxsize=8)
+def observed_index(profile,height,temporal=False):
     if profile not in RECORDS or height not in (9,12):
         raise ValueError('Unsupported observed chat profile')
-    lo,hi,pairs=build_pair_index(RECORDS[profile],height,allow_baseline_padding=True)
+    records=(*RECORDS[profile],*TEMPORAL_RECORDS[profile]) if temporal else RECORDS[profile]
+    lo,hi,pairs=build_pair_index(records,height,allow_baseline_padding=True)
     t1,t2=THRESHOLDS[profile]
     # The observed corpus restricts matches; the older independent
     # threshold corpus still has veto authority over conflicting labels.
@@ -72,7 +73,7 @@ def observed_index(profile,height):
     return a,b,pairs
 
 
-def observed_word(low,high,profile):
+def observed_word(low,high,profile,*,temporal=False):
     if profile not in RECORDS:return None,'unsupported_profile'
     if (not isinstance(low,np.ndarray) or not isinstance(high,np.ndarray)
             or low.dtype!=bool or high.dtype!=bool or low.ndim!=2
@@ -80,14 +81,14 @@ def observed_word(low,high,profile):
             or not 1<=low.shape[1]<=128):
         return None,'geometry'
     if np.any(high & ~low):return None,'non_nested'
-    a,b,pairs=observed_index(profile,low.shape[0])
+    a,b,pairs=observed_index(profile,low.shape[0],temporal)
     t1,t2=THRESHOLDS[profile]
     def lookup(p,t,h):
         return a if t==t1 else b if t==t2 else {}
     return decode_masks_with_index(low,high,profile,3,lookup,observed_pairs=pairs)
 
 
-def inspect_row(row,profile):
+def inspect_row(row,profile,*,temporal=False):
     """Complete offline word sequence, including edge-touching controls.
 
     A full candidate requires every word to decode. The edge flag is
@@ -118,7 +119,7 @@ def inspect_row(row,profile):
     words=[]
     for a,b in layouts[0]:
         lo,hi=(mask[top:bottom,a:b] for mask in masks)
-        value,reason=observed_word(lo,hi,profile)
+        value,reason=observed_word(lo,hi,profile,temporal=temporal)
         words.append(dict(candidate=value,reason=reason,width=b-a))
     candidate=' '.join(w['candidate'] for w in words) if all(w['candidate'] is not None for w in words) else None
     return dict(status='inspected',words=words,candidate=candidate,bottom_edge=bottom==row.shape[0],
