@@ -88,39 +88,47 @@ def observed_word(low,high,profile,*,temporal=False):
     return decode_observed_masks(low,high,profile,3,lookup,pairs)
 
 
-def inspect_row(row,profile,*,temporal=False):
-    """Complete offline word sequence, including edge-touching controls.
-
-    A full candidate requires every word to decode. The edge flag is
-    retained and does not imply a live clipping exception.
-    """
+def row_layout(row,profile):
+    """Exact existing observed-chat layout, independent of word decoding."""
     if (profile not in RECORDS or not isinstance(row,np.ndarray)
             or row.dtype!=np.uint8 or row.ndim!=3 or row.shape[2]!=3
             or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048):
-        return dict(status='geometry',words=[],candidate=None)
+        return None,'geometry'
     from chat_native import colour_mask
     masks=[colour_mask(row,'shot' if profile=='consumable' else profile,t)
            for t in THRESHOLDS[profile]]
     heights=[];layouts=[]
     for mask in masks:
         if mask[0].any() or mask[:,0].any() or mask[:,-1].any():
-            return dict(status='edge_pixels',words=[],candidate=None)
+            return None,'edge_pixels'
         ys=np.flatnonzero(mask.any(1))
-        if not len(ys):return dict(status='empty',words=[],candidate=None)
+        if not len(ys):return None,'empty'
         heights.append((int(ys[0]),int(ys[-1])+1))
         layouts.append(column_spans(np.flatnonzero(mask.any(0)),4))
     if heights[0]!=heights[1] or heights[0][1]-heights[0][0] not in (9,12):
-        return dict(status='glyph_height',words=[],candidate=None)
+        return None,'glyph_height'
     if layouts[0]!=layouts[1] or not 1<=len(layouts[0])<=20:
-        return dict(status='word_bounds',words=[],candidate=None)
+        return None,'word_bounds'
     if any(not 4<=b-c<=9 for (_,c),(b,_) in zip(layouts[0],layouts[0][1:])):
-        return dict(status='word_spacing',words=[],candidate=None)
+        return None,'word_spacing'
     top,bottom=heights[0]
+    return (masks[0][top:bottom],masks[1][top:bottom],layouts[0],bottom==row.shape[0]),'inspected'
+
+
+def inspect_row(row,profile,*,temporal=False,coverage=None,sample_id=None):
+    """Complete offline word sequence; optional exact-run research report."""
+    layout,reason=row_layout(row,profile)
+    if layout is None:
+        if coverage is not None:coverage.reject(profile,reason)
+        return dict(status=reason,words=[],candidate=None)
+    low,high,spans,bottom_edge=layout
     words=[]
-    for a,b in layouts[0]:
-        lo,hi=(mask[top:bottom,a:b] for mask in masks)
+    for a,b in spans:
+        lo,hi=low[:,a:b],high[:,a:b]
         value,reason=observed_word(lo,hi,profile,temporal=temporal)
         words.append(dict(candidate=value,reason=reason,width=b-a))
+    if coverage is not None:
+        coverage.inspect((low,high,spans),profile,words,sample_id=sample_id,temporal=temporal)
     candidate=' '.join(w['candidate'] for w in words) if all(w['candidate'] is not None for w in words) else None
-    return dict(status='inspected',words=words,candidate=candidate,bottom_edge=bottom==row.shape[0],
+    return dict(status='inspected',words=words,candidate=candidate,bottom_edge=bottom_edge,
                 scope='Exact observed glyph pairs only; no live reward authorization.')

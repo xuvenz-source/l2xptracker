@@ -46,7 +46,7 @@ def validate_labels(document):
     for folder,row in document['rows'].items():
         if (not isinstance(folder,str) or not re.fullmatch(r'row-[0-9]{2,6}',folder)
                 or not isinstance(row,dict) or set(row)!={'profile','text','cohort'}
-                or row['profile'] not in ('adena','consumable','xp','adena_numeric')
+                or row['profile'] not in ('item','adena','consumable','xp','adena_numeric')
                 or row['cohort'] not in ('baseline','expansion','control','negative')
                 or not isinstance(row['text'],str) or not 1<=len(row['text'])<=160
                 or ' '.join(row['text'].split())!=row['text']):
@@ -57,10 +57,12 @@ def validate_labels(document):
 
 def replay(path,document,*,latest=False,reviewed=False,followup=False,glyph_coverage=False):
     labels=validate_labels(document)
-    coverage=None
+    coverage=None;chat_coverage=None
     if glyph_coverage:
         from numeric_glyph_coverage import NumericGlyphCoverage
         coverage=NumericGlyphCoverage()
+        from chat_glyph_coverage import ChatGlyphCoverage
+        chat_coverage=ChatGlyphCoverage()
     counts=Counter();word_counts=Counter();field_counts=Counter();details=[]
     with Path(path).open('rb') as source:
         source.seek(0,2)
@@ -110,8 +112,13 @@ def replay(path,document,*,latest=False,reviewed=False,followup=False,glyph_cove
                     details.append(entry)
                     continue
                 expected_words=expected.split()
-                for mode in ('baseline','temporal'):
-                    report=inspect_row(row,profile,temporal=mode=='temporal')
+                for mode in (('independent',) if profile=='item' else ('baseline','temporal')):
+                    if profile=='item':
+                        from chat_glyph_coverage import inspect_green_row
+                        report=inspect_green_row(row,coverage=chat_coverage,sample_id=folder)
+                    else:
+                        report=inspect_row(row,profile,temporal=mode=='temporal',
+                            coverage=chat_coverage if mode=='temporal' else None,sample_id=folder)
                     actual=report['candidate']
                     outcome='abstained' if actual is None else 'correct' if actual==expected else 'wrong'
                     counts[profile,cohort,mode,outcome]+=1
@@ -130,7 +137,9 @@ def replay(path,document,*,latest=False,reviewed=False,followup=False,glyph_cove
                 field_counts=[dict(profile=p,cohort=c,mode=m,field=f,outcome=o,count=n) for (p,c,m,f,o),n in sorted(field_counts.items())],
                 scope='Exact observed-pair offline comparison. Cohort labels describe reviewed evidence, not independent gameplay accuracy. reviewed_06357 includes previously reserved captures; followup_06357 includes the separately staged 04:21 training rows.')
 
-    if coverage is not None:report['numeric_glyph_review']=coverage.summary()
+    if coverage is not None:
+        report['numeric_glyph_review']=coverage.summary()
+        report['chat_glyph_review']=chat_coverage.summary()
     return report
 
 if __name__=='__main__':
@@ -139,6 +148,6 @@ if __name__=='__main__':
     p.add_argument('--latest',action='store_true',help='Include separately scored 0.63.57 numeric expansion')
     p.add_argument('--reviewed',action='store_true',help='Include in-sample reviewed pairs; not holdout results')
     p.add_argument('--followup',action='store_true',help='Include staged 04:21 evidence pairs; not an independent holdout')
-    p.add_argument('--glyph-coverage',action='store_true',help='Rank unresolved numeric glyph pairs separately by field')
+    p.add_argument('--glyph-coverage',action='store_true',help='Rank unresolved numeric and chat glyphs separately by profile')
     args=p.parse_args()
     print(json.dumps(replay(args.evidence,_read_labels(args.labels),latest=args.latest,reviewed=args.reviewed,followup=args.followup,glyph_coverage=args.glyph_coverage),indent=2))

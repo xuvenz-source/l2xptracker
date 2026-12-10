@@ -22,3 +22,17 @@ This does not expand the corpus, authorize rewards, or alter live
 recognition. The new queue exports no raw mask bytes or recognized
 amounts; existing detailed numeric replay output retains its existing
 research fields.
+
+## Chat text profiles
+
+The same opt-in flag also includes `chat_glyph_review`, with isolated
+green item, yellow acquisition and blue consumable review queues.
+Yellow and blue use their existing temporal observed-pair readers;
+green uses its existing independent exact threshold reader and does not
+claim same-capture pair provenance. Known agreeing green runs do not
+enter the missing-pair queue. Green rows can now be selected in the
+SHA-bound label document with profile `item` and are scored only in an
+`independent` mode. Existing yellow/blue modes are unchanged; only the
+temporal result is collected to avoid counting each crop twice.
+The collector uses the same row layout and token results as the reader.
+It does not authorize names, quantities, consumable deductions or loot.
