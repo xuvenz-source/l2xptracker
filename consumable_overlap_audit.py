@@ -82,9 +82,15 @@ def anchored_consumable_shift(old,new,rows,colours,live_shift):
     # could be unique. Avoid the full hypothesis search on ordinary scrolling.
     if np.array_equal(old[live_shift:],new[:len(new)-live_shift]):return live_shift
     hypotheses=exact_hypotheses(old,new)
-    if len(hypotheses)!=1:return live_shift
-    shift,anchors=hypotheses[0]
-    if shift<=live_shift or not anchors:return live_shift
+    anchored=[(shift,anchors) for shift,anchors in hypotheses if anchors]
+    if len(anchored)!=1:return live_shift
+    shift,anchors=anchored[0]
+    # Short repeated suffixes can match by accident. Only a uniquely
+    # anchored candidate retaining at least half of the visible rows may
+    # supersede them, and no competing longer/equal overlap may exist.
+    if (shift<=live_shift or shift>len(new)//2
+            or any(other<shift for other,_ in hypotheses)):
+        return live_shift
     # The normal recognition pipeline must still validate each incoming row.
     # Do not directly create cost events from colour or pixel matches.
     incoming_groups=[row_group(row,colours) for row in rows[-shift:]]
