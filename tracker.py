@@ -3458,9 +3458,7 @@ class App(DiagnosticActions):
         if self.review_win and self.review_win.winfo_exists():return
         self.review_win=self.pages['review']
         self.review_scroll=ScrollPage(self.review_win);self.review_scroll.pack(fill='both',expand=True);win=self.review_scroll.content
-        ttk.Label(win,text='OCR review',style='Title.TLabel',padding=(12,10,12,0)).pack(anchor='w')
-        ttk.Button(win,text='Review unidentified monster kills…',command=self.open_monster_reviews).pack(anchor='w',padx=10,pady=4)
-        ttk.Label(win,text='Select a message, confirm the type and enter the missing numbers. Already-counted amounts are locked.',wraplength=740,padding=10).pack(fill='x')
+        PageHeader(win,'OCR reviews','Correct uncertain messages. Already-counted amounts remain locked.',padding=(10,0)).pack(fill='x',pady=(0,8))
         filters=ttk.Frame(win,style='Page.Toolbar.TFrame',padding=(8,5));filters.pack(fill='x',padx=10,pady=(0,6))
         self.review_filter=tk.StringVar(value='all');self.review_filters={}
         self.review_labels={'all':'All','xp':'XP / SP','adena':'Adena','item':'Items','consumable':'Consumables'}
@@ -3472,8 +3470,9 @@ class App(DiagnosticActions):
         for c,t,w in [('time','Captured',155),('state','Status',130),('line','Message',460)]:
             self.review_tree.heading(c,text=t); self.review_tree.column(c,width=w)
         table_scroll(frame,self.review_tree)
-        ttk.Label(win,text='Captured message and OCR evidence',style='Section.TLabel').pack(anchor='w',padx=10,pady=(9,2))
-        ttk.Button(win,text='Diagnostics settings →',command=lambda:self.open_settings_section('Advanced'),style='Compact.TButton').pack(anchor='w',padx=10,pady=(0,3))
+        evidence_header=ttk.Frame(win);evidence_header.pack(fill='x',padx=10,pady=(9,2))
+        ttk.Label(evidence_header,text='Captured message & evidence',style='Section.TLabel').pack(side='left')
+        ttk.Button(evidence_header,text='Diagnostics settings →',command=lambda:self.open_settings_section('Advanced'),style='Compact.TButton').pack(side='right')
         evidence=ttk.Frame(win,style='Page.Toolbar.TFrame',padding=4);evidence.pack(fill='x',padx=10,pady=5)
         self.review_evidence=tk.Text(evidence,height=5,wrap='word',state='disabled'); self.review_evidence.pack(side='left',fill='x',expand=True)
         sb=ttk.Scrollbar(evidence,orient='vertical',command=self.review_evidence.yview);sb.pack(side='right',fill='y');self.review_evidence.configure(yscrollcommand=sb.set)
@@ -3501,11 +3500,11 @@ class App(DiagnosticActions):
         self.review_edit.pack(side='left',fill='x',expand=True)
         self.review_native_btn=ttk.Button(self.review_item_frame,text='Use native suggestion',command=self.select_native_review)
         self.review_native_btn.pack(side='right',padx=(8,0))
-        self.review_hint=tk.StringVar();self.review_hint_label=ttk.Label(editor,textvariable=self.review_hint,wraplength=740);self.review_hint_label.pack(fill='x',pady=(5,0))
+        self.review_hint=tk.StringVar();self.review_hint_label=wrapped_label(editor,textvariable=self.review_hint,limit=740);self.review_hint_label.pack(fill='x',pady=(5,0))
         buttons=ttk.Frame(win,padding=10); buttons.pack(fill='x')
         self.approve_btn=ttk.Button(buttons,text='Approve & count',command=self.approve_review,style='Primary.TButton'); self.approve_btn.pack(side='left')
         self.dismiss_btn=ttk.Button(buttons,text='Dismiss (ignore)',command=self.dismiss_review); self.dismiss_btn.pack(side='left',padx=8)
-        ttk.Button(buttons,text='Dashboard',command=lambda:self.navigate('dashboard')).pack(side='right')
+        ttk.Label(buttons,textvariable=self.review_count,style='Muted.TLabel').pack(side='right')
         self.appearance.restyle(win)
         self.review_tree.bind('<<TreeviewSelect>>',self.show_review); self.review_selected=None; self.refresh_reviews()
     def selected_review(self):
