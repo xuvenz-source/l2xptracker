@@ -49,9 +49,11 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     labels=_validated_labels(labels,samples)
     if native_only:
         from reviewed_target_glyphs import analyze_profiles
-        from target_bar_audit import _inspect_with_layout
+        from target_bar_audit import _inspect_with_layout,inspect_red_geometry
+        from glyph_core import ink_bounds
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     pair_keys={};native_coverage=Counter();bar_counts=Counter()
+    raw_bar_counts=Counter();height_counts=Counter();presence_matrix=Counter()
     native_reasons=Counter();word_results=Counter();names=Counter();pair_labels={}
     temporal_reasons=Counter();temporal_runs=Counter();temporal_word_results=Counter();temporal_counts=Counter()
     for meta,frame in samples:
@@ -70,6 +72,12 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
         extra={}
         if native_only:
             if state=='target':names[expected]+=1
+            raw=inspect_red_geometry(frame,meta['name'])
+            raw_bar_counts[state,raw['status']]+=1
+            height_pair=tuple(ink_bounds(mask)[1]-ink_bounds(mask)[0] for mask in masks) if masks is not None else ()
+            height_counts[state,height_pair]+=1
+            extra.update(raw_bar_status=raw['status'],name_ink_heights=list(height_pair))
+            if 'columns' in raw:extra['raw_bar_witness_columns']=raw['columns']
             if masks is not None:
                 import numpy as np
                 pair_key=tuple((mask.shape,np.packbits(mask).tobytes()) for mask in masks)
@@ -79,6 +87,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
             report=baseline['coverage']
             bar=_inspect_with_layout(frame,meta['name'],report['status'])
             bar_counts[state,bar['status']]+=1
+            presence_matrix[state,report['status'],raw['status']]+=1
             for word in report['words']:
                 for run in word['runs']:native_coverage[state,run['status']]+=1
             extra.update(name_layout=report['status'],bar_status=bar['status'])
@@ -144,6 +153,9 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_runs.items())],
                 word_outcomes=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_word_results.items())],
                 scope='Sample71 baseline plus sample72 M/m shapes; same-recording comparison, not independent holdout.'),
+            raw_bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(raw_bar_counts.items())],
+            name_ink_heights=[dict(state=s,heights=list(h),count=n) for (s,h),n in sorted(height_counts.items())],
+            presence_controls=[dict(state=s,name_layout=l,raw_bar=t,count=n) for (s,l,t),n in sorted(presence_matrix.items())],
             bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(bar_counts.items())],
             scope='Offline exact target glyph comparison; repeated frames are not independent names. Geometry and coverage are not presence, HP or kill authority.')
     return result
