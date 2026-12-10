@@ -1523,7 +1523,7 @@ class App(DiagnosticActions):
                 page=ttk.Frame(self.tabs,padding=(8,5,12,8));self.pages[key]=page
                 self.tabs.add(page,text=child_label)
                 self.nav_labels[key]=child_label
-                child=ttk.Button(strip,text=child_label,style='Compact.TButton',command=lambda k=key:self.navigate(k))
+                child=ttk.Button(strip,text=child_label,style='SectionNav.TButton',command=lambda k=key:self.navigate(k))
                 child.pack(side='left',padx=(0,5));self.section_children[key]=child
         self.nav_buttons['dashboard'].state(['selected'])
         self.session_state=tk.StringVar(value='Idle');self.session_clock=tk.StringVar(value='00:00:00')
@@ -1750,7 +1750,7 @@ class App(DiagnosticActions):
             self.section_frames[active].pack(fill='x')
             self.current_section=active
         for name,button in self.section_children.items():
-            button.configure(style='Primary.TButton' if name==key else 'Compact.TButton')
+            button.state(['selected'] if name==key else ['!selected'])
     def page_changed(self,*_):
         if self.update_busy:
             if self.tabs.select()!=str(self.pages['dashboard']):self.tabs.select(self.pages['dashboard'])
@@ -1801,7 +1801,7 @@ class App(DiagnosticActions):
     def sync_settings_navigation(self,*_):
         active=self.settings_tabs.select()
         for label,button in self.settings_buttons.items():
-            button.configure(style='Primary.TButton' if str(self.settings_scroll[label])==active else 'Compact.TButton')
+            button.state(['selected'] if str(self.settings_scroll[label])==active else ['!selected'])
     def build_settings(self,win,*,snapshot=None):
         if snapshot is None:snapshot=read_preferences()
         PageHeader(win,'Settings','Capture, overlays, appearance and application preferences.').pack(fill='x',pady=(0,10))
@@ -1816,7 +1816,7 @@ class App(DiagnosticActions):
             for label,caption in entries:
                 page=ScrollPage(settings_tabs,padding=8);settings_tabs.add(page,text=caption)
                 self.settings_scroll[label]=page
-                button=ttk.Button(index,text=caption,style='Compact.TButton',
+                button=ttk.Button(index,text=caption,style='SettingsNav.TButton',
                     command=lambda name=label:self.open_settings_section(name))
                 button.pack(fill='x',pady=(0,3));self.settings_buttons[label]=button
         settings_tabs.bind('<<NotebookTabChanged>>',self.sync_settings_navigation,add='+')
