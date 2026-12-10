@@ -14,19 +14,19 @@ from paired_glyphs import THRESHOLDS,profile_index,decode_observed_masks
 from observed_glyph_data_06356 import RECORDS,TEMPORAL_RECORDS
 
 
-def _shape(raw,h,w):
+def _shape(raw,h,w,*,allow_weak_edges=False):
     if not isinstance(raw,str) or len(raw)!=2*((h*w+7)//8):
         raise ValueError('Incorrect glyph byte count')
     bits=bytes.fromhex(raw)
     if h*w%8 and bits[-1]&((1<<(8-h*w%8))-1):
         raise ValueError('Nonzero unused glyph bits')
     mask=unpack_mask(bits,h,w)
-    if not mask[:,0].any() or not mask[:,-1].any():
+    if not mask.any() or (not allow_weak_edges and (not mask[:,0].any() or not mask[:,-1].any())):
         raise ValueError('Unbounded glyph ink')
     return mask
 
 
-def build_pair_index(records,height,*,allow_baseline_padding=False):
+def build_pair_index(records,height,*,allow_baseline_padding=False,allow_weak_high_edges=False):
     """Validate all records, retain conflicts, and detach immutable indexes.
 
     9-to-12 bottom padding is allowed only for the explicitly calibrated
@@ -35,12 +35,14 @@ def build_pair_index(records,height,*,allow_baseline_padding=False):
     low={};high={};pairs={}
     if type(height) is not int or height not in (8,9,10,12):
         raise ValueError('Unsupported glyph height')
+    if allow_weak_high_edges and (height!=8 or allow_baseline_padding):
+        raise ValueError("Weak high edges are restricted to exact 8px research")
     for label,h,w,lo,hi in records:
         if (not isinstance(label,str) or not 1<=len(label)<=16
                 or type(h) is not int or h not in (8,9,10,12)
                 or type(w) is not int or not 1<=w<=128):
             raise ValueError('Invalid glyph record')
-        a,b=_shape(lo,h,w),_shape(hi,h,w)
+        a,b=_shape(lo,h,w),_shape(hi,h,w,allow_weak_edges=allow_weak_high_edges and h==8)
         if np.any(b & ~a):raise ValueError('Non-nested glyph pair')
         if h!=height and not (allow_baseline_padding and h==9 and height==12):
             continue
