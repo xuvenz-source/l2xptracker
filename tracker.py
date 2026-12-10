@@ -2806,6 +2806,9 @@ class App(DiagnosticActions):
                             audit=getattr(evidence,'consumable_overlap',None)
                             if stable and audit is not None:
                                 audit.observe(old,new,row_rgb,colours,live_shift,reused,now,effective_shift=shift)
+                                trace=getattr(evidence,'consumable_transition_trace',None)
+                                if trace is not None and not reused:
+                                    trace.observe(old,new,row_rgb,colours,live_shift,shift,now,frame_interval)
                             if stable and flow is not None:flow.observe_interval(frame_interval)
                             if shift is None:
                                 enqueue_captured(sweep_buffer.flush())
