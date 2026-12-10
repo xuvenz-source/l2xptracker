@@ -2,7 +2,8 @@
 import tkinter as tk
 from tkinter import ttk,messagebox
 from party import roster,MAX_MEMBERS,load_party_choices,remember_contact
-from scroll_ui import ScrollPage
+from scroll_ui import ScrollPage,table_scroll
+from workspace_widgets import PageHeader,wrapped_label
 from table_updates import sync_rows
 
 class PartySetup:
@@ -11,12 +12,10 @@ class PartySetup:
         win=self.win=parent if self.embedded else tk.Toplevel(app.root)
         if not self.embedded:
             win.title('Party setup');win.transient(app.root);win.geometry('640x590');win.minsize(480,400)
-        header=ttk.Frame(win,padding=(12,8));header.pack(fill='x')
-        ttk.Label(header,text='Party members',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(header,text='Loot is tracked automatically. Configure a roster only for equal-share estimates.',wraplength=650,style='Muted.TLabel').pack(anchor='w',pady=(4,0))
+        PageHeader(win,'Party setup','Loot is tracked automatically. Configure a roster only for equal-share estimates.',padding=(8,0)).pack(fill='x',pady=(0,6))
         self.feedback=tk.StringVar(master=win)
         footer=ttk.Frame(win,padding=(12,8));footer.pack(side='bottom',fill='x')
-        ttk.Label(footer,textvariable=self.feedback,wraplength=650,style='Muted.TLabel').pack(fill='x',pady=(0,6))
+        wrapped_label(footer,textvariable=self.feedback,limit=650).pack(fill='x',pady=(0,6))
         actions=ttk.Frame(footer,style='Page.Toolbar.TFrame',padding=(6,5));actions.pack(fill='x')
         ttk.Button(actions,text='Clear all slots',command=self.clear,style='Compact.TButton').pack(side='left')
         ttk.Button(actions,text='Revert edits',command=self.sync,style='Compact.TButton').pack(side='left',padx=6)
@@ -24,35 +23,33 @@ class PartySetup:
         self.scroll=ScrollPage(win,padding=12);self.scroll.pack(fill='both',expand=True)
         content=self.scroll.content
         content.columnconfigure(1,weight=1)
-        detected=ttk.Frame(content)
+        detected=ttk.LabelFrame(content,text='Detected loot recipients',padding=8)
         detected.grid(row=0,column=0,columnspan=3,sticky='ew',pady=(0,14))
-        ttk.Label(detected,text='Detected loot recipients',style='Section.TLabel').pack(anchor='w')
-        ttk.Label(detected,text='Temporary names are session-only. Detection does not establish party duration.',wraplength=580,style='Muted.TLabel').pack(anchor='w',pady=(3,6))
+        wrapped_label(detected,text='Temporary names are session-only. Detection does not establish party duration.',limit=580).pack(fill='x',pady=(0,6))
         table=ttk.Frame(detected);table.pack(fill='x')
         self.observed=ttk.Treeview(table,columns=('name','status','items','adena'),show='headings',height=4,selectmode='browse')
         for col,label,width in (('name','Character',155),('status','Status',125),('items','Items',80),('adena','Adena',100)):
             self.observed.heading(col,text=label)
             self.observed.column(col,width=width,minwidth=65,anchor='e' if col in ('items','adena') else 'w')
-        scrollbar=ttk.Scrollbar(table,orient='vertical',command=self.observed.yview)
-        self.observed.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side='right',fill='y');self.observed.pack(side='left',fill='x',expand=True)
+        table_scroll(table,self.observed)
         self.observed_note=tk.StringVar(master=win)
         ttk.Label(detected,textvariable=self.observed_note,style='Muted.TLabel').pack(anchor='w',pady=(4,0))
         self.save_contact_btn=ttk.Button(detected,text='Remember selected contact',command=self.save_observed_contact,style='Compact.TButton',state='disabled')
         self.save_contact_btn.pack(anchor='w',pady=(5,0))
         self.observed.bind('<<TreeviewSelect>>',lambda _:self.observed_selection())
         self.observed_key=None;self.saved_contacts=set()
-        ttk.Label(content,text='Optional configured roster',style='Section.TLabel').grid(row=1,column=0,columnspan=3,sticky='w',pady=(0,8))
-        ttk.Label(content,text='You',style='Section.TLabel').grid(row=2,column=0,sticky='w',pady=(0,8))
-        ttk.Label(content,text='Always included (your character)',style='Muted.TLabel').grid(row=2,column=1,sticky='w',pady=(0,8))
+        roster_panel=ttk.LabelFrame(content,text='Optional configured roster',padding=8)
+        roster_panel.grid(row=1,column=0,columnspan=3,sticky='ew');roster_panel.columnconfigure(1,weight=1)
+        ttk.Label(roster_panel,text='You',style='Section.TLabel').grid(row=2,column=0,sticky='w',pady=(0,8))
+        ttk.Label(roster_panel,text='Always included (your character)',style='Muted.TLabel').grid(row=2,column=1,sticky='w',pady=(0,8))
         self.slots=[];self.combos=[]
         for i in range(MAX_MEMBERS):
-            ttk.Label(content,text=f'Party Member {i+1}:').grid(row=i+3,column=0,sticky='w',padx=(0,12),pady=4)
+            ttk.Label(roster_panel,text=f'Member {i+1}:').grid(row=i+3,column=0,sticky='w',padx=(0,12),pady=4)
             var=tk.StringVar(master=win);self.slots.append(var)
-            combo=ttk.Combobox(content,textvariable=var,state='normal',width=27)
+            combo=ttk.Combobox(roster_panel,textvariable=var,state='normal',width=27)
             combo.grid(row=i+3,column=1,sticky='ew',pady=4);self.combos.append(combo)
             combo.bind('<Return>',lambda _:self.apply())
-            ttk.Button(content,text='Clear',style='Compact.TButton',command=lambda v=var:v.set('')).grid(row=i+3,column=2,padx=(8,0),pady=4)
+            ttk.Button(roster_panel,text='Clear',style='Compact.TButton',command=lambda v=var:v.set('')).grid(row=i+3,column=2,padx=(8,0),pady=4)
         self.sync()
         app.appearance.restyle(win)
     def refresh_choices(self):
