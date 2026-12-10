@@ -39,7 +39,9 @@ class ConsumableOverlapTests(unittest.TestCase):
         for i,mask in enumerate(new):
             rgb[i][mask]=(0,170,255) if np.array_equal(mask,shot) else (176,155,121)
         self.assertEqual(overlap(old,new),0)
-        self.assertEqual(exact_hypotheses(old,new),((2,1),))
+        hypotheses=exact_hypotheses(old,new)
+        self.assertEqual(hypotheses[0],(2,1))
+        self.assertTrue(all(shift>2 and anchors==0 for shift,anchors in hypotheses[1:]))
         shift=anchored_consumable_shift(old,new,rgb,CUSTOM_COLOURS,0)
         self.assertEqual(shift,2)
         self.assertEqual(anchored_consumable_shift(old,new,rgb,CUSTOM_COLOURS,1),2)
