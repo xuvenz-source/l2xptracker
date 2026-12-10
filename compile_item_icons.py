@@ -15,6 +15,7 @@ import time
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.error import HTTPError
 from urllib.robotparser import RobotFileParser
 
 HOST = 'https://l2hub.info'
@@ -166,10 +167,10 @@ def compile_manifest(records, filenames):
     """Ambiguous names fail closed unless all observed records share artwork."""
     names={}
     for _,name,url in records:
-        if url not in filenames:continue
         bucket=names.setdefault(key(name),[name,set()])
-        bucket[1].add(filenames[url])
-    return {name:next(iter(files)) for name,files in names.values() if len(files)==1}, sum(len(files)!=1 for _,files in names.values())
+        bucket[1].add(filenames.get(url))
+    return ({name:next(iter(files)) for name,files in names.values() if len(files)==1 and None not in files},
+            sum(len(files-{None})>1 for _,files in names.values()))
 
 
 def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
@@ -211,7 +212,7 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
                 cached=json.loads(cachefile.read_text(encoding='utf-8'))
                 if not isinstance(cached,dict):cached={}
         except (OSError,ValueError):pass
-    filenames={}
+    filenames={};missing={}
     urls=sorted({url for _,_,url in records})
     for i,url in enumerate(urls,1):
         file=cached.get(url)
@@ -224,7 +225,14 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
                         filenames[url]=file
                         continue
                 except (OSError,ValueError):pass
-        raw=checked_png(site.get(url,ICON_LIMIT))
+        try:raw=checked_png(site.get(url,ICON_LIMIT))
+        except HTTPError as exc:
+            # Only a definitive missing artwork response is recoverable.
+            # Access denials, throttling, malformed images and transport errors stop the run.
+            if exc.code not in (404,410):raise
+            missing[url]=exc.code
+            print(f'Unavailable icon ({exc.code}): {url}',flush=True)
+            continue
         file='icon-'+hashlib.sha256(raw).hexdigest()+'.png'
         destination=catalogue/file
         if destination.is_symlink():raise ValueError('Unsafe icon destination')
@@ -241,8 +249,11 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
     if len(data)>MANIFEST_LIMIT:raise ValueError('Catalogue exceeds tracker manifest limit')
     provenance=dict(source=HOST,chronicle=chronicle,pages=page,declared_item_rows=expected_total,item_records=len(records),
                     mapped_names=len(manifest),ambiguous_names=ambiguous,skipped_item_rows=skipped,
-                    unique_images=len(set(filenames.values())),
-                    records=[dict(item_url=u,name=n,icon_url=i,file=filenames[i]) for u,n,i in records])
+                    unique_images=len(set(filenames.values())),icon_urls=len(urls),
+                    unavailable_icon_urls=len(missing),unavailable_item_records=sum(i in missing for _,_,i in records),
+                    unavailable_names=len({key(n) for _,n,i in records if i in missing}),
+                    records=[dict(item_url=u,name=n,icon_url=i,file=filenames.get(i),
+                                  **({'missing_http_status':missing[i]} if i in missing else {})) for u,n,i in records])
     atomic_bytes(catalogue/'provenance.json',json_bytes(provenance))
     atomic_bytes(catalogue/'manifest.json',data)
     atomic_bytes(root/'active-catalogue.json',json_bytes({'chronicle':chronicle}))
