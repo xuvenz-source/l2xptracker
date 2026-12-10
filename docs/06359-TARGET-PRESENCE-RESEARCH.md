@@ -25,3 +25,24 @@ The witness can be composed with the existing TargetRecognition presence interfa
 This verifies the exact original archive digest, positive IDs and reproduced packed envelope. For later bundles use their existing SHA-bound target label documents without --training. Optional --native-names compares the existing staged followup native name candidate with and without the icon gate. The gate can only withhold a candidate, not manufacture or repair one. Name gating was tested with injected candidates; the combined full current native pipeline was not locally executed because the source ZIP predates those changes. No live scheduler, persistence, reward recognition or kill tracking changes.
 
 54 focused local tests passed, including eight new tests for envelope reconstruction, invalid geometry, changed pixels, bright/blank frames, both-icon requirement, presence/name composition, real synthetic ZIP replay, digest mismatch, unknown sample handling and gated name scoring. Original evidence replay used the older local source checkout plus the new code; the committed new modules/tests/label file match the tested blobs. Full Windows CI must confirm the current branch. No version bump or release publication.
+
+
+## Composed target reader and duration-aware replay
+
+The initial eight-commit branch passed Windows CI run 48487888399. The new offline frame_candidate function first requires the two-icon positive witness, then invokes the staged narrow-gap native name reader. Unknown presence does not dispatch name recognition; missing, malformed, ambiguous or failed name reads remain unknown, even with positive presence. The result is a candidate, never verified live identity. The diagnostic comparison still deliberately runs the ungated name reader on every labelled capture, using the same native name implementation.
+
+The new interval audit compares independently validated confirmed timelines using a linear two-pointer sweep and exact integer microseconds, partitioning duration into matching name overlap, conflicting name overlap, candidate-only and reference-only time. Names are compared case-insensitively as in target history; frame-level confirmation metrics retain their existing policy. Zero-length intervals count but contribute no duration. No gap interpolation, reward inference or death events.
+
+Actual replay on the 96 raw frames from all three supplied archives, using the original source snapshot plus the relevant native target reader changes reconstructed locally:
+
+| Cohort | Ungated correct names | Gated correct names | Reference confirmed seconds | Ungated matching seconds | Gated matching seconds |
+|---|---:|---:|---:|---:|---:|
+| 0.63.56 training/control | 20/20 | 20/20 | 36.610782 | 36.610782 | 36.610782 |
+| 0.63.57 03:05 | 9/9 | 8/9 | 10.053887 | 10.053887 | 6.041147 |
+| 0.63.57 04:21 | 13/15 | 13/15 | 6.040761 | 4.026912 | 4.026912 |
+
+No wrong names, conflicting duration or candidate-only duration in either comparison. All 52 absent controls abstain. Frame 552 is the only name withheld by the icon gate; its loss also interrupts confirmation on the next capture, costing 4.012740 seconds of matching interval duration in the 03:05 bundle. The 04:21 reference-only time of 2.013849 seconds reflects the existing novel-name abstentions, not icon mismatch. These short retained intervals are not complete gameplay durations, and the name corpus includes trained and repeated samples.
+
+The composed reader exactly matches the gated diagnostic result on all 96 captures. Actual native name dispatches: 20 + 8 + 15 = 43 instead of 96 in the deliberately ungated comparison (55.2% fewer calls); not a measured CPU saving or a reduction from published live behavior. A synthetic seven-frame scenario explicitly shows one unknown presence breaks a five-second confirmed interval into two one-second confirmed intervals rather than bridging the uncertainty.
+
+75 focused local tests passed, including eight new tests for duration partitions, microsecond precision, overlap validation, continuity interruption, real foreground name masks, skipped dispatch and error isolation. All six modified/new source/test files match their locally tested blobs. The current source snapshot remains older than the entire branch: the staged target pair file matches its Git blob, and relevant weak-edge support was reconstructed locally; full current-head Windows CI remains required. No live scheduler, archive write, reward association policy, version bump or publication.
