@@ -57,3 +57,24 @@ Run `python target_native_lifecycle_replay.py <bundle.zip> <sha-bound-labels.jso
 Synthetic end-to-end attribution test: three original personal XP events totaling 600 XP, 20 Adena and two Thread. 400 XP and 20 Adena fall within defensible target intervals; 200 XP and the two Thread remain explicitly unattributed. All three estimated-kill events and original rewards are conserved. No observed enemy-death claim, persisted statistics or changed association rule.
 
 168 selected local target tests passed, including eight new lifecycle/replay tests; all five modified/new source/test Git blob hashes match locally tested bytes. Local checkout remains older than complete current head with relevant reconstructed target modules; temporary mss tripwire and simulated window do not validate Windows capture. Latest head needs Windows CI; no live wiring, version increment or release.
+
+
+## Target bar palette and adjacent visual transition audit
+
+Previous 22-commit head passed Windows CI run 48489691466. The new offline bar witness requires the fixed two-icon positive presence gate and existing red geometry, then independently checks row-specific RGB envelopes for the filled and dark parts of the 150-column track (rows 27..30, columns 6..155). The frozen min/max envelopes derive only from visible 0.63.56 frames 262..281 and can be exactly regenerated from the SHA-bound training cohort. A fully compatible track returns a rendered column count, not calibrated numeric HP. Empty track requires the complete dark palette; no-red alone is insufficient. A valid red prefix with an incompatible dark tail is explicitly partial (no complete track count); unknown geometry, icon or palette otherwise abstains.
+
+Run `python target_bar_witness_replay.py <bundle.zip> <sha-bound-target-labels.json>` with `--training` only on the 0.63.56 archive and reviewed training labels. Actual original archive results:
+
+| Cohort | Filled track | Empty track | Red prefix only | Visible unknown | Absent unknown |
+|---|---:|---:|---:|---:|---:|
+| 0.63.56 training/control | 16 | 4 | 0 | 0 | 12 |
+| 0.63.57 03:05 | 3 | 1 | 1 | 4 | 23 |
+| 0.63.57 04:21 | 6 | 0 | 2 | 7 | 17 |
+
+Later full track witnesses 10/24, partial red prefixes 3/24, unknown 11/24; all 40 later absent controls abstain. Across all 96 retained captures, 30 complete track witnesses, three partial, eleven unresolved visible, 52 absent abstentions. Later brighter dark-tail variations are deliberately not folded into the original envelope. These are visual geometry/palette coverage counts using previously reviewed target presence labels, not independent numeric HP accuracy labels or independent gameplay sessions.
+
+The transition audit requires adjacent retained sample IDs, strictly increasing timestamps within 2.5 seconds, identical calibrated geometry, the same independently decoded name and two complete track witnesses. Unlabelled, unknown, incomplete or changed-name observations do not bridge gaps. The original training sequence has nine decreases, seven unchanged, two increases and one red-to-empty transition (frame 277 at 00:37:17.503163, nine columns; frame 278 at 00:37:19.536142, zero columns). Each later cohort contributes one unchanged pair; no other red-to-empty transition is established under this strict rule. The two increases are not proof of healing or target replacement. Same-name selection is not unique enemy identity.
+
+Original 0.63.56 manifest chat row-13 records a Soulshot line at 00:37:16.742403; row-09 records an accepted partial 1622 XP reward with conflicting SP at 00:37:20.360463, 0.824321 seconds after the empty-track observation. This is an interesting temporal coincidence, not proof of a kill or reward attribution. The retained chat evidence is selective, not a complete original event ledger; there is no authoritative per-enemy death label. Neither visual changes nor these chat records alter the existing session attribution policy.
+
+174 selected target tests passed locally, including six new tests for complete/partial/empty track states, palette mutations, absent/bright controls, training bounds, transition discontinuities and SHA-bound replay. All three new source/test blobs match the locally tested files. Tests used the earlier source snapshot with reconstructed target changes and the temporary capture tripwire; actual Windows capture and latest combined CI remain unverified. No live scheduler, HP percentage, kill accounting, version increment or release change.
