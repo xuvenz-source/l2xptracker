@@ -99,4 +99,33 @@ class ObservedPairTests(unittest.TestCase):
             self.assertEqual(analyze(pair,reason,temporal=True)['candidate'],'Ol Mahum Guerilla')
         self.assertIsNone(analyze(None,'empty',temporal=True)['candidate'])
 
+    def test_complete_corpus_builds_without_mutating_legacy_indexes(self):
+        from paired_glyphs import profile_index,THRESHOLDS
+        from observed_glyph_data_06356 import RECORDS
+        for profile in RECORDS:
+            for height in (9,12):
+                for temporal in (False,True):
+                    t1,t2=THRESHOLDS[profile]
+                    old=profile_index(profile,t1,height)
+                    original={w:{b:frozenset(v) for b,v in shapes.items()} for w,shapes in old.items()}
+                    lo,hi,pairs=observed_index(profile,height,temporal)
+                    self.assertTrue(pairs)
+                    self.assertEqual(old,original)
+                    for width,bucket in pairs.items():
+                        for (a,b),labels in bucket.items():
+                            self.assertTrue(labels<=lo[width][a])
+                            self.assertTrue(labels<=hi[width][b])
+
+    def test_replay_rejects_bad_digest_before_png_access(self):
+        import tempfile
+        from pathlib import Path
+        from glyph_pair_replay import replay,validate_labels
+        doc=dict(schema=1,sha256='0'*64,rows={'row-02':dict(
+            profile='adena',text='You have earned Bloody Axe Insignia.',cohort='control')})
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'sample.zip';path.write_bytes(b'not an archive')
+            with self.assertRaisesRegex(ValueError,'digest mismatch'):replay(path,doc)
+        doc['rows']['../row-02']=doc['rows']['row-02']
+        with self.assertRaises(ValueError):validate_labels(doc)
+
 if __name__=='__main__':unittest.main()
