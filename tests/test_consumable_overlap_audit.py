@@ -42,6 +42,8 @@ class ConsumableOverlapTests(unittest.TestCase):
         self.assertEqual(exact_hypotheses(old,new),((2,1),))
         shift=anchored_consumable_shift(old,new,rgb,CUSTOM_COLOURS,0)
         self.assertEqual(shift,2)
+        self.assertEqual(anchored_consumable_shift(old,new,rgb,CUSTOM_COLOURS,1),2)
+        self.assertEqual(anchored_consumable_shift(old,new,rgb,CUSTOM_COLOURS,2),2)
         buffer=SweepCaptureBuffer()
         jobs=buffer.observe('next',.05,rgb,old,new,shift,CUSTOM_COLOURS,True)
         self.assertEqual(len(jobs),1)
