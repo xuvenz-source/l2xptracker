@@ -34,6 +34,8 @@ class PrestigeRedesignTests(unittest.TestCase):
             self.assertEqual([v.get() for v in cards.values],['200','12','100','2'])
             from types import SimpleNamespace
             cards.reflow(SimpleNamespace(width=600));self.assertEqual(cards.cards[3].grid_info()['row'],1)
+            cards.reflow(SimpleNamespace(width=300));self.assertEqual(cards.cards[3].grid_info()['row'],3)
+            self.assertEqual(cards.cards[3].grid_info()['column'],0)
             cards.reflow(SimpleNamespace(width=900));self.assertEqual(cards.cards[3].grid_info()['column'],3)
             session.update_metrics(60,200,12,100,2,2,20,1)
             self.assertEqual(session.values['net'].get(),'4,800*')
