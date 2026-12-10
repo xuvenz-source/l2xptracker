@@ -1524,8 +1524,6 @@ class App(DiagnosticActions):
                 self.nav_labels[key]=child_label
                 child=ttk.Button(strip,text=child_label,style='Compact.TButton',command=lambda k=key:self.navigate(k))
                 child.pack(side='left',padx=(0,5));self.section_children[key]=child
-            if group=='history':
-                ttk.Button(strip,text='Monster history ↗',style='Compact.TButton',command=self.open_target_history_workspace).pack(side='left',padx=(0,5))
         self.nav_buttons['dashboard'].state(['selected'])
         self.session_state=tk.StringVar(value='Idle');self.session_clock=tk.StringVar(value='00:00:00')
         self.sidebar_local=ttk.Label(self.sidebar,text='LOCAL TRACKING',style='SidebarSub.TLabel',padding=(8,7));self.sidebar_local.pack(side='bottom',anchor='w')
@@ -1678,8 +1676,7 @@ class App(DiagnosticActions):
         self.navigate(self.section_last[group])
     def open_target_history_workspace(self):
         if self.update_busy or not self.archive:return
-        history=getattr(self,'history_window',None)
-        if history is not None:history.open_target_history()
+        self.navigate('target_history')
     def apply_sidebar_layout(self):
         collapsed=self.sidebar_collapsed
         self.sidebar_toggle.configure(text='»' if collapsed else '«  Collapse sidebar',width=5 if collapsed else 18)
@@ -1718,8 +1715,7 @@ class App(DiagnosticActions):
         words=query.casefold().split()
         return [(label,cmd) for label,cmd in commands if all(word in label.casefold() for word in words)]
     def open_target_history_command(self):
-        self.navigate('history')
-        self.root.after_idle(self.open_target_history_workspace)
+        self.open_target_history_workspace()
     def open_command_search(self):
         if self.update_busy or self.selecting:return
         old=getattr(self,'command_window',None)
@@ -1769,6 +1765,15 @@ class App(DiagnosticActions):
             if self.session_id and not self.save_session():return
             if self.history_window:self.history_window.refresh()
             else:self.history_window=HistoryWindow(self,self.pages['history'])
+        elif key=='target_history':
+            if not self.archive:return
+            if self.session_id and not self.save_session():return
+            if self.history_window is None:self.history_window=HistoryWindow(self,self.pages['history'])
+            from target_history_ui import TargetHistoryWindow
+            current=getattr(self.history_window,'target_history_window',None)
+            if current is None or not current.win.winfo_exists():
+                self.history_window.target_history_window=TargetHistoryWindow(self.history_window,self.pages['target_history'])
+            else:current.refresh()
         elif key=='review':self.build_reviews()
         elif key=='monsters':
             if not getattr(self,'monster_window',None):self.monster_window=MonsterLibraryWindow(self,self.pages['monsters'])
