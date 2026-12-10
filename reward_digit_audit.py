@@ -28,6 +28,9 @@ def inspect_mask(mask,kind,threshold):
             return dict(status='word_spacing',fields=[])
         fields={3:'xp',6:'sp'}
         data=small_xp_library(threshold)
+        from xp_exact17 import digits as consolidated_digits,grouped_number,number,word_labels
+        exact_digits=consolidated_digits(threshold)
+        exact_words=word_labels(threshold)
     else:
         layouts=adena_word_layouts(mask)
         if len(layouts)!=1:return dict(status='word_spacing',fields=[])
@@ -42,11 +45,22 @@ def inspect_mask(mask,kind,threshold):
             labels=label if isinstance(label,tuple) else (label,)
             sig=signature(word)
             matches=[k for k in labels if sig in data.get('w:'+k,())]
-            context.append(dict(position=i,expected=list(labels),matches=matches))
+            row=dict(position=i,expected=list(labels),matches=matches)
+            if kind=='xp':row['consolidated_labels']=sorted(exact_words.get(sig,()))
+            context.append(row)
             continue
+        extra={}
+        if kind=='xp':
+            body=word[ys[0]:ys[-1]+1]
+            # Use the same exact consolidated segmentation as the live XP
+            # reader, but expose a field result even if context words fail.
+            value=(grouped_number(body,exact_digits) if i==3 else
+                   None if body[9:].any() else number(body[:9],exact_digits))
+            extra=dict(consolidated_exact_text=None if value is None else str(value),
+                       comma_ink=bool(body[9:].any()))
         digits=parts(word,1)
         if not 1<=len(digits)<=7 or any(not 1<=b2-c<=4 for (_,c),(b2,_) in zip(digits,digits[1:])):
-            results.append(dict(field=fields[i],status='digit_spacing',digits=[]));continue
+            results.append(dict(field=fields[i],status='digit_spacing',digits=[],**extra));continue
         details=[]
         for left,right in digits:
             sig=signature(word[:,left:right])
@@ -59,7 +73,7 @@ def inspect_mask(mask,kind,threshold):
         value=''.join(d['choices'][0] for d in details) if all(d['status']=='exact' for d in details) else None
         status='unresolved' if value is None else 'leading_zero' if len(value)>1 and value.startswith('0') else 'exact'
         results.append(dict(field=fields[i],status=status,digits=details,
-                            exact_text=value if status=='exact' else None))
+                            exact_text=value if status=='exact' else None,**extra))
     return dict(status='inspected',fields=results,context=context)
 
 def inspect_reward(row,kind):
