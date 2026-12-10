@@ -87,10 +87,14 @@ def index(expanded=False):
     return tuple(frozen_index(a,b,preserve_existing=False) for a,b in zip(base,extra))
 
 
-def inspect(pair,*,expanded=False):
+def inspect(pair,*,expanded=False,followup=False):
     geometry,reason=name_layout(pair,'geometry_verified')
     if geometry is None:return dict(candidate=None,reason=reason,words=[])
-    low,high,spans=geometry;idx=index(expanded);words=[]
+    low,high,spans=geometry;words=[]
+    if followup:
+        from target_pairs_1149_followup import index as additional_index
+        idx=additional_index()
+    else:idx=index(expanded)
     for a,b in spans:
         value,why=read(low[:,a:b],high[:,a:b],'target',2,idx,thresholds=(160,190),weak_edges=True)
         words.append(dict(candidate=value,reason=why))
