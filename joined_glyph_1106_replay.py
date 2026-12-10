@@ -54,7 +54,9 @@ def overlay(records,lookup):
                    sources=sorted(sources[(t,h,w,bits)]),existing=sorted(existing),eligible=eligible)
         report.append(entry)
         if eligible:
-            index=indexes.setdefault(('adena',t,h),mutable_index_copy(original))
+            key=('adena',t,h)
+            if key not in indexes:indexes[key]=mutable_index_copy(original)
+            index=indexes[key]
             index.setdefault(w,{})[bits]=set(names)
     return indexes,report
 
