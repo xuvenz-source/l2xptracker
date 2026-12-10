@@ -97,8 +97,8 @@ def coverage_summary():
     """
     results=[]
     for field in FIELDS:
-        for mode,temporal,latest,reviewed in (('baseline',False,False,False),('temporal',True,False,False),('expanded_06357',True,True,False),('reviewed_06357',True,True,True)):
-            a,b,pairs=numeric_index(field,temporal,latest,reviewed)
+        for mode,temporal,latest,reviewed,followup in (('baseline',False,False,False,False),('temporal',True,False,False,False),('expanded_06357',True,True,False,False),('reviewed_06357',True,True,True,False),('followup_06357',True,True,True,True)):
+            a,b,pairs=numeric_index(field,temporal,latest,reviewed,followup)
             expected=set('0123456789'+(',' if field=='xp' else ''))
             observed=set();unique=set();conflicted=set();total=0
             for w,bucket in pairs.items():
