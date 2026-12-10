@@ -140,6 +140,20 @@ PAIRS={
 ("item",9,273,"0212596078cc7d2308630d9db8865dff0825d7f10e57e18956a6ff83a452822b","2b6b8371b7067b79c906b8eeba63a0a7b29de9dcd53d93069523d2b704632b20"):"You have obtained Blue Diamond Necklace Gem.",
 ("item",9,273,"2479065593fbfa5021bac4d6ac944a026bf0a73527e7d6b86d5ee96714170001","a2b77d6233ddc2ba6638a6b0879624b545b01d69515f6e086b42f00b1b2e9693"):"You have obtained Blue Diamond Necklace Gem.",
 ("item",9,149,"26e0ee42fddcc523249d0ea4086ed4bc9aea934264569b06d1a31f60e60f30d5","53fcb69e0ccf5f5db571174dfdf627383e0307ed7e57f2a3ce0c3b7f14737f30"):"You have obtained Thread.",
+# 0.63.56 final 13:40 UTC: individually visually reviewed native rows.
+("xp",12,218,"115ab72bd49fb15f6101e52f8bc47879d7be9549fb4dbb5e81a14739275aaa27","e0232adbe4639d23829ee136cb26d74af272b937153e43223cbea3643542b7a1"):"You have acquired 1622 XP and 82 SP.",
+("xp",12,218,"def9853be2a89cb5b7fc2daf6712c530132b59c257348627f9eb758c5c60c666","e0232adbe4639d23829ee136cb26d74af272b937153e43223cbea3643542b7a1"):"You have acquired 1622 XP and 82 SP.",
+("xp",12,218,"916d414d456b540065ead060d77a12643508220f83fca0cb5715e53ea6b3aa45","f7c61898c24df1998690275dcf4428262725798dbc2f8f5b5c25b9b1401276fc"):"You have acquired 1622 XP and 82 SP.",
+("xp",12,218,"3cc35cb98283f0f1b8f070d6df8dbaafa1daad16e0fa2ff402c9aec8bc8ba0a1","e0232adbe4639d23829ee136cb26d74af272b937153e43223cbea3643542b7a1"):"You have acquired 1622 XP and 82 SP.",
+("xp",12,218,"49761ff20547414bca49c51795398b70dc921c2be834c48b4b6194db6f34e9eb","e0232adbe4639d23829ee136cb26d74af272b937153e43223cbea3643542b7a1"):"You have acquired 1622 XP and 82 SP.",
+("adena",9,170,"797f2e29dbd7af1ed3e6b43934e861590008afc293f7259ab1feb6f24a02ddd5","0f489afa7171a801bbee5ff04caf0f966565e642d0b45872d321d9337f400ba6"):"You have obtained 387 Adena.",
+("adena",12,211,"acffea100454a3a27d2c1c1c478b3c55861790f42e8c97cbd0c62dd5c95a3ed4","b42f2baeb177cec638ecfc4c54a69f2f5cb11f5d7e434a2afc9a07af9af3e613"):"You have earned Bloody Axe Insignia.",
+("adena",12,211,"36026e1f97cb14086da0133ed40b5f8013c75f8bee2b21b022aa36c163f71e4a","2e0af693506d0f81fcb0f2e9a1abcee58851e9781162588c54538ac151b4af35"):"You have earned Bloody Axe Insignia.",
+("adena",12,211,"b2424092315d7b0e2323f441c21f10a7988d5104259d28b59834176d000b900f","b876da9c9dcaef94bd800df71bf3215eac6593da38d7de75e8e1c9f6c3f9c0a1"):"You have earned Bloody Axe Insignia.",
+("shot",9,129,"94d68027e8f8e80258ec087688cb396fc58b5392b754a749a5179168b0924f74","ba90503747da79c2f31baade4eaab8a688345be9c170b67ac997eb7dcb4dc339"):"Use Soulshot: D Grade.",
+("shot",9,129,"c41d8a6849ee816d270dc1694c5f4c545f6bc93e86bfff439450a93879535074","8a3fb3f576db07c5be3a6d78809a65f986e79c3adaf008c6db52d3870876f4fb"):"Use Soulshot: D Grade.",
+("shot",9,129,"cf63ce57ae1e2f2e721da76660e9e6ad51ac7d7d0cd2c51e061c3475af45c310","011281069e001d2df57c8541e245e4021a9d5e256dea5bf98fda6fd018e8f68d"):"Use Soulshot: D Grade.",
+("shot",9,129,"98b574426b36c828f57f07733e44fee3cfef1f5a782d71bd5088a624ee3383d7","011281069e001d2df57c8541e245e4021a9d5e256dea5bf98fda6fd018e8f68d"):"Use Soulshot: D Grade.",
 }
 # Exact complete Blessed descender pairs from edge-touching 16px rows only.
 BLESSED_EDGE_PAIRS=frozenset((k[3],k[4]) for k in PAIRS if k[:3]==('shot',12,190) and k[3] in {
@@ -158,7 +172,7 @@ def recognise(row,kind,*,_mask_for=None):
     if kind not in ('xp','adena','shot','item') or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:
         return None
     if not 14<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048:return None
-    bounds=None;pair=[];shot_boundary=False;blessed_boundary=False;short_xp_boundary=False
+    bounds=None;pair=[];shot_boundary=False;blessed_boundary=False;short_xp_boundary=False;insignia_boundary=False
     for t in ((235,245) if kind=='xp' else (180,195) if kind=='adena' else (230,250)):
         if kind=='item':
             r,g,b=row.transpose(2,0,1)
@@ -183,7 +197,9 @@ def recognise(row,kind,*,_mask_for=None):
             necklace_edge=(kind,h,w)==('item',12,259) and row.shape[0]==16 and edge==[left+193,left+194]
             shot_edge=(kind,h,w)==('shot',12,139) and row.shape[0]==16 and edge==[left+32]
             blessed_edge=(kind,h,w)==('shot',12,190) and row.shape[0]==16 and edge==[left+79]
-            if not (xp_edge or short_xp_edge or arrow_edge or fang_edge or necklace_edge or shot_edge or blessed_edge):return None
+            insignia_edge=(kind,h,w)==('adena',12,211) and row.shape[0]==17 and edge in ([left+132,left+187,left+188,left+189],[left+131,left+132,left+187,left+188,left+189],[left+187,left+188,left+189])
+            if insignia_edge:insignia_boundary=True
+            if not (xp_edge or short_xp_edge or arrow_edge or fang_edge or necklace_edge or shot_edge or blessed_edge or insignia_edge):return None
             if blessed_edge:blessed_boundary=True
             if shot_edge:shot_boundary=True
         pair.append(hashlib.sha256(np.packbits(mask[top:bottom,left:right]).tobytes()).hexdigest())
@@ -193,4 +209,6 @@ def recognise(row,kind,*,_mask_for=None):
     if short_xp_boundary and tuple(pair)!=("2543ee50cdaa5c871f236cca5423396dffcd4189b85098af29c380c320090c12","6fa48e219583adbe4fa70a27090d2cbebd2bd50511d06a56dfb312f71bb860cf"):return None
     if shot_boundary and tuple(pair)!=("2f15b65ca82b7814da4ae860022faf7daba2c9e1c796009e82a9bc1da4acc814","5b214d0be6403504acdabbf821d49f8cce940e3b13cf7ef03482e9b54d29a85e"):return None
     if blessed_boundary and tuple(pair) not in BLESSED_EDGE_PAIRS:return None
-    return PAIRS.get((kind,h,w,*pair))
+    result=PAIRS.get((kind,h,w,*pair))
+    if insignia_boundary and result!='You have earned Bloody Axe Insignia.':return None
+    return result
