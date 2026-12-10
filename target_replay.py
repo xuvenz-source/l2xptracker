@@ -50,12 +50,14 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     if native_only:
         from reviewed_target_glyphs import analyze_profiles
         from reviewed_target_glyphs8 import analyze as analyze_eight
+        from observed_target_pairs import analyze as observed_target
         from target_bar_audit import _inspect_with_layout,inspect_red_geometry
         from glyph_core import ink_bounds
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     pair_keys={};native_coverage=Counter();bar_counts=Counter()
     raw_bar_counts=Counter();height_counts=Counter();presence_matrix=Counter()
     eight_counts=Counter();eight_reasons=Counter();eight_bar_counts=Counter()
+    observed_counts=Counter();observed_reasons=Counter()
     native_reasons=Counter();word_results=Counter();names=Counter();pair_labels={}
     temporal_reasons=Counter();temporal_runs=Counter();temporal_word_results=Counter();temporal_counts=Counter()
     for meta,frame in samples:
@@ -87,6 +89,14 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 pair_labels.setdefault(pair_key,set()).add((state,expected))
             baseline,temporal=analyze_profiles(masks,geometry)
             eight=analyze_eight(masks,geometry)
+            for mode in ('baseline','temporal'):
+                observed=observed_target(masks,geometry,temporal=mode=='temporal')
+                actual_pair=observed['candidate']
+                outcome=('target_abstained' if actual_pair is None else 'target_correct' if actual_pair==expected else 'target_wrong') if state=='target' else state+('_abstained' if actual_pair is None else '_false_name')
+                observed_counts[mode,outcome]+=1
+                observed_reasons[mode,state,observed['reason']]+=1
+                extra['observed_'+mode+'_actual']=actual_pair
+                extra['observed_'+mode+'_reason']=observed['reason']
             eight_actual=clean_target(eight['actual'])
             eight_reasons[state,eight['reason']]+=1
             if state=='target':eight_outcome='target_abstained' if eight_actual is None else 'target_correct' if eight_actual==expected else 'target_wrong'
@@ -153,7 +163,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     if native_only:
         from target_timeline_replay import compare_timeline
         result.update(continuity_comparison={field:compare_timeline(samples,details,field=field)
-                      for field in ('actual','temporal_actual','eight_actual')})
+                      for field in ('actual','temporal_actual','eight_actual','observed_baseline_actual','observed_temporal_actual')})
         result.update(reader='reviewed_target_native',
             distinct_name_mask_pairs=[dict(state=s,count=len(keys)) for s,keys in sorted(pair_keys.items())],
             isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_coverage.items())],
@@ -167,6 +177,8 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_runs.items())],
                 word_outcomes=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_word_results.items())],
                 scope='Sample71 baseline plus sample72 M/m shapes; same-recording comparison, not independent holdout.'),
+            observed_pair_comparison=dict(counts=[dict(mode=m,outcome=o,count=n) for (m,o),n in sorted(observed_counts.items())],
+                reasons=[dict(mode=m,state=s,status=t,count=n) for (m,s,t),n in sorted(observed_reasons.items())],scope='Same-capture 8/10px glyph pairs; no cross-height padding or live authority.'),
             eight_pixel_comparison=dict(counts=dict(eight_counts),reasons=[dict(state=s,status=t,count=n) for (s,t),n in sorted(eight_reasons.items())],scope='Offline 8px profile from 0.63.56 frames 262–274; temporal controls only.'),
             eight_bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(eight_bar_counts.items())],
             raw_bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(raw_bar_counts.items())],
