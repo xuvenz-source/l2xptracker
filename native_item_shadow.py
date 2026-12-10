@@ -52,7 +52,7 @@ def counters(profile,results,accepted=None):
     """Fixed bounded keys only. Agreement is not independent truth."""
     if profile not in PROFILES:raise ValueError('Unsupported composition profile')
     prefix='native_composition_'+profile+'_'
-    labels=[]
+    labels=[prefix+'cohort_'+('withheld' if accepted is None else 'accepted')]
     for mode in MODES:
         candidate,reason=results[mode]
         labels.append(prefix+mode+'_'+outcome(candidate,accepted))

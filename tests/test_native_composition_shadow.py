@@ -34,7 +34,7 @@ class NativeCompositionShadowTests(unittest.TestCase):
     def test_aggregate_outcomes_and_no_private_text_or_candidate_return(self):
         stats=PerformanceStats();candidate=('You','Private Item',1)
         for accepted,want in ((None,'unconfirmed'),(candidate,'agree'),(('You','Other Item',1),'disagree')):
-            with patch.object(e,'active',return_value=True),patch.object(e,'count') as count,patch(
+            with patch.object(e,'active',return_value=True),patch.object(e,'count_many') as count,patch(
                     'performance_stats.performance',stats),patch('native_item_shadow.compare',
                     return_value=dict(baseline=(None,'private reason'),composition=(candidate,'candidate'))) as reader:
                 provider=lambda:None
@@ -42,7 +42,8 @@ class NativeCompositionShadowTests(unittest.TestCase):
                 reader.assert_called_once()
                 self.assertEqual(len(reader.call_args.args),2)
                 self.assertIs(reader.call_args.kwargs['_layout_for'],provider)
-                labels=[c.args[0] for c in count.call_args_list]
+                count.assert_called_once()
+                labels=list(count.call_args.args[0])
                 self.assertIn('native_composition_item_composition_'+want,labels)
                 self.assertIn('native_composition_item_baseline_reason_unknown',labels)
                 self.assertIn('native_composition_item_transition_composition_only',labels)
@@ -67,7 +68,7 @@ class NativeCompositionShadowTests(unittest.TestCase):
         results=[]
         for evidence in (None,Mock()):
             with patch('tracker.tahoma_active',return_value=True),patch.object(e,'active',return_value=True),patch(
-                    'tracker.single_ocr',return_value=text) as ocr,patch.object(e,'count'),patch.object(
+                    'tracker.single_ocr',return_value=text) as ocr,patch.object(e,'count'),patch.object(e,'count_many'),patch.object(
                     e,'compare_native_item_composition',wraps=e.compare_native_item_composition) as shadow:
                 results.append((list(configured_ocr_rows([rgb],CUSTOM_COLOURS,use_templates=True,evidence=evidence)),ocr.call_count))
                 if evidence is None:shadow.assert_not_called()

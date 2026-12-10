@@ -56,11 +56,12 @@ class NativeStackShadowTests(unittest.TestCase):
         stats=PerformanceStats()
         results=dict(baseline=dict(candidate=None,quantity=23,reason='Private reason'),
                      composition=dict(candidate=('You','Private Item',23),quantity=23,reason='candidate'))
-        with patch.object(e,'active',return_value=True),patch.object(e,'count') as count,patch(
+        with patch.object(e,'active',return_value=True),patch.object(e,'count_many') as count,patch(
                 'performance_stats.performance',stats),patch('native_stack_shadow.compare',return_value=results) as reader:
             self.assertIsNone(e.compare_native_stack_composition(None,None))
             reader.assert_called_once_with(None,_layout_for=None)
-            labels=[c.args[0] for c in count.call_args_list]
+            count.assert_called_once()
+            labels=list(count.call_args.args[0])
             self.assertIn('native_stack_composition_baseline_quantity_unconfirmed',labels)
             self.assertIn('native_stack_composition_baseline_reason_unknown',labels)
             self.assertNotIn('Private',str(labels));self.assertNotIn('23',str(labels))
@@ -80,7 +81,7 @@ class NativeStackShadowTests(unittest.TestCase):
         outputs=[]
         for evidence in (None,Mock()):
             with patch('tracker.tahoma_active',return_value=True),patch.object(e,'active',return_value=True),patch.object(
-                    e,'count'),patch('tracker.single_ocr',return_value=text) as ocr,patch.object(
+                    e,'count'),patch.object(e,'count_many'),patch('tracker.single_ocr',return_value=text) as ocr,patch.object(
                     e,'compare_native_stack_composition',wraps=e.compare_native_stack_composition) as shadow:
                 result=list(configured_ocr_rows([row],CUSTOM_COLOURS,use_templates=True,evidence=evidence))
                 outputs.append((result,ocr.call_count))

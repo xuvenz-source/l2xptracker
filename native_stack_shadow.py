@@ -58,7 +58,7 @@ def _transition(a,b):
 def counters(results,accepted=None):
     """Bounded aggregate keys; never include item names or amounts."""
     prefix='native_stack_composition_'
-    labels=[]
+    labels=[prefix+'cohort_'+('withheld' if accepted is None else 'accepted')]
     for mode in MODES:
         result=results[mode];reason=result['reason']
         labels.append(prefix+mode+'_full_'+outcome(result['candidate'],accepted))
