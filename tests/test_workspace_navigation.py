@@ -32,6 +32,20 @@ class WorkspaceNavigationTests(unittest.TestCase):
         self.assertNotIn('12',primary_caption('history',False,12))
         self.assertEqual(child_caption('review','OCR reviews',7),'OCR reviews (7)')
 
+    def test_section_keyboard_shortcut_respects_busy_and_capture_selection(self):
+        from tracker import App
+        from unittest.mock import Mock
+        app=App.__new__(App)
+        app.navigate_section=Mock()
+        app.update_busy=False;app.selecting=False
+        self.assertEqual(app.section_shortcut('history'),'break')
+        app.navigate_section.assert_called_once_with('history')
+        app.update_busy=True
+        app.section_shortcut('settings')
+        app.update_busy=False;app.selecting=True
+        app.section_shortcut('monsters')
+        app.navigate_section.assert_called_once_with('history')
+
     def test_settings_deep_link_keys_preserved(self):
         keys=[key for _,entries in SETTINGS_GROUPS for key,_ in entries]
         self.assertEqual(len(keys),len(set(keys)))
