@@ -78,3 +78,58 @@ class TargetGlyphCoverageTests(unittest.TestCase):
         self.assertTrue(all(not w['runs'] for d in result['details'] for w in d['glyph_words']))
         self.assertNotIn('Werewolf',json.dumps(result))
         self.assertEqual(audit([],glyph_coverage=True)['glyph_coverage']['words'],{})
+
+    def test_review_queue_prioritizes_distinct_words_over_repetition(self):
+        from target_glyph_coverage import shape_id
+        # A appears twice in one word and in another word. B appears in
+        # one repeatedly captured word only. Neither has a corpus entry.
+        a=np.ones((8,1),bool)
+        b=np.ones((8,2),bool);b[1,1]=False
+        c=np.ones((8,3),bool);c[2,1]=False
+        gap=np.zeros((8,1),bool)
+        aa=np.concatenate((a,gap,a),axis=1)
+        ac=np.concatenate((a,gap,c),axis=1)
+        coverage=GlyphCoverageAudit()
+        with patch('target_glyph_coverage.profile_indexes',return_value=({},{},{})):
+            coverage.inspect((aa,aa,[(0,3)]),sample_id=10)
+            coverage.inspect((ac,ac,[(0,5)]),sample_id=11)
+            for i in range(12,22):
+                coverage.inspect((b,b,[(0,2)]),sample_id=i)
+        result=coverage.review_queue()
+        self.assertEqual(result['total'],3)
+        first=result['entries'][0]
+        bits=np.packbits(a).tobytes()
+        self.assertEqual(first['id'],shape_id(8,1,bits,bits))
+        self.assertEqual((first['distinct_failed_word_shapes'],first['samples'],first['occurrences']),(2,2,3))
+        self.assertEqual(first['first_example'],dict(sample_id=10,sample_ordinal=1,
+                       word_start=0,word_stop=3,start=0,stop=1))
+        self.assertEqual(result['entries'][1]['samples'],10)
+        self.assertNotIn('words',first)
+        self.assertNotIn('last_sample',first)
+        self.assertEqual(coverage.review_queue(),result)
+        with patch('target_glyph_coverage.REVIEW_LIMIT',1):
+            bounded=coverage.review_queue()
+        self.assertEqual((bounded['total'],bounded['omitted'],len(bounded['entries'])),(3,2,1))
+
+    def test_identity_is_dimension_and_threshold_specific(self):
+        from target_glyph_coverage import shape_id
+        a=b'0123456789';b=b'0123456788'
+        self.assertEqual(shape_id(8,10,a,b),shape_id(8,10,a,b))
+        self.assertNotEqual(shape_id(8,10,a,b),shape_id(10,8,a,b))
+        self.assertNotEqual(shape_id(8,10,a,b),shape_id(8,10,b,a))
+        self.assertNotEqual(shape_id(8,10,a,b),shape_id(8,10,a,a))
+        self.assertEqual(len(shape_id(8,10,a,b)),64)
+
+    def test_witnessed_runs_never_enter_review_queue(self):
+        a=np.ones((8,1),bool)
+        gap=np.zeros((8,1),bool)
+        word=np.concatenate((a,gap,a),axis=1)
+        key=np.packbits(a).tobytes()
+        whole=np.packbits(word).tobytes()
+        idx={1:{key:{'l'}},3:{whole:{'ll'}}}
+        pairs={1:{(key,key):{'l'}},3:{(whole,whole):{'ll'}}}
+        coverage=GlyphCoverageAudit()
+        with patch('target_glyph_coverage.profile_indexes',return_value=(idx,idx,pairs)):
+            report=coverage.inspect((word,word,[(0,3)]),sample_id=8)
+        self.assertEqual(report[0]['reason'],'ambiguous_segmentation')
+        self.assertEqual(coverage.review_queue()['total'],0)

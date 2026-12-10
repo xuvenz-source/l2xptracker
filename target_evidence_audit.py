@@ -54,7 +54,7 @@ def audit(samples,*,glyph_coverage=False):
         detail=dict(id=meta['id'],geometry=reason,ink_height=height,
                     repeated_name_pixels=repeated,seconds_since_retained_sample=gap)
         if coverage is not None and layout is not None:
-            detail['glyph_words']=coverage.inspect(layout)
+            detail['glyph_words']=coverage.inspect(layout,sample_id=meta['id'])
         details.append(detail)
     report=dict(samples=len(samples),unique_name_crops=len(seen),geometry=dict(counts),
                 crop_sizes=dict(sizes),ink_heights=dict(heights),
