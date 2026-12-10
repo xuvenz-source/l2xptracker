@@ -167,6 +167,20 @@ def import_item_icon(root,name,source):
     return destination
 
 
+def remove_item_icon(root,name):
+    """Remove only the explicit mapping; shared PNG files are never deleted."""
+    if not isinstance(name,str) or not name.strip() or len(name)>256:raise ValueError('Invalid item name')
+    root=Path(root).resolve();mapping=_editable_manifest(root)
+    key=icon_key(name)
+    previous=next((k for k in mapping if icon_key(k)==key),None)
+    if previous is None:return False
+    del mapping[previous]
+    manifest=(json.dumps(mapping,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode('utf-8')
+    if len(manifest)>MANIFEST_LIMIT:raise ValueError('Icon manifest exceeds size limit')
+    _atomic_bytes(root/'manifest.json',manifest)
+    return True
+
+
 class ItemIcons:
     def __init__(self,root):
         self.root=Path(root).resolve()
@@ -225,10 +239,28 @@ class ItemIcons:
 
 class LootTileGrid(ttk.Frame):
     """Inventory-like artwork and count overlay; names remain visible."""
-    def __init__(self,parent,icons=None,columns=3,on_icon_import=None):
+    def __init__(self,parent,icons=None,columns=3,on_icon_import=None,on_icon_remove=None):
         super().__init__(parent)
         self.icons=icons;self.columns=max(1,int(columns));self.tiles=();self.photos=[]
-        self.drawn=False;self.on_icon_import=on_icon_import
+        self.drawn=False;self.on_icon_import=on_icon_import;self.on_icon_remove=on_icon_remove
+
+    def artwork_menu(self,event,name):
+        # Keep one menu per tile. Tk posts asynchronously; destroying the
+        # menu immediately after tk_popup would prevent user selection.
+        menu=getattr(event.widget,'_loot_artwork_menu',None)
+        if menu is None:
+            menu=tk.Menu(event.widget,tearoff=False)
+            event.widget._loot_artwork_menu=menu
+            menu.add_command(label='Assign or replace artwork…',command=lambda:self.on_icon_import(name))
+            menu.add_command(label='Remove artwork assignment',command=lambda:self.on_icon_remove(name))
+        mapped=self.icons is not None and bool(self.icons.mapping.get(icon_key(name)))
+        menu.entryconfigure(1,state='normal' if mapped else 'disabled')
+        x,y=event.x_root,event.y_root
+        if getattr(event,'keysym','') in ('Menu','F10'):
+            x=event.widget.winfo_rootx();y=event.widget.winfo_rooty()+event.widget.winfo_height()
+        try:menu.tk_popup(x,y)
+        finally:menu.grab_release()
+        return 'break'
 
     def reload_icons(self):
         if self.icons is not None:self.icons.reload()
@@ -253,7 +285,11 @@ class LootTileGrid(ttk.Frame):
             icon=tk.Canvas(tile,width=42,height=42,bg='#252932',highlightbackground='#6b6251',highlightthickness=1)
             icon.pack(anchor='w')
             if self.on_icon_import is not None:
-                icon.bind('<Button-3>',lambda event,item=name:self.on_icon_import(item))
+                if self.on_icon_remove is not None:
+                    icon.configure(takefocus=True)
+                    for sequence in ('<Button-3>','<Shift-F10>','<Menu>'):
+                        icon.bind(sequence,lambda event,item=name:self.artwork_menu(event,item))
+                else:icon.bind('<Button-3>',lambda event,item=name:self.on_icon_import(item))
             image=self.icons.image(name) if self.icons else None
             if image is not None:
                 photo=ImageTk.PhotoImage(image,master=icon)
