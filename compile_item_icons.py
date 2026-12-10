@@ -46,6 +46,7 @@ class ItemRows(HTMLParser):
         self.item_path = re.compile('/'+re.escape(chronicle)+r'/items/[A-Za-z0-9_.~%+-]+\Z')
         self.rows=[];self.inside=False;self.links=[];self.icons=set();self.anchor=None
         self.next_pages=set();self.chronicle=chronicle;self.skipped=0
+        self.base=HOST+'/'+chronicle+'/items'
 
     def handle_starttag(self, tag, attrs):
         a=dict(attrs)
@@ -53,19 +54,19 @@ class ItemRows(HTMLParser):
             self.inside=True;self.links=[];self.icons=set();self.anchor=None
         if tag=='a':
             href=a.get('href') or ''
-            u=urlsplit(urljoin(HOST,href))
+            u=urlsplit(urljoin(self.base,href))
             if (u.scheme=='https' and u.netloc=='l2hub.info'
                     and u.path=='/'+self.chronicle+'/items'
                     and re.fullmatch(r'p=[0-9]+',u.query)):
                 self.next_pages.add(int(u.query[2:]))
             if not self.inside:return
-            item=scoped_url(href,HOST,self.item_path)
-            icon=scoped_url(href,HOST,ICON_PATH)
+            item=scoped_url(href,self.base,self.item_path)
+            icon=scoped_url(href,self.base,ICON_PATH)
             if icon:self.icons.add(icon)
             self.anchor=(item,[]) if item else None
         if tag=='img' and self.inside:
             for attr in ('src','data-src'):
-                icon=scoped_url(a.get(attr) or '',HOST,ICON_PATH)
+                icon=scoped_url(a.get(attr) or '',self.base,ICON_PATH)
                 if icon:self.icons.add(icon)
 
     def handle_data(self, data):
@@ -117,7 +118,10 @@ class Site:
         self.delay=max(1.,delay);self.last=None
         self.robots=RobotFileParser(HOST+'/robots.txt')
         raw=self._get(HOST+'/robots.txt',128*1024)
-        self.robots.parse(raw.decode('utf-8').splitlines())
+        lines=raw.decode('utf-8-sig').splitlines()
+        if not any(re.match(r'^\s*User-agent\s*:',line,re.I) for line in lines):
+            raise ValueError('Unrecognized robots.txt; do not continue automatically')
+        self.robots.parse(lines)
         wait=self.robots.crawl_delay(AGENT) or self.robots.crawl_delay('*') or 0
         rate=self.robots.request_rate(AGENT) or self.robots.request_rate('*')
         if rate:
@@ -195,7 +199,7 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
         file=cached.get(url)
         if isinstance(file,str) and re.fullmatch(r'icon-[a-f0-9]{64}\.png',file):
             path=catalogue/file
-            if path.is_file() and path.stat().st_size<=ICON_LIMIT:
+            if not path.is_symlink() and path.is_file() and path.stat().st_size<=ICON_LIMIT:
                 try:
                     raw=checked_png(path.read_bytes())
                     if hashlib.sha256(raw).hexdigest()==file[5:-4]:
