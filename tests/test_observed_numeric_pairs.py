@@ -63,4 +63,27 @@ class ObservedNumericTests(unittest.TestCase):
                     for (lo,hi),labels in values.items():
                         self.assertTrue(labels<=a[w][lo] and labels<=b[w][hi])
 
+    def test_bound_numeric_replay_scores_fields_not_complete_rewards(self):
+        import hashlib,io,tempfile,zipfile
+        from pathlib import Path
+        from PIL import Image
+        from glyph_pair_replay import numeric_labels,replay
+        self.assertEqual(numeric_labels('xp','You have acquired 1,622 XP and 82 SP.'),dict(xp=1622,sp=82))
+        self.assertIsNone(numeric_labels('xp','You have acquired 16,22 XP and 82 SP.'))
+        self.assertIsNone(numeric_labels('xp','You have acquired 1622 XP and 82 SPx'))
+        lo,hi=masks('xp')
+        rgb=np.zeros((*lo.shape,3),np.uint8)
+        rgb[lo]=(235,0,235);rgb[hi]=(245,0,245)
+        image=io.BytesIO();Image.fromarray(rgb).save(image,format='PNG')
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'evidence.zip'
+            with zipfile.ZipFile(path,'w') as z:z.writestr('row-01/raw.png',image.getvalue())
+            doc=dict(schema=1,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                     rows={'row-01':dict(profile='xp',text='You have acquired 1,622 XP and 82 SP.',cohort='control')})
+            with patch('observed_numeric_pairs.profile_index',return_value={}),patch('observed_numeric_pairs.legacy_numeric_index',return_value={}):
+                result=replay(path,doc)
+            self.assertEqual(result['row_counts'],[])
+            self.assertEqual(len(result['field_counts']),4)
+            self.assertTrue(all(row['outcome']=='correct' for row in result['field_counts']))
+
 if __name__=='__main__':unittest.main()
