@@ -34,6 +34,39 @@ class WorkspaceWidgetTests(unittest.TestCase):
         self.assertEqual(app.hud_order,['a','b','c','d','e'])
         app.apply_hud_config.assert_not_called()
 
+    def test_target_filters_reflow_without_recreating_entries(self):
+        from target_history_ui import TargetHistoryWindow
+        page=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        page.filter_cells=[Mock(winfo_reqwidth=Mock(return_value=194)) for _ in range(3)]
+        page.filter_frame=Mock();page.filter_columns=None
+        page.reflow_filters(610)
+        self.assertEqual(page.filter_columns,3)
+        page.reflow_filters(410)
+        self.assertEqual(page.filter_columns,2)
+        page.filter_cells[2].grid_configure.assert_called_with(row=1,column=0)
+        page.filter_frame.columnconfigure.assert_called_with(2,weight=0,uniform='')
+        page.reflow_filters(420)
+        self.assertEqual(page.filter_cells[2].grid_configure.call_count,2)
+        page.reflow_filters(210)
+        self.assertEqual(page.filter_columns,1)
+        page.filter_cells[2].grid_configure.assert_called_with(row=2,column=0)
+        for cell in page.filter_cells:cell.destroy.assert_not_called()
+
+    def test_clear_target_search_preserves_scope_and_options(self):
+        from target_history_ui import TargetHistoryWindow
+        page=TargetHistoryWindow.__new__(TargetHistoryWindow)
+        page.filters=[Mock(get=Mock(return_value=v)) for v in ('Alpha','','Ore')]
+        page.scope_ids=('session-a',);page.include=Mock();page.by_monster=Mock()
+        page.sort_column='kills';page.render=Mock()
+        page.clear_search()
+        page.filters[0].set.assert_called_once_with('')
+        page.filters[1].set.assert_not_called()
+        page.filters[2].set.assert_called_once_with('')
+        page.include.set.assert_not_called();page.by_monster.set.assert_not_called()
+        self.assertEqual(page.scope_ids,('session-a',))
+        self.assertEqual(page.sort_column,'kills')
+        page.render.assert_called_once_with()
+
     def test_header_wraps_at_allocated_width_and_keeps_action(self):
         try:root=tk.Tk()
         except tk.TclError:self.skipTest('No desktop display')
