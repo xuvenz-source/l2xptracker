@@ -561,10 +561,18 @@ ADENA_06356={
 'w:Adena.':'9x37:1008000000c04000000a1e38b0e04112244080489122043e44f913211224089100512044898268f22348',
 }}
 
+# 0.63.57 row 09, visually confirmed 185 Adena. Exact word variants only.
+ADENA_06357={
+180:{'w:Adena.':'9x37:1008000001c04000000a1e38f0e051932440844891220c3e44f913a11224089110513044998278f223c8'},
+195:{'w:obtained':'9x46:1040080000404100000001716f38961c3e2450124489185140491224614519244f918514449120472491124481171e334911e3c',
+     'w:Adena.':'9x37:1008000001c04000000a1e38b0e051932440804891220c3e44f913211224089100513044898278f223c8'},
+}
+
 @lru_cache(maxsize=2)
 def small_adena_library(threshold):
     data=merge_small_library('adena',threshold,ADENA_SMALL_GLYPHS)
-    for label,encoded in ADENA_06356.get(threshold,{}).items():
+    for label,encoded in (*ADENA_06356.get(threshold,{}).items(),
+                          *ADENA_06357.get(threshold,{}).items()):
         shape,bits=encoded.split(':');sig=(shape,int(bits,16))
         competing={key for key,values in data.items() if sig in values}
         if competing<={label}:data.setdefault(label,set()).add(sig)
