@@ -43,7 +43,7 @@ class ItemRows(HTMLParser):
     """Extract name, item slug and icon from the same physical table row."""
     def __init__(self, chronicle):
         super().__init__(convert_charrefs=True)
-        self.item_path = re.compile('/'+re.escape(chronicle)+r'/items/[A-Za-z0-9_.~%+-]+\Z')
+        self.item_path = re.compile('/'+re.escape(chronicle)+r"/items/[A-Za-z0-9_.~%+':(),!-]+\Z")
         self.rows=[];self.inside=False;self.links=[];self.icons=set();self.anchor=None
         self.next_pages=set();self.chronicle=chronicle;self.skipped=0
         self.base=HOST+'/'+chronicle+'/items'
@@ -52,7 +52,7 @@ class ItemRows(HTMLParser):
     def handle_starttag(self, tag, attrs):
         a=dict(attrs)
         if tag=='tr':
-            self.inside=True;self.links=[];self.icons=set();self.anchor=None
+            self.inside=True;self.links=[];self.icons=set();self.anchor=None;self.has_item_link=False
         if tag=='a':
             href=a.get('href') or ''
             u=urlsplit(urljoin(self.base,href))
@@ -61,6 +61,8 @@ class ItemRows(HTMLParser):
                     and re.fullmatch(r'p=[0-9]+',u.query)):
                 self.next_pages.add(int(u.query[2:]))
             if not self.inside:return
+            if (u.scheme=='https' and u.netloc=='l2hub.info' and u.path.startswith('/'+self.chronicle+'/items/')):
+                self.has_item_link=True
             item=scoped_url(href,self.base,self.item_path)
             icon=scoped_url(href,self.base,ICON_PATH)
             if icon:self.icons.add(icon)
@@ -85,7 +87,7 @@ class ItemRows(HTMLParser):
             if len(links)==1 and len(self.icons)==1:
                 url,name=next(iter(links))
                 self.rows.append((url,name,next(iter(self.icons))))
-            elif links:self.skipped+=1
+            elif self.has_item_link:self.skipped+=1
             self.inside=False;self.anchor=None
 
 
