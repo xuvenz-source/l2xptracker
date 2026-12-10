@@ -165,6 +165,12 @@ PAIRS={
 ("shot",9,129,"c41d8a6849ee816d270dc1694c5f4c545f6bc93e86bfff439450a93879535074","8a3fb3f576db07c5be3a6d78809a65f986e79c3adaf008c6db52d3870876f4fb"):"Use Soulshot: D Grade.",
 ("shot",9,129,"cf63ce57ae1e2f2e721da76660e9e6ad51ac7d7d0cd2c51e061c3475af45c310","011281069e001d2df57c8541e245e4021a9d5e256dea5bf98fda6fd018e8f68d"):"Use Soulshot: D Grade.",
 ("shot",9,129,"98b574426b36c828f57f07733e44fee3cfef1f5a782d71bd5088a624ee3383d7","011281069e001d2df57c8541e245e4021a9d5e256dea5bf98fda6fd018e8f68d"):"Use Soulshot: D Grade.",
+# 0.63.58 07:28 UTC bundle rows 01–05: visually reviewed complete masks.
+("adena",12,211,"abf759c93160ea91253b748d2c2a90952f798c3a22e35f0b892ca892c8af246c","984c0ba3e0b38103ecc82819003e6eb57df481748f3cdac8f1570f2ec37951a1"):"You have earned Bloody Axe Insignia.",
+("adena",12,211,"0fb83c080b88cd5bb7642e9c2df1badf8cb5dc67aa601a6c7e7ac98890f1d033","26ba279d439a95bd12db971b09f77b9f1b494acb7351033face40d2026eda123"):"You have earned Bloody Axe Insignia.",
+("adena",12,211,"eb91e2b21d1d47ea1560bc6dcf0afae53a0c127903c18ccd03e530ba3d852557","0cbe69ff00e756f647d1d2d9271f0b96b79dadc16bc0c72000acb2bb63ed2f0a"):"You have earned Bloody Axe Insignia.",
+("adena",12,211,"0275df869449ae87cc97ecabb1eb5e137a759ba5142b8e7a05c486c350379037","64a0fab410b41a8395ba0924a1c422f8f65081fca535ed95c338a896da402194"):"You have earned Bloody Axe Insignia.",
+("item",9,151,"7d06a0669f347b8050829af16d922eb1097a54d7d6c055ec482f484b2b9e1a42","f263217dfbcc825c93fced9ea20f4b586663442660fdf13824b742236e959d8d"):"You have obtained Varnish.",
 }
 # Exact complete Blessed descender pairs from edge-touching 16px rows only.
 BLESSED_EDGE_PAIRS=frozenset((k[3],k[4]) for k in PAIRS if k[:3]==('shot',12,190) and k[3] in {
