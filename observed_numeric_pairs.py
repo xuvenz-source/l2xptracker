@@ -74,3 +74,31 @@ def decode_field(low,high,field,*,temporal=False):
     digits=value.replace(',','')
     if len(digits)>7 or (field!='sp' and digits=='0'):return None,'numeric_grammar'
     return int(digits),'verified'
+
+
+def coverage_summary():
+    """Static numeric witness coverage, not recognition accuracy.
+
+    Distinguish missing observed pairs from known but conflicting labels.
+    A uniquely labelled isolated shape may still fail full segmentation.
+    """
+    results=[]
+    for field in FIELDS:
+        for temporal in (False,True):
+            a,b,pairs=numeric_index(field,temporal)
+            expected=set('0123456789'+(',' if field=='xp' else ''))
+            observed=set();unique=set();conflicted=set();total=0
+            for w,bucket in pairs.items():
+                for (lo,hi),labels in bucket.items():
+                    total+=1
+                    observed.update(labels)
+                    if len(labels)==1 and a[w][lo]==b[w][hi]==labels:
+                        unique.update(labels)
+                    else:conflicted.update(labels)
+            results.append(dict(field=field,mode='temporal' if temporal else 'baseline',
+                distinct_pairs=total,observed_labels=sorted(observed),
+                unambiguous_isolated_labels=sorted(unique),
+                conflicting_labels=sorted(conflicted),
+                missing_labels=sorted(expected-observed),
+                labels_without_unique_pair=sorted(expected-unique)))
+    return dict(profiles=results,scope='Static exact observed pairs and isolated threshold-label conflicts; no full-field accuracy claim.')
