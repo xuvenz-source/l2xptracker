@@ -52,3 +52,9 @@ After the workflow is available on the default branch (GitHub's manual dispatch 
 ### Initial experimental run
 
 The repository owner requested public experimental publication and stated that they believe artwork permission exists. This is not independent verification of a licence. The successful live listing probe reconciled all 50 first-page entries and robots.txt permitted the tested icon path. The one-time request at .github/item-icon-requests/c1-initial.json triggers compilation on the development branch without merging application changes. Every fetch still checks robots.txt, obeys pacing and fails on blocked responses. Only a validated complete archive can progress to the standalone release job. Subsequent ordinary development commits do not trigger bulk collection.
+
+### In-app pack installation
+
+0.63.60 adds Install icon pack… in Target History. Download the separate ZIP and its adjacent .sha256 sidecar with original filenames, then select the ZIP. The worker checks the checksum, bounded member sizes, strict JSON and every PNG content hash; it never extracts arbitrary archive paths. A fresh local pack directory is staged and the active catalogue pointer is replaced atomically. Existing manual assignments take precedence and prior packs remain on disk. No network request occurs in the installer. Windows visual interaction and the actual full source pack remain to be validated.
+
+First public compilation run 48574017398 stopped on listing page 52 after 2,505 mapped records across 51 pages; no release was created. Diagnose the source structure at pages 51–52 before another bulk run.
