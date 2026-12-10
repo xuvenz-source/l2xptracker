@@ -106,7 +106,7 @@ def review_image(meta,frame):
     height=frame_view.height+crop_view.height+80
     if prepared is not None:
         height+=2*(prepared[0].shape[0]*scale+36)
-        if prepared[0].shape[0]==10:height+=54
+        if prepared[0].shape[0] in (8,10):height+=54
     out=Image.new('RGB',(width,height),'#181c23');draw=ImageDraw.Draw(out)
     draw.text((10,8),f"Sample {meta['id']} | {meta['captured']} | independent review",fill='white')
     y=28;out.paste(frame_view,(10,y));y+=frame_view.height+16
@@ -115,9 +115,9 @@ def review_image(meta,frame):
     if prepared is None:
         draw.text((10,y),'Unsupported or empty native glyph geometry; do not label groups.',fill='white')
     else:
-        if prepared[0].shape[0]==10:
+        if prepared[0].shape[0] in (8,10):
             spans=column_spans(np.flatnonzero(prepared[0].any(0)),4)
-            draw.text((10,y),'Reviewed 10px layout: numbered word spans, no inferred spelling',fill='white')
+            draw.text((10,y),'8/10px research layout: numbered word spans, no inferred spelling',fill='white')
             y+=16
             for i,(a,b) in enumerate(spans):
                 x1,x2=10+a*scale,10+b*scale-1
