@@ -162,17 +162,17 @@ class PrestigeRedesignTests(unittest.TestCase):
             setattr(app,name,Mock())
         with patch('tracker.write_preference') as save:
             app.apply_sidebar_layout()
-            self.assertEqual(app.nav_buttons['dashboard'].configure.call_args.kwargs['text'],'▦   Dashboard')
+            self.assertEqual(app.nav_buttons['dashboard'].configure.call_args.kwargs['text'],'▦   Overview')
             app.toggle_sidebar()
             self.assertTrue(app.sidebar_collapsed)
-            self.assertEqual(app.nav_buttons['review'].configure.call_args.kwargs['text'],'☷ 3')
+            self.assertEqual(app.nav_buttons['review'].configure.call_args.kwargs['text'],'☷  3')
             self.assertEqual(app.nav_buttons['dashboard'].configure.call_args.kwargs['style'],'Rail.TButton')
             save.assert_called_with('sidebar_collapsed',True)
             app.reviews.pending=dict.fromkeys(range(120))
-            self.assertEqual(app.nav_caption('review'),'☷ 99+')
+            self.assertEqual(app.nav_caption('review'),'☷  99+')
             app.toggle_sidebar()
             self.assertFalse(app.sidebar_collapsed)
-            self.assertEqual(app.nav_buttons['review'].configure.call_args.kwargs['text'],'☷   Reviews (3)')
+            self.assertEqual(app.nav_buttons['review'].configure.call_args.kwargs['text'],'☷   Activity  99+')
             save.assert_called_with('sidebar_collapsed',False)
 
     def test_chart_axis_labels_are_compact_but_preserve_scale(self):
