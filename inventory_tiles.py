@@ -376,7 +376,7 @@ class LootTileGrid(ttk.Frame):
         for child in self.winfo_children():child.destroy()
         self.photos=[]
         for i in range(self.columns):self.columnconfigure(i,weight=0 if self.compact else 1,uniform='loot')
-        if not tiles:ttk.Label(self,text='No attributed item drops.').grid(row=0,column=0,columnspan=self.columns,sticky='w',pady=5)
+        if not tiles:ttk.Label(self,text='No recorded items match.').grid(row=0,column=0,columnspan=self.columns,sticky='w',pady=5)
         for i,(name,qty) in enumerate(tiles):
             tile=ttk.Frame(self,padding=2 if self.compact else 3)
             tile.grid(row=i//self.columns,column=i%self.columns,sticky='nsew')
