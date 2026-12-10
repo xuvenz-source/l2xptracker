@@ -155,7 +155,8 @@ class HistoryWindow:
 
     def refresh_action_states(self,*_):
         ids=self.selected_records()
-        kinds=[self.records[i]['kind'] for i in ids if i in self.records]
+        records=getattr(self,'records',{})
+        kinds=[records[i]['kind'] for i in ids if i in records]
         states=history_action_states(kinds)
         self.selection_count.set(f'{len(kinds):,} selected' if kinds else 'No selection')
         for key,(menu,index) in self.action_entries.items():
