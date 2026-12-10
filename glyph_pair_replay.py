@@ -28,11 +28,11 @@ def _read_labels(path):
 def numeric_labels(profile,text):
     """Independent reviewer text is used only for scoring decoded fields."""
     if profile=='xp':
-        match=re.fullmatch(r'You have acquired ((?:[1-9][0-9]{0,6})|(?:[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2})) XP and (0|[1-9][0-9]{0,6}) SP\\.',text)
+        match=re.fullmatch(r'You have acquired ((?:[1-9][0-9]{0,6})|(?:[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2})) XP and (0|[1-9][0-9]{0,6}) SP\.',text)
         if match and len(match[1].replace(',',''))<=7:
             return dict(xp=int(match[1].replace(',','')),sp=int(match[2]))
     elif profile=='adena_numeric':
-        match=re.fullmatch(r'You have (?:obtained|earned) ([1-9][0-9]{0,6}) Adena\\.',text)
+        match=re.fullmatch(r'You have (?:obtained|earned) ([1-9][0-9]{0,6}) Adena\.',text)
         if match:return dict(adena=int(match[1]))
     return None
 
