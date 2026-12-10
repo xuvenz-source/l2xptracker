@@ -128,8 +128,9 @@ class HistoryWindow:
         # Force display-line metrics after content changes where supported.
         # Tk's asynchronous wrapped-line measurement can leave stale scrollbar fractions.
         self.summary_text.bind('<Configure>',lambda e:self.schedule_summary_sync(),add='+')
-        self.summary_sync_job=None
-        self.details.trace_add('write',self.show_summary);self.show_summary()
+        self.summary_sync_job=None;self.summary_rendered=None
+        self.summary_trace=self.details.trace_add('write',self.show_summary);self.show_summary()
+        self.win.bind('<Destroy>',self.cleanup_summary,add='+')
         self.loot=ttk.Treeview(loot,columns=('who','item','qty'),show='headings',height=5)
         for c,t,w in [('who','Player',125),('item','Item',320),('qty','Quantity / value',230)]:
             self.loot.heading(c,text=t);self.loot.column(c,width=w,minwidth=w,stretch=c=='item')
@@ -176,7 +177,27 @@ class HistoryWindow:
         if self.detail_tabs.select()==str(self.inventory):self.inventory.reload_artwork()
 
     def show_summary(self,*_):
-        self.summary_text.configure(state='normal');self.summary_text.delete('1.0','end');self.summary_text.insert('1.0',self.details.get());self.summary_text.configure(state='disabled');self.summary_text.yview_moveto(0);self.schedule_summary_sync()
+        value=self.details.get()
+        if value==self.summary_rendered:return
+        self.summary_rendered=None
+        self.summary_text.configure(state='normal')
+        try:
+            self.summary_text.delete('1.0','end')
+            self.summary_text.insert('1.0',value)
+        finally:self.summary_text.configure(state='disabled')
+        self.summary_text.yview_moveto(0)
+        self.schedule_summary_sync()
+        self.summary_rendered=value
+    def cleanup_summary(self,event):
+        if event.widget is not self.win:return
+        if self.summary_sync_job is not None:
+            try:self.summary_text.after_cancel(self.summary_sync_job)
+            except tk.TclError:pass
+            self.summary_sync_job=None
+        if self.summary_trace is not None:
+            try:self.details.trace_remove('write',self.summary_trace)
+            except tk.TclError:pass
+            self.summary_trace=None
     def schedule_summary_sync(self):
         if self.summary_sync_job is None:self.summary_sync_job=self.summary_text.after_idle(self.sync_summary_layout)
     def sync_summary_layout(self):
@@ -254,6 +275,7 @@ class HistoryWindow:
         if selected:
             self.tree.selection_set(*selected);self.tree.focus(selected[0]);self.tree.see(selected[0])
         self.detail()
+        self.refresh_action_states()
     def drag_start(self,event):
         self.cancel_drag()
         if self.filtering():return
