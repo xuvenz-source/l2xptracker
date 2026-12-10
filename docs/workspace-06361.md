@@ -43,3 +43,7 @@ Before experimental publication, verify the exact candidate Windows tests and po
 ## Navigation and library refinements
 
 Quick navigation now provides keyboard instructions, result counts, no-match feedback, scrollable results and busy-state guards at command execution. Price defaults retain the existing table when the filtered projection is unchanged, select the actual clicked row for editing, and reveal a newly saved price if it would otherwise be hidden by the current filter. Monster History search fields reflow using measured control widths; clearing search preserves grouping, attribution, sort and session scope. Empty results explicitly identify possible filter/scope causes. New regression tests cover these changes. Verify mapped Windows geometry, keyboard focus, narrow layouts and the complete test suite before publication; no tracking or archive semantics changed.
+
+## Responsive page headers and session navigation
+
+Shared page headers keep title and actions on one line when their measured requested widths fit, and move the existing action frame beneath the title otherwise. No controls are rebuilt. Monster History indicates the active sort column/direction and exposes Locate selected session, including Enter support; blank-list double clicks, invalid selection indices and update/capture-selection state do not trigger navigation. The prior candidate 70546fd passed Windows tests and portable build (run 2130); these new changes require their own CI and visual verification.
