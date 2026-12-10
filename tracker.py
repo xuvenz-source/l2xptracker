@@ -2663,6 +2663,7 @@ class App(DiagnosticActions):
         last_rect=None;old_context=None
         sweep_buffer=SweepCaptureBuffer()
         target_sampler=getattr(self,'target_evidence_sampler',None)
+        flow=getattr(getattr(self,'ocr_evidence',None),'consumable_flow',None)
         def enqueue_captured(entries):
             nonlocal batches
             dropped=False
@@ -2671,9 +2672,13 @@ class App(DiagnosticActions):
                 try:
                     jobs.put_nowait(entry);batches+=1
                     performance.observe_queue(jobs.qsize())
+                    if flow is not None and getattr(self,'session_colours',None):
+                        flow.observe_queue(rows,self.session_colours,True)
                 except queue.Full:
                     dropped=True
                     performance.observe_queue(jobs.maxsize);performance.record_drop(len(rows))
+                    if flow is not None and getattr(self,'session_colours',None):
+                        flow.observe_queue(rows,self.session_colours,False)
                     self.inbox.put(('gap','OCR backlog full; some lines dropped.'))
             return not dropped
         def capture_state(value):
@@ -2785,7 +2790,8 @@ class App(DiagnosticActions):
                         if clipped:
                             status('Chat bottom is clipped. Rebind the system-message panel and use Auto-fit chat, or include the full last line and a small margin. Tracking complete rows only.')
                         else:status(f'Tracking {target.title} — '+('focused only.' if pause_on_blur else 'visible chat, including in background.'))
-                        if old is None:
+                        baseline=old is None;shift=None;stable=False
+                        if baseline:
                             old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
                         else:
                             with performance.timed('chat_overlap'):shift=overlap(old,new)
@@ -2800,8 +2806,7 @@ class App(DiagnosticActions):
                             audit=getattr(evidence,'consumable_overlap',None)
                             if stable and audit is not None:
                                 audit.observe(old,new,row_rgb,colours,live_shift,reused,now,effective_shift=shift)
-                                flow=getattr(evidence,'consumable_flow',None)
-                                if flow is not None:flow.observe_interval(frame_interval)
+                            if stable and flow is not None:flow.observe_interval(frame_interval)
                             if shift is None:
                                 enqueue_captured(sweep_buffer.flush())
                                 failures+=1;capture_state('SYNCING CHAT')
@@ -2846,6 +2851,8 @@ class App(DiagnosticActions):
                     interval=capture_interval(len(new),configured=bool(colours),
                                               confirmed=bool(alignment and alignment[2]),clipped=clipped,
                                               backlog=jobs.qsize())
+                    if flow is not None and colours:
+                        flow.observe_frame(len(new),shift,stable=stable,reused=reused,fast_requested=interval<.05,baseline=baseline)
                     halt.wait(remaining_wait(interval,time.monotonic()-tick))
         except Exception as e:
             diagnostic('capture exception',exc_info=True)
