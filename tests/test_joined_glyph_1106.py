@@ -51,8 +51,8 @@ class JoinedGlyph1106Tests(unittest.TestCase):
 
     def test_cross_bundle_overlay_is_conservative_and_does_not_mutate_index(self):
         from paired_glyphs import profile_index
-        from copy import deepcopy
-        before={t:deepcopy(profile_index('adena',t,9)) for t in (180,195)}
+        from immutable_glyph_index import mutable_index_copy
+        before={t:mutable_index_copy(profile_index('adena',t,9)) for t in (180,195)}
         result=run(include_earlier=True)
         self.assertGreaterEqual(result['observations'],len(list(observations())))
         for mode in ('baseline','expanded'):
