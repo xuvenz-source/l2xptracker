@@ -49,11 +49,13 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     labels=_validated_labels(labels,samples)
     if native_only:
         from reviewed_target_glyphs import analyze_profiles
+        from reviewed_target_glyphs8 import analyze as analyze_eight
         from target_bar_audit import _inspect_with_layout,inspect_red_geometry
         from glyph_core import ink_bounds
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     pair_keys={};native_coverage=Counter();bar_counts=Counter()
     raw_bar_counts=Counter();height_counts=Counter();presence_matrix=Counter()
+    eight_counts=Counter();eight_reasons=Counter()
     native_reasons=Counter();word_results=Counter();names=Counter();pair_labels={}
     temporal_reasons=Counter();temporal_runs=Counter();temporal_word_results=Counter();temporal_counts=Counter()
     for meta,frame in samples:
@@ -84,6 +86,13 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 pair_keys.setdefault(state,set()).add(pair_key)
                 pair_labels.setdefault(pair_key,set()).add((state,expected))
             baseline,temporal=analyze_profiles(masks,geometry)
+            eight=analyze_eight(masks,geometry)
+            eight_actual=clean_target(eight['actual'])
+            eight_reasons[state,eight['reason']]+=1
+            if state=='target':eight_outcome='target_abstained' if eight_actual is None else 'target_correct' if eight_actual==expected else 'target_wrong'
+            else:eight_outcome=state+('_abstained' if eight_actual is None else '_false_name')
+            eight_counts[eight_outcome]+=1
+            extra.update(eight_actual=eight_actual,eight_reason=eight['reason'])
             report=baseline['coverage']
             bar=_inspect_with_layout(frame,meta['name'],report['status'])
             bar_counts[state,bar['status']]+=1
@@ -153,6 +162,7 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_runs.items())],
                 word_outcomes=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_word_results.items())],
                 scope='Sample71 baseline plus sample72 M/m shapes; same-recording comparison, not independent holdout.'),
+            eight_pixel_comparison=dict(counts=dict(eight_counts),reasons=[dict(state=s,status=t,count=n) for (s,t),n in sorted(eight_reasons.items())],scope='Offline 8px profile from 0.63.56 frames 262–274; temporal controls only.'),
             raw_bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(raw_bar_counts.items())],
             name_ink_heights=[dict(state=s,heights=list(h),count=n) for (s,h),n in sorted(height_counts.items())],
             presence_controls=[dict(state=s,name_layout=l,raw_bar=t,count=n) for (s,l,t),n in sorted(presence_matrix.items())],
