@@ -137,7 +137,9 @@ def overlay(records):
         accepted.append(dict(profile=p,height=h,width=w,label=label,
                              low=keys[0][-1].hex(),high=keys[1][-1].hex(),
                              sources=[dict(bundle=b,row=s,word=word,digest=digest) for b,s,word,digest,_ in sources]))
-    def lookup(p,t,h):return indexes.get((p,t,h),profile_index(p,t,h))
+    def lookup(p,t,h):
+        key=(p,t,h)
+        return indexes[key] if key in indexes else profile_index(p,t,h)
     return lookup,accepted
 
 
