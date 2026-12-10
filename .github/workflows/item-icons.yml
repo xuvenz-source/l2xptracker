@@ -1,0 +1,112 @@
+name: Item icon catalogue
+on:
+  pull_request:
+    branches: [experimental]
+    paths:
+      - compile_item_icons.py
+      - .github/workflows/item-icons.yml
+  workflow_dispatch:
+    inputs:
+      redistribution_permitted:
+        description: Confirm permission for bulk collection and public redistribution of the artwork
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/06360-consumable-continuity'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check source access and first listing only
+        run: |
+          python - <<'PY'
+          from compile_item_icons import Site, HOST, PAGE_LIMIT, parse_page
+          site = Site(2)
+          rows, links, skipped, summary = parse_page(site.get(HOST+'/c1/items', PAGE_LIMIT).decode('utf-8'), 'c1')
+          if not rows or summary is None or summary[0] != 1 or len(rows)+skipped != summary[1]:
+              raise SystemExit('Source listing could not be reconciled')
+          print(dict(mapped=len(rows), skipped=skipped, listing_range=summary, next_page=2 in links,
+                     icon_path_allowed=site.robots.can_fetch('L2LegacyTrackerPersonalIconImporter',rows[0][2])))
+          PY
+  compile:
+    if: github.event_name == 'workflow_dispatch' && inputs.redistribution_permitted && github.ref == 'refs/heads/experimental'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Compile C1 artwork and provenance
+        run: python compile_item_icons.py --chronicle c1 --root item-icons --confirm-permitted
+      - name: Verify and package standalone library
+        run: |
+          python - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          from compile_item_icons import checked_png
+          root=Path('item-icons')
+          directory=root/'catalogue/c1'
+          manifest=json.loads((directory/'manifest.json').read_text())
+          provenance=json.loads((directory/'provenance.json').read_text())
+          if not manifest or len(manifest)!=provenance['mapped_names']:
+              raise SystemExit('Catalogue count mismatch')
+          files=set(manifest.values())
+          for name in files:
+              data=checked_png((directory/name).read_bytes())
+              if name!='icon-'+hashlib.sha256(data).hexdigest()+'.png':
+                  raise SystemExit('Icon integrity mismatch')
+          # Include the complete source catalogue, not just the unambiguous mappings.
+          files.update(r['file'] for r in provenance['records'])
+          if len(files)!=provenance['unique_images']:
+              raise SystemExit('Artwork count mismatch')
+          for name in files:
+              data=checked_png((directory/name).read_bytes())
+              if name!='icon-'+hashlib.sha256(data).hexdigest()+'.png':
+                  raise SystemExit('Icon integrity mismatch')
+          output=Path('L2_Item_Icons_C1.zip')
+          with zipfile.ZipFile(output,'w',compression=zipfile.ZIP_DEFLATED) as z:
+              for path in [root/'active-catalogue.json',directory/'manifest.json',directory/'provenance.json',*(directory/n for n in sorted(files))]:
+                  z.write(path,path.relative_to(root).as_posix())
+          with zipfile.ZipFile(output) as z:
+              if z.testzip() is not None:raise SystemExit('ZIP verification failed')
+          Path(output.name+'.sha256').write_text(hashlib.sha256(output.read_bytes()).hexdigest()+'  '+output.name+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: L2-Item-Icons-C1
+          path: |
+            L2_Item_Icons_C1.zip
+            L2_Item_Icons_C1.zip.sha256
+          if-no-files-found: error
+  publish:
+    needs: compile
+    if: github.event_name == 'workflow_dispatch' && inputs.redistribution_permitted && github.ref == 'refs/heads/experimental'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: L2-Item-Icons-C1
+      - name: Publish separate experimental artwork release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c L2_Item_Icons_C1.zip.sha256
+          unzip -tq L2_Item_Icons_C1.zip
+          tag="item-icons-c1-$GITHUB_RUN_ID"
+          gh release create "$tag" L2_Item_Icons_C1.zip L2_Item_Icons_C1.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Experimental C1 item artwork catalogue" --notes "Optional asset library, not an application update. Artwork rights belong to NCsoft. Source: L2Hub. Extract into the tracker item-icons folder; existing manual mappings remain separate."
