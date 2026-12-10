@@ -37,13 +37,23 @@ def legacy_numeric_index(profile,threshold,height):
     add_variants(index,records,height)
     return index
 
-@lru_cache(maxsize=12)
-def numeric_index(field,temporal,latest=False,reviewed=False):
+# 04:21 bundle rows 21/22: separately reviewed pairs. Keep rows
+# 24/32 reserved, including their previously unseen 2/6 variants.
+FOLLOWUP_ADENA=(
+    ('7',9,6,'fc108210c21840','fc108210421840'),
+    ('3',9,5,'f042618423f0','f042618423f0'),
+    ('2',9,5,'7042111998f8','7042111998f8'),
+    ('0',9,5,'74a318c63370','74a318c63270'),
+)
+
+@lru_cache(maxsize=15)
+def numeric_index(field,temporal,latest=False,reviewed=False,followup=False):
     profile,height=FIELDS[field]
     records=NUMERIC_RECORDS[profile]
-    if temporal or latest or reviewed:records=(*records,*NUMERIC_TEMPORAL[profile])
-    if (latest or reviewed) and profile=='adena':records=(*records,*ADENA_PAIRS)
-    if reviewed and profile=='adena':records=(*records,*ADENA_REVIEWED)
+    if temporal or latest or reviewed or followup:records=(*records,*NUMERIC_TEMPORAL[profile])
+    if (latest or reviewed or followup) and profile=='adena':records=(*records,*ADENA_PAIRS)
+    if (reviewed or followup) and profile=='adena':records=(*records,*ADENA_REVIEWED)
+    if followup and profile=='adena':records=(*records,*FOLLOWUP_ADENA)
     lo,hi,pairs=build_pair_index(records,height,allow_baseline_padding=height==12)
     a,b=THRESHOLDS[profile]
     # Do not hide a conflicting known letter/word segmentation merely
@@ -54,7 +64,7 @@ def numeric_index(field,temporal,latest=False,reviewed=False):
         return frozen_index(base,extra,preserve_existing=False)
     return merge(a,lo),merge(b,hi),pairs
 
-def decode_field(low,high,field,*,temporal=False,latest=False,reviewed=False):
+def decode_field(low,high,field,*,temporal=False,latest=False,reviewed=False,followup=False):
     if field not in FIELDS:return None,'unsupported_field'
     profile,height=FIELDS[field]
     if (not isinstance(low,np.ndarray) or not isinstance(high,np.ndarray)
@@ -63,7 +73,7 @@ def decode_field(low,high,field,*,temporal=False,latest=False,reviewed=False):
             or not 1<=low.shape[1]<=70):
         return None,'geometry'
     if np.any(high & ~low):return None,'non_nested'
-    a,b,pairs=numeric_index(field,temporal,latest,reviewed)
+    a,b,pairs=numeric_index(field,temporal,latest,reviewed,followup)
     t1,t2=THRESHOLDS[profile]
     def lookup(p,t,h):return a if t==t1 else b if t==t2 else {}
     value,reason=decode_observed_masks(low,high,profile,4,lookup,pairs)
