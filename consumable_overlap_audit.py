@@ -53,6 +53,7 @@ class ConsumableOverlapAudit:
         # Exact baseline reuse is sampled, changed masks are examined immediately.
         try:
             if (old.ndim != 3 or new.shape != old.shape or not 3 <= len(new) <= MAX_ROWS
+                    or old.dtype != np.bool_ or new.dtype != np.bool_
                     or new.size > MAX_PIXELS or len(rows) != len(new)):
                 return
             if reused:
@@ -104,7 +105,7 @@ class ConsumableOverlapAudit:
         with self.lock:
             counts = {name: self.counts[name] for name in names}
         return dict(schema=1, scope='Session diagnostic shadow on continuous configured chat; '
-                    'changed frames and exact baseline reuse sampled at most four times per second. '
+                    'changed frames examined immediately; exact baseline reuse sampled at most four times per second. '
                     'Identical consumable-colour tail masks are not verified text or missed uses. '
                     'Exact displacement disagreements never change accounting.',
                     **counts)
