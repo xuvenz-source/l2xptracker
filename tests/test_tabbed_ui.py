@@ -18,7 +18,7 @@ class TabbedUITests(unittest.TestCase):
                 archive.save('a','First',data(100,20,30))
                 with patch('tracker.Windows',side_effect=RuntimeError('test no game')),patch('tracker.Hud',side_effect=RuntimeError('test no HUD')),patch('tracker.Archive',return_value=archive),patch('tracker.load_focus_pause',return_value=False),patch('tracker.load_auto_update',return_value=False),patch('appearance.load_mode',return_value='dark'),patch('party_setup_ui.load_party_choices',return_value=[]),patch('tracker.load_current_party',return_value=[]),patch('tracker.remember_party',return_value=['Alpha']):
                     a=App(root)
-                    self.assertEqual(len(a.tabs.tabs()),12)
+                    self.assertEqual(len(a.tabs.tabs()),13)
                     self.assertEqual(len(a.nav_buttons),5)
                     self.assertEqual(a.tabs.cget('style'),'Workspace.TNotebook')
                     self.assertIsInstance(a.tabs,ttk.Notebook)
@@ -46,6 +46,11 @@ class TabbedUITests(unittest.TestCase):
                     self.assertIs(a.monster_window.win,a.pages['monsters'])
                     self.assertTrue(a.nav_buttons['dashboard'].instate(['selected']))
                     a.navigate('item_library');a.page_changed();root.update_idletasks()
+                    a.navigate('price_library');a.page_changed();root.update_idletasks()
+                    prices=a.price_library_page
+                    self.assertIs(prices.master,a.pages['price_library'])
+                    self.assertTrue(a.nav_buttons['monsters'].instate(['selected']))
+                    a.navigate('item_library');a.page_changed()
                     library=a.item_library_page
                     self.assertIs(library.master,a.pages['item_library'])
                     self.assertTrue(a.nav_buttons['monsters'].instate(['selected']))
