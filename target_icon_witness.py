@@ -32,7 +32,7 @@ def icon_masks(frame):
 
 
 def inspect(frame,region):
-    if region!=REGION:return dict(state='unknown',reason='unsupported_geometry',anchors=[])
+    if not isinstance(region,dict) or region!=REGION:return dict(state='unknown',reason='unsupported_geometry',anchors=[])
     masks=icon_masks(frame)
     if masks is None:return dict(state='unknown',reason='unsupported_geometry',anchors=[])
     rows=[]
