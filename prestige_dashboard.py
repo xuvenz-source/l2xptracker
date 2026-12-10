@@ -9,6 +9,7 @@ from history import rate
 from decimal import Decimal,getcontext
 from appearance import RateTrend
 from prestige_art import MetricSigil,CardTrim
+from workspace_widgets import wrapped_label
 
 def set_text(var,value):
     if var.get()!=value:var.set(value)
@@ -125,7 +126,7 @@ class PrestigeCards(ttk.Frame):
             ttk.Label(card,textvariable=value,style='Prestige.Value.TLabel').pack(anchor='w',pady=(1,2))
             ttk.Label(card,textvariable=detail,style='Prestige.Rate.TLabel').pack(anchor='w')
     def reflow(self,event):
-        columns=2 if event.width<660 else 4
+        columns=1 if event.width<330 else 2 if event.width<660 else 4
         if columns==self.columns:return
         self.columns=columns
         for i in range(4):self.columnconfigure(i,weight=1 if i<columns else 0,uniform='prestige' if i<columns else '')
@@ -168,6 +169,8 @@ class SessionPanel(ttk.Frame):
             ttk.Label(row,text=label,style='CardLabel.TLabel').pack(side='left')
             var=tk.StringVar(master=self,value='—');self.values[key]=var
             ttk.Label(row,textvariable=var,style='Prestige.SessionValue.TLabel').pack(side='right')
+        wrapped_label(self,text='* Net rate excludes costs that have no assigned price.',limit=320,
+                      style='CardLabel.TLabel').pack(fill='x',pady=(5,0))
         self.details_toggle=ttk.Checkbutton(self,text='Show exact totals and rates',variable=self.show_details,command=self.toggle_details,style='Card.TCheckbutton')
         self.details_toggle.pack(anchor='w',pady=(7,0))
     def toggle_details(self):
@@ -195,7 +198,9 @@ class RecentLoot(ttk.Frame):
     def __init__(self,parent,command):
         super().__init__(parent,style='Prestige.Card.TFrame',padding=12)
         CardTrim(self).pack(fill='x',pady=(0,5))
-        ttk.Label(self,text='Recent loot',style='Prestige.Heading.TLabel').pack(anchor='w',pady=(0,9))
+        ttk.Label(self,text='Recent loot',style='Prestige.Heading.TLabel').pack(anchor='w',pady=(0,3))
+        wrapped_label(self,text='Latest acquisitions within the last 256 recorded events.',limit=320,
+                      style='CardLabel.TLabel').pack(fill='x',pady=(0,5))
         self.rows=[];self.last=None
         for _ in range(4):
             line=ttk.Frame(self,style='Prestige.Inner.TFrame');line.pack(fill='x',pady=3)
