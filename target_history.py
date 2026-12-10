@@ -194,6 +194,34 @@ def visible_totals(rows):
     return {key:sum(r[key] for r in rows) for key in ('kills','xp','sp','adena')}
 
 
+
+def association_coverage(rows):
+    """Count associated and total reward events across an unfiltered scope.
+
+    XP/SP events are estimated kills, not deaths. Adena/item events are
+    counted separately, never combined with XP quantities or item units.
+    Character identity keys retain isolation of mixed/unknown sessions.
+    """
+    def empty():return dict(xp_associated=0,xp_total=0,loot_associated=0,loot_total=0)
+    total=empty();characters={}
+    for row in rows:
+        key=row['character_key']
+        if key not in characters:characters[key]=empty()
+        xp=row['kills'];loot=row['reward_events']-xp
+        associated=row['target'] is not None
+        for counts in (total,characters[key]):
+            counts['xp_total']+=xp;counts['loot_total']+=loot
+            if associated:
+                counts['xp_associated']+=xp;counts['loot_associated']+=loot
+    return dict(total=total,characters=characters)
+
+
+def association_text(counts):
+    """Explicit event denominators, including zero and partial XP reads."""
+    return (f"Associated XP/SP events: {counts['xp_associated']:,}/{counts['xp_total']:,}"
+            f" · Adena/item events: {counts['loot_associated']:,}/{counts['loot_total']:,}")
+
+
 def comparison_metrics(row):
     """Recorded yield, not a drop probability or verified kill rate.
 
