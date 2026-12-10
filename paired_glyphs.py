@@ -148,7 +148,7 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     return decode_masks_with_index(low,high,profile,max_gap,lookup)
 
 
-def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,observed_pairs=None,_segment_cache=None):
+def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,observed_pairs=None,_segment_cache=None,_weak_edges=False):
     """Strict search on already unpacked, validated exact word masks.
 
     Optional same-capture pair indexes further restrict admissible paths.
@@ -157,7 +157,7 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,ob
     h,w=low.shape
     identical=low is high
     ink=low.any(0);strong=ink if identical else high.any(0)
-    if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
+    if not (ink[0] and ink[-1] and (_weak_edges or (strong[0] and strong[-1]))):return None,'boundary'
     t1,t2=THRESHOLDS[profile] if thresholds is None else thresholds
     a=lookup(profile,t1,h);b=lookup(profile,t2,h)
     widths=sorted(a.keys() & b.keys() if observed_pairs is None else
@@ -165,13 +165,13 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,ob
     following=next_ink_columns(ink)
     def paths(recurse,start):
         if start==w:return ('',)
-        if not strong[start]:return ()
+        if not _weak_edges and not strong[start]:return ()
         found=[]
         for width in widths:
             stop=start+width
             if stop>w:
                 break
-            if not strong[stop-1] or (stop<w and ink[stop]):
+            if (not ink[stop-1] if _weak_edges else not strong[stop-1]) or (stop<w and ink[stop]):
                 continue
             # The same invalid gap rejects every label of this width.
             # Check it before packing a glyph or consulting either index.
@@ -206,7 +206,7 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,ob
     return result[0],'verified'
 
 
-def decode_observed_masks(low,high,profile,max_gap,lookup,observed_pairs,*,thresholds=None):
+def decode_observed_masks(low,high,profile,max_gap,lookup,observed_pairs,*,thresholds=None,weak_edges=False):
     """Witnessed exact path plus full threshold-specific ambiguity veto.
 
     Restricting the search to observed pairs cannot hide an alternative
@@ -215,11 +215,13 @@ def decode_observed_masks(low,high,profile,max_gap,lookup,observed_pairs,*,thres
     """
     # Both searches use the same immutable indexes and word pixels. Cache
     # successful and failed independent segment lookups only for this call.
+    if weak_edges and (profile!='target' or low.shape[0]!=8 or thresholds!=(160,190)):
+        return None,'unsupported_weak_edges'
     cache={}
     value,reason=decode_masks_with_index(low,high,profile,max_gap,lookup,
-                                       thresholds=thresholds,observed_pairs=observed_pairs,_segment_cache=cache)
+                                       thresholds=thresholds,observed_pairs=observed_pairs,_segment_cache=cache,_weak_edges=weak_edges)
     if value is None:return value,reason
-    broad,why=decode_masks_with_index(low,high,profile,max_gap,lookup,thresholds=thresholds,_segment_cache=cache)
+    broad,why=decode_masks_with_index(low,high,profile,max_gap,lookup,thresholds=thresholds,_segment_cache=cache,_weak_edges=weak_edges)
     if broad!=value or why!='verified':return None,'independent_path_conflict'
     return value,reason
 
