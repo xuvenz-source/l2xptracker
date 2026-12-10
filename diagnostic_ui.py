@@ -1,5 +1,6 @@
 """Settings diagnostic actions, separate from the tracker lifecycle."""
 import os
+import time
 import threading
 import queue
 from contextlib import contextmanager
@@ -93,11 +94,16 @@ class DiagnosticActions:
     def diagnostic_bundle_payload(self):
         from diagnostic_bundle import prepare_bundle
         evidence=getattr(self,'ocr_evidence',None)
+        start=time.perf_counter()
         metadata=self.ocr_evidence_metadata() if evidence is not None else {}
+        metadata_ms=(time.perf_counter()-start)*1000
+        start=time.perf_counter()
         report=self.build_tahoma_report(include_resources=False)
+        report_ms=(time.perf_counter()-start)*1000
         sampler=getattr(self,'target_evidence_sampler',None)
         return prepare_bundle(evidence,getattr(self,'resource_monitor',None),metadata,report,
-            target_evidence=sampler.evidence if sampler is not None else None)
+            target_evidence=sampler.evidence if sampler is not None else None,
+            _ui_stages={'metadata_ms':metadata_ms,'recognition_report_ms':report_ms})
 
     def diagnostic_session_replacement_allowed(self):
         """Never silently discard evidence after a failed automatic save."""
@@ -373,6 +379,13 @@ class DiagnosticActions:
             diagnostic('Full diagnostic bundle preparation failed',exc_info=True)
             messagebox.showerror('Full diagnostic bundle',str(exc),parent=self.root)
 
+    def check_ocr_runtime(self):
+        """Validate on session start and retain the successful version for exports."""
+        command=pytesseract.pytesseract.tesseract_cmd
+        version=str(pytesseract.get_tesseract_version())
+        self._evidence_ocr_version=(command,version)
+        return version
+
     def ocr_evidence_metadata(self):
         metadata=dict(colours=getattr(self,'session_colours',None),pitch=getattr(self,'session_pitch',None),templates=getattr(self,'session_templates',False))
         # The runtime is fixed within a normal launch. Avoid spawning
@@ -384,8 +397,7 @@ class DiagnosticActions:
             metadata['tesseract']=cached[1]
         else:
             try:
-                metadata['tesseract']=str(pytesseract.get_tesseract_version())
-                self._evidence_ocr_version=(command,metadata['tesseract'])
+                metadata['tesseract']=self.check_ocr_runtime()
             except Exception:metadata['tesseract']='unavailable'
         return metadata
 
