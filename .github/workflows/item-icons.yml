@@ -60,6 +60,30 @@ jobs:
               raise SystemExit('Source listing could not be reconciled')
           print(dict(mapped=len(rows), skipped=skipped, listing_range=summary, next_page=2 in links,
                      icon_path_allowed=site.robots.can_fetch('L2LegacyTrackerPersonalIconImporter',rows[0][2])))
+          # The first bulk run stopped on page 52. Examine only that
+          # transition, without downloading artwork or collecting the catalogue.
+          for page in (51,52):
+              html=site.get(HOST+'/c1/items?p='+str(page),PAGE_LIMIT).decode('utf-8')
+              rows,links,skipped,summary=parse_page(html,'c1')
+              class PageShape(HTMLParser):
+                  def __init__(self):
+                      super().__init__();self.in_row=False;self.samples=[];self.links=Counter();self.images=Counter()
+                  def handle_starttag(self,tag,attrs):
+                      a=dict(attrs)
+                      if tag=='tr':self.in_row=True
+                      if not self.in_row:return
+                      if tag=='a' and a.get('href'):
+                          u=urlsplit(urljoin(HOST,a['href']))
+                          self.links[u.path.rsplit('/',1)[0]]+=1
+                          if '/items/' in u.path and len(self.samples)<6:self.samples.append(('item',u.path[:160],bool(u.query)))
+                      if tag=='img' and a.get('src'):
+                          u=urlsplit(urljoin(HOST,a['src']))
+                          self.images[(u.path.rsplit('/',1)[0],u.path.rsplit('.',1)[-1],bool(u.query))]+=1
+                          if len(self.samples)<6:self.samples.append(('image',u.path[:160],bool(u.query)))
+                  def handle_endtag(self,tag):
+                      if tag=='tr':self.in_row=False
+              shape=PageShape();shape.feed(html);shape.close()
+              print(dict(page=page,parsed_rows=len(rows),skipped=skipped,summary=summary,links=dict(shape.links),images=repr(shape.images),samples=shape.samples),flush=True)
           PY
   compile:
     if: (github.event_name == 'workflow_dispatch' && inputs.redistribution_permitted && github.ref == 'refs/heads/experimental') || (github.event_name == 'push' && github.ref == 'refs/heads/dev/06360-consumable-continuity')
