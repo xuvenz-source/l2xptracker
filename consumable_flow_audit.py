@@ -52,14 +52,15 @@ class ConsumableFlowAudit:
         except Exception:
             with self.lock:self.capture_counts['audit_errors']+=1
 
-    def observe_frame(self, rows, shift, *, stable, reused, fast_requested):
+    def observe_frame(self, rows, shift, *, stable, reused, fast_requested, baseline=False):
         """Count capture decisions even when no OCR job is emitted."""
         delta=Counter(active_frames=1)
         if fast_requested:delta['fast_requested_frames']+=1
         if stable:delta['stable_frames']+=1
         if reused:delta['exact_rgb_reuse_frames']+=1
         delta['short_panel_frames' if 3<=rows<=8 else 'other_panel_frames']+=1
-        if shift is None:delta['no_overlap_frames']+=1
+        if baseline:delta['baseline_frames']+=1
+        elif shift is None:delta['no_overlap_frames']+=1
         elif shift==0:delta['zero_shift_frames']+=1
         else:
             delta['positive_shift_frames']+=1
@@ -92,7 +93,7 @@ class ConsumableFlowAudit:
             maximum = round(self.max_interval_ms, 3)
             capture = {name:self.capture_counts[name] for name in (
                 'active_frames','fast_requested_frames','stable_frames','exact_rgb_reuse_frames',
-                'short_panel_frames','other_panel_frames','no_overlap_frames','zero_shift_frames',
+                'short_panel_frames','other_panel_frames','baseline_frames','no_overlap_frames','zero_shift_frames',
                 'positive_shift_frames','incoming_row_candidates','queued_rows','dropped_rows',
                 'queued_consumable_colour_rows','dropped_consumable_colour_rows',
                 'queued_consumable_before_job_end','dropped_consumable_before_job_end','audit_errors')}
