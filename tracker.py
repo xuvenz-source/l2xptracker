@@ -1537,6 +1537,8 @@ class App(DiagnosticActions):
         self.sidebar_search.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
         self.apply_sidebar_layout()
         root.bind('<Control-k>',lambda e:self.open_command_search())
+        for number,(group,_,_,_) in enumerate(SECTIONS,1):
+            root.bind(f'<Alt-Key-{number}>',lambda e,k=group:self.section_shortcut(k),add='+')
         self.dashboard_scroll=ScrollPage(self.pages['dashboard']);self.dashboard_scroll.pack(fill='both',expand=True)
         overview=self.dashboard_scroll.content
         top=PageHeader(overview,'Dashboard','Your current farming session at a glance.');top.pack(fill='x',pady=(0,10))
@@ -1671,6 +1673,10 @@ class App(DiagnosticActions):
         return primary_caption(key,self.sidebar_collapsed,len(self.reviews.pending))
     def navigate_section(self,group):
         self.navigate(self.section_last[group])
+    def section_shortcut(self,group):
+        if not self.update_busy and not self.selecting:
+            self.navigate_section(group)
+        return 'break'
     def open_target_history_workspace(self):
         if self.update_busy or not self.archive:return
         self.navigate('target_history')
@@ -1696,6 +1702,10 @@ class App(DiagnosticActions):
     def navigation_commands(self):
         commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items() if key!='kill_review']
         commands.append(('Monster reviews',self.open_monster_reviews))
+        from workspace_navigation import SECTIONS
+        for group,label,_,_ in SECTIONS:
+            if label not in {name for name,_ in commands} and label!='Settings':
+                commands.append((label,lambda k=group:self.navigate_section(k)))
         commands.extend((('Session history',lambda:self.navigate('history')),
                          ('Party',lambda:self.navigate('party')),
                          ('Reviews',lambda:self.navigate('review')),
@@ -2465,8 +2475,8 @@ class App(DiagnosticActions):
         if not self.session_id:
             for child in page.winfo_children():child.destroy()
             self.kill_review_window=None
-            ttk.Label(page,text='No session selected.',style='Muted.TLabel').pack(anchor='w')
-            ttk.Button(page,text='Back to reviews',command=self.open_reviews).pack(anchor='w',pady=5)
+            PageHeader(page,'Monster reviews','Open a saved session or begin tracking to review recorded kills.').pack(fill='x',pady=(0,10))
+            ttk.Button(page,text='Open session history',command=lambda:self.navigate('history')).pack(anchor='w',pady=5)
             return
         if old and old.session==self.session_id:
             old.refresh();return
