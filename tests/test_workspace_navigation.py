@@ -46,6 +46,40 @@ class WorkspaceNavigationTests(unittest.TestCase):
         app.section_shortcut('monsters')
         app.navigate_section.assert_called_once_with('history')
 
+    def test_command_execution_rechecks_busy_state_after_palette_open(self):
+        from tracker import App
+        from unittest.mock import Mock
+        app=App.__new__(App)
+        window=Mock();command=Mock()
+        app.update_busy=True;app.selecting=False
+        self.assertFalse(app.run_navigation_command(window,command))
+        app.update_busy=False;app.selecting=True
+        self.assertFalse(app.run_navigation_command(window,command))
+        window.destroy.assert_not_called();command.assert_not_called()
+        app.selecting=False
+        self.assertTrue(app.run_navigation_command(window,command))
+        window.destroy.assert_called_once_with();command.assert_called_once_with()
+
+    def test_command_shortcut_consumes_event_and_existing_window_is_reused(self):
+        from tracker import App
+        from unittest.mock import Mock
+        app=App.__new__(App)
+        app.update_busy=False;app.selecting=False
+        app.command_window=Mock();app.command_window.winfo_exists.return_value=True
+        app.command_entry=Mock()
+        self.assertEqual(app.command_shortcut(),'break')
+        app.command_window.deiconify.assert_called_once_with()
+        app.command_window.lift.assert_called_once_with()
+        app.command_entry.focus_set.assert_called_once_with()
+
+    def test_command_search_matching_empty_and_multiword(self):
+        from tracker import App
+        from unittest.mock import Mock
+        commands=[('Monster history',Mock()),('Session history',Mock()),('Monster library',Mock())]
+        self.assertEqual(App.matching_commands(commands,'  HISTORY monster '),commands[:1])
+        self.assertEqual(App.matching_commands(commands,'unmatched'),[])
+        self.assertEqual(App.matching_commands(commands,'  '),commands)
+
     def test_settings_deep_link_keys_preserved(self):
         keys=[key for _,entries in SETTINGS_GROUPS for key,_ in entries]
         self.assertEqual(len(keys),len(set(keys)))
