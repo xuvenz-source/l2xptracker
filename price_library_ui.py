@@ -29,7 +29,7 @@ class PriceLibraryPage(ttk.Frame):
     def __init__(self,parent,read_defaults,write_defaults):
         super().__init__(parent)
         self.read_defaults=read_defaults;self.write_defaults=write_defaults
-        self.row_names={}
+        self.row_names={};self.projection=None;self.rendered_kind=None
         PageHeader(self,'Prices & valuations','Manage reusable defaults for future sessions. Current and saved sessions keep their own price snapshots.').pack(fill='x',pady=(0,10))
         controls=ttk.Frame(self);controls.pack(fill='x',pady=(0,6))
         self.kind=tk.StringVar(master=self,value=KINDS[0])
@@ -38,6 +38,7 @@ class PriceLibraryPage(ttk.Frame):
         ttk.Label(controls,text='Find:').pack(side='left',padx=(12,4))
         self.query=tk.StringVar(master=self)
         ttk.Entry(controls,textvariable=self.query,width=14).pack(side='left',fill='x',expand=True)
+        ttk.Button(controls,text='Clear',style='Compact.TButton',command=self.clear_search).pack(side='left',padx=(5,0))
         self.count=tk.StringVar(master=self)
         ttk.Label(controls,textvariable=self.count,style='Muted.TLabel').pack(side='right',padx=(8,0))
         actions=ttk.Frame(self);actions.pack(fill='x',pady=(0,6))
@@ -55,6 +56,9 @@ class PriceLibraryPage(ttk.Frame):
         table_scroll(table,self.tree)
         self.tree.bind('<<TreeviewSelect>>',self.selection_changed)
         self.tree.bind('<Double-1>',self.double_click)
+        self.tree.bind('<Return>',self.edit_selected_event)
+        self.empty_status=tk.StringVar(master=self)
+        wrapped_label(self,textvariable=self.empty_status).pack(fill='x',pady=(5,0))
         self.trace=self.query.trace_add('write',self.refresh)
         self.bind('<Destroy>',self.cleanup,add='+')
         self.refresh()
@@ -75,6 +79,9 @@ class PriceLibraryPage(ttk.Frame):
         state='normal' if self.selected() is not None else 'disabled'
         self.edit_button.configure(state=state);self.remove_button.configure(state=state)
 
+    def clear_search(self):
+        self.query.set('')
+
     def change_kind(self,*_):
         self.tree.selection_remove(self.tree.selection())
         self.refresh()
@@ -82,15 +89,25 @@ class PriceLibraryPage(ttk.Frame):
     def refresh(self,*_,select=None):
         selected=select if select is not None else self.selected()
         defaults=self.read_defaults(self.consumable)
-        self.tree.delete(*self.tree.get_children());self.row_names={}
         rows=default_price_rows(defaults,self.query.get())
+        kind=self.kind.get()
+        if self.rendered_kind!=kind or self.projection!=rows:
+            self.tree.delete(*self.tree.get_children());self.row_names={}
+            for i,(name,cost) in enumerate(rows):
+                iid=str(i);self.row_names[iid]=name
+                self.tree.insert('','end',iid=iid,values=(name,cost))
+            self.projection=rows;self.rendered_kind=kind
         self.count.set(f'{len(rows):,} / {len(defaults):,} defaults')
         self.tree.heading('price',text='Adena / activation' if self.consumable else 'Adena / item')
         self.help.set('Enter total Adena per activation, or unit price x units (e.g. 8 x 2). Separate sessions are needed when weapon consumption changes.' if self.consumable else 'Enter expected sale value per item. Estimated loot value is separate from observed Adena.')
-        for i,(name,cost) in enumerate(rows):
-            iid=str(i);self.row_names[iid]=name
-            self.tree.insert('','end',iid=iid,values=(name,cost))
-            if name==selected:self.tree.selection_set(iid);self.tree.see(iid)
+        if select is not None or selected is not None:
+            iid=next((iid for iid,name in self.row_names.items() if name==selected),None)
+            if iid is not None:
+                if self.tree.selection()!=(iid,):self.tree.selection_set(iid)
+                if select is not None:self.tree.focus(iid);self.tree.see(iid)
+            elif self.tree.selection():self.tree.selection_remove(*self.tree.selection())
+        self.empty_status.set('No defaults yet. Use Add price to create one.' if not defaults else
+                              'No matching defaults. Clear or change your search.' if not rows else '')
         self.selection_changed()
 
     def save(self,name,value):
@@ -99,6 +116,8 @@ class PriceLibraryPage(ttk.Frame):
             self.write_defaults(self.consumable,values)
         except (OSError,ValueError,RuntimeError) as exc:
             messagebox.showwarning('Default prices',str(exc),parent=self);return False
+        if value.strip() and not default_price_rows({key(name):values[key(name)]},self.query.get()):
+            self.query.set('')
         self.refresh(select=key(name));return True
 
     def add(self):
@@ -117,8 +136,17 @@ class PriceLibraryPage(ttk.Frame):
         name=self.selected()
         if name is not None:self.prompt_price(name)
 
+    def edit_selected_event(self,event):
+        self.edit()
+        return 'break'
+
     def double_click(self,event):
-        if self.tree.identify_region(event.x,event.y)=='cell':self.edit()
+        if self.tree.identify_region(event.x,event.y)=='cell':
+            iid=self.tree.identify_row(event.y)
+            if iid in self.row_names:
+                self.tree.selection_set(iid);self.tree.focus(iid)
+                self.edit()
+        return 'break'
 
     def remove(self):
         name=self.selected()
