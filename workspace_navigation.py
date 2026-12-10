@@ -6,7 +6,7 @@ Only the presentation/navigation layer changes.
 SECTIONS=(
     ('dashboard','Overview','▦',(('dashboard','Dashboard'),('progression','Progression'),('loot','Loot & Adena'))),
     ('history','History','◷',(('history','Sessions'),('target_history','Monster history'))),
-    ('monsters','Library','◇',(('monsters','Monster library'),('item_library','Item artwork'))),
+    ('monsters','Library','◇',(('monsters','Monster library'),('item_library','Item artwork'),('price_library','Prices & valuations'))),
     ('review','Activity','☷',(('review','OCR reviews'),('kill_review','Monster reviews'),('activity','Activity log'))),
     ('settings','Settings','⚙',(('settings','Preferences'),('party','Party setup'))),
 )
