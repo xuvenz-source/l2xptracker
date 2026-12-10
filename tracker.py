@@ -2791,7 +2791,7 @@ class App(DiagnosticActions):
                             stable=bool(colours and alignment and alignment[2] and not clipped and not returning
                                         and not failures and not rect_changed and measured is None
                                         and old_context==mask_context)
-                            if stable and not reused and live_shift==0:
+                            if stable and not reused and live_shift is not None:
                                 with performance.timed('chat_repeat_continuity'):
                                     shift=anchored_consumable_shift(old,new,row_rgb,colours,live_shift)
                             evidence=getattr(self,'ocr_evidence',None)
