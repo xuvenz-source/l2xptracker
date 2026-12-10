@@ -11,11 +11,18 @@ from observed_word_cache import read
 RECORDS=(('2',9,5,'70c2111998f8','7042111198f8'),
          ('2',9,5,'7042111998f8','7042111198f8'),
          ('8',9,5,'74e3a7463370','7463a7463170'))
+# Additional visually verified digit intervals: 11:49 rows 01 (358), 05 (468).
+FOLLOWUP=(('3',9,5,'f042618423f0','7042618422f0'),
+          ('5',9,5,'fc21e18423f0','fc21e18422e0'),
+          ('8',9,5,'74e3a7463370','7463a7463170'),
+          ('4',9,6,'1862928bf08208','0862928bf08208'),
+          ('6',9,6,'39083e8e187378','39083e8e187278'),
+          ('8',9,5,'7463a74e3370','746387463170'))
 
 @lru_cache(maxsize=1)
 def index():
     base=numeric_index('adena',True,True,True,True)
-    extra=build_pair_index(RECORDS,9)
+    extra=build_pair_index((*RECORDS,*FOLLOWUP),9)
     return tuple(frozen_index(a,b,preserve_existing=False) for a,b in zip(base,extra))
 
 def decode(low,high):

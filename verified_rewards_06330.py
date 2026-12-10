@@ -178,6 +178,10 @@ PAIRS={
 ("adena",12,211,"5022296d148159800ee62224fe27092ff88c68c9b9037d1ca1765f7429786061","ca17f3ddd980f88bb3eef6de7f6b65c897ebc60ff8bc9b93cb012ecf4c2bfd7a"):"You have earned Bloody Axe Insignia.", # row 4
 ("adena",9,169,"3ad91f7d0112301345e96d9aa255978efec800f5edeac0899145758530f85ec8","7a5b4eaee99a57ac24300fee9716ba23b7663d90d08ba1185ba631a21c851747"):"You have obtained 228 Adena.", # row 5
 ("adena",12,211,"e1ac82592eeafc3727e8874596139a83106ac7092be22bd133e43e94460d0588","f8ac3ea77d2229f173053876bad02600e70303e452b5cc3809d8cd0a125f2372"):"You have earned Bloody Axe Insignia.", # row 6
+# 0.63.58 11:49 bundle: visually checked rows 01, 05, 18.
+("adena",9,160,"f2df9d9ee38a435d12d59d13f67c957a71df2a9a4e1ce4599af8222a066e3ec2","fdefb683f64f8b2ef9b28c4e7ff5f68fc9e00cd7aabb39598bafc360c4a1423c"):"You have earned 358 Adena.",
+("adena",9,169,"0e3cb68d4ebf88e3e3ca647cd1bad186cb65d21cdeb355b1225f8f875a7b858d","7efd7c9d468144b17e88cfab421d0615cd3ce9a56112b791c8c7b3110b4dbbf4"):"You have obtained 468 Adena.",
+("adena",12,211,"7aa148ff720f3b2a266245f360f75de70545a22f2e3c52513c848874f64f168c","33f6665194fe38fa839fc8ff6603b36f542027968519f47640950d858f758843"):"You have earned Bloody Axe Insignia.",
 }
 # Exact complete Blessed descender pairs from edge-touching 16px rows only.
 BLESSED_EDGE_PAIRS=frozenset((k[3],k[4]) for k in PAIRS if k[:3]==('shot',12,190) and k[3] in {
