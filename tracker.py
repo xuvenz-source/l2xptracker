@@ -1500,19 +1500,32 @@ class App(DiagnosticActions):
         ttk.Label(identity,text='L2 Tool',style='SidebarBrand.TLabel').pack(anchor='w')
         ttk.Label(identity,text='LINEAGE II TRACKER',style='SidebarSub.TLabel').pack(anchor='w')
         self.sidebar_caption=ttk.Label(self.sidebar,text='WORKSPACE',style='SidebarCaption.TLabel',padding=(8,4));self.sidebar_caption.pack(anchor='w',pady=(0,4))
-        self.tabs=ttk.Notebook(self.workspace,style='Workspace.TNotebook')
+        from workspace_navigation import SECTIONS
+        self.content_workspace=ttk.Frame(self.workspace)
+        self.section_bar=ttk.Frame(self.content_workspace,padding=(8,3,12,6))
+        self.section_bar.pack(fill='x')
+        self.tabs=ttk.Notebook(self.content_workspace,style='Workspace.TNotebook')
         self.pages={};self.nav_buttons={};self.nav_labels={}
-        self.nav_icons={'dashboard':'▦','progression':'↗','loot':'◇','monsters':'♧','party':'♙','history':'◷','review':'☷','activity':'≡','settings':'⚙'}
-        for key,label in [('dashboard','Dashboard'),('progression','Progression'),('loot','Loot & Adena'),('monsters','Monster Library'),('party','Party'),('history','Session History'),('review','Reviews (0)'),('activity','Activity Log'),('settings','Settings'),('kill_review','Monster Reviews')]:
-            page=ttk.Frame(self.tabs,padding=(8,5,12,8));self.pages[key]=page;self.tabs.add(page,text=label)
-            if key!='kill_review':
-                self.nav_labels[key]=label
-                button=ttk.Button(self.sidebar,text=self.nav_caption(key),width=18,style='Nav.TButton',command=lambda k=key:self.navigate(k))
-                button.bind('<Enter>',lambda e,k=key:self.sidebar_hint.set(self.nav_labels[k]))
-                button.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
-                button.bind('<FocusIn>',lambda e,k=key:self.sidebar_hint.set(self.nav_labels[k]))
-                button.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
-                button.pack(fill='x',pady=1);self.nav_buttons[key]=button
+        self.section_children={};self.section_frames={};self.section_last={}
+        self.current_section=None
+        for group,label,icon,pages in SECTIONS:
+            button=ttk.Button(self.sidebar,text=self.nav_caption(group),width=18,style='Nav.TButton',command=lambda k=group:self.navigate_section(k))
+            button.bind('<Enter>',lambda e,t=label:self.sidebar_hint.set(t))
+            button.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
+            button.bind('<FocusIn>',lambda e,t=label:self.sidebar_hint.set(t))
+            button.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
+            button.pack(fill='x',pady=1);self.nav_buttons[group]=button
+            strip=ttk.Frame(self.section_bar)
+            self.section_frames[group]=strip
+            self.section_last[group]=pages[0][0]
+            for key,child_label in pages:
+                page=ttk.Frame(self.tabs,padding=(8,5,12,8));self.pages[key]=page
+                self.tabs.add(page,text=child_label)
+                self.nav_labels[key]=child_label
+                child=ttk.Button(strip,text=child_label,style='Compact.TButton',command=lambda k=key:self.navigate(k))
+                child.pack(side='left',padx=(0,5));self.section_children[key]=child
+            if group=='history':
+                ttk.Button(strip,text='Monster history ↗',style='Compact.TButton',command=self.open_target_history_workspace).pack(side='left',padx=(0,5))
         self.nav_buttons['dashboard'].state(['selected'])
         self.session_state=tk.StringVar(value='Idle');self.session_clock=tk.StringVar(value='00:00:00')
         self.sidebar_local=ttk.Label(self.sidebar,text='LOCAL TRACKING',style='SidebarSub.TLabel',padding=(8,7));self.sidebar_local.pack(side='bottom',anchor='w')
@@ -1635,7 +1648,9 @@ class App(DiagnosticActions):
         self.telemetry=StatusStrip(root,self);self.telemetry.pack(side='bottom',fill='x')
         bottom=ttk.Frame(root,padding=(12,3,12,7));bottom.pack(side='bottom',fill='x')
         self.workspace.pack(fill='both',expand=True,padx=(12,8),pady=(0,4))
-        self.tabs.pack(side='left',fill='both',expand=True)
+        self.content_workspace.pack(side='left',fill='both',expand=True)
+        self.tabs.pack(fill='both',expand=True)
+        self.sync_navigation('dashboard')
         status_label=ttk.Label(bottom,textvariable=self.status,wraplength=600,style='Status.TLabel');status_label.pack(side='left',fill='x',expand=True)
         status_label.bind('<Configure>',lambda e:status_label.configure(wraplength=max(100,e.width-8)))
         self.updates=UpdateUI(self,bottom)
@@ -1657,12 +1672,14 @@ class App(DiagnosticActions):
                               padx=(0 if stacked else 4,0),pady=(6,0) if stacked else 0)
 
     def nav_caption(self,key):
-        icon=self.nav_icons[key]
-        if not self.sidebar_collapsed:return icon+'   '+self.nav_labels[key]
-        if key=='review':
-            count=len(self.reviews.pending)
-            return icon+(' '+str(min(count,99))+('+' if count>99 else '') if count else '')
-        return icon
+        from workspace_navigation import primary_caption
+        return primary_caption(key,self.sidebar_collapsed,len(self.reviews.pending))
+    def navigate_section(self,group):
+        self.navigate(self.section_last[group])
+    def open_target_history_workspace(self):
+        if self.update_busy or not self.archive:return
+        history=getattr(self,'history_window',None)
+        if history is not None:history.open_target_history()
     def apply_sidebar_layout(self):
         collapsed=self.sidebar_collapsed
         self.sidebar_toggle.configure(text='»' if collapsed else '«  Collapse sidebar',width=5 if collapsed else 18)
@@ -1684,7 +1701,12 @@ class App(DiagnosticActions):
         except OSError as exc:self.status.set('Sidebar preference not saved: '+str(exc))
     def navigation_commands(self):
         commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]
-        commands.append(('Monster reviews',self.open_monster_reviews))
+        commands.extend((('Session history',lambda:self.navigate('history')),
+                         ('Monster library',lambda:self.navigate('monsters')),
+                         ('Party',lambda:self.navigate('party')),
+                         ('Reviews',lambda:self.navigate('review')),
+                         ('Settings',lambda:self.navigate('settings')),
+                         ('Target / kill tracker',self.open_target_history_command)))
         for section in self.settings_scroll:
             commands.append((section+' settings',lambda s=section:self.open_settings_section(s)))
         commands.append(('Game capture settings',lambda:self.open_settings_section('Tracking')))
@@ -1695,6 +1717,9 @@ class App(DiagnosticActions):
     def matching_commands(commands,query):
         words=query.casefold().split()
         return [(label,cmd) for label,cmd in commands if all(word in label.casefold() for word in words)]
+    def open_target_history_command(self):
+        self.navigate('history')
+        self.root.after_idle(self.open_target_history_workspace)
     def open_command_search(self):
         if self.update_busy or self.selecting:return
         old=getattr(self,'command_window',None)
@@ -1722,8 +1747,17 @@ class App(DiagnosticActions):
         if not self.update_busy:
             self.tabs.select(self.pages[key]);self.sync_navigation(key)
     def sync_navigation(self,key):
-        active='review' if key=='kill_review' else key
+        from workspace_navigation import group_for
+        active=group_for(key)
+        if active is None:return
+        self.section_last[active]=key
         for name,button in self.nav_buttons.items():button.state(['selected'] if name==active else ['!selected'])
+        if self.current_section!=active:
+            if self.current_section is not None:self.section_frames[self.current_section].pack_forget()
+            self.section_frames[active].pack(fill='x')
+            self.current_section=active
+        for name,button in self.section_children.items():
+            button.configure(style='Primary.TButton' if name==key else 'Compact.TButton')
     def page_changed(self,*_):
         if self.update_busy:
             if self.tabs.select()!=str(self.pages['dashboard']):self.tabs.select(self.pages['dashboard'])
@@ -3309,10 +3343,13 @@ class App(DiagnosticActions):
         label=f'Reviews ({len(self.reviews.pending)})'
         if hasattr(self,'tabs') and self.tabs.tab(self.pages['review'],'text')!=label:self.tabs.tab(self.pages['review'],text=label)
         if hasattr(self,'nav_buttons'):
+            from workspace_navigation import child_caption
             button=self.nav_buttons['review']
-            self.nav_labels['review']=label
             label=self.nav_caption('review')
             if button.cget('text')!=label:button.configure(text=label)
+            child=self.section_children['review']
+            text=child_caption('review','OCR reviews',len(self.reviews.pending))
+            if child.cget('text')!=text:child.configure(text=text)
         if not self.review_win or not self.review_win.winfo_exists(): return
         # Preserve current selection and any unsaved manual edit as new OCR arrives.
         ids=set(self.review_tree.get_children())
