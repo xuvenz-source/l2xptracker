@@ -68,10 +68,12 @@ def anchored_consumable_shift(old,new,rows,colours,live_shift):
     """Recover only an exact, uniquely anchored positive displacement.
 
     Called on uninterrupted stable geometry, after the ordinary detector.
+    The exact candidate must increase the displacement and include an omitted
+    exclusive consumable row; do not alter unrelated accepted shifts.
     Never count a stationary frame or infer a full repeating cycle from elapsed time.
     A unique active anchor must be present in both entire frames.
     """
-    if (live_shift!=0 or old.shape!=new.shape or len(rows)!=len(new)
+    if (type(live_shift) is not int or live_shift<0 or old.shape!=new.shape or len(rows)!=len(new)
             or old.dtype!=np.bool_ or new.dtype!=np.bool_
             or new.ndim!=3 or not 3<=len(new)<=MAX_ROWS or new.size>MAX_PIXELS
             or np.array_equal(old,new)):
@@ -79,11 +81,12 @@ def anchored_consumable_shift(old,new,rows,colours,live_shift):
     hypotheses=exact_hypotheses(old,new)
     if len(hypotheses)!=1:return live_shift
     shift,anchors=hypotheses[0]
-    if shift<=0 or not anchors:return live_shift
+    if shift<=live_shift or not anchors:return live_shift
     # The normal recognition pipeline must still validate each incoming row.
     # Do not directly create cost events from colour or pixel matches.
     incoming_groups=[row_group(row,colours) for row in rows[-shift:]]
-    if ('consumable',) not in incoming_groups:return live_shift
+    omitted=incoming_groups[:shift-live_shift]
+    if ('consumable',) not in omitted:return live_shift
     # An isolated bottom-row match is not enough: require a repeated tail,
     # or an actual incoming consumable above the bottom (e.g. damage follows).
     if not consumable_tail_period(new,rows,colours) and ('consumable',) not in incoming_groups[:-1]:
