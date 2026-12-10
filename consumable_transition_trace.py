@@ -58,7 +58,7 @@ class ConsumableTransitionTrace:
             if (old.ndim!=3 or old.shape!=new.shape or old.dtype!=np.bool_
                     or new.dtype!=np.bool_ or not 3<=len(new)<=MAX_ROWS
                     or new.size>MAX_PIXELS or len(rows)!=len(new)
-                    or not math.isfinite(now) or np.array_equal(old,new)):
+                    or not math.isfinite(now)):
                 return
             reason=('corrected' if live_shift!=effective_shift else
                     'no_overlap' if effective_shift is None else
@@ -67,6 +67,7 @@ class ConsumableTransitionTrace:
             # complete detached samples under the lock.
             if reason in self.last and now-self.last[reason]<MIN_INTERVAL:return
             self.last[reason]=now
+            if np.array_equal(old,new):return
             groups=[row_group(row,colours) for row in rows]
             if ('consumable',) not in groups:return
             if reason=='positive_with_consumable' and ('consumable',) not in groups[-effective_shift:]:return
