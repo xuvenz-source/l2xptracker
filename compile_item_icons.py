@@ -47,6 +47,7 @@ class ItemRows(HTMLParser):
         self.rows=[];self.inside=False;self.links=[];self.icons=set();self.anchor=None
         self.next_pages=set();self.chronicle=chronicle;self.skipped=0
         self.base=HOST+'/'+chronicle+'/items'
+        self.text=[]
 
     def handle_starttag(self, tag, attrs):
         a=dict(attrs)
@@ -70,6 +71,7 @@ class ItemRows(HTMLParser):
                 if icon:self.icons.add(icon)
 
     def handle_data(self, data):
+        self.text.append(data)
         if self.anchor is not None:self.anchor[1].append(data)
 
     def handle_endtag(self, tag):
@@ -89,7 +91,13 @@ class ItemRows(HTMLParser):
 
 def parse_page(html,chronicle):
     parser=ItemRows(chronicle);parser.feed(html);parser.close()
-    return parser.rows,parser.next_pages,parser.skipped
+    # The public listing displays a range and total. Require that the
+    # declared row count agrees with the extracted table before activation.
+    text=' '.join(' '.join(parser.text).split())
+    ranges=set(tuple(int(x.replace(',','')) for x in m)
+               for m in re.findall(r'\b([0-9,]+)\s*[-–]\s*([0-9,]+)\s+of\s+([0-9,]+)\b',text,re.I))
+    summary=next(iter(ranges)) if len(ranges)==1 else None
+    return parser.rows,parser.next_pages,parser.skipped,summary
 
 
 def atomic_bytes(path,data):
@@ -167,9 +175,16 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
     root=Path(root).resolve()
     catalogue=root/'catalogue'/chronicle
     records=[];seen=set();page=1;skipped=0;page_signatures=set()
+    expected_total=None;last_end=0
     while True:
         url=f'{HOST}/{chronicle}/items'+(f'?p={page}' if page>1 else '')
-        rows,links,unmapped=parse_page(site.get(url,PAGE_LIMIT).decode('utf-8'),chronicle)
+        rows,links,unmapped,summary=parse_page(site.get(url,PAGE_LIMIT).decode('utf-8'),chronicle)
+        if summary is None:raise ValueError(f'Unrecognized listing range on page {page}')
+        start,end,total=summary
+        if (start!=last_end+1 or not start<=end<=total or end-start+1!=len(rows)+unmapped
+                or expected_total is not None and total!=expected_total):
+            raise ValueError(f'Inconsistent listing range or row count on page {page}')
+        expected_total=total;last_end=end
         skipped+=unmapped
         if not rows:raise ValueError(f'No valid item/icon rows on page {page}; stop before publishing')
         signature=tuple(rows)
@@ -178,9 +193,10 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
         for row in rows:
             if row not in seen:seen.add(row);records.append(row)
         print(f'Page {page}: {len(records)} item records',flush=True)
-        if page+1 not in links:
-            if any(n>page for n in links):raise ValueError('Unexpected pagination gap')
+        if last_end==expected_total:
+            if any(n>page for n in links):raise ValueError('Unexpected pagination beyond declared total')
             break
+        if page+1 not in links:raise ValueError('Missing next page before declared total')
         if page>=max_pages:raise ValueError('Page limit reached before final page')
         page+=1
     # Fetch only once per unique icon URL, reuse verified previous URL cache.
@@ -221,7 +237,7 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
     if not manifest:raise ValueError('No unambiguous artwork mappings')
     data=json_bytes(manifest)
     if len(data)>MANIFEST_LIMIT:raise ValueError('Catalogue exceeds tracker manifest limit')
-    provenance=dict(source=HOST,chronicle=chronicle,pages=page,item_records=len(records),
+    provenance=dict(source=HOST,chronicle=chronicle,pages=page,declared_item_rows=expected_total,item_records=len(records),
                     mapped_names=len(manifest),ambiguous_names=ambiguous,skipped_item_rows=skipped,
                     unique_images=len(set(filenames.values())),
                     records=[dict(item_url=u,name=n,icon_url=i,file=filenames[i]) for u,n,i in records])
