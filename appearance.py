@@ -88,6 +88,7 @@ class Appearance:
         s.map('SettingsNav.TButton',background=[('pressed',p['selected']),('selected',p['selected']),('active',p['hover'])],foreground=[('selected',p['gold']),('active',p['text'])])
         s.configure('Workspace.TNotebook',background=p['bg'],borderwidth=0,tabmargins=(0,0,0,0))
         s.layout('Workspace.TNotebook.Tab',[])
+        s.configure('Card.TCheckbutton',background=p['panel'],foreground=p['muted'],font=('Segoe UI',9))
         s.configure('CardTitle.TLabel',background=p['panel'],foreground=p['text'],font=('Segoe UI',12,'bold'))
         s.configure('CardBody.TLabel',background=p['panel'],foreground=p['text'],font=('Segoe UI',10))
         s.configure('TProgressbar',background=p['green'],troughcolor=p['field'],borderwidth=0,thickness=9)
