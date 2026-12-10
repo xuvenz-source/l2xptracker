@@ -214,7 +214,11 @@ def profile_geometry_audit(masks,pair):
                     compatible=compatible_pair(pair,weaker)),
                 scope='Offline geometry only; weaker paired masks and individual estimates have no live authority.')
 
-def replay_report(report,*,recent=False):
+def replay_report(report,*,recent=False,glyph_coverage=False):
+    coverage=None
+    if glyph_coverage:
+        from vital_glyph_coverage import VitalGlyphCoverage
+        coverage=VitalGlyphCoverage()
     results=[];seen=set();claims={};counts=Counter();dark_counts=Counter()
     for category,kind,row in observations(report,recent=recent):
         result=dict(index=len(results)+1,cohort=category,kind=kind,duplicate=False)
@@ -256,16 +260,20 @@ def replay_report(report,*,recent=False):
                 claims.setdefault(identity,set()).add(pair)
         except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
             result=dict(index=result['index'],cohort=category,kind=kind,duplicate=False,status='invalid_observation')
+        if coverage is not None and result['status']!='invalid_observation':
+            coverage.inspect_record(numeric,kind,sample_id=result['index'])
         results.append(result);counts[result['status']]+=1
-    return dict(schema=1,scope='Retained masks and recorded native digit claims, not independent truth. Current exact threshold decoding is compared separately; compatibility status uses recorded claims. Dark geometry comparisons are research-only observation counts, not deduplicated paired-mask claims or live recovery candidates. No capture, OCR or live authority.',
+    report=dict(schema=1,scope='Retained masks and recorded native digit claims, not independent truth. Current exact threshold decoding is compared separately; compatibility status uses recorded claims. Dark geometry comparisons are research-only observation counts, not deduplicated paired-mask claims or live recovery candidates. No capture, OCR or live authority.',
                 dark_comparison_counts=[dict(cohort=c,kind=k,profile=p,status=s,near_full_incompatible=f,count=n)
                                         for (c,k,p,s,f),n in sorted(dark_counts.items())],
                 numeric_replay_counts=dict(Counter(r['numeric_replay'] for r in results if 'numeric_replay' in r)),
                 observations=len(results),counts=dict(counts),distinct_paired_mask_claims=len(seen),
                 distinct_paired_masks=len(claims),multiple_numeric_claim_masks=sum(len(v-{None})>1 for v in claims.values()),
                 details=results)
+    if coverage is not None:report['vital_glyph_review']=coverage.summary()
+    return report
 
-def replay_archive(path):
+def replay_archive(path,*,glyph_coverage=False):
     path=Path(path)
     if not 0<path.stat().st_size<=MAX_ARCHIVE:raise ValueError('Unsupported diagnostic ZIP size')
     with zipfile.ZipFile(path) as archive:
@@ -273,18 +281,19 @@ def replay_archive(path):
         if len(names)>MAX_MEMBERS or len(names)!=len(set(names)):raise ValueError('Invalid archive members')
         if 'l2-vital-evidence.json' in names:
             report=json.loads(read_member(archive,'l2-vital-evidence.json',MAX_REPORT))
-            return replay_report(report,recent=True)
+            return replay_report(report,recent=True,glyph_coverage=glyph_coverage)
         if 'l2-tahoma-diagnostics.json' in names:
             report=json.loads(read_member(archive,'l2-tahoma-diagnostics.json',MAX_REPORT))
             if not isinstance(report,dict):raise ValueError('Invalid recognition report')
-            return replay_report(report.get('vital_native_misses',{}))
+            return replay_report(report.get('vital_native_misses',{}),glyph_coverage=glyph_coverage)
         raise ValueError('No vital evidence report')
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive',type=Path)
+    parser.add_argument('--glyph-coverage',action='store_true',help='Rank unresolved HP and MP glyph shapes separately')
     args=parser.parse_args(argv)
-    try:report=replay_archive(args.archive)
+    try:report=replay_archive(args.archive,glyph_coverage=args.glyph_coverage)
     except (ValueError,OSError,KeyError,zipfile.BadZipFile,TypeError):
         parser.exit(2,'Invalid or unsupported vital evidence archive.\n')
     print(json.dumps(report,indent=2))

@@ -36,3 +36,20 @@ SHA-bound label document with profile `item` and are scored only in an
 temporal result is collected to avoid counting each crop twice.
 The collector uses the same row layout and token results as the reader.
 It does not authorize names, quantities, consumable deductions or loot.
+
+## Compact HP/MP status digits
+
+```
+python replay_vital_evidence.py diagnostics.zip --glyph-coverage
+```
+
+The optional vital_glyph_review section handles existing full and recent
+vital evidence formats. HP and MP use separate fingerprints and queues
+despite their shared 140/175 luminance font. The reviewed degraded HP
+witness is counted separately and never transferred to MP. Known agreeing
+digits are not missing-pair defects. Cropped borders, unsupported geometry,
+threshold conflicts, vanished upper-threshold ink and broken column
+geometry are distinguished. The numeric field comparison does not use
+recorded decoded claims or fill fractions as ground truth. Existing
+endpoint/fill replay is unchanged, including its invalid-observation
+handling; only valid observations enter the optional collector.
