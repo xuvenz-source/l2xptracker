@@ -9,6 +9,7 @@ from history import consumables_for
 from consumable_costs import cost_summary, money, write_cost_csv
 from loot_values import loot_summary, unit_label, write_loot_csv
 from scroll_ui import table_scroll
+from workspace_widgets import PageHeader
 from performance_stats import performance
 
 def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
@@ -69,8 +70,8 @@ class HistoryWindow:
     def __init__(self,app,parent=None):
         self.app=app;self.archive=app.archive;self.embedded=parent is not None;self.win=parent if self.embedded else tk.Toplevel(app.root)
         if not self.embedded:self.win.title('Farming session history');self.win.geometry('1110x710');self.win.minsize(950,600)
-        header=ttk.Frame(self.win);header.pack(fill='x',padx=4,pady=(0,5))
-        ttk.Label(header,text='Session history',style='Title.TLabel').pack(side='left')
+        page_header=PageHeader(self.win,'Session history','Browse, organise and compare your recorded farming sessions.')
+        page_header.pack(fill='x',pady=(0,10));header=page_header.actions
         ttk.Button(header,text='Refresh',command=self.refresh,style='Compact.TButton').pack(side='right')
         if not self.embedded or not hasattr(app,'section_frames'):
             ttk.Button(header,text='Target / kill tracker',command=self.open_target_history,style='Compact.TButton').pack(side='right',padx=5)
@@ -89,7 +90,7 @@ class HistoryWindow:
             ('merge','Merge selected…',self.merge),
             None,('export','Export CSV…',self.export)))
         self.selection_count=tk.StringVar(master=self.win,value='No selection')
-        ttk.Label(tools,textvariable=self.selection_count,style='Muted.TLabel').pack(side='left',padx=6)
+        ttk.Label(tools,textvariable=self.selection_count,style='Page.Caption.TLabel').pack(side='left',padx=6)
         self.archive_count=tk.StringVar(value='')
         ttk.Label(tools,textvariable=self.archive_count,style='Page.Count.TLabel').pack(side='right',padx=4)
         filters=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,4));filters.pack(fill='x',pady=(0,4))
