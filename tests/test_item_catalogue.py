@@ -22,8 +22,8 @@ class FixtureSite:
     def __init__(self,repeat=False):
         first=row('ore','Iron Ore','ore')+row('a','Thread','thread')+row('amb1','Ambiguous','ore')
         second=row('b','thread','thread')+row('amb2','Ambiguous','other')+row('c','Bone','bone')
-        self.pages={HOST+'/c1/items':(first+'<a href="?p=2">Next</a>').encode(),
-                    HOST+'/c1/items?p=2':((first if repeat else second)).encode()}
+        self.pages={HOST+'/c1/items':('1 - 3 of 6'+first+'<a href="?p=2">Next</a>').encode(),
+                    HOST+'/c1/items?p=2':('4 - 6 of 6'+(first if repeat else second)).encode()}
         self.icons={HOST+'/s/icons/'+name+'.png':icon(color) for name,color in
                     [('ore','gray'),('thread','white'),('other','red'),('bone','gray')]}
         self.calls=[]
@@ -34,11 +34,11 @@ class FixtureSite:
 
 class CatalogueTests(unittest.TestCase):
     def test_parse_same_row_and_relative_pagination(self):
-        html=row('ore','Iron &amp; Ore','ore')+'<a href="?p=2">Next</a>'
+        html='1 - 2 of 4'+row('ore','Iron &amp; Ore','ore')+'<a href="?p=2">Next</a>'
         html+='<tr><a href="/c1/items/bad">Bad</a><img src="https://other.example/s/icons/a.png"></tr>'
-        rows,pages,skipped=parse_page(html,'c1')
+        rows,pages,skipped,summary=parse_page(html,'c1')
         self.assertEqual(rows,[(HOST+'/c1/items/ore','Iron & Ore',HOST+'/s/icons/ore.png')])
-        self.assertEqual(pages,{2});self.assertEqual(skipped,1)
+        self.assertEqual(pages,{2});self.assertEqual(skipped,1);self.assertEqual(summary,(1,2,4))
 
     def test_compile_dedup_ambiguity_cache_and_manual_precedence(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -62,6 +62,13 @@ class CatalogueTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             with self.assertRaises(ValueError):compile_catalogue(FixtureSite(True),root,'c1')
+            self.assertFalse((root/'active-catalogue.json').exists())
+
+    def test_incomplete_listing_never_activates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);site=FixtureSite()
+            site.pages[HOST+'/c1/items']=site.pages[HOST+'/c1/items'].replace(b'<a href="?p=2">Next</a>',b'')
+            with self.assertRaisesRegex(ValueError,'Missing next page'):compile_catalogue(site,root,'c1')
             self.assertFalse((root/'active-catalogue.json').exists())
 
     def test_bad_png_rejected(self):
