@@ -8,6 +8,7 @@ learning. Touching letters are stored together, not guessed apart.
 from functools import lru_cache
 import numpy as np
 from glyph_core import distinct_spellings,pad_packed
+from immutable_glyph_index import frozen_index
 
 GLYPHS={
 230:{"Y":[[6,"81108a10410410"]],"o":[[6,"00030286184230"],[6,"00032286184230"]],"u":[[5,"002318c63168"]],"h":[[5,"842d18c63188"]],"a":[[5,"001c10a63168"]],"v":[[6,"00084049000c00"],[6,"00085249230c20"]],"e":[[5,"000c18fe0038"],[5,"000c18fe1038"],[5,"001c18fe1038"]],"bt":[[9,"82412df048a4522904e180"],[9,"82412df048a4522924e180"]],"i":[[1,"bf80"]],"n":[[5,"002d18c63188"]],"d":[[5,"085e18c63168"],[5,"085f18c63168"]],"N":[[6,"c7186986586384"],[6,"c718698658e384"]],"c":[[4,"0030888030"],[4,"0030888830"]],"k":[[5,"842548629288"]],"l":[[1,"ff80"]],"of":[[10,"00c0433c2485214850243100"]],"W":[[9,"0804643298400904c66200"],[10,"84111485294a002208c63100"]],"s":[[5,"001d08382170"],[5,"001d083821f0"]],"om":[[16,"000000003166091185118511851109113111"],[16,"000000003166891185118511851109113111"]],"C":[[5,"3a2108420838"]],".":[[1,"0180"]]},
@@ -45,7 +46,7 @@ def glyph_index(threshold):
     for label,variants in GLYPHS.get(threshold,{}).items():
         for width,bits in variants:
             index.setdefault(width,{}).setdefault(bytes.fromhex(bits),set()).add(label)
-    return index
+    return frozen_index({},index,preserve_existing=False)
 
 @lru_cache(maxsize=2)
 def descender_index(threshold):
@@ -58,7 +59,7 @@ def descender_index(threshold):
     for label,variants in DESCENDER_GLYPHS.get(threshold,{}).items():
         for width,bits in variants:
             index.setdefault(width,{}).setdefault(bytes.fromhex(bits),set()).add(label)
-    return index
+    return frozen_index({},index,preserve_existing=False)
 
 def candidate_spellings(mask,threshold):
     """Return up to two distinct spellings; distinguish no match from conflict.
