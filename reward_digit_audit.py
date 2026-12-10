@@ -76,11 +76,60 @@ def inspect_mask(mask,kind,threshold):
                             exact_text=value if status=='exact' else None,**extra))
     return dict(status='inspected',fields=results,context=context)
 
+def inspect_observed_fields(masks,kind):
+    """Compare numeric fields on aligned masks, without a word/grammar claim."""
+    from observed_numeric_pairs import decode_field
+    if kind not in THRESHOLDS or len(masks)!=2:return dict(status='geometry',fields=[])
+    low,high=masks
+    if (not isinstance(low,np.ndarray) or not isinstance(high,np.ndarray)
+            or low.dtype!=bool or high.dtype!=bool or low.ndim!=2 or low.shape!=high.shape
+            or not (14 if kind=='xp' else 11)<=low.shape[0]<=40
+            or not 30<=low.shape[1]<=2048):
+        return dict(status='geometry',fields=[])
+    if np.any(high & ~low):return dict(status='non_nested',fields=[])
+    bounds=[];layouts=[]
+    for mask in masks:
+        if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
+            return dict(status='edge_pixels',fields=[])
+        ys=np.flatnonzero(mask.any(1))
+        if not len(ys) or int(ys[-1]-ys[0])+1!=(12 if kind=='xp' else 9):
+            return dict(status='glyph_height',fields=[])
+        bounds.append((int(ys[0]),int(ys[-1])+1))
+        if kind=='xp':
+            words=parts(mask,5)
+            if len(words)!=8 or any(not 5<=b-c<=9 for (_,c),(b,_) in zip(words,words[1:])):
+                return dict(status='word_spacing',fields=[])
+            layouts.append(words)
+        else:
+            candidates=adena_word_layouts(mask)
+            if len(candidates)!=1:return dict(status='word_spacing',fields=[])
+            layouts.append(candidates[0])
+    if bounds[0]!=bounds[1] or layouts[0]!=layouts[1]:
+        return dict(status='threshold_geometry',fields=[])
+    top,bottom=bounds[0]
+    fields=[]
+    for i,field in (((3,'xp'),(6,'sp')) if kind=='xp' else ((3,'adena'),)):
+        a,b=layouts[0][i]
+        lo,hi=(m[top:bottom,a:b] for m in masks)
+        row=dict(field=field,width=b-a)
+        for mode in ('baseline','temporal'):
+            if field=='sp' and lo[9:].any():value,reason=None,'descender_ink'
+            else:
+                value,reason=decode_field(lo[:9] if field=='sp' else lo,
+                                          hi[:9] if field=='sp' else hi,
+                                          field,temporal=mode=='temporal')
+            row[mode]=dict(value=value,reason=reason)
+        fields.append(row)
+    return dict(status='inspected',fields=fields,
+                scope='Aligned field comparison; surrounding words not authorized.')
+
+
 def inspect_reward(row,kind):
     if (kind not in THRESHOLDS or not isinstance(row,np.ndarray) or row.dtype!=np.uint8
             or row.ndim!=3 or row.shape[2]!=3 or not 11<=row.shape[0]<=40
             or not 30<=row.shape[1]<=2048):
         return dict(status='geometry',thresholds=[])
+    masks=tuple(colour_mask(row,kind,t) for t in THRESHOLDS[kind])
     return dict(status='inspected',thresholds=[
-        dict(threshold=t,**inspect_mask(colour_mask(row,kind,t),kind,t))
-        for t in THRESHOLDS[kind]],scope='Offline exact shapes only; not accepted rewards.')
+        dict(threshold=t,**inspect_mask(mask,kind,t)) for t,mask in zip(THRESHOLDS[kind],masks)],
+        observed_fields=inspect_observed_fields(masks,kind),scope='Offline exact shapes only; not accepted rewards.')
