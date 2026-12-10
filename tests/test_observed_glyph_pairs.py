@@ -1,0 +1,80 @@
+"""Native foreground controls from 0.63.56 final bundle, no original RGB."""
+import base64,zlib,unittest
+from unittest.mock import patch
+import numpy as np
+from glyph_core import unpack_mask
+from observed_glyph_pairs import build_pair_index,observed_index,inspect_row
+from paired_glyphs import decode_masks_with_index
+from test_06356_final_evidence import masks
+
+CONTROLS={
+12:('eJxjYBh4INDAwNzA4KDA0MDPwMfA4IBHKYcDAwsDg4IAgwMLkGBQwKOURbmNibFj4mm2SiYGAa6CDwdwK2USYmhkUPFkcZjQyMLBwsIhgFspIycLgyGXSpOKBkMTSxGTSwMeF7QUP2BqFbIUEmFwLOLkVKrBo9SJlYHRqZOpk4tBgZGlYyI+fykwAR3s0ujCySHQ4OTi0YBHLRufDDublLuSRAo/g5ziYucJeIwdlgAAWpkboA==','eJzdzzEOgjAUxvGv9YmFEGmIA3GqyODKDSo2Rs+hByBsJg6FqIGRM3gRdy/hUeQCdDXxG970G94f+P2kxcRCK9gIc0A7qNAgQEloGg6Ug9L6wVnbv70LB4KyfI1THqMGHUnLmgSRkOOU+YQ8yJpsg4Yqbqzjg9vpg3ucxwtsK99Prw5aTMGKjncBFKO2d3VhyIGpDRPSFuZgHdYLk5m33KfJOUK4eu4cXf+5LzVdGZM='),
+13:('eJxjYBhSgMOBgfEAg4IAgwN7AzsDgwIepSwKDEwMDAIcDApMQIJBAI9SJsHDjAxHPJ422zQycLBaVCTgVsrIyeDQIKTSpODh0MTCxMTCgcfYliYGiVYhRyERBkcmS0YlBzxKnSw/MDp1ynRyMSjsZGmZaIdHqSJTA8NCl0aXVqCXmlw8JuBRKsAIdLCSwyKWFg4HRSUVBzxhwMzOx9zMqzyRx4i9gV/g4sITeIwdOgAA6UweQA==','eJxjYBhSgMOBgfEAg4IAgwN7AzsDgwIepSwKDEwMDAIcDApMQIJBAI9SJsHDjAxHPJ422zQyMLBaWCTgVsrIyeDQwKTSpMDh0MTCxMTCgcfYliYGiVYhRyERBkcmS0YlBzxKnQw/MDh1SnRyMSjsZGmZaIdHqSJTA8NCl0aXVqCXmlw8JuBRysAIxEoOixhaOBwUlVQc8IQBMxsPczOvsiCPEXsDm8DFhR34jB0yAAAbtRy6'),
+14:('eJxjYBiugEOBgQnGdvgI5DMIMDAUAAkODKVMCgyMMLaCSwMDC4MMA0g1FsCoeMRhwxN1hodHIwo+KLnzybVwpRRwbHhSmWSBoTZwkoILp5rDCSGllA5BNZ+JKqxCKSwuTS6dTBhKBVoFlHiAyiUFlVz4hUQ0JrG4KTEpOSq5NGP6y6lD0Mjzg11Kx3wlFk0uEU/mx/KMgjITlXwa0JWyKLpwTJRoEFBy8RBkEmnlUmYU7GDoaPSYqOKAEQSSSiwePQk8gkpqHI1SKScFG1jVGFwclnhMUsEIAnZeJmU3OeZjEwUfH/gpY1FxoHnigyL1iU88LmENMmQAtRd72KICBQglQYRSqHGYMQAArss6PQ==','eJxjYBiugIOBgQnGdvgI4gswMBQACQ4MpUwKDIwwtoJLAwMLAw8DSDUWwKh4xGHDE3WGh0cjCj4oufPJtXCpFHBseFKZZIGhNlBIwYVTxaFDSMmlQ0DFY6IKi5ALi0uTSycThlKBVgEllklA5YJKLvxCIhqTGNyUmJQclVwaMf3l1CFo5PnBLqVjvhKLJpeIJ/NjeUZBmYlKPg3oSlkUXTgmSjQIKLl4CDKJtHIpMwp2MHQ0Al3igBEEkkosHj0OHIJKKhyNUiknBRtYVRhcHJZ4TFLBCAJ2XiZlNznmYxMFHzt8lLHIONAk+KBIfeITj0tYgwwZQO3FHraoQIEINagAMwYAZtw3PA=='),
+}
+
+def image(pair,profile):
+    lo,hi=pair
+    rgb=np.zeros((*lo.shape,3),np.uint8)
+    if profile=='adena':
+        rgb[lo]=(180,180,0);rgb[hi]=(195,195,0)
+    else:
+        rgb[lo]=(0,170,230);rgb[hi]=(0,170,250)
+    return rgb
+
+def control(i):
+    return tuple(unpack_mask(zlib.decompress(base64.b64decode(x)),17,345) for x in CONTROLS[i])
+
+class ObservedPairTests(unittest.TestCase):
+    def setUp(self):
+        observed_index.cache_clear()
+        self.addCleanup(observed_index.cache_clear)
+
+    def test_independent_known_shapes_not_same_capture_pair(self):
+        # Two distinct low/high pairs with one label. Crossing them must
+        # abstain even though both individual shapes are known.
+        one=np.ones((9,1),bool)
+        a=one.copy();a[1,0]=False
+        b=one.copy();b[2,0]=False
+        c=a.copy();c[3,0]=False
+        enc=lambda m:np.packbits(m).tobytes().hex()
+        lo,hi,pairs=build_pair_index([('l',9,1,enc(one),enc(b)),('l',9,1,enc(a),enc(c))],9)
+        lookup=lambda p,t,h:lo if t==180 else hi
+        self.assertEqual(decode_masks_with_index(one,c,'adena',3,lookup),('l','verified'))
+        self.assertEqual(decode_masks_with_index(one,c,'adena',3,lookup,observed_pairs=pairs),(None,'no_common_segmentation'))
+        self.assertEqual(decode_masks_with_index(a,c,'adena',3,lookup,observed_pairs=pairs),('l','verified'))
+
+    def test_conflicts_are_not_removed_and_indexes_are_immutable(self):
+        shape='ff80'
+        lo,hi,pairs=build_pair_index([('l',9,1,shape,shape),('I',9,1,shape,shape)],9)
+        mask=unpack_mask(bytes.fromhex(shape),9,1)
+        self.assertEqual(decode_masks_with_index(mask,mask,'adena',3,lambda p,t,h:lo if t==180 else hi,observed_pairs=pairs),(None,'ambiguous_segmentation'))
+        with self.assertRaises(TypeError):pairs[1][(b'a',b'b')]=frozenset({'x'})
+        with self.assertRaises(ValueError):build_pair_index([('l',9,1,'ff81',shape)],9)
+
+    def test_target_height_isolation_and_chat_baseline_padding(self):
+        self.assertFalse(build_pair_index([('l',8,1,'ff','ff')],10)[2])
+        self.assertFalse(build_pair_index([('l',8,1,'ff','ff')],12,allow_baseline_padding=True)[2])
+        self.assertTrue(build_pair_index([('l',9,1,'ff80','ff80')],12,allow_baseline_padding=True)[2])
+
+    def test_observed_only_training_and_reserved_temporal_controls(self):
+        # Isolate the new corpus to measure its contribution; the next
+        # test separately verifies the older corpus's veto authority.
+        with patch('observed_glyph_pairs.profile_index',return_value={}):
+            self.assertEqual(inspect_row(image(masks('insignia'),'adena'),'adena')['candidate'],
+                             'You have earned Bloody Axe Insignia.')
+            self.assertEqual(inspect_row(image(masks('shot'),'consumable'),'consumable')['candidate'],
+                             'Use Soulshot: D-Grade.')
+            for i in (12,13):
+                rgb=image(control(i),'consumable')
+                self.assertIsNone(inspect_row(rgb,'consumable')['candidate'])
+                self.assertEqual(inspect_row(rgb,'consumable',temporal=True)['candidate'],'Use Soulshot: D-Grade.')
+            self.assertIsNone(inspect_row(image(control(14),'adena'),'adena',temporal=True)['candidate'])
+
+    def test_legacy_conflicting_label_vetoes_observed_pair(self):
+        from observed_glyph_pairs import observed_word
+        mask=unpack_mask(bytes.fromhex('ff80'),9,1)
+        with patch('observed_glyph_pairs.profile_index',return_value={1:{bytes.fromhex('ff80'):{'I'}}}):
+            self.assertEqual(observed_word(mask,mask,'consumable'),(None,'ambiguous_segmentation'))
+
+if __name__=='__main__':unittest.main()
