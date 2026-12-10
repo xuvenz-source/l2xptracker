@@ -51,3 +51,7 @@ Shared page headers keep title and actions on one line when their measured reque
 ## Dashboard readability and History refresh polish
 
 Dashboard metric cards can stack in one column below 330 px of available content width. The net-rate asterisk now has an explicit explanation, and Recent loot documents its existing 256-event lookback. History avoids replacing unchanged summary text (preserving reading position and selection), restores read-only state even on write failure, cleans up the summary trace and scheduled callback on destruction, and synchronises action availability immediately after rendering filtered rows. No change to underlying totals, historical data or recognition. New tests cover narrow metric layout and summary rendering, retry and teardown.
+
+## Settings readability and regression consolidation
+
+Settings explanations in Capture & tracking, Chat recognition, Theme, Updates and Diagnostics & data use allocated-width wrapping rather than fixed text widths. Quick navigation indexes visible settings captions alongside legacy names, retaining existing deep links. Windows run 2140 completed 2,595 tests (2,592 passed, two skipped, one error); the measured responsive-header regression passed, while an older History performance fixture lacked the new selection-count control. Initialise the fixture with that control and assert duplicate references to one original session remain a single selection. Full rerun and visual verification still required before release.
