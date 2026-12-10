@@ -19,12 +19,17 @@ class TabbedUITests(unittest.TestCase):
                 with patch('tracker.Windows',side_effect=RuntimeError('test no game')),patch('tracker.Hud',side_effect=RuntimeError('test no HUD')),patch('tracker.Archive',return_value=archive),patch('tracker.load_focus_pause',return_value=False),patch('tracker.load_auto_update',return_value=False),patch('appearance.load_mode',return_value='dark'),patch('party_setup_ui.load_party_choices',return_value=[]),patch('tracker.load_current_party',return_value=[]),patch('tracker.remember_party',return_value=['Alpha']):
                     a=App(root)
                     self.assertEqual(len(a.tabs.tabs()),10)
-                    self.assertEqual(len(a.nav_buttons),9)
+                    self.assertEqual(len(a.nav_buttons),5)
                     self.assertEqual(a.tabs.cget('style'),'Workspace.TNotebook')
                     self.assertIsInstance(a.tabs,ttk.Notebook)
                     for key in ('history','party','settings','activity','review','progression','loot','monsters','dashboard'):
                         a.navigate(key);a.page_changed();root.update_idletasks()
                         self.assertEqual(a.tabs.select(),str(a.pages[key]))
+                    a.navigate('progression');a.page_changed()
+                    a.navigate('settings');a.page_changed()
+                    a.nav_buttons['dashboard'].invoke();a.page_changed()
+                    self.assertEqual(a.tabs.select(),str(a.pages['progression']))
+                    a.navigate('dashboard');a.page_changed()
                     self.assertIs(a.history_window.win,a.pages['history'])
                     self.assertIs(a.party_setup_window.win,a.pages['party'])
                     self.assertIs(a.review_win,a.pages['review'])
@@ -34,6 +39,8 @@ class TabbedUITests(unittest.TestCase):
                     a.open_settings_section('Recognition')
                     self.assertEqual(a.settings_tabs.select(),str(a.settings_scroll['Recognition']))
                     self.assertIs(a.pitch_entry.master.master,a.settings_scroll['Recognition'].content)
+                    a.sync_settings_navigation()
+                    self.assertEqual(a.settings_buttons['Recognition'].cget('style'),'Primary.TButton')
                     a.open_settings_section('Tracking')
                     self.assertEqual(a.settings_tabs.select(),str(a.settings_scroll['Tracking']))
                     # Exercise actual pack geometry and navigation in both modes.
