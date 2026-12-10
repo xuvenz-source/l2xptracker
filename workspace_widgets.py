@@ -11,10 +11,13 @@ def fit_columns(width,cell_width,maximum):
 def wrapped_label(parent,*,limit=760,margin=8,style='Muted.TLabel',**options):
     """Use actual allocated width, without requesting an endless wider layout."""
     label=ttk.Label(parent,style=style,wraplength=limit,**options)
-    def resize(event):
-        width=min(limit,max(80,event.width-margin))
+    def resize(event=None):
+        allocated=label.winfo_width() if event is None or event.type!=tk.EventType.Configure else event.width
+        if allocated<=1:return
+        width=min(limit,max(80,allocated-margin))
         if int(label.cget('wraplength'))!=width:label.configure(wraplength=width)
     label.bind('<Configure>',resize,add='+')
+    label.bind('<Map>',resize,add='+')
     return label
 
 
