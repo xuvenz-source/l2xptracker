@@ -34,22 +34,26 @@ def column_spans(xs,gap,*,differences=None):
     return list(zip(starts,stops))
 
 
+def pad_packed(raw,h,w,height):
+    """Extend a row-major packed foreground mask with blank baseline rows.
+
+    Preserve the legacy normalization of unused padding bits. Callers
+    requiring canonical input must validate the original bytes first.
+    """
+    n=h*w
+    size=(n+7)//8
+    if len(raw)<size:raise ValueError('Incomplete packed glyph')
+    key=raw[:size]
+    if n%8:key=key[:-1]+bytes((key[-1] & (255 << (8-n%8)),))
+    return key.ljust((height*w+7)//8,b'\x00')
+
+
 def add_variants(index,labels,height):
     """Merge height/width/hex records without replacing competing labels."""
     for label,variants in labels.items():
         for h,w,bits in variants:
             if h>height:continue
-            # Bottom padding appends zero bits to a row-major packed mask.
-            # Clear unused bits in the original final byte before extending.
-            # This is exactly unpack/pad/repack, without intermediate arrays.
-            n=h*w
-            raw=bytes.fromhex(bits)
-            size=(n+7)//8
-            # Never fabricate a glyph from an incomplete corpus record.
-            if len(raw)<size:raise ValueError('Incomplete packed glyph')
-            key=raw[:size]
-            if n%8:key=key[:-1]+bytes((key[-1] & (255 << (8-n%8)),))
-            key=key.ljust((height*w+7)//8,b'\x00')
+            key=pad_packed(bytes.fromhex(bits),h,w,height)
             index.setdefault(w,{}).setdefault(key,set()).add(label)
 
 
@@ -93,15 +97,25 @@ def distinct_spellings(mask,index,*,ordered_widths=False,max_gap=3):
     if type(max_gap) is not int or max_gap not in (3,4):return ()
     if mask.ndim!=2 or mask.shape[0] not in (9,12) or not 1<=mask.shape[1]<=128:
         return ()
+    return segment_spellings(mask,sorted(index) if ordered_widths else tuple(index),index,
+                             ordered_widths=ordered_widths,max_gap=max_gap)
+
+
+def segment_spellings(mask,widths,index,*,ordered_widths,max_gap,labels_for=None):
+    """Shared full-ink search for already validated word or numeric geometry.
+
+    The caller owns signature normalization and the exact label index.
+    This preserves distinct-spelling (not distinct-path) ambiguity.
+    """
     ink=mask.any(0);end=len(ink)
     if not ink[0] or not ink[-1]:return ()
-    widths=sorted(index) if ordered_widths else tuple(index)
     ends=ink & ~np.r_[ink[1:],False]
     following=next_ink_columns(ink)
     def paths(recurse,start):
         if start==end:return ('',)
         found=[]
         for width in widths:
+            if width<=0:continue
             stop=start+width
             if stop>end:
                 if ordered_widths:break
@@ -111,7 +125,8 @@ def distinct_spellings(mask,index,*,ordered_widths=False,max_gap=3):
             # packing them; memoized suffixes are shared across labels.
             nxt=following[stop]
             if stop<end and not 1<=nxt-stop<=max_gap:continue
-            labels=index[width].get(np.packbits(mask[:,start:stop]).tobytes(),())
+            labels=(index[width].get(np.packbits(mask[:,start:stop]).tobytes(),())
+                    if labels_for is None else labels_for(start,stop))
             if not labels:continue
             tails=recurse(recurse,nxt)
             for label in labels:
