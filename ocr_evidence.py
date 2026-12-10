@@ -6,6 +6,7 @@ from collections import deque,OrderedDict
 from PIL import Image
 from version import VERSION
 from performance_stats import performance
+from consumable_overlap_audit import ConsumableOverlapAudit
 
 # Stable identifiers for the actual prepared OCR inputs, not recognition votes.
 LINE_PROFILE='line_psm7_pad8x12_scale4'
@@ -82,6 +83,7 @@ class OcrEvidence:
         self.context=None
         self.alignment_history=deque(maxlen=64)
         self.alignment_observations=0
+        self.consumable_overlap=ConsumableOverlapAudit()
 
     def record_alignment(self,configured,measured,adopted,clipped,shape):
         """Bounded transitions of revision-accepted lattice measurements.
