@@ -42,6 +42,45 @@ class ConsumableFlowAuditTests(unittest.TestCase):
         report['outcomes']['review'] = 99
         self.assertEqual(audit.report()['outcomes']['review'], 0)
 
+    @patch('consumable_flow_audit.row_group', side_effect=[('consumable',), ('item',), ('consumable',), ('consumable',)])
+    def test_actual_queue_rows_and_drops(self, group):
+        audit = ConsumableFlowAudit()
+        rows = np.zeros((3, 16, 120, 3), dtype=np.uint8)
+        audit.observe_queue(rows, CUSTOM_COLOURS, True)
+        audit.observe_queue(rows[:1], CUSTOM_COLOURS, False)
+        counts = audit.report()['capture_decisions']
+        self.assertEqual(counts['queued_rows'], 3)
+        self.assertEqual(counts['queued_consumable_colour_rows'], 2)
+        self.assertEqual(counts['queued_consumable_before_job_end'], 1)
+        self.assertEqual(counts['dropped_rows'], 1)
+        self.assertEqual(counts['dropped_consumable_colour_rows'], 1)
+        self.assertEqual(counts['dropped_consumable_before_job_end'], 0)
+        self.assertEqual(audit.report()['recognition_decisions'], 0)
+
+    def test_capture_decisions_separate_baselines_from_overlap_failures(self):
+        audit = ConsumableFlowAudit()
+        audit.observe_frame(6, None, stable=False, reused=False, fast_requested=True, baseline=True)
+        audit.observe_frame(6, None, stable=False, reused=False, fast_requested=False)
+        audit.observe_frame(6, 0, stable=True, reused=True, fast_requested=True)
+        audit.observe_frame(10, 3, stable=True, reused=False, fast_requested=False)
+        counts = audit.report()['capture_decisions']
+        self.assertEqual(counts['active_frames'], 4)
+        self.assertEqual(counts['baseline_frames'], 1)
+        self.assertEqual(counts['no_overlap_frames'], 1)
+        self.assertEqual(counts['zero_shift_frames'], 1)
+        self.assertEqual(counts['positive_shift_frames'], 1)
+        self.assertEqual(counts['incoming_row_candidates'], 3)
+        self.assertEqual(counts['short_panel_frames'], 3)
+        self.assertEqual(counts['other_panel_frames'], 1)
+        self.assertEqual(counts['fast_requested_frames'], 2)
+        self.assertEqual(counts['exact_rgb_reuse_frames'], 1)
+
+    @patch('consumable_flow_audit.row_group', side_effect=ValueError('bad frame'))
+    def test_capture_audit_failure_is_contained(self, group):
+        audit = ConsumableFlowAudit()
+        audit.observe_queue(np.zeros((1, 16, 120, 3)), CUSTOM_COLOURS, True)
+        self.assertEqual(audit.report()['capture_decisions']['audit_errors'], 1)
+
     def test_batch_adapter_preserves_session_audit_identity(self):
         evidence = OcrEvidence()
         batch = BatchEvidence(evidence, ((1, None),))
