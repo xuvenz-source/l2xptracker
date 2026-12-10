@@ -8,6 +8,7 @@ from version import VERSION
 from performance_stats import performance
 from consumable_overlap_audit import ConsumableOverlapAudit
 from consumable_flow_audit import ConsumableFlowAudit
+from consumable_transition_trace import ConsumableTransitionTrace
 
 # Stable identifiers for the actual prepared OCR inputs, not recognition votes.
 LINE_PROFILE='line_psm7_pad8x12_scale4'
@@ -87,6 +88,7 @@ class OcrEvidence:
         self.alignment_observations=0
         self.consumable_overlap=ConsumableOverlapAudit()
         self.consumable_flow=ConsumableFlowAudit()
+        self.consumable_transition_trace=ConsumableTransitionTrace()
 
     def record_alignment(self,configured,measured,adopted,clipped,shape):
         """Bounded transitions of revision-accepted lattice measurements.
