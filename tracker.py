@@ -910,6 +910,21 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     count(prefix+'ocr_'+shadow_ocr_outcome(shared_item,reads))
                 except Exception:
                     diagnostic('Strict item outcome comparison failed; existing recognition unchanged',exc_info=True)
+            # Evidence-only composition comparison, after the final row
+            # decision. Only the calibrated shared-item fallback path;
+            # never use a stale rejected event as an accepted control.
+            if (evidence is not None and use_templates and tahoma_active()
+                    and shared_kind in ('item','adena')
+                    and (kind=='uncertain:item' or
+                         kind in ('line','template_line') and event is not None
+                         and event[0]=='item' and event[1]=='You' and event[3]==1)):
+                try:
+                    from experimental_tahoma import compare_native_item_composition
+                    compare_native_item_composition(row,shared_kind,
+                        None if kind=='uncertain:item' else tuple(event[1:4]),
+                        _layout_for=shared_layout_for)
+                except Exception:
+                    diagnostic('Native composition comparison failed; recognition unchanged',exc_info=True)
             # Observe the new prefix-only reader on unresolved personal
             # green singular acquisitions, after all credit decisions.
             if (evidence is not None and use_templates and tahoma_active()

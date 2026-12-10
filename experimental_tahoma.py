@@ -310,6 +310,19 @@ def compare_reviewed_yellow_name(row,expected,*,_layout_for=None):
         count(prefix+'error')
 
 
+def compare_native_item_composition(row,profile,accepted,*,_layout_for=None):
+    """Evidence-only post-decision shadow; no candidate leaves this hook."""
+    if not active() or profile not in ('item','adena'):return
+    try:
+        from native_item_shadow import compare,counters as labels
+        from performance_stats import performance
+        with performance.timed('recognition_native_composition_shadow'):
+            results=compare(row,profile,_layout_for=_layout_for)
+        for label in labels(profile,results,accepted):count(label)
+    except Exception:
+        count('native_composition_'+profile+'_error')
+
+
 def compare_item_context(row,pooled,*,_layout_for=None):
     """Aggregate agreement with a non-authorizing pooled candidate.
 

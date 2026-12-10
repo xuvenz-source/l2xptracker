@@ -67,7 +67,7 @@ def decode_name(low,high,profile,indexes):
     return read(*masks,profile,3,indexes)
 
 
-def inspect(row,profile,indexes):
+def inspect(row,profile,indexes,*,_layout_for=None):
     """Read a complete personal singular acquisition, or abstain.
 
     Report name words even when prefix fails to distinguish coverage from
@@ -77,7 +77,10 @@ def inspect(row,profile,indexes):
     if profile not in NAMES:return dict(candidate=None,reason='unsupported_profile',words=[])
     if not isinstance(row,np.ndarray) or row.dtype!=np.uint8:
         return dict(candidate=None,reason='geometry',words=[])
-    layout,reason=_item_layout_details(row,profile)
+    if _layout_for is None:
+        layout,reason=_item_layout_details(row,profile)
+    else:
+        layout=_layout_for();reason='layout'
     if layout is None:return dict(candidate=None,reason=reason,words=[])
     low,high,spans=layout
     if not 4<=len(spans)<=20:return dict(candidate=None,reason='word_count',words=[])
