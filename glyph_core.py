@@ -86,6 +86,15 @@ def next_ink_columns(ink):
     return following
 
 
+def segment_end_columns(ink,eligible=None):
+    """Potential group end columns, excluding stops before occupied ink.
+
+    The optional stronger threshold supplies eligible final columns.
+    No requirement is placed on interior blank columns of joined groups.
+    """
+    return (ink if eligible is None else eligible) & ~np.r_[ink[1:],False]
+
+
 def distinct_spellings(mask,index,*,ordered_widths=False,max_gap=3):
     """Return at most two distinct full-ink spellings.
 
@@ -109,7 +118,7 @@ def segment_spellings(mask,widths,index,*,ordered_widths,max_gap,labels_for=None
     """
     ink=mask.any(0);end=len(ink)
     if not ink[0] or not ink[-1]:return ()
-    ends=ink & ~np.r_[ink[1:],False]
+    ends=segment_end_columns(ink)
     following=next_ink_columns(ink)
     def paths(recurse,start):
         if start==end:return ('',)

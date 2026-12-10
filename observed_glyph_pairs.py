@@ -18,6 +18,7 @@ def _shape(raw,h,w,*,allow_weak_edges=False):
     if not isinstance(raw,str) or len(raw)!=2*((h*w+7)//8):
         raise ValueError('Incorrect glyph byte count')
     bits=bytes.fromhex(raw)
+    if len(bits)!=(h*w+7)//8:raise ValueError('Incorrect glyph byte count')
     if h*w%8 and bits[-1]&((1<<(8-h*w%8))-1):
         raise ValueError('Nonzero unused glyph bits')
     mask=unpack_mask(bits,h,w)
