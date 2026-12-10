@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "sha256": "a6d8933f118a3f8a27d7eb86ec4e1452bc6d982fe73330cce4bc114f4d95b6b2",
+  "rows": {
+    "row-02": {
+      "profile": "adena",
+      "text": "You have earned Bloody Axe Insignia.",
+      "cohort": "baseline"
+    },
+    "row-07": {
+      "profile": "adena",
+      "text": "You have earned Bloody Axe Insignia.",
+      "cohort": "expansion"
+    },
+    "row-14": {
+      "profile": "adena",
+      "text": "You have earned Bloody Axe Insignia.",
+      "cohort": "control"
+    },
+    "row-08": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "baseline"
+    },
+    "row-10": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "expansion"
+    },
+    "row-11": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "expansion"
+    },
+    "row-12": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "control"
+    },
+    "row-13": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "control"
+    }
+  }
+}
