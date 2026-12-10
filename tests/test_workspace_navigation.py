@@ -9,10 +9,11 @@ class WorkspaceNavigationTests(unittest.TestCase):
         pages=[key for _,_,_,items in SECTIONS for key,_ in items]
         self.assertEqual(len(pages),len(set(pages)))
         self.assertEqual(set(pages),{'dashboard','progression','loot','history','monsters',
-                                    'review','kill_review','activity','settings','party'})
+                                    'review','kill_review','activity','settings','party','target_history'})
         self.assertEqual(set(PAGE_GROUP),set(pages))
         self.assertEqual(group_for('kill_review'),'review')
         self.assertEqual(group_for('party'),'settings')
+        self.assertEqual(group_for('target_history'),'history')
         self.assertIsNone(group_for('unknown'))
 
     def test_primary_default_and_secondary_lookup(self):
