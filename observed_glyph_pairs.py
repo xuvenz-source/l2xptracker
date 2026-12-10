@@ -10,7 +10,7 @@ from types import MappingProxyType
 import numpy as np
 from glyph_core import add_variants,unpack_mask,column_spans
 from immutable_glyph_index import frozen_index
-from paired_glyphs import THRESHOLDS,profile_index,decode_masks_with_index
+from paired_glyphs import THRESHOLDS,profile_index,decode_observed_masks
 from observed_glyph_data_06356 import RECORDS,TEMPORAL_RECORDS
 
 
@@ -85,13 +85,7 @@ def observed_word(low,high,profile,*,temporal=False):
     t1,t2=THRESHOLDS[profile]
     def lookup(p,t,h):
         return a if t==t1 else b if t==t2 else {}
-    value,reason=decode_masks_with_index(low,high,profile,3,lookup,observed_pairs=pairs)
-    if value is None:return value,reason
-    # Restricting to witnessed pairs must not conceal a viable competing
-    # segmentation in the complete threshold-specific shape indexes.
-    broad,why=decode_masks_with_index(low,high,profile,3,lookup)
-    if broad!=value or why!='verified':return None,'independent_path_conflict'
-    return value,reason
+    return decode_observed_masks(low,high,profile,3,lookup,pairs)
 
 
 def inspect_row(row,profile,*,temporal=False):
