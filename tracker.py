@@ -1778,10 +1778,24 @@ class App(DiagnosticActions):
         elif key=='monsters':
             if not getattr(self,'monster_window',None):self.monster_window=MonsterLibraryWindow(self,self.pages['monsters'])
             else:self.monster_window.sync_reward_mode()
+        elif key=='item_library':
+            if not getattr(self,'item_library_page',None):
+                from item_library_ui import ItemLibraryPage
+                self.item_library_page=ItemLibraryPage(self.pages['item_library'],self.refresh_history_artwork)
+                self.item_library_page.pack(fill='both',expand=True)
+                self.appearance.restyle(self.pages['item_library'])
+            else:self.item_library_page.refresh()
         elif key=='kill_review':self.build_monster_reviews()
         elif key=='party':
             if not getattr(self,'party_setup_window',None):self.party_setup_window=PartySetup(self,self.pages['party'])
             else:self.party_setup_window.refresh_observed()
+    def refresh_history_artwork(self):
+        history=getattr(self,'history_window',None)
+        if history is None:return
+        history.inventory.reload_artwork()
+        target=getattr(history,'target_history_window',None)
+        if target is not None and target.win.winfo_exists():
+            target.grid.reload_icons();target.render_loot()
     def open_settings(self):
         self.navigate('settings')
     def open_settings_section(self,label):
