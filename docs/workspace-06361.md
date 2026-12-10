@@ -31,3 +31,11 @@ Group controls by general appearance, visible panels, panel layout, health/mana 
 ## Dashboard, Monster Library and Party Setup
 
 Dashboard shows the timer, net Adena/hour and kills/hour in its session panel by default; an explicit disclosure reveals exact XP/SP/Adena/loot totals and gross rates, which still update using the same variables. Monster Library uses shared headers and a selection-aware Farming roster menu, while its existing draft/apply safeguards and default monster selector stay intact. Party Setup separates detected loot recipients and configured roster into labelled panels and provides horizontal scrolling for narrow recipient tables. The optional roster remains eleven editable slots; no auto-party membership or accounting changes. Test small Windows windows and both themes before publication.
+
+## Review workspace and keyboard access
+
+OCR and Monster reviews share the workspace header, use Activity's existing secondary navigation, and retain original correction/assignment guards. The no-session Monster Reviews page now links directly to saved sessions. Alt+1 through Alt+5 switch Overview, History, Library, Activity and Settings in sidebar order; shortcuts are ignored during updates and region selection. Ctrl+K also searches primary section names. No new review accounting or recognition rules.
+
+## Release verification checklist
+
+Before experimental publication, verify the exact candidate Windows tests and portable package. Check both Prestige and Classic in light/dark modes, expanded/collapsed sidebar, narrow 1040×660 and normal 1320×840 windows, and Windows scaling at 100%, 125%, 150%. Exercise lazy page creation, session selection and Monster History return navigation, menu actions, price snapshot isolation, icon installation and inventory refresh, HUD controls/preview, keyboard navigation and focus after section changes. Compare the existing experimental build's consumable diagnostics with independent observed activation counts before changing capture policy. UI work alone does not fix missed messages. Do not publish or change version until explicitly authorized.
