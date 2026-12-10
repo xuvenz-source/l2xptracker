@@ -65,7 +65,7 @@ from vital_globes import globe_rectangles
 from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, MAIN_TOTALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
-from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, aligned_rows_reusing_baseline, bottom_clipped
+from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, aligned_rows_reusing_baseline, bottom_clipped, stabilize_alignment
 from consumable_overlap_audit import anchored_consumable_shift
 from chat_capture_cadence import capture_interval,remaining_wait
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
@@ -2741,6 +2741,7 @@ class App(DiagnosticActions):
                         if colours:
                             if alignment is None or tick-last_alignment_check>=2:
                                 measured=row_alignment(rgb,pitch,colours);last_alignment_check=tick
+                                chosen=stabilize_alignment(alignment,measured,rgb,old_rgb,colours) if not rect_changed else measured
                                 # Reproject the last committed frame onto the new
                                 # lattice instead of dropping messages that scrolled
                                 # in while the detector was establishing confidence.
@@ -2748,15 +2749,15 @@ class App(DiagnosticActions):
                                 # as a usable sparse anchor appears. Once confirmed,
                                 # only a confident lattice may replace it.
                                 refine=alignment is not None and not alignment[2] and not measured[2] and measured[1]!=0 and measured[0]==alignment[0] and alignment[1]==0
-                                if alignment is None or refine or (measured[2] and measured[:2]!=alignment[:2]):
+                                if alignment is None or refine or (chosen[2] and chosen[:2]!=alignment[:2]):
                                     enqueue_captured(sweep_buffer.flush())
                                     if old_rgb is not None and old_rgb.shape==rgb.shape:
-                                        old,_=aligned_rows(old_rgb,*measured[:2],colours)
-                                        old_context=(*measured[:2],tuple(colours.items()))
+                                        old,_=aligned_rows(old_rgb,*chosen[:2],colours)
+                                        old_context=(*chosen[:2],tuple(colours.items()))
                                     else:old=None;old_context=None
-                                    failures=0;alignment=measured
+                                    failures=0;alignment=chosen
                                     diagnostic('Chat row calibration: configured=%d detected=%d phase=%d confident=%s',pitch,*alignment)
-                                elif measured[2] and measured[:2]==alignment[:2]:alignment=measured
+                                elif chosen[2] and chosen[:2]==alignment[:2]:alignment=chosen
                                 clipped=bottom_clipped(rgb,*alignment[:2],colours)
                             new,row_rgb,mask_context,reused=aligned_rows_reusing_baseline(
                                 rgb,*alignment[:2],colours,old_rgb,old,old_context)
