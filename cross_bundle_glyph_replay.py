@@ -6,7 +6,7 @@ in distinct full-row masks from separate bundles. Leave-one-bundle-out
 results are reported separately; no production index is mutated.
 """
 from collections import defaultdict
-from copy import deepcopy
+from immutable_glyph_index import mutable_index_copy
 import hashlib
 import numpy as np
 from glyph_gap_audit import audit_pair
@@ -131,7 +131,7 @@ def overlay(records):
         if any((profile_index(p,t,h).get(w,{}).get(bits,set())|proposed[key])!={label}
                for key in keys for p,t,h,w,bits in (key,)):continue
         for p,t,h,w,bits in keys:
-            if (p,t,h) not in indexes:indexes[p,t,h]=deepcopy(profile_index(p,t,h))
+            if (p,t,h) not in indexes:indexes[p,t,h]=mutable_index_copy(profile_index(p,t,h))
             indexes[p,t,h].setdefault(w,{}).setdefault(bits,set()).add(label)
         p,t,h,w,bits=keys[0]
         accepted.append(dict(profile=p,height=h,width=w,label=label,
