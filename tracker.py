@@ -67,6 +67,7 @@ from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS,
 from hud import rate_text
 from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, aligned_rows_reusing_baseline, bottom_clipped
 from consumable_overlap_audit import anchored_consumable_shift
+from chat_capture_cadence import capture_interval,remaining_wait
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
@@ -2841,7 +2842,10 @@ class App(DiagnosticActions):
                             diagnostic('Target evidence sampler disabled after failure',exc_info=True)
                             self.target_evidence_setup='poll_disabled_after_error'
                             target_sampler=None
-                    halt.wait(max(0,.05-(time.monotonic()-tick)))
+                    interval=capture_interval(len(new),configured=bool(colours),
+                                              confirmed=bool(alignment and alignment[2]),clipped=clipped,
+                                              backlog=jobs.qsize())
+                    halt.wait(remaining_wait(interval,time.monotonic()-tick))
         except Exception as e:
             diagnostic('capture exception',exc_info=True)
             self.inbox.put(('gap',f'Capture stopped: {e}')); halt.set()
