@@ -7,6 +7,9 @@ from target_history import filter_targets,sort_targets,target_row_key,visible_to
 from scroll_ui import table_scroll
 from workspace_widgets import PageHeader,wrapped_label,fit_columns
 
+TARGET_COLUMNS=(('character','Character',160),('target','Monster',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
+
+
 class TargetHistoryWindow:
     def __init__(self,history,parent=None):
         self.history=history;self.archive=history.archive;self.embedded=parent is not None
@@ -59,10 +62,11 @@ class TargetHistoryWindow:
         wrapped_label(self.win,textvariable=self.coverage_label,limit=900).pack(fill='x',padx=4)
         split=ttk.Panedwindow(self.win,orient='vertical');split.pack(fill='both',expand=True,padx=10,pady=8)
         top=ttk.Frame(split);split.add(top,weight=3)
-        columns=(('character','Character',160),('target','Monster',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
+        columns=TARGET_COLUMNS
         self.tree=ttk.Treeview(top,columns=[x[0] for x in columns],show='headings',selectmode='browse')
         for key,title,width in columns:
             self.tree.heading(key,text=title,command=lambda k=key:self.sort_by(k));self.tree.column(key,width=width,minwidth=55,stretch=key in ('character','target'))
+        self.refresh_sort_headers()
         table_scroll(top,self.tree)
         bottom=ttk.Frame(split);split.add(bottom,weight=2)
         self.detail=tk.StringVar(master=self.win,value='Select a target or unattributed row.')
@@ -73,11 +77,15 @@ class TargetHistoryWindow:
         wrapped_label(bottom,textvariable=self.yield_summary,limit=900).pack(fill='x',pady=(2,4))
         details=ttk.Panedwindow(bottom,orient='horizontal');details.pack(fill='both',expand=True)
         session_frame=ttk.Frame(details);details.add(session_frame,weight=1)
-        ttk.Label(session_frame,text='Original sessions (double-click to locate)').pack(anchor='w')
+        ttk.Label(session_frame,text='Original sessions').pack(anchor='w')
+        self.locate_button=ttk.Button(session_frame,text='Locate selected session',style='Compact.TButton',command=self.locate_session,state='disabled')
+        self.locate_button.pack(side='bottom',anchor='w',pady=(4,0))
         self.session_list=tk.Listbox(session_frame,exportselection=False,height=6)
         sb=ttk.Scrollbar(session_frame,orient='vertical',command=self.session_list.yview)
         self.session_list.configure(yscrollcommand=sb.set);sb.pack(side='right',fill='y');self.session_list.pack(fill='both',expand=True)
-        self.session_list.bind('<Double-1>',self.locate_session)
+        self.session_list.bind('<Double-1>',self.locate_pointer_session)
+        self.session_list.bind('<Return>',self.locate_session_event)
+        self.session_list.bind('<<ListboxSelect>>',self.sync_session_action)
         loot_frame=ttk.Frame(details);details.add(loot_frame,weight=2)
         ttk.Label(loot_frame,text='Associated personal loot').pack(anchor='w')
         wrapped_label(loot_frame,text='Hover or focus for exact quantity. Right-click or Shift+F10 to manage artwork.',limit=450).pack(fill='x')
@@ -234,9 +242,15 @@ class TargetHistoryWindow:
         self.status.set(f"{scope} · {len(rows):,} rows · {report['sessions']:,} original sessions · {report['legacy_sessions']:,} without target capture · {report['saturated_sessions']:,} timeline limits reached. Matching rows: {totals['kills']:,} est. kills · {totals['xp']:,} XP · {totals['sp']:,} SP · {totals['adena']:,} Adena. Live target capture is not enabled.")
         self.show_detail()
 
+    def refresh_sort_headers(self):
+        for column,title,_ in TARGET_COLUMNS:
+            arrow=(' ▼' if self.sort_descending else ' ▲') if column==self.sort_column else ''
+            self.tree.heading(column,text=title+arrow)
+
     def sort_by(self,column):
         if self.sort_column==column:self.sort_descending=not self.sort_descending
         else:self.sort_column=column;self.sort_descending=column not in ('character','target')
+        self.refresh_sort_headers()
         self.render()
 
     def show_detail(self,*_):
@@ -293,6 +307,7 @@ class TargetHistoryWindow:
             index=self.sessions.index(previous)
             self.session_list.selection_set(index);self.session_list.see(index)
         self.session_projection=projection;self.session_row_key=key
+        self.sync_session_action()
 
     def install_icon_pack(self):
         if self.icon_import_result is not None:return
@@ -389,10 +404,34 @@ class TargetHistoryWindow:
         except (OSError,ValueError,RuntimeError) as exc:
             messagebox.showerror('Item artwork',str(exc),parent=self.win)
 
-    def locate_session(self,*_):
+    def selected_session(self):
         selected=self.session_list.curselection()
-        if not selected:return
+        if selected and 0<=selected[0]<len(self.sessions):return self.sessions[selected[0]]
+        return None
+
+    def sync_session_action(self,*_):
+        self.locate_button.configure(state='normal' if self.selected_session() is not None else 'disabled')
+
+    def locate_session_event(self,event):
+        self.locate_session()
+        return 'break'
+
+    def locate_pointer_session(self,event):
+        if self.sessions:
+            index=self.session_list.nearest(event.y)
+            bounds=self.session_list.bbox(index)
+            if bounds and bounds[1]<=event.y<bounds[1]+bounds[3]:
+                self.session_list.selection_clear(0,'end')
+                self.session_list.selection_set(index)
+                self.sync_session_action()
+                self.locate_session()
+        return 'break'
+
+    def locate_session(self,*_):
+        session=self.selected_session()
+        if session is None:return
+        if self.history.app.update_busy or self.history.app.selecting:return
         self.history.clear_filters()
-        self.history.refresh(select=[self.sessions[selected[0]]])
+        self.history.refresh(select=[session])
         if getattr(self,'embedded',False):self.history.app.navigate('history')
         self.history.win.winfo_toplevel().lift()
