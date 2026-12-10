@@ -5,17 +5,17 @@ not hide the exact known portions of Bloody Axe Insignia or D-grade shots.
 Do not use an expected item name, catalogue, or approximate glyphs.
 """
 import numpy as np
-from chat_native import green_mask_reader,shot_mask_reader,parts,signature
+from chat_native import green_mask_reader,shot_mask_reader,reward_mask_reader,parts,signature
 from paired_glyphs import paired_word_details
 from item_words import word_library
 
 def inspect_words(row,kind):
-    if kind not in ('item','consumable'):raise ValueError('Unsupported item profile')
+    if kind not in ('item','adena','consumable'):raise ValueError('Unsupported item profile')
     if (not isinstance(row,np.ndarray) or row.dtype!=np.uint8 or row.ndim!=3
             or row.shape[2]!=3 or not 11<=row.shape[0]<=40 or not 30<=row.shape[1]<=2048):
         return dict(status='geometry',words=[])
-    reader=green_mask_reader(row) if kind=='item' else shot_mask_reader(row)
-    masks=[reader(t) for t in (230,250)]
+    reader=green_mask_reader(row) if kind=='item' else reward_mask_reader(row,'adena') if kind=='adena' else shot_mask_reader(row)
+    masks=[reader(t) for t in ((180,195) if kind=='adena' else (230,250))]
     heights=[]
     for mask in masks:
         if mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():
