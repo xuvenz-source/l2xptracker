@@ -230,10 +230,21 @@ def word_labels(threshold):
     return index
 
 
+# 0.63.56 final 13:40 evidence rows 01/04: exact native 8 variants.
+# Rows 03/05/09 are separate temporal controls, not new labels.
+VERIFIED_06356={
+    235:{'d:8':('9x5:746287463060','9x5:746287463070')},
+    245:{'d:8':('9x5:746203463060','9x5:746283463060'),
+         'w:XP':('9x12:01c89051121121051c5108900100',)},
+}
+
 @lru_cache(maxsize=2)
 def verified(threshold):
-    return {k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}
+    result={k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}
             for k,v in VERIFIED[str(threshold)].items()}
+    for k,variants in VERIFIED_06356.get(threshold,{}).items():
+        result.setdefault(k,set()).update((s.split(':')[0],int(s.split(':')[1],16)) for s in variants)
+    return result
 
 
 @lru_cache(maxsize=2)
@@ -301,14 +312,14 @@ def grouped_number(word,table):
         section=word[:9,previous:x]
         occupied=np.flatnonzero(section.any(0))
         if not len(occupied) or not 1<=x-(previous+int(occupied[-1])+1)<=4:return None
-        if previous and not 1<=int(occupied[0])+1<=4:return None
+        if previous and not 1<=int(occupied[0])<=4:return None
         if not previous and occupied[0]!=0:return None
         result=number(section[:,occupied[0]:occupied[-1]+1],table,group_text=True)
         if result is None:return None
         groups.append(result);previous=x+1
     section=word[:9,previous:]
     occupied=np.flatnonzero(section.any(0))
-    if not len(occupied) or occupied[-1]!=section.shape[1]-1 or not 1<=int(occupied[0])+1<=4:return None
+    if not len(occupied) or occupied[-1]!=section.shape[1]-1 or not 1<=int(occupied[0])<=4:return None
     result=number(section[:,occupied[0]:],table,group_text=True)
     if result is None:return None
     groups.append(result)
@@ -347,7 +358,8 @@ def read_mask(mask,threshold,*,padded=False,descender_edge=False):
         sig=signature(word)
         key='w:'+label
         if padded:return word_labels(threshold).get(sig)=={key}
-        return sig in data[key]
+        if sig not in data[key]:return False
+        return word_labels(threshold).get(sig)=={key}
     values=[]
     for label,(a,b) in zip(PATTERN,spans):
         word=body[:,a:b]
