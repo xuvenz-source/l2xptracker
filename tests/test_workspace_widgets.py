@@ -67,6 +67,47 @@ class WorkspaceWidgetTests(unittest.TestCase):
         self.assertEqual(page.sort_column,'kills')
         page.render.assert_called_once_with()
 
+    def test_header_reflows_existing_actions_only_at_breakpoint(self):
+        header=PageHeader.__new__(PageHeader)
+        header.heading=Mock(winfo_width=Mock(return_value=500))
+        header.heading_title=Mock(winfo_reqwidth=Mock(return_value=210))
+        header.actions=Mock(winfo_reqwidth=Mock(return_value=260))
+        header.stacked=False
+        header.reflow_header()
+        header.actions.grid_configure.assert_not_called()
+        header.heading.winfo_width.return_value=400
+        header.reflow_header()
+        self.assertTrue(header.stacked)
+        header.actions.grid_configure.assert_called_once_with(row=1,column=0,columnspan=2,sticky='w',pady=(6,0))
+        header.reflow_header()
+        header.actions.grid_configure.assert_called_once()
+        header.heading.winfo_width.return_value=600
+        header.reflow_header()
+        self.assertFalse(header.stacked)
+        header.actions.grid_configure.assert_called_with(row=0,column=1,columnspan=1,sticky='e',pady=0)
+        header.actions.destroy.assert_not_called()
+
+    def test_mapped_header_moves_actions_at_narrow_width(self):
+        try:root=tk.Tk()
+        except tk.TclError:self.skipTest('No desktop display')
+        try:
+            root.geometry('900x400')
+            header=PageHeader(root,'Monster history')
+            header.pack(fill='x')
+            actions=[ttk.Button(header.actions,text=t,width=18) for t in ('All history','Selected sessions','Refresh')]
+            for action in actions:action.pack(side='left')
+            root.update()
+            self.assertFalse(header.stacked)
+            root.geometry('480x400');root.update()
+            self.assertTrue(header.stacked)
+            self.assertEqual(int(header.actions.grid_info()['row']),1)
+            self.assertTrue(all(action.winfo_ismapped() for action in actions))
+            root.geometry('900x400');root.update()
+            self.assertFalse(header.stacked)
+            self.assertEqual(int(header.actions.grid_info()['row']),0)
+            self.assertTrue(all(action.winfo_ismapped() for action in actions))
+        finally:root.destroy()
+
     def test_header_wraps_at_allocated_width_and_keeps_action(self):
         try:root=tk.Tk()
         except tk.TclError:self.skipTest('No desktop display')
