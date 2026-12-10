@@ -1,0 +1,47 @@
+import unittest
+from unittest.mock import Mock,patch
+from price_library_ui import changed_defaults,default_price_rows
+from tracker import App
+
+
+class PriceLibraryTests(unittest.TestCase):
+    def test_search_sorted_and_word_order_independent(self):
+        values={'soulshot: d grade':'16','iron ore':'30','soulshot: no grade':'8'}
+        self.assertEqual(default_price_rows(values,'grade d soulshot'),(('soulshot: d grade','16'),('soulshot: no grade','8')))
+        self.assertEqual(default_price_rows(values,'ore iron'),(('iron ore','30'),))
+        self.assertEqual(default_price_rows(values,'missing'),())
+
+    def test_validation_canonicalization_and_removal(self):
+        old={'soulshot: d grade':'8','iron ore':'20'}
+        new=changed_defaults(old,'Soulshot: D-Grade','8 x 2',consumable=True)
+        self.assertEqual(new['soulshot: d grade'],'16')
+        self.assertEqual(old['soulshot: d grade'],'8')
+        self.assertEqual(changed_defaults(new,'Iron Ore',''),{'soulshot: d grade':'16'})
+        with self.assertRaises(ValueError):changed_defaults(old,'Iron Ore','8 x 2')
+        with self.assertRaises(ValueError):changed_defaults(old,'','5')
+
+    def test_default_write_never_reprices_sessions(self):
+        app=App.__new__(App);app.update_busy=False;app.status=Mock()
+        app.default_prices={'shot':'8'};app.default_loot_prices={'ore':'5'}
+        app.session_prices={'shot':'7'};app.session_loot_prices={'ore':'3'}
+        with patch('tracker.save_prices') as shots,patch('tracker.save_loot_prices') as loot:
+            app.write_price_defaults(True,{'shot':'16'})
+            app.write_price_defaults(False,{'ore':'10'})
+            shots.assert_called_once_with({'shot':'16'})
+            loot.assert_called_once_with({'ore':'10'})
+        self.assertEqual(app.session_prices,{'shot':'7'})
+        self.assertEqual(app.session_loot_prices,{'ore':'3'})
+        self.assertEqual(app.read_price_defaults(True),{'shot':'16'})
+        app.read_price_defaults(True)['shot']='99'
+        self.assertEqual(app.default_prices,{'shot':'16'})
+
+    def test_failed_save_and_update_guard(self):
+        app=App.__new__(App);app.update_busy=False;app.default_prices={'shot':'8'}
+        with patch('tracker.save_prices',side_effect=OSError('disk')):
+            with self.assertRaises(OSError):app.write_price_defaults(True,{'shot':'16'})
+        self.assertEqual(app.default_prices,{'shot':'8'})
+        app.update_busy=True
+        with self.assertRaises(RuntimeError):app.write_price_defaults(True,{})
+
+
+if __name__=='__main__':unittest.main()
