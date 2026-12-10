@@ -10,6 +10,12 @@ from glyph_core import ink_bounds
 
 # (colour profile, ink height, ink width, low digest, high digest): result
 PAIRS={
+# 0.63.57 04:21 UTC, visually confirmed rows 01/04/12 and one
+# repeated Soulshot foreground pair (rows 05–10). No bottom-edge exception.
+('adena',12,211,'d1c8a7d0601bdc6c2ffc2c1ce705b83197726edc1049445682559021e783ba0a','72836a5d494a54d0c1c256cf70b5252026de799f741e7f4e827ffa6619eb2ed7'):'You have earned Bloody Axe Insignia.',
+('adena',12,211,'d9570cab6a39e68ff04b1d8371ba995e19018dece5f3df89840594ad6196a07f','faca64da405554e0af7b413baf495159228ccc3f326f9c5acff961a8d5e26b72'):'You have earned Bloody Axe Insignia.',
+('adena',12,211,'be26e5e2edee107fa27b6332740d2e62655efc864b35efa0eb3742c5dc53ff43','2b7b7cfa24d07dbd4a7686b717965a62ccbc3903c6046d3dd638a82d6f45788f'):'You have earned Bloody Axe Insignia.',
+('shot',9,129,'d5936c17cecdfd3fab359cbcab4d542c5cfb88faef49ad1d373c2ab6ee21173e','eb8ffdc2cb91b599a4799acaaed3250bf7574b0f7eaa07994891feaec0544864'):'Use Soulshot: D Grade.',
 # 0.63.57 03:05 UTC: rows 01,04,07,12, exact reviewed pixels.
 ('xp', 11, 206, '0a70cea7d5d7a710defa4e16d15395a620d7078537539fb711dc95de22db777b', '8d4e03bd1c9d7ad491f4e0ca4c0a8160cddc615ac4ace55d1e038681233b355c'):'You have acquired 818 XP and 41 SP.',
 ('adena', 12, 211, '202f33eb095b6e058d3e5846bcd1a57e88ff9daa6d45b2af0af4e47b2f8def1b', '79edfe9f3e173d125b40d392e5bc43a1dd36f55b66a0dcd90b34403ffd1b246a'):'You have earned Bloody Axe Insignia.',
