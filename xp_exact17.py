@@ -238,11 +238,20 @@ VERIFIED_06356={
          'w:XP':('9x12:01c89051121121051c5108900100',)},
 }
 
+# 0.63.57 04:21 bundle row 02: 818 XP / 41 SP. The numeric
+# fields already match both thresholds; only exact context words are new.
+VERIFIED_06357_0421={
+    235:{'w:have':('9x25:8000004000002c3908d102481881248444907e24402112230088d00380',),
+         'w:SP.':('9x14:39c20408112044312017005000417104',)},
+    245:{'w:have':('9x25:8000004000002c3908d102001881248444807e24402112230088d00300',)},
+}
+
 @lru_cache(maxsize=2)
 def verified(threshold):
     result={k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}
             for k,v in VERIFIED[str(threshold)].items()}
-    for k,variants in VERIFIED_06356.get(threshold,{}).items():
+    for k,variants in (*VERIFIED_06356.get(threshold,{}).items(),
+                       *VERIFIED_06357_0421.get(threshold,{}).items()):
         result.setdefault(k,set()).update((s.split(':')[0],int(s.split(':')[1],16)) for s in variants)
     return result
 
