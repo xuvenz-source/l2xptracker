@@ -43,11 +43,23 @@ class CatalogueTests(unittest.TestCase):
     def test_literal_apostrophe_slugs_and_unmapped_rows(self):
         html="1 - 3 of 3"+row("apprentice's_wand","Apprentice's Wand","wand")
         html+=row("apprentice's_rod","Apprentice's Rod","rod")
-        html+=row("unsupported@slug","Unknown","unknown")
+        html+=row("unsupported/nested","Unknown","unknown")
         rows,pages,skipped,summary=parse_page(html,'c1')
         self.assertEqual([r[1] for r in rows],["Apprentice's Wand","Apprentice's Rod"])
         self.assertEqual(skipped,1)
         self.assertEqual(summary,(1,3,3))
+
+    def test_dual_sword_slugs_and_path_segment_punctuation(self):
+        names=[('elven_sword*sword_of_revolution','Elven Sword*Sword of Revolution'),
+               ('elven_sword*elven_long_sword','Elven Sword*Elven Long Sword'),
+               ('sword_of_revolution*sword_of_revolution','Sword of Revolution*Sword of Revolution'),
+               ('recipe%3A_test','Recipe: Test'),('a@b','A@B')]
+        html='1 - 5 of 5'+''.join(row(slug,name,'dual') for slug,name in names)
+        rows,links,skipped,summary=parse_page(html,'c1')
+        self.assertEqual([(r[0].rsplit('/',1)[-1],r[1]) for r in rows],names)
+        self.assertEqual(skipped,0)
+        self.assertEqual(summary,(1,5,5))
+        self.assertEqual(len({r[2] for r in rows}),1)
 
     def test_compile_dedup_ambiguity_cache_and_manual_precedence(self):
         with tempfile.TemporaryDirectory() as tmp:
