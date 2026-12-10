@@ -7,6 +7,7 @@ from PIL import Image
 from version import VERSION
 from performance_stats import performance
 from consumable_overlap_audit import ConsumableOverlapAudit
+from consumable_flow_audit import ConsumableFlowAudit
 
 # Stable identifiers for the actual prepared OCR inputs, not recognition votes.
 LINE_PROFILE='line_psm7_pad8x12_scale4'
@@ -62,6 +63,7 @@ class BatchEvidence:
     def __init__(self,collector,segments):
         self.collector=collector
         self.provenance=capture_batch_provenance(segments)
+        self.consumable_flow=getattr(collector,'consumable_flow',None)
 
     def record(self,*args,**kwargs):
         self.collector.record(*args,**kwargs,capture_batch=self.provenance)
@@ -84,6 +86,7 @@ class OcrEvidence:
         self.alignment_history=deque(maxlen=64)
         self.alignment_observations=0
         self.consumable_overlap=ConsumableOverlapAudit()
+        self.consumable_flow=ConsumableFlowAudit()
 
     def record_alignment(self,configured,measured,adopted,clipped,shape):
         """Bounded transitions of revision-accepted lattice measurements.
