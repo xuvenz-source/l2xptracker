@@ -26,8 +26,11 @@ class TargetHistoryWindow:
         header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
         ttk.Label(header,text='Monster history',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
-        self.icon_import_button=ttk.Button(header,text='Install icon pack…',command=self.install_icon_pack)
-        self.icon_import_button.pack(side='right',padx=4)
+        if self.embedded:
+            ttk.Button(header,text='Item artwork →',command=lambda:history.app.navigate('item_library')).pack(side='right',padx=4)
+        else:
+            self.icon_import_button=ttk.Button(header,text='Install icon pack…',command=self.install_icon_pack)
+            self.icon_import_button.pack(side='right',padx=4)
         ttk.Button(header,text='Selected sessions',command=self.use_selected).pack(side='right',padx=4)
         ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
         ttk.Label(self.win,text='Estimated kills = personal XP/SP reward events. Target associations are not confirmed enemy deaths.',wraplength=900).pack(anchor='w',padx=10)
