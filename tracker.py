@@ -46,6 +46,7 @@ from preferences import load_backup_retention,save_backup_retention,load_numeric
 from numeric_templates import recognise as recognise_numeric, strict_adena, strict_reward
 from chat_native import recognise as recognise_native_chat, recognise_small_shot, recognise_wisdom_chain, recognise_wisdom_necklace, recognise_blue_diamond_recipe, shot_mask_reader, reward_mask_reader, green_mask_reader
 from small_reward import recognise as recognise_small_reward
+from recognition_row_cache import result_reader
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png, LINE_PROFILE, NUMERIC_PROFILE
 from scroll_ui import ScrollPage,table_scroll
@@ -542,7 +543,7 @@ def configured_xp_resolution(row,reads,read= None):
         return 'sp_partial',f'You have acquired {sv} SP; XP unknown. [XP conflict or unreadable: {evidence}]'
     return None
 
-def check_xp_pixel_conflict(row,resolved,reads,*,_mask_for=None):
+def check_xp_pixel_conflict(row,resolved,reads,*,_mask_for=None,_small_for=None):
     """Exact verified pixels may flag an OCR disagreement, never guess a value."""
     if not resolved or resolved[0]!='line':return resolved
     event=parse(resolved[1])
@@ -551,7 +552,8 @@ def check_xp_pixel_conflict(row,resolved,reads,*,_mask_for=None):
     except Exception:
         diagnostic('XP pixel cross-check failed',exc_info=True);return resolved
     if verified is None:
-        try:small=recognise_small_reward(row,'xp') if _mask_for is None else recognise_small_reward(row,'xp',_mask_for=_mask_for)
+        try:small=(_small_for() if _small_for is not None else
+                   recognise_small_reward(row,'xp') if _mask_for is None else recognise_small_reward(row,'xp',_mask_for=_mask_for))
         except Exception:
             diagnostic('Small XP pixel cross-check failed',exc_info=True);small=None
         if small is None:return resolved
@@ -564,11 +566,12 @@ def check_xp_pixel_conflict(row,resolved,reads,*,_mask_for=None):
     if values[0]==xp:return 'xp_partial',f'You have acquired {xp} XP; SP unknown. [SP conflict: {evidence}]'
     return 'uncertain:xp',f'{resolved[1]} [XP pixel conflict: {evidence}]'
 
-def adena_pixel_conflict(row,value,*,_mask_for=None,_layout_for=None):
+def adena_pixel_conflict(row,value,*,_mask_for=None,_layout_for=None,_shared_for=None):
     """Comparison only: never authorize a different Adena amount."""
     try:
         from chat_glyphs import reward_candidate
-        candidate=reward_candidate(row,'adena') if _mask_for is None else reward_candidate(row,'adena',_mask_for=_mask_for)
+        candidate=(_shared_for() if _shared_for is not None else
+                   reward_candidate(row,'adena') if _mask_for is None else reward_candidate(row,'adena',_mask_for=_mask_for))
         if candidate is not None:
             return candidate[0] if candidate!=(value,) else None
         from shared_item import partial_adena_pattern,partial_amount_conflict
@@ -798,6 +801,17 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         reward_kind=('xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else
                      'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
         reward_mask_for=reward_mask_reader(row,reward_kind) if reward_kind else None
+        # The early Small attempt and post-OCR XP cross-check must see the
+        # same exact candidate. Cache normal abstentions as well as matches;
+        # a failed call can still be retried by the established fallback.
+        small_for=None;shared_reward_for=None;native_reward_for=None
+        if reward_kind:
+            small_for=result_reader(lambda:recognise_small_reward(row,reward_kind,_mask_for=reward_mask_for))
+            native_reward_for=result_reader(lambda:recognise_native_chat(row,reward_kind,_mask_for=reward_mask_for))
+            def shared_reward():
+                from chat_glyphs import reward_candidate
+                return reward_candidate(row,reward_kind,_mask_for=reward_mask_for)
+            shared_reward_for=result_reader(shared_reward)
         green_mask_for=green_mask_reader(row) if group==('item',) and colours['item'].upper()=='#00FF00' else None
         reads=[]
         # Exact text parsing is deterministic. Keep only a row-local
@@ -961,14 +975,14 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                 except Exception:
                     diagnostic('Full stack corroboration audit failed; recognition unchanged',exc_info=True)
             if tahoma_active():
-                native_kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
+                native_kind=reward_kind
                 if native_kind:
                     expected=None
                     if kind in ('line','template_line'):
                         pattern=r'You have acquired (\d+) XP and (\d+) SP\.' if native_kind=='xp' else r'You have (?:earned|obtained) (\d+) Adena\.'
                         m=re.fullmatch(pattern,text.strip(),re.I)
                         if m:expected=tuple(map(int,m.groups()))
-                    compare_chat(row,native_kind,expected,_mask_for=reward_mask_for)
+                    compare_chat(row,native_kind,expected,_mask_for=reward_mask_for,_shared_for=shared_reward_for,_baseline_for=native_reward_for)
                     if use_templates and evidence is not None and (expected is not None or kind=='uncertain:'+native_kind or native_kind=='xp' and kind in ('xp_partial','sp_partial')):
                         from experimental_tahoma import compare_paired_reward
                         compare_paired_reward(row,native_kind,expected,_mask_for=reward_mask_for)
@@ -997,12 +1011,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         # Exact Small reward masks are restricted to the native configured
         # colours and the existing opt-in. No generated digits are trusted.
         if use_templates:
-            small_kind=('xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else
-                        'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else None)
+            small_kind=reward_kind
             if small_kind:
                 try:
                     with performance.timed('recognition_small'):
-                        small=recognise_small_reward(row,small_kind,_mask_for=reward_mask_for)
+                        small=small_for()
                         if small is None and small_kind=='xp' and tahoma_active():
                             from xp_exact17 import recognise_fallback
                             small,suffix=recognise_fallback(row,_mask_for=reward_mask_for)
@@ -1030,7 +1043,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         # Fast path is restricted to the exact calibrated reward colours and
         # verified word shapes. Any uncertainty uses the established OCR path.
         if use_templates:
-            kind='xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else 'adena' if 'adena' in group and set(group)<= {'adena','item'} and colours['adena'].upper()=='#FFFF00' else None
+            kind=reward_kind
             if kind:
                 try:
                     with performance.timed('recognition_numeric'):result=recognise_numeric(row,kind,_mask_for=reward_mask_for)
@@ -1077,13 +1090,12 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         # Separate native-size libraries for obtained-Adena, XP and No Grade
         # Soulshots. Retain the older Large recogniser and all OCR fallbacks.
         if use_templates:
-            native_kind=('xp' if group==('xp',) and colours['xp'].upper()=='#FF00FF' else
-                         'adena' if 'adena' in group and set(group)<={'adena','item'} and colours['adena'].upper()=='#FFFF00' else
-                         'shot' if group==('consumable',) and colours['consumable'].upper()=='#00AAFF' else None)
+            native_kind=reward_kind or ('shot' if shot_mask_for is not None else None)
             if native_kind:
                 try:
                     with performance.timed('recognition_native'):
-                        native=recognise_native_chat(row,native_kind,_mask_for=shot_mask_for if native_kind=='shot' else reward_mask_for)
+                        native=(native_reward_for() if native_reward_for is not None else
+                                recognise_native_chat(row,native_kind,_mask_for=shot_mask_for if native_kind=='shot' else reward_mask_for))
                 except Exception:
                     diagnostic('Native chat recognition failed; using OCR',exc_info=True);native=None
                 if native is not None:
@@ -1188,7 +1200,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         and colours['adena'].upper()=='#FFFF00'):
                     if not adena_checked:
                         adena_checked=True
-                        adena_conflict=adena_pixel_conflict(row,valid[0][3],_mask_for=reward_mask_for,_layout_for=shared_layout_for)
+                        adena_conflict=adena_pixel_conflict(row,valid[0][3],_mask_for=reward_mask_for,_layout_for=shared_layout_for,_shared_for=shared_reward_for)
                         if adena_conflict is not None:
                             from experimental_tahoma import count
                             count('shared_adena_pixel_conflict')
@@ -1337,7 +1349,7 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                     if recovered is not None:
                         yield report('template_line',f'You have acquired {recovered[0]} XP and {recovered[1]} SP.','recovery')
                         continue
-                if group==('xp',) and colours['xp'].upper()=='#FF00FF':resolved=check_xp_pixel_conflict(row,resolved,reads,_mask_for=reward_mask_for)
+                if group==('xp',) and colours['xp'].upper()=='#FF00FF':resolved=check_xp_pixel_conflict(row,resolved,reads,_mask_for=reward_mask_for,_small_for=small_for)
                 if resolved:yield report(*resolved);continue
             targets=[k for k in group if k!='other']
             if 'adena' in targets and 'item' not in targets:
