@@ -43,7 +43,7 @@ class ItemRows(HTMLParser):
     """Extract name, item slug and icon from the same physical table row."""
     def __init__(self, chronicle):
         super().__init__(convert_charrefs=True)
-        self.item_path = re.compile('/'+re.escape(chronicle)+r"/items/[A-Za-z0-9_.~%+':(),!-]+\Z")
+        self.item_path = re.compile('/'+re.escape(chronicle)+r"/items/(?:[A-Za-z0-9_.~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})+\Z")
         self.rows=[];self.inside=False;self.links=[];self.icons=set();self.anchor=None
         self.next_pages=set();self.chronicle=chronicle;self.skipped=0
         self.base=HOST+'/'+chronicle+'/items'
@@ -194,7 +194,7 @@ def compile_catalogue(site,root,chronicle,max_pages=MAX_PAGES):
         page_signatures.add(signature)
         for row in rows:
             if row not in seen:seen.add(row);records.append(row)
-        print(f'Page {page}: {len(records)} item records',flush=True)
+        print(f'Page {page}: {len(records)} item records; {skipped} unmapped rows',flush=True)
         if last_end==expected_total:
             if any(n>page for n in links):raise ValueError('Unexpected pagination beyond declared total')
             break
