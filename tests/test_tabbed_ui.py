@@ -58,7 +58,9 @@ class TabbedUITests(unittest.TestCase):
                     self.assertEqual(a.settings_tabs.select(),str(a.settings_scroll['Recognition']))
                     self.assertIs(a.pitch_entry.master.master,a.settings_scroll['Recognition'].content)
                     a.sync_settings_navigation()
-                    self.assertEqual(a.settings_buttons['Recognition'].cget('style'),'Primary.TButton')
+                    self.assertEqual(a.settings_buttons['Recognition'].cget('style'),'SettingsNav.TButton')
+                    self.assertTrue(a.settings_buttons['Recognition'].instate(['selected']))
+                    self.assertFalse(a.settings_buttons['Tracking'].instate(['selected']))
                     a.open_settings_section('Tracking')
                     self.assertEqual(a.settings_tabs.select(),str(a.settings_scroll['Tracking']))
                     # Exercise actual pack geometry and navigation in both modes.
