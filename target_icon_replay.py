@@ -4,15 +4,14 @@ from collections import Counter
 from target_replay import _bound_samples,_validated_labels
 from target_labels import read_label_document
 from target_icon_witness import inspect,training_envelopes,RECORDS
-from target_tracking import clean_target,name_crop,target_name_mask_details
+from target_tracking import clean_target
 
 TRAINING_SHA256='a6d8933f118a3f8a27d7eb86ec4e1452bc6d982fe73330cce4bc114f4d95b6b2'
 TRAINING_POSITIVES=frozenset(map(str,range(262,282)))
 
 def native_name(frame,region):
-    from target_pairs_06357 import analyze
-    masks,reason=target_name_mask_details(name_crop(frame,region))
-    return analyze(masks,reason,followup=True)['candidate']
+    from target_frame_candidate import native_name_details
+    return native_name_details(frame,region)['candidate']
 
 def name_outcome(state,expected,value):
     if state=='target':return 'target_abstained' if value is None else 'target_correct' if value==expected else 'target_wrong'
