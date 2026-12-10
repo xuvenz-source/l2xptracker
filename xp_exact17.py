@@ -11,7 +11,7 @@ from functools import lru_cache
 import numpy as np
 from chat_native import colour_mask, parts, signature
 from small_reward import small_xp_library
-from glyph_core import memoized_paths,next_ink_columns
+from glyph_core import segment_spellings
 
 VERIFIED = {
   "235": {
@@ -263,29 +263,9 @@ def number(body,table,*,group_text=False):
     """Full-ink segmentation, including exact internally split digits."""
     if body.ndim!=2 or body.shape[0]!=9 or not 1<=body.shape[1]<=70:
         return None
-    ink=body.any(0)
-    end=len(ink)
-    if not ink[0] or not ink[-1]:
-        return None
-    ends=np.flatnonzero(ink & ~np.r_[ink[1:],False])+1
-    widths={int(shape.split('x')[1]) for shape,_ in table}
-    following=next_ink_columns(ink)
-    def paths(recurse,start):
-        if start==end:return ('',)
-        found=set()
-        for stop in ends:
-            stop=int(stop)
-            if stop<=start or stop-start not in widths:continue
-            labels=table.get(signature(body[:,start:stop]),())
-            if not labels:continue
-            nxt=following[stop]
-            if stop<end and not 1<=nxt-stop<=4:continue
-            for label in labels:
-                for tail in recurse(recurse,nxt):
-                    found.add(label+tail)
-                    if len(found)>1:return tuple(sorted(found))
-        return tuple(sorted(found))
-    out=memoized_paths(paths,0)
+    widths=sorted({int(shape.split('x')[1]) for shape,_ in table})
+    out=segment_spellings(body,widths,None,ordered_widths=True,max_gap=4,
+                          labels_for=lambda start,stop:table.get(signature(body[:,start:stop]),()))
     if len(out)!=1 or not 1<=len(out[0])<=7:
         return None
     if group_text:return out[0]
