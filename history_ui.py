@@ -35,6 +35,18 @@ def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
     return [path for path in paths if tuple(path) in visible]
 
 
+def history_action_states(kinds):
+    """Presentation-only eligibility; archive operations retain their guards."""
+    kinds=tuple(kinds)
+    one=len(kinds)==1
+    reports=bool(kinds) and all(kind in ('original','merged') for kind in kinds)
+    original=one and kinds[0]=='original'
+    return dict(new_section=True,new_folder=True,destination=True,
+                move=bool(kinds),rename=one,delete=bool(kinds),
+                merge=len(kinds)>=2 and reports,review=original,
+                costs=original,export=one and reports)
+
+
 class FolderPicker(simpledialog.Dialog):
     def __init__(self,parent,records,title,current='',*,automatic=False):
         self.options=folder_options(records);self.current=current
@@ -63,8 +75,21 @@ class HistoryWindow:
         if not self.embedded or not hasattr(app,'section_frames'):
             ttk.Button(header,text='Target / kill tracker',command=self.open_target_history,style='Compact.TButton').pack(side='right',padx=5)
         tools=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,5));tools.pack(fill='x',pady=(0,4))
-        for title,cmd in [('New section',self.new_section),('New folder',self.new_folder),('Move to…',self.move_selected),('Rename…',self.rename),('Delete…',self.delete_selected),('New logs here…',self.choose_destination)]:
-            ttk.Button(tools,text=title,command=cmd,style='Compact.TButton').pack(side='left',padx=(0,5))
+        self.action_entries={}
+        self.action_menu(tools,'Organise',(
+            ('new_section','New section',self.new_section),
+            ('new_folder','New folder',self.new_folder),
+            ('destination','Save new sessions in…',self.choose_destination),
+            None,('move','Move to…',self.move_selected),
+            ('rename','Rename…',self.rename),None,
+            ('delete','Delete selected…',self.delete_selected)))
+        self.action_menu(tools,'Session actions',(
+            ('review','Open for review',self.reopen),
+            ('costs','Edit values / costs',self.reopen_costs),
+            ('merge','Merge selected…',self.merge),
+            None,('export','Export CSV…',self.export)))
+        self.selection_count=tk.StringVar(master=self.win,value='No selection')
+        ttk.Label(tools,textvariable=self.selection_count,style='Muted.TLabel').pack(side='left',padx=6)
         self.archive_count=tk.StringVar(value='')
         ttk.Label(tools,textvariable=self.archive_count,style='Page.Count.TLabel').pack(side='right',padx=4)
         filters=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,4));filters.pack(fill='x',pady=(0,4))
@@ -88,9 +113,6 @@ class HistoryWindow:
         for c,t,w in cols:self.tree.heading(c,text=t);self.tree.column(c,width=w,minwidth=w,stretch=False)
         table_scroll(frame,self.tree)
         lower=ttk.Frame(self.split);self.split.add(lower,weight=2)
-        actions=ttk.Frame(lower);actions.pack(fill='x',pady=(3,4))
-        for title,cmd in [('Merge selected…',self.merge),('Open for review',self.reopen),('Edit values/costs',self.reopen_costs),('Export CSV',self.export)]:
-            ttk.Button(actions,text=title,command=cmd,style='Compact.TButton').pack(side='left',padx=(0,5))
         self.detail_tabs=ttk.Notebook(lower,style='Compact.TNotebook');self.detail_tabs.pack(fill='both',expand=True)
         overview=ttk.Frame(self.detail_tabs);loot=ttk.Frame(self.detail_tabs)
         self.detail_tabs.add(overview,text='Summary');self.detail_tabs.add(loot,text='Loot & expenses')
@@ -117,8 +139,28 @@ class HistoryWindow:
         self.tree.bind('<ButtonRelease-1>',self.drag_end,add='+')
         self.tree.bind('<Escape>',self.cancel_drag)
         self.tree.bind('<Delete>',lambda e:self.delete_selected())
-        self.tree.bind('<<TreeviewSelect>>',self.detail);self.refresh()
+        self.tree.bind('<<TreeviewSelect>>',self.detail)
+        self.tree.bind('<<TreeviewSelect>>',self.refresh_action_states,add='+')
+        self.refresh();self.refresh_action_states()
         if hasattr(app,'appearance'):app.appearance.restyle(self.win)
+    def action_menu(self,parent,label,entries):
+        button=ttk.Menubutton(parent,text=label,direction='below')
+        menu=tk.Menu(button,tearoff=False,postcommand=self.refresh_action_states)
+        button.configure(menu=menu);button.pack(side='left',padx=(0,5))
+        for entry in entries:
+            if entry is None:menu.add_separator();continue
+            key,title,command=entry
+            menu.add_command(label=title,command=command)
+            self.action_entries[key]=(menu,menu.index('end'))
+
+    def refresh_action_states(self,*_):
+        ids=self.selected_records()
+        kinds=[self.records[i]['kind'] for i in ids if i in self.records]
+        states=history_action_states(kinds)
+        self.selection_count.set(f'{len(kinds):,} selected' if kinds else 'No selection')
+        for key,(menu,index) in self.action_entries.items():
+            menu.entryconfigure(index,state='normal' if states[key] else 'disabled')
+
     def open_target_history(self):
         if self.embedded and hasattr(self.app,'open_target_history_workspace'):
             self.app.open_target_history_workspace();return
