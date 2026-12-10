@@ -66,6 +66,7 @@ from ornate_globe import render_globe
 from hud_layout import WIDGETS, PRESETS, ROW_OPTIONS, PROGRESSION, LOOT, VITALS, MAIN_TOTALS, panel_config, main_config, row_choice, row_settings, clean as clean_hud, load as load_hud, save as save_hud, geometry as hud_geometry
 from hud import rate_text
 from chat_style import TEXT_SIZES, DEFAULT_COLOURS, CUSTOM_COLOURS, LABELS, load_style, save_style, validate_style, pixel_masks, row_group, row_palette_reader, row_palette_mask, row_alignment, aligned_rows, aligned_rows_reusing_baseline, bottom_clipped
+from consumable_overlap_audit import anchored_consumable_shift
 from party import roster, display_rows as party_rows, summary_text as party_summary, load_current_party, remember_party
 
 
@@ -2786,12 +2787,18 @@ class App(DiagnosticActions):
                             old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
                         else:
                             with performance.timed('chat_overlap'):shift=overlap(old,new)
-                            audit=getattr(getattr(self,'ocr_evidence',None),'consumable_overlap',None)
-                            if (audit is not None and colours and alignment and alignment[2]
-                                    and not clipped and not returning and not failures
-                                    and not rect_changed and measured is None):
-                                audit.observe(old,new,row_rgb,colours,shift,reused,now)
-                                flow=getattr(self.ocr_evidence,'consumable_flow',None)
+                            live_shift=shift
+                            stable=bool(colours and alignment and alignment[2] and not clipped and not returning
+                                        and not failures and not rect_changed and measured is None
+                                        and old_context==mask_context)
+                            if stable and not reused and live_shift==0:
+                                with performance.timed('chat_repeat_continuity'):
+                                    shift=anchored_consumable_shift(old,new,row_rgb,colours,live_shift)
+                            evidence=getattr(self,'ocr_evidence',None)
+                            audit=getattr(evidence,'consumable_overlap',None)
+                            if stable and audit is not None:
+                                audit.observe(old,new,row_rgb,colours,live_shift,reused,now,effective_shift=shift)
+                                flow=getattr(evidence,'consumable_flow',None)
                                 if flow is not None:flow.observe_interval(frame_interval)
                             if shift is None:
                                 enqueue_captured(sweep_buffer.flush())
