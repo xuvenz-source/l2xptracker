@@ -3314,7 +3314,7 @@ class App(DiagnosticActions):
         if value is None:return
         try:
             defaults=dict(self.default_loot_prices)
-            if value.strip():defaults[k]=activation_price(value)
+            if value.strip():defaults[k]=validate_price(value)
             else:defaults.pop(k,None)
             save_loot_prices(defaults);self.default_loot_prices=defaults
         except (ValueError,OSError) as e:messagebox.showwarning('Item value',str(e),parent=self.root);return
@@ -3352,7 +3352,7 @@ class App(DiagnosticActions):
         if value is None:return
         try:
             defaults=dict(self.default_prices)
-            if value.strip():defaults[k]=validate_price(value)
+            if value.strip():defaults[k]=activation_price(value)
             else:defaults.pop(k,None)
             save_prices(defaults);self.default_prices=defaults
         except (ValueError,OSError) as e:messagebox.showwarning('Default cost',str(e),parent=self.root);return
