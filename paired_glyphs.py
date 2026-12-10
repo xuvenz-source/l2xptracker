@@ -324,6 +324,29 @@ def partial_word_pattern(low,high,profile,*,terminal=False,digits=False):
     return None
 
 
+@lru_cache(maxsize=256)
+def _outer_column_bits(height,width):
+    size=(height*width+7)//8
+    left=sum(1 << (size*8-1-y*width) for y in range(height))
+    return left,left >> (width-1)
+
+
+def packed_edge_columns(packed,height,width):
+    """Return outer-column presence and the original packed integer.
+
+    Fast path for exact-sized row-major masks. Keep the old unpack/count
+    semantics for unusual research inputs (including truncated or padded
+    byte strings); this helper is not a validator or a recognition rule.
+    """
+    bits=int.from_bytes(packed,'big')
+    size=(height*width+7)//8
+    if len(packed)!=size:
+        mask=np.unpackbits(np.frombuffer(packed,np.uint8),count=height*width).reshape(height,width)
+        return bool(mask[:,0].any() and mask[:,-1].any()),bits
+    left,right=_outer_column_bits(height,width)
+    return bool(bits & left and bits & right),bits
+
+
 def compatible_geometry(low_index,high_index,height):
     """Static isolated-label compatibility, not observed pair provenance.
 
@@ -337,10 +360,10 @@ def compatible_geometry(low_index,high_index,height):
             if not 1<=width<=128:continue
             for packed,labels in bucket.items():
                 if len(labels)!=1:continue
-                mask=np.unpackbits(np.frombuffer(packed,np.uint8),count=height*width).reshape(height,width)
-                if not mask[:,0].any() or not mask[:,-1].any():continue
+                bounded,bits=packed_edge_columns(packed,height,width)
+                if not bounded:continue
                 label=next(iter(labels))
-                by_label.setdefault(label,{}).setdefault(width,[]).append(int.from_bytes(packed,'big'))
+                by_label.setdefault(label,{}).setdefault(width,[]).append(bits)
         return by_label
     low=collect(low_index);high=collect(high_index)
     common=low.keys() & high.keys()
