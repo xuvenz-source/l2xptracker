@@ -5,7 +5,8 @@ import numpy as np
 from glyph_core import ink_bounds
 from target_evidence import read_evidence,read_bundle_evidence
 from target_tracking import name_crop,stamp
-from target_glyphs import prepared_name
+from target_pairs_06357 import name_layout as layout_8px
+from target_name_geometry import layout_from_masks
 
 
 def audit(samples):
@@ -28,8 +29,15 @@ def audit(samples):
         elif any(m.all() for m in masks):reason='solid_threshold'
         elif any(m[0].any() or m[-1].any() or m[:,0].any() or m[:,-1].any() for m in masks):
             reason='edge_ink'
+        elif height==8:
+            layout,profile_reason=layout_8px(masks,'geometry_verified')
+            reason='native_8px_geometry_candidate' if layout is not None else 'native_8px_'+profile_reason
+        elif height==10:
+            layout,profile_reason=layout_from_masks(masks,'geometry_verified')
+            reason='native_10px_geometry_candidate' if layout is not None else 'native_10px_'+profile_reason
         elif height not in (9,12):reason='unsupported_ink_height'
-        elif prepared_name(crop) is None:reason='strong_boundary_mismatch'
+        elif not (masks[1][:,bounds[2]].any() and masks[1][:,bounds[3]-1].any()):
+            reason='strong_boundary_mismatch'
         else:reason='native_geometry_candidate'
         counts[reason]+=1
         captured=stamp(meta['captured']);gap=None
@@ -43,7 +51,7 @@ def audit(samples):
     return dict(samples=len(samples),unique_name_crops=len(seen),geometry=dict(counts),
                 crop_sizes=dict(sizes),ink_heights=dict(heights),
                 retained_gaps_over_2_5_seconds=gaps,nonmonotonic_timestamps=nonmonotonic,
-                note='Retained samples are sparse and may be evicted. Geometry and gaps are not target labels or continuous capture statistics.',
+                note='Retained samples are sparse and may be evicted. 8px narrow-gap and 10px strict layouts are reported separately from legacy 9/12px geometry. Geometry and gaps are not target labels or continuous capture statistics.',
                 details=details)
 
 
