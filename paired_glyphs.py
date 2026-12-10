@@ -60,16 +60,31 @@ def matching_labels(low,high,start,stop,a,b,*,observed=None):
     A disjoint label pair must remain visible to partial-anchor validation.
     Full segmentation and anchor search intentionally apply different rules.
     """
-    key=np.packbits(low[:,start:stop]).tobytes()
-    one=a.get(key)
-    if not one:return None
-    high_key=key if low is high else np.packbits(high[:,start:stop]).tobytes()
-    two=b.get(high_key)
-    if not two:return None
+    return _matching_segment(low,high,start,stop,a,b,observed=observed)
+
+
+def _matching_segment(low,high,start,stop,a,b,*,observed=None,cache=None):
+    """Word-local packed lookup; cache may be shared by the two veto searches.
+
+    The caller must keep both arrays and threshold indexes fixed. A cached
+    independent match does not bypass observed-pair verification.
+    """
+    boundary=(start,stop)
+    if cache is not None and boundary in cache:
+        result=cache[boundary]
+    else:
+        key=np.packbits(low[:,start:stop]).tobytes()
+        one=a.get(key)
+        result=None
+        if one:
+            high_key=key if low is high else np.packbits(high[:,start:stop]).tobytes()
+            two=b.get(high_key)
+            if two:result=(key,high_key,one,two)
+        if cache is not None:cache[boundary]=result
+    if result is None:return None
+    key,high_key,one,two=result
     if observed is not None:
         witnesses=observed.get((key,high_key),())
-        # Exact same-capture pair required. Do not erase competing labels
-        # from either threshold merely because a preferred pair exists.
         if not any(label in one and label in two for label in witnesses):return None
     return one,two
 
@@ -133,7 +148,7 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     return decode_masks_with_index(low,high,profile,max_gap,lookup)
 
 
-def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,observed_pairs=None):
+def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,observed_pairs=None,_segment_cache=None):
     """Strict search on already unpacked, validated exact word masks.
 
     Optional same-capture pair indexes further restrict admissible paths.
@@ -162,8 +177,13 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,ob
             # Check it before packing a glyph or consulting either index.
             nxt=following[stop]
             if stop<w and not 1<=nxt-stop<=max_gap:continue
-            labels=(matching_labels(low,high,start,stop,a[width],b[width]) if observed_pairs is None else
-                    matching_labels(low,high,start,stop,a[width],b[width],observed=observed_pairs[width]))
+            if _segment_cache is None:
+                labels=(matching_labels(low,high,start,stop,a[width],b[width]) if observed_pairs is None else
+                        matching_labels(low,high,start,stop,a[width],b[width],observed=observed_pairs[width]))
+            else:
+                labels=_matching_segment(low,high,start,stop,a[width],b[width],
+                                         observed=None if observed_pairs is None else observed_pairs[width],
+                                         cache=_segment_cache)
             if labels is None:continue
             one,two=labels
             matched=common_label(one,two)
@@ -193,10 +213,13 @@ def decode_observed_masks(low,high,profile,max_gap,lookup,observed_pairs,*,thres
     complete path present in the independently indexed shapes. This
     offline policy is shared by chat and target research.
     """
+    # Both searches use the same immutable indexes and word pixels. Cache
+    # successful and failed independent segment lookups only for this call.
+    cache={}
     value,reason=decode_masks_with_index(low,high,profile,max_gap,lookup,
-                                       thresholds=thresholds,observed_pairs=observed_pairs)
+                                       thresholds=thresholds,observed_pairs=observed_pairs,_segment_cache=cache)
     if value is None:return value,reason
-    broad,why=decode_masks_with_index(low,high,profile,max_gap,lookup,thresholds=thresholds)
+    broad,why=decode_masks_with_index(low,high,profile,max_gap,lookup,thresholds=thresholds,_segment_cache=cache)
     if broad!=value or why!='verified':return None,'independent_path_conflict'
     return value,reason
 
