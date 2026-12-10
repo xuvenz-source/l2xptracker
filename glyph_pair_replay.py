@@ -55,7 +55,7 @@ def validate_labels(document):
             raise ValueError('Invalid independent numeric label')
     return document
 
-def replay(path,document,*,latest=False,reviewed=False):
+def replay(path,document,*,latest=False,reviewed=False,followup=False):
     labels=validate_labels(document)
     counts=Counter();word_counts=Counter();field_counts=Counter();details=[]
     with Path(path).open('rb') as source:
@@ -85,11 +85,14 @@ def replay(path,document,*,latest=False,reviewed=False):
                     kind='xp' if profile=='xp' else 'adena'
                     expected_fields=numeric_labels(profile,expected)
                     masks=tuple(colour_mask(row,kind,t) for t in THRESHOLDS[kind])
-                    report=inspect_observed_fields(masks,kind,latest=latest,reviewed=reviewed)
+                    report=inspect_observed_fields(masks,kind,latest=latest,reviewed=reviewed,followup=followup)
                     fields={f['field']:f for f in report['fields']}
-                    modes=('baseline','temporal')+(('expanded_06357',) if latest or reviewed else ())
-                    if reviewed:modes+=('reviewed_06357',)
+                    modes=('baseline','temporal')+(('expanded_06357',) if latest or reviewed or followup else ())
+                    if reviewed or followup:modes+=('reviewed_06357',)
+                    if followup:modes+=('followup_06357',)
                     entry['pair_gaps']={name:f['pair_gaps'] for name,f in fields.items() if 'pair_gaps' in f}
+                    if followup:
+                        entry['followup_pair_gaps']={name:f['followup_pair_gaps'] for name,f in fields.items() if 'followup_pair_gaps' in f}
                     for mode in modes:
                         results={}
                         for field,truth in expected_fields.items():
@@ -120,12 +123,13 @@ def replay(path,document,*,latest=False,reviewed=False):
                 row_counts=[dict(profile=p,cohort=c,mode=m,outcome=o,count=n) for (p,c,m,o),n in sorted(counts.items())],
                 word_counts=[dict(profile=p,cohort=c,mode=m,outcome=o,count=n) for (p,c,m,o),n in sorted(word_counts.items())],
                 field_counts=[dict(profile=p,cohort=c,mode=m,field=f,outcome=o,count=n) for (p,c,m,f,o),n in sorted(field_counts.items())],
-                scope='Exact observed-pair offline comparison. Cohort labels describe reviewed evidence, not independent gameplay accuracy. reviewed_06357 includes previously reserved captures.')
+                scope='Exact observed-pair offline comparison. Cohort labels describe reviewed evidence, not independent gameplay accuracy. reviewed_06357 includes previously reserved captures; followup_06357 includes the separately staged 04:21 training rows.')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('evidence');p.add_argument('labels')
     p.add_argument('--latest',action='store_true',help='Include separately scored 0.63.57 numeric expansion')
     p.add_argument('--reviewed',action='store_true',help='Include in-sample reviewed pairs; not holdout results')
+    p.add_argument('--followup',action='store_true',help='Include staged 04:21 evidence pairs; not an independent holdout')
     args=p.parse_args()
-    print(json.dumps(replay(args.evidence,_read_labels(args.labels),latest=args.latest,reviewed=args.reviewed),indent=2))
+    print(json.dumps(replay(args.evidence,_read_labels(args.labels),latest=args.latest,reviewed=args.reviewed,followup=args.followup),indent=2))
