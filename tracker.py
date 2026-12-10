@@ -925,6 +925,19 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
                         _layout_for=shared_layout_for)
                 except Exception:
                     diagnostic('Native composition comparison failed; recognition unchanged',exc_info=True)
+            # Explicit green stack diagnostics use OCR/pooled quantity
+            # hints only for scheduling; independent pixel readers never
+            # receive them. Preserve the singular comparison cohort.
+            if evidence is not None and use_templates and tahoma_active() and shared_kind=='item':
+                try:
+                    from native_stack_shadow import eligible
+                    if eligible(kind,event,reads,shared_item):
+                        from experimental_tahoma import compare_native_stack_composition
+                        compare_native_stack_composition(row,
+                            None if kind=='uncertain:item' else tuple(event[1:4]),
+                            _layout_for=shared_layout_for)
+                except Exception:
+                    diagnostic('Native stack comparison failed; recognition unchanged',exc_info=True)
             # Observe the new prefix-only reader on unresolved personal
             # green singular acquisitions, after all credit decisions.
             if (evidence is not None and use_templates and tahoma_active()

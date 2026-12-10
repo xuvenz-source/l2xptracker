@@ -35,7 +35,8 @@ def quantity_details(low,high,*,legacy_veto=True):
     return int(text),'verified'
 
 
-def inspect_stack(row,indexes,*,legacy_veto=True):
+def inspect_stack(row,indexes,*,legacy_veto=True,_layout_for=None,
+                  _quantity_reader=None,_name_reader=None):
     """Explicit green leading-stack comparison, not a fallback to singular.
 
     The quantity uses its own observed digit corpus and the independent
@@ -45,7 +46,10 @@ def inspect_stack(row,indexes,*,legacy_veto=True):
     """
     if not isinstance(row,np.ndarray) or row.dtype!=np.uint8:
         return dict(candidate=None,reason='geometry',quantity=None)
-    layout,reason=_item_layout_details(row,'item')
+    if _layout_for is None:
+        layout,reason=_item_layout_details(row,'item')
+    else:
+        layout=_layout_for();reason='layout'
     if layout is None:return dict(candidate=None,reason=reason,quantity=None)
     low,high,spans=layout
     if not 5<=len(spans)<=20:return dict(candidate=None,reason='word_count',quantity=None)
@@ -57,12 +61,14 @@ def inspect_stack(row,indexes,*,legacy_veto=True):
         if text not in (('You',),('have',),('obtained','earned'))[i]:return reject('context_grammar')
         prefix.append(text)
     a,b=spans[3]
-    amount,why=quantity_details(low[:,a:b],high[:,a:b],legacy_veto=legacy_veto)
+    amount,why=(quantity_details(low[:,a:b],high[:,a:b],legacy_veto=legacy_veto)
+                if _quantity_reader is None else _quantity_reader(low[:,a:b],high[:,a:b]))
     if amount is None:return reject('quantity_'+why)
     if not 2<=amount<=999999999:return reject('quantity_grammar')
-    names=[];idx=indexes(low.shape[0])
+    names=[];idx=indexes(low.shape[0]) if _name_reader is None else None
     for i,(a,b) in enumerate(spans[4:],4):
-        text,why=decode_name(low[:,a:b],high[:,a:b],'item',idx)
+        text,why=(decode_name(low[:,a:b],high[:,a:b],'item',idx)
+                  if _name_reader is None else _name_reader(low[:,a:b],high[:,a:b],'item'))
         if text is None:return reject('name_'+why,amount)
         if not re.fullmatch('[A-Za-z]+'+(r'\.' if i==len(spans)-1 else ''),text):
             return reject('name_grammar',amount)

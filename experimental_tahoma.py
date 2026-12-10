@@ -310,6 +310,19 @@ def compare_reviewed_yellow_name(row,expected,*,_layout_for=None):
         count(prefix+'error')
 
 
+def compare_native_stack_composition(row,accepted,*,_layout_for=None):
+    """Evidence-only stack shadow; neither quantity nor candidate is returned."""
+    if not active():return
+    try:
+        from native_stack_shadow import compare,counters as labels
+        from performance_stats import performance
+        with performance.timed('recognition_native_stack_shadow'):
+            results=compare(row,_layout_for=_layout_for)
+        for label in labels(results,accepted):count(label)
+    except Exception:
+        count('native_stack_composition_error')
+
+
 def compare_native_item_composition(row,profile,accepted,*,_layout_for=None):
     """Evidence-only post-decision shadow; no candidate leaves this hook."""
     if not active() or profile not in ('item','adena'):return
