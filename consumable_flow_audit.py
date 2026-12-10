@@ -20,9 +20,10 @@ class ConsumableFlowAudit:
         self.max_interval_ms = 0.0
 
     def observe_interval(self, seconds):
-        if seconds is None or not math.isfinite(seconds) or seconds < 0:
+        if type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds < 0:
             return
         ms = seconds * 1000
+        if not math.isfinite(ms):return
         index = next((i for i, limit in enumerate((50, 75, 100, 250, 500))
                       if ms <= limit), 5)
         with self.lock:
