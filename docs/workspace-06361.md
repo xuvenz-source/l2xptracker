@@ -15,3 +15,7 @@ No new capture or recognition policy is included in this navigation branch. Cost
 ## History and inventory cleanup
 
 Ten history actions now occupy two contextual menus (Organise and Session actions), with selection-aware availability and existing archive protections unchanged. The selected-entry count is visible. Both inventory views fit their column count to the canvas width and reposition already-created tiles rather than decode icons on every resize. Detailed and compact layouts keep the same page size, item order, and quantities. Actual Windows layout and DPI verification remains necessary.
+
+## Shared visual hierarchy
+
+Main dashboard, progression, loot, activity, settings, session history, monster history and artwork use a shared title/help/action header with a consistent divider. Contextual navigation and the settings index use dedicated selected styles rather than gold primary-action buttons. Chat palette controls reflow based on measured requested cell width without recreating inputs or changing settings; longer monster-history and artwork explanations wrap to the allocated width. No capture logic changes. Small-window, Windows DPI and both-theme visual verification remain required.
