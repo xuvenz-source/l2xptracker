@@ -15,14 +15,14 @@ def name_layout(rgb):
     return layout_from_masks(*target_name_mask_details(rgb))
 
 
-def layout_from_masks(masks,reason):
+def layout_from_masks(masks,reason,*,heights=(10,)):
     """Reuse the already validated pair from target_name_mask_details."""
     if masks is None:return None,reason
     low,high=masks
     a=ink_bounds(low);b=ink_bounds(high)
     if a!=b:return None,'threshold_bounds'
     y1,y2,x1,x2=a
-    if y2-y1!=10:return None,'unreviewed_height'
+    if y2-y1 not in heights:return None,'unreviewed_height'
     low=low[y1:y2,x1:x2];high=high[y1:y2,x1:x2]
     spans=[column_spans(np.flatnonzero(mask.any(0)),4) for mask in (low,high)]
     if spans[0]!=spans[1]:return None,'word_bounds'
@@ -81,7 +81,7 @@ def _audit_layout(geometry,reason,lookup):
         for x,y in runs:
             if not hi[:,x].any() or not hi[:,y-1].any():
                 labels.append(dict(width=y-x,status='boundary'));continue
-            values=[lookup('target',t,10).get(y-x,{}).get(np.packbits(mask[:,x:y]).tobytes(),())
+            values=[lookup('target',t,lo.shape[0]).get(y-x,{}).get(np.packbits(mask[:,x:y]).tobytes(),())
                     for t,mask in zip(THRESHOLDS,(lo,hi))]
             status=('missing' if not all(values) else 'ambiguous' if any(len(v)!=1 for v in values)
                     else 'verified' if values[0]==values[1] else 'conflict')
