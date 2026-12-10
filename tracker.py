@@ -49,6 +49,7 @@ from small_reward import recognise as recognise_small_reward
 from recognition_row_cache import result_reader
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png, LINE_PROFILE, NUMERIC_PROFILE
+from workspace_widgets import PageHeader,wrapped_label,fit_columns,reflow_controls
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
 from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data,verified_auto_reading
@@ -1538,10 +1539,8 @@ class App(DiagnosticActions):
         root.bind('<Control-k>',lambda e:self.open_command_search())
         self.dashboard_scroll=ScrollPage(self.pages['dashboard']);self.dashboard_scroll.pack(fill='both',expand=True)
         overview=self.dashboard_scroll.content
-        top=ttk.Frame(overview);top.pack(fill='x',pady=(0,6))
-        intro=ttk.Frame(top);intro.pack(side='left')
-        ttk.Label(intro,text='Dashboard',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(top,textvariable=self.session_state,style='Live.TLabel').pack(side='right')
+        top=PageHeader(overview,'Dashboard','Your current farming session at a glance.');top.pack(fill='x',pady=(0,10))
+        ttk.Label(top.actions,textvariable=self.session_state,style='Live.TLabel').pack(side='right')
         self.dashboard=PrestigeCards(overview);self.dashboard.pack(fill='x',pady=(0,6))
         middle=ttk.Frame(overview);middle.pack(fill='x',pady=(0,6))
         middle.columnconfigure(0,weight=3);middle.columnconfigure(1,weight=1,minsize=224)
@@ -1585,8 +1584,7 @@ class App(DiagnosticActions):
         summary.bind('<Configure>',lambda e:summary.configure(wraplength=max(100,e.width-8)))
         progression_scroll=ScrollPage(self.pages['progression']);progression_scroll.pack(fill='both',expand=True)
         progression=progression_scroll.content
-        ttk.Label(progression,text='Progression',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(progression,text='Experience, levels and skill points',style='Muted.TLabel').pack(anchor='w',pady=(0,10))
+        PageHeader(progression,'Progression','Experience, levels and skill points.').pack(fill='x',pady=(0,10))
         self.player.build_dashboard(progression)
         row=ttk.Frame(progression);row.pack(fill='x',pady=8)
         ttk.Button(row,text='Set level / XP %',command=self.open_quick_player_progress).pack(side='left')
@@ -1594,7 +1592,7 @@ class App(DiagnosticActions):
         ttk.Button(row,text='Player settings',command=lambda:self.open_settings_section('Player status')).pack(side='left',padx=5)
         loot_scroll=ScrollPage(self.pages['loot']);loot_scroll.pack(fill='both',expand=True)
         dash=loot_scroll.content
-        ttk.Label(dash,text='Loot & Adena',style='Title.TLabel').pack(anchor='w')
+        PageHeader(dash,'Loot & Adena','Recorded acquisitions, item values and consumable expenses.').pack(fill='x',pady=(0,6))
         self.drop_summary=tk.StringVar(value='No desired drops selected.')
         targets=ttk.Frame(dash,style='Card.TFrame',padding=12);targets.pack(fill='x',pady=(8,12))
         ttk.Label(targets,text='Desired drops',style='CardTitle.TLabel').pack(anchor='w')
@@ -1629,8 +1627,7 @@ class App(DiagnosticActions):
         self.cost_status=tk.StringVar(value='No recorded consumable costs.')
         ttk.Label(dash,textvariable=self.cost_status,style='Muted.TLabel',wraplength=870).pack(fill='x',pady=(3,0))
         activity=self.pages['activity']
-        ttk.Label(activity,text='Activity log',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(activity,text='Filter displayed messages without changing recorded events or exports.',style='Muted.TLabel').pack(anchor='w',pady=(3,6))
+        PageHeader(activity,'Activity log','Filter displayed messages without changing recorded events or exports.').pack(fill='x',pady=(0,10))
         log_controls=ttk.Frame(activity,style='Page.Toolbar.TFrame',padding=(8,5));log_controls.pack(fill='x',pady=(0,6))
         ttk.Label(log_controls,text='Show:',style='Page.Caption.TLabel').pack(side='left',padx=(0,6))
         self.activity_filter=tk.StringVar(value='All messages')
@@ -1807,8 +1804,7 @@ class App(DiagnosticActions):
             button.configure(style='Primary.TButton' if str(self.settings_scroll[label])==active else 'Compact.TButton')
     def build_settings(self,win,*,snapshot=None):
         if snapshot is None:snapshot=read_preferences()
-        ttk.Label(win,text='Settings',style='Title.TLabel').pack(anchor='w',pady=(0,3))
-        ttk.Label(win,text='Capture, overlays, appearance and application preferences',style='Muted.TLabel').pack(anchor='w',pady=(0,8))
+        PageHeader(win,'Settings','Capture, overlays, appearance and application preferences.').pack(fill='x',pady=(0,10))
         from workspace_navigation import SETTINGS_GROUPS
         layout=ttk.Frame(win);layout.pack(fill='both',expand=True)
         index=ttk.Frame(layout,padding=(0,0,8,0));index.pack(side='left',fill='y')
@@ -1846,19 +1842,27 @@ class App(DiagnosticActions):
         hudtools=ttk.Frame(hudpage);hudtools.pack(fill='x',pady=(0,8))
         ttk.Button(hudtools,text='Position XP/SP…',command=self.open_position).pack(side='left')
         self.move_btn=ttk.Button(hudtools,text='Move HUD in game',command=self.arm_hud_move);self.move_btn.pack(side='left',padx=8)
-        ttk.Label(hudtools,text='HUD: double-click lock to unlock; drag; click to lock.',style='Muted.TLabel').pack(side='left',padx=4)
+        wrapped_label(hudpage,text='HUD: double-click lock to unlock; drag; click to lock.').pack(fill='x',pady=(0,8))
         palette=ttk.LabelFrame(recognitionpage,text='In-game system message colours',padding=6);palette.pack(fill='x',pady=(0,6))
-        self.colour_vars={};self.colour_swatches={}
+        self.colour_vars={};self.colour_swatches={};palette_cells=[]
         for i,(key,label) in enumerate(LABELS.items()):
-            cell=ttk.Frame(palette);cell.grid(row=i//3,column=i%3,sticky='w',padx=(0,12),pady=2)
+            cell=ttk.Frame(palette);cell.grid(row=i//3,column=i%3,sticky='w',padx=(0,12),pady=2);palette_cells.append(cell)
             ttk.Label(cell,text=label).pack(side='left',padx=(0,4))
             var=tk.StringVar(value=self.chat_style['colours'][key]);self.colour_vars[key]=var
             ttk.Entry(cell,textvariable=var,width=9).pack(side='left')
             swatch=tk.Button(cell,text=' ',width=2,bg=var.get(),command=lambda k=key:self.choose_chat_colour(k));swatch.pack(side='left',padx=3);self.colour_swatches[key]=swatch
-        controls=ttk.Frame(palette);controls.grid(row=2,column=0,columnspan=3,sticky='w',pady=(4,0))
+        controls=ttk.Frame(palette);controls.grid(row=(len(palette_cells)+2)//3,column=0,columnspan=3,sticky='w',pady=(4,0))
         ttk.Button(controls,text='L2 defaults',command=lambda:self.set_chat_palette(DEFAULT_COLOURS)).pack(side='left')
         ttk.Button(controls,text='Distinct colours',command=lambda:self.set_chat_palette(CUSTOM_COLOURS)).pack(side='left',padx=5)
         ttk.Button(controls,text='Apply chat settings',command=self.apply_chat_style).pack(side='left',padx=5)
+        def resize_palette(event):
+            if event.width<=1:return
+            cell_width=max(c.winfo_reqwidth()+12 for c in palette_cells)
+            columns=fit_columns(event.width-12,cell_width,3)
+            if getattr(palette,'_columns',None)==columns:return
+            palette._columns=columns
+            reflow_controls(palette_cells,columns,controls)
+        palette.bind('<Configure>',resize_palette,add='+')
         self.numeric_templates_var=tk.BooleanVar(value=load_numeric_templates(snapshot=snapshot))
         ttk.Checkbutton(recognitionpage,text='Native chat recognition — Large / Medium / Small (experimental)',variable=self.numeric_templates_var,command=self.change_numeric_templates).pack(anchor='w',pady=(3,0))
         ttk.Label(recognitionpage,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
