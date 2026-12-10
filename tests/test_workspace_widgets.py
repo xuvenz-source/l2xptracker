@@ -97,12 +97,20 @@ class WorkspaceWidgetTests(unittest.TestCase):
             actions=[ttk.Button(header.actions,text=t,width=18) for t in ('All history','Selected sessions','Refresh')]
             for action in actions:action.pack(side='left')
             root.update()
+            title_width=header.heading_title.winfo_reqwidth()
+            action_width=header.actions.winfo_reqwidth()
+            breakpoint=title_width+action_width+12
+            wide=breakpoint+80
+            narrow=max(title_width,action_width)+4
+            root.geometry(f'{wide}x400');root.update()
+            self.assertGreaterEqual(header.heading.winfo_width(),breakpoint)
             self.assertFalse(header.stacked)
-            root.geometry('480x400');root.update()
+            root.geometry(f'{narrow}x400');root.update()
+            self.assertLess(header.heading.winfo_width(),breakpoint)
             self.assertTrue(header.stacked)
             self.assertEqual(int(header.actions.grid_info()['row']),1)
             self.assertTrue(all(action.winfo_ismapped() for action in actions))
-            root.geometry('900x400');root.update()
+            root.geometry(f'{wide}x400');root.update()
             self.assertFalse(header.stacked)
             self.assertEqual(int(header.actions.grid_info()['row']),0)
             self.assertTrue(all(action.winfo_ismapped() for action in actions))
