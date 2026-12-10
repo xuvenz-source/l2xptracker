@@ -42,3 +42,9 @@ reload the local library after importing on a compatible version.
 C1 is the default. Other supported chronicle selectors are lu4, c2, c3,
 c4, c5, il, ct1 and gf; their actual page structures are not yet verified.
 No name matching is used for OCR acceptance or reward attribution.
+
+## Optional GitHub-hosted experimental asset pack
+
+The public application repository now has a separate item-icons workflow on the development branch. Its pull-request probe reads robots.txt and one listing page only, never downloads artwork or publishes anything. The manual compiler/publisher requires explicit confirmation that both automated collection and public redistribution are permitted. No public asset release is authorized merely by testing the application.
+
+After the workflow is available on the default branch (GitHub's manual dispatch requirement) and on experimental, select experimental in the Actions UI and run Item icon catalogue with the permission confirmation. It produces a standalone C1 ZIP and SHA-256 sidecar, verifies every PNG against its content hash and publishes a separate item-icons-c1-<run-id> prerelease, not a v-numbered application update. It does not change the latest stable release. Extract the ZIP into %LOCALAPPDATA%\\L2LegacyTracker\\item-icons, not into a versioned application folder; no automatic installation is implemented. Do not run if source permission cannot be established. No actual artwork has been committed or published as part of this change.
