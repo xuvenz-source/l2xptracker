@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import Mock
-from history_ui import history_action_states
+from history_ui import HistoryWindow,history_action_states
 from inventory_tiles import inventory_columns,LootTileGrid
 
 
@@ -23,6 +23,47 @@ class HistoryActionTests(unittest.TestCase):
         self.assertTrue(history_action_states(['original','merged'])['merge'])
         self.assertFalse(history_action_states(['original','folder'])['merge'])
         self.assertFalse(history_action_states(['original','merged'])['export'])
+
+
+class HistorySummaryTests(unittest.TestCase):
+    def test_unchanged_summary_keeps_scroll_and_selection(self):
+        page=HistoryWindow.__new__(HistoryWindow)
+        page.summary_text=Mock();page.details=Mock(get=Mock(return_value='Same'))
+        page.summary_rendered='Same';page.schedule_summary_sync=Mock()
+        page.show_summary()
+        page.summary_text.delete.assert_not_called()
+        page.summary_text.yview_moveto.assert_not_called()
+        page.schedule_summary_sync.assert_not_called()
+        page.details.get.return_value='New'
+        page.show_summary()
+        page.summary_text.insert.assert_called_once_with('1.0','New')
+        page.summary_text.yview_moveto.assert_called_once_with(0)
+        self.assertEqual(page.summary_rendered,'New')
+
+    def test_failed_summary_write_restores_read_only_state_and_retries(self):
+        page=HistoryWindow.__new__(HistoryWindow)
+        page.summary_text=Mock();page.details=Mock(get=Mock(return_value='New'))
+        page.summary_rendered='Old';page.schedule_summary_sync=Mock()
+        page.summary_text.insert.side_effect=RuntimeError('write failed')
+        with self.assertRaises(RuntimeError):page.show_summary()
+        page.summary_text.configure.assert_called_with(state='disabled')
+        self.assertIsNone(page.summary_rendered)
+        page.summary_text.insert.side_effect=None
+        page.show_summary()
+        self.assertEqual(page.summary_rendered,'New')
+
+    def test_destroy_cancels_summary_job_and_trace_once(self):
+        page=HistoryWindow.__new__(HistoryWindow)
+        page.win=Mock();page.summary_text=Mock();page.details=Mock()
+        page.summary_sync_job='job';page.summary_trace='trace'
+        page.cleanup_summary(Mock(widget=Mock()))
+        page.summary_text.after_cancel.assert_not_called()
+        page.cleanup_summary(Mock(widget=page.win))
+        page.cleanup_summary(Mock(widget=page.win))
+        page.summary_text.after_cancel.assert_called_once_with('job')
+        page.details.trace_remove.assert_called_once_with('write','trace')
+        self.assertIsNone(page.summary_sync_job)
+        self.assertIsNone(page.summary_trace)
 
 
 class InventoryReflowTests(unittest.TestCase):
