@@ -161,11 +161,18 @@ class SessionPanel(ttk.Frame):
         ttk.Label(self,text='Current session',style='Prestige.Heading.TLabel').pack(anchor='w')
         ttk.Label(self,textvariable=app.session_clock,style='Prestige.Clock.TLabel').pack(anchor='center',pady=(6,6))
         ttk.Separator(self).pack(fill='x',pady=(0,9))
-        for key,label in (('xp','XP'),('sp','SP'),('adena','Adena'),('loot','Loot'),('xp_rate','XP / hour'),('sp_rate','SP / hour'),('adena_rate','Adena / hour'),('net','Net Adena / hour'),('kills','Kills / hour')):
-            row=ttk.Frame(self,style='Prestige.Inner.TFrame');row.pack(fill='x',pady=2)
+        self.show_details=tk.BooleanVar(master=self,value=False)
+        self.detail_rows=ttk.Frame(self,style='Prestige.Inner.TFrame')
+        for key,label in (('net','Net Adena / hour'),('kills','Kills / hour'),('xp','XP'),('sp','SP'),('adena','Adena'),('loot','Loot'),('xp_rate','XP / hour'),('sp_rate','SP / hour'),('adena_rate','Adena / hour')):
+            row=ttk.Frame(self if key in ('net','kills') else self.detail_rows,style='Prestige.Inner.TFrame');row.pack(fill='x',pady=2)
             ttk.Label(row,text=label,style='CardLabel.TLabel').pack(side='left')
             var=tk.StringVar(master=self,value='—');self.values[key]=var
             ttk.Label(row,textvariable=var,style='Prestige.SessionValue.TLabel').pack(side='right')
+        self.details_toggle=ttk.Checkbutton(self,text='Show exact totals and rates',variable=self.show_details,command=self.toggle_details,style='Card.TCheckbutton')
+        self.details_toggle.pack(anchor='w',pady=(7,0))
+    def toggle_details(self):
+        if self.show_details.get():self.detail_rows.pack(fill='x',pady=(5,0))
+        else:self.detail_rows.pack_forget()
     def update_metrics(self,seconds,xp,sp,adena,loot,kills,cost=0,unpriced=0,*,gross_rates=None):
         totals_key=metric_key(xp,sp,adena,loot)
         if totals_key!=getattr(self,'_totals_key',None) or getattr(self,'_totals_pending',False):
