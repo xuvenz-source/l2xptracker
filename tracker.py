@@ -1851,6 +1851,7 @@ class App(DiagnosticActions):
         ttk.Label(content,text='Session tracking',style='Section.TLabel').pack(anchor='w')
         ttk.Label(content,text='Game binding and pause behaviour.',style='Muted.TLabel').pack(anchor='w',pady=(2,10))
         ttk.Button(content,text='View / edit bound areas',command=self.select).pack(anchor='w',pady=(0,8))
+        wrapped_label(content,text='For busy system messages, show 10–12 lines if possible. Bind the text column only (exclude scrollbars, arrows and borders); leave room for long messages and the complete bottom line. Use Auto-fit chat after binding.').pack(fill='x',pady=(0,8))
         ttk.Button(content,text='Calibrate target frame (experimental)',command=lambda:self.select('target_frame')).pack(anchor='w',pady=(0,4))
         if TAHOMA_EXPERIMENT:
             ttk.Label(content,text='Calibrate the frame and enemy-name region, then enable Collect diagnostic information before your next session. Automatic target recognition and kill attribution are not enabled.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,4))
