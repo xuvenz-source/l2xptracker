@@ -44,6 +44,20 @@ class MonsterLibraryLayoutTests(unittest.TestCase):
         self.assertEqual(library.tree.item('eye','values')[-1],'Default')
         self.assertEqual(library.tree.item('pincher','values')[-1],'Saved')
 
+    def test_roster_actions_follow_current_selection(self):
+        self.root.geometry('880x650')
+        library=MonsterLibraryWindow(self.app,self.page)
+        library.show_profile()
+        self.assertEqual(str(library.edit_button.cget('state')),'disabled')
+        self.assertEqual(library.roster_menu.entrycget(0,'state'),'disabled')
+        library.tree.selection_set('eye');library.show_profile()
+        self.assertEqual(str(library.edit_button.cget('state')),'normal')
+        self.assertEqual(library.roster_menu.entrycget(0,'state'),'normal')
+        library.tree.selection_set('pincher','eye');library.show_profile()
+        self.assertEqual(str(library.edit_button.cget('state')),'disabled')
+        self.assertEqual(library.roster_menu.entrycget(1,'state'),'normal')
+        self.app.set_monster_library.assert_not_called()
+
     def test_default_is_included_in_active_roster(self):
         self.root.geometry('880x650')
         library=MonsterLibraryWindow(self.app,self.page)
