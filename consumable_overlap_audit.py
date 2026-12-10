@@ -76,8 +76,11 @@ def anchored_consumable_shift(old,new,rows,colours,live_shift):
     if (type(live_shift) is not int or live_shift<0 or old.shape!=new.shape or len(rows)!=len(new)
             or old.dtype!=np.bool_ or new.dtype!=np.bool_
             or new.ndim!=3 or not 3<=len(new)<=MAX_ROWS or new.size>MAX_PIXELS
-            or np.array_equal(old,new)):
+            or live_shift>=len(new)-1):
         return live_shift
+    # If the live displacement already matches exactly, no larger candidate
+    # could be unique. Avoid the full hypothesis search on ordinary scrolling.
+    if np.array_equal(old[live_shift:],new[:len(new)-live_shift]):return live_shift
     hypotheses=exact_hypotheses(old,new)
     if len(hypotheses)!=1:return live_shift
     shift,anchors=hypotheses[0]
