@@ -12,6 +12,7 @@ class TargetHistoryWindow:
         self.win=tk.Toplevel(history.win)
         self.win.title('Target history & kill tracker — experimental')
         self.win.geometry('1000x680');self.win.minsize(760,520)
+        self.icon_import_job=None;self.icon_import_result=None
         self.report=None;self.coverage=None;self.visible=[];self.sessions=[]
         self.table_projection=None;self.filter_job=None;self.loot_job=None
         self.session_projection=();self.session_row_key=None
@@ -24,6 +25,8 @@ class TargetHistoryWindow:
         header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
         ttk.Label(header,text='Target history & kill tracker',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
+        self.icon_import_button=ttk.Button(header,text='Install icon pack…',command=self.install_icon_pack)
+        self.icon_import_button.pack(side='right',padx=4)
         ttk.Button(header,text='Selected sessions',command=self.use_selected).pack(side='right',padx=4)
         ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
         ttk.Label(self.win,text='Estimated kills = personal XP/SP reward events. Target associations are not confirmed enemy deaths.',wraplength=900).pack(anchor='w',padx=10)
@@ -108,7 +111,7 @@ class TargetHistoryWindow:
 
     def on_destroy(self,event):
         if event.widget is not self.win:return
-        for name in ('filter_job','loot_job'):
+        for name in ('filter_job','loot_job','icon_import_job'):
             try:self.cancel_job(name)
             except tk.TclError:pass
         # Tk variable traces retain bound methods even after widget
@@ -262,6 +265,36 @@ class TargetHistoryWindow:
             index=self.sessions.index(previous)
             self.session_list.selection_set(index);self.session_list.see(index)
         self.session_projection=projection;self.session_row_key=key
+
+    def install_icon_pack(self):
+        if self.icon_import_result is not None:return
+        path=filedialog.askopenfilename(parent=self.win,title='Choose icon pack ZIP (with adjacent .sha256 file)',
+                                        filetypes=[('Icon pack ZIP','*.zip')])
+        if not path or not self.win.winfo_exists():return
+        import queue,threading
+        from icon_pack import install_icon_pack
+        results=queue.Queue(maxsize=1)
+        self.icon_import_result=results
+        root=self.grid.icons.root
+        self.icon_import_button.configure(state='disabled')
+        def work():
+            try:results.put((True,install_icon_pack(path,root)))
+            except Exception as exc:results.put((False,str(exc)))
+        threading.Thread(target=work,name='icon-pack-install',daemon=True).start()
+        self.icon_import_job=self.win.after(100,self.poll_icon_install)
+
+    def poll_icon_install(self):
+        import queue
+        self.icon_import_job=None
+        try:ok,result=self.icon_import_result.get_nowait()
+        except queue.Empty:
+            self.icon_import_job=self.win.after(100,self.poll_icon_install);return
+        self.icon_import_result=None
+        self.icon_import_button.configure(state='normal')
+        if ok:
+            self.grid.reload_icons();self.render_loot()
+            messagebox.showinfo('Item artwork',f"Installed {result['mapped_names']:,} item mappings and {result['unique_images']:,} unique icons.",parent=self.win)
+        else:messagebox.showerror('Item artwork',result,parent=self.win)
 
     def change_loot_layout(self):
         compact=self.compact_loot.get()
