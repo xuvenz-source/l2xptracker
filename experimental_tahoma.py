@@ -186,7 +186,7 @@ def chat_candidate(row,kind,*,_mask_for=None):
     except Exception:
         count('chat_error');return None
 
-def compare_chat(row,kind,expected,*,_mask_for=None):
+def compare_chat(row,kind,expected,*,_mask_for=None,_shared_for=None,_baseline_for=None):
     if not active():return
     # Shared native glyphs run alongside the established accepted amounts.
     # They cannot change the event, even on disagreement or exception.
@@ -195,7 +195,8 @@ def compare_chat(row,kind,expected,*,_mask_for=None):
             from chat_glyphs import reward_candidate
             from performance_stats import performance
             with performance.timed('recognition_shared_shadow'):
-                shared=reward_candidate(row,kind) if _mask_for is None else reward_candidate(row,kind,_mask_for=_mask_for)
+                shared=(_shared_for() if _shared_for is not None else
+                        reward_candidate(row,kind) if _mask_for is None else reward_candidate(row,kind,_mask_for=_mask_for))
             outcome=('abstain' if shared is None else 'unconfirmed' if expected is None
                      else 'agree' if shared==expected else 'disagree')
             count('shared_glyph_'+kind+'_'+outcome)
@@ -206,7 +207,8 @@ def compare_chat(row,kind,expected,*,_mask_for=None):
         # The baseline is only needed to classify a generated candidate.
         # Most observations abstain; avoid a redundant full native scan.
         from chat_native import recognise
-        try:baseline=recognise(row,kind) if _mask_for is None else recognise(row,kind,_mask_for=_mask_for)
+        try:baseline=(_baseline_for() if _baseline_for is not None else
+                      recognise(row,kind) if _mask_for is None else recognise(row,kind,_mask_for=_mask_for))
         except Exception:baseline=None
         prefix='chat_existing_' if baseline is not None else 'chat_new_'
         count(prefix+('unconfirmed' if expected is None else 'agree' if value==expected else 'disagree'))

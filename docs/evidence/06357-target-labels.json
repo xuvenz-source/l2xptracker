@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "sha256": "02de5783815c022c87659cd5d7eb92a2469bef8c7ebe3c2e1308274584568dbc",
+  "labels": {
+    "550": {
+      "state": "no_target"
+    },
+    "551": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "552": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "553": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "554": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "558": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "559": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "560": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "561": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "562": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "563": {
+      "state": "no_target"
+    },
+    "564": {
+      "state": "no_target"
+    },
+    "565": {
+      "state": "no_target"
+    },
+    "566": {
+      "state": "no_target"
+    },
+    "567": {
+      "state": "no_target"
+    },
+    "568": {
+      "state": "no_target"
+    },
+    "569": {
+      "state": "no_target"
+    },
+    "570": {
+      "state": "no_target"
+    },
+    "571": {
+      "state": "no_target"
+    },
+    "572": {
+      "state": "no_target"
+    },
+    "573": {
+      "state": "no_target"
+    },
+    "574": {
+      "state": "no_target"
+    },
+    "575": {
+      "state": "no_target"
+    },
+    "576": {
+      "state": "no_target"
+    },
+    "577": {
+      "state": "no_target"
+    },
+    "578": {
+      "state": "no_target"
+    },
+    "579": {
+      "state": "no_target"
+    },
+    "580": {
+      "state": "no_target"
+    },
+    "581": {
+      "state": "no_target"
+    },
+    "582": {
+      "state": "no_target"
+    },
+    "583": {
+      "state": "no_target"
+    },
+    "584": {
+      "state": "no_target"
+    }
+  }
+}

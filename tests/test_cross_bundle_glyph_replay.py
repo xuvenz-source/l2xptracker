@@ -1,13 +1,13 @@
 """Cross-bundle glyph research must not become production authority."""
 import unittest
-from copy import deepcopy
+from immutable_glyph_index import mutable_index_copy
 from paired_glyphs import profile_index
 from cross_bundle_glyph_replay import cases,overlay,run
 
 
 class CrossBundleGlyphReplayTests(unittest.TestCase):
     def test_repeated_gaps_and_held_out_replay(self):
-        before={(p,t,h):deepcopy(profile_index(p,t,h)) for p in ('item','consumable')
+        before={(p,t,h):mutable_index_copy(profile_index(p,t,h)) for p in ('item','consumable')
                 for t in (230,250) for h in (9,12)}
         result=run()
         self.assertEqual(len(result['details']),19)

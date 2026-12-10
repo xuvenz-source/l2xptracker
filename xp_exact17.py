@@ -11,7 +11,7 @@ from functools import lru_cache
 import numpy as np
 from chat_native import colour_mask, parts, signature
 from small_reward import small_xp_library
-from glyph_core import memoized_paths,next_ink_columns
+from glyph_core import segment_spellings
 
 VERIFIED = {
   "235": {
@@ -230,10 +230,30 @@ def word_labels(threshold):
     return index
 
 
+# 0.63.56 final 13:40 evidence rows 01/04: exact native 8 variants.
+# Rows 03/05/09 are separate temporal controls, not new labels.
+VERIFIED_06356={
+    235:{'d:8':('9x5:746287463060','9x5:746287463070')},
+    245:{'d:8':('9x5:746203463060','9x5:746283463060'),
+         'w:XP':('9x12:01c89051121121051c5108900100',)},
+}
+
+# 0.63.57 04:21 bundle row 02: 818 XP / 41 SP. The numeric
+# fields already match both thresholds; only exact context words are new.
+VERIFIED_06357_0421={
+    235:{'w:have':('9x25:8000004000002c3908d102481881248444907e24402112230088d00380',),
+         'w:SP.':('9x14:39c20408112044312017005000417104',)},
+    245:{'w:have':('9x25:8000004000002c3908d102001881248444807e24402112230088d00300',)},
+}
+
 @lru_cache(maxsize=2)
 def verified(threshold):
-    return {k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}
+    result={k:{(s.split(':')[0],int(s.split(':')[1],16)) for s in v}
             for k,v in VERIFIED[str(threshold)].items()}
+    for k,variants in (*VERIFIED_06356.get(threshold,{}).items(),
+                       *VERIFIED_06357_0421.get(threshold,{}).items()):
+        result.setdefault(k,set()).update((s.split(':')[0],int(s.split(':')[1],16)) for s in variants)
+    return result
 
 
 @lru_cache(maxsize=2)
@@ -248,36 +268,53 @@ def digits(threshold):
     return table
 
 
-def number(body,table):
+def number(body,table,*,group_text=False):
     """Full-ink segmentation, including exact internally split digits."""
     if body.ndim!=2 or body.shape[0]!=9 or not 1<=body.shape[1]<=70:
         return None
-    ink=body.any(0)
-    end=len(ink)
-    if not ink[0] or not ink[-1]:
+    widths=sorted({int(shape.split('x')[1]) for shape,_ in table})
+    out=segment_spellings(body,widths,None,ordered_widths=True,max_gap=4,
+                          labels_for=lambda start,stop:table.get(signature(body[:,start:stop]),()))
+    if len(out)!=1 or not 1<=len(out[0])<=7:
         return None
-    ends=np.flatnonzero(ink & ~np.r_[ink[1:],False])+1
-    widths={int(shape.split('x')[1]) for shape,_ in table}
-    following=next_ink_columns(ink)
-    def paths(recurse,start):
-        if start==end:return ('',)
-        found=set()
-        for stop in ends:
-            stop=int(stop)
-            if stop<=start or stop-start not in widths:continue
-            labels=table.get(signature(body[:,start:stop]),())
-            if not labels:continue
-            nxt=following[stop]
-            if stop<end and not 1<=nxt-stop<=4:continue
-            for label in labels:
-                for tail in recurse(recurse,nxt):
-                    found.add(label+tail)
-                    if len(found)>1:return tuple(sorted(found))
-        return tuple(sorted(found))
-    out=memoized_paths(paths,0)
-    if len(out)!=1 or not 1<=len(out[0])<=7 or (len(out[0])>1 and out[0][0]=='0'):
-        return None
+    if group_text:return out[0]
+    if len(out[0])>1 and out[0][0]=='0':return None
     return int(out[0])
+
+
+def grouped_number(word,table):
+    """Exact comma-separated XP field, with native 2px comma below digit baseline.
+
+    No punctuation is discarded. All lower ink must be the observed comma,
+    with blank columns on either side and strict three-digit groups.
+    """
+    if word.ndim!=2 or word.shape[0]!=12 or not 1<=word.shape[1]<=70:return None
+    if not word[9:].any():return number(word[:9],table)
+    columns=np.flatnonzero(word[9:].any(0))
+    if not 1<=len(columns)<=2:return None
+    previous=0;groups=[]
+    for x in columns:
+        x=int(x)
+        if x<=previous or x>=word.shape[1]-1:return None
+        if word[:9,x].any() or word[9:,x].tolist()!=[True,True,False]:return None
+        if word[:,x-1].any() or word[:,x+1].any():return None
+        section=word[:9,previous:x]
+        occupied=np.flatnonzero(section.any(0))
+        if not len(occupied) or not 1<=x-(previous+int(occupied[-1])+1)<=4:return None
+        if previous and not 1<=int(occupied[0])<=4:return None
+        if not previous and occupied[0]!=0:return None
+        result=number(section[:,occupied[0]:occupied[-1]+1],table,group_text=True)
+        if result is None:return None
+        groups.append(result);previous=x+1
+    section=word[:9,previous:]
+    occupied=np.flatnonzero(section.any(0))
+    if not len(occupied) or occupied[-1]!=section.shape[1]-1 or not 1<=int(occupied[0])<=4:return None
+    result=number(section[:,occupied[0]:],table,group_text=True)
+    if result is None:return None
+    groups.append(result)
+    if not 1<=len(groups[0])<=3 or groups[0][0]=='0' or any(len(g)!=3 for g in groups[1:]):return None
+    text=''.join(groups)
+    return int(text) if len(text)<=7 else None
 
 
 def read_mask(mask,threshold,*,padded=False,descender_edge=False):
@@ -310,18 +347,21 @@ def read_mask(mask,threshold,*,padded=False,descender_edge=False):
         sig=signature(word)
         key='w:'+label
         if padded:return word_labels(threshold).get(sig)=={key}
-        return sig in data[key]
+        if sig not in data[key]:return False
+        return word_labels(threshold).get(sig)=={key}
     values=[]
     for label,(a,b) in zip(PATTERN,spans):
         word=body[:,a:b]
         if label=='acquired':
             if not exact_word(word,label):return None
         else:
-            if word[9:].any():return None
             if label is not None:
-                if not exact_word(word[:9],label):return None
+                if word[9:].any() or not exact_word(word[:9],label):return None
             else:
-                value=number(word[:9],digits(threshold))
+                # Only the XP field has a witnessed thousands separator.
+                if not values:value=grouped_number(word,digits(threshold))
+                elif word[9:].any():return None
+                else:value=number(word[:9],digits(threshold))
                 if value is None:return None
                 values.append(value)
     if values[0]<=0:return None
@@ -379,10 +419,23 @@ def recognise_fallback(row,*,_mask_for=None):
     mask cache, new geometry exception, or recognition policy is introduced.
     Return the existing successful reader's diagnostic suffix separately.
     """
+    if getattr(row,'ndim',None)!=3 or row.shape[2]!=3 or not 14<=row.shape[0]<=40:
+        return None,None
     from chat_native import reward_mask_reader
     mask_for=reward_mask_reader(row,'xp',_make=colour_mask) if _mask_for is None else _mask_for
-    for suffix,reader in (('exact17',recognise),('exact_padded',recognise_padded),
-                          ('exact_descender_edge',recognise_descender_edge)):
-        result=reader(row,_mask_for=mask_for)
-        if result is not None:return result,suffix
-    return None,None
+    height=row.shape[0]
+    if height==17:
+        result=recognise(row,_mask_for=mask_for)
+        if result is not None:return result,'exact17'
+    # Padded rows require two blank bottom edges; the reviewed descender
+    # exception requires two occupied edges and only 16/17px capture pitch.
+    # Once exact17 has had its original priority, neither remaining reader
+    # can succeed on mixed edges. Do not run an impossible segmentation.
+    if height in (16,17):
+        edges=tuple(bool(mask_for(t)[-1].any()) for t in (235,245))
+        if edges[0]!=edges[1]:return None,None
+        if edges[0]:
+            result=recognise_descender_edge(row,_mask_for=mask_for)
+            return (result,'exact_descender_edge') if result is not None else (None,None)
+    result=recognise_padded(row,_mask_for=mask_for)
+    return (result,'exact_padded') if result is not None else (None,None)

@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "sha256": "2a92ec8314d378a478c70bd173659d6f05ad52ff55c945c1433d9d6f9b207d22",
+  "labels": {
+    "2208": {
+      "state": "no_target"
+    },
+    "2209": {
+      "state": "no_target"
+    },
+    "2210": {
+      "state": "no_target"
+    },
+    "2211": {
+      "state": "no_target"
+    },
+    "2212": {
+      "state": "no_target"
+    },
+    "2213": {
+      "state": "no_target"
+    },
+    "2214": {
+      "state": "no_target"
+    },
+    "2215": {
+      "state": "no_target"
+    },
+    "2216": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2222": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2228": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2229": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2230": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2237": {
+      "state": "no_target"
+    },
+    "2238": {
+      "state": "no_target"
+    },
+    "2239": {
+      "state": "no_target"
+    },
+    "2240": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2241": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2246": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2247": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2251": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2252": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2253": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2254": {
+      "state": "target",
+      "name": "Ol Mahum Guerilla"
+    },
+    "2255": {
+      "state": "no_target"
+    },
+    "2256": {
+      "state": "no_target"
+    },
+    "2257": {
+      "state": "no_target"
+    },
+    "2258": {
+      "state": "no_target"
+    },
+    "2259": {
+      "state": "no_target"
+    },
+    "2260": {
+      "state": "no_target"
+    },
+    "2261": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    },
+    "2262": {
+      "state": "target",
+      "name": "Kadif Werewolf"
+    }
+  }
+}

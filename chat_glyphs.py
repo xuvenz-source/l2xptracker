@@ -11,6 +11,7 @@ from functools import lru_cache
 
 import numpy as np
 from glyph_core import add_variants, distinct_spellings, unpack_mask
+from immutable_glyph_index import frozen_index
 
 from chat_glyph_data import DATA, WHITE_CALIBRATION, XP_06319, ARROW_SHOT_06319, YELLOW_06321, LOOT_06325, GLYPHS_06344, GLYPHS_06344_EXTENDED
 
@@ -50,7 +51,7 @@ def glyph_index(height, exclude_profile=None):
             continue
         for labels in thresholds.values():
             add_variants(index,labels,height)
-    return index
+    return frozen_index({},index,preserve_existing=False)
 
 
 def decode_word(mask, *, exclude_profile=None):

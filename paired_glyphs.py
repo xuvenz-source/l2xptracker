@@ -11,6 +11,7 @@ import numpy as np
 
 from chat_glyphs import inventory
 from glyph_core import add_variants,memoized_paths,next_ink_columns,unpack_mask
+from immutable_glyph_index import frozen_index
 
 THRESHOLDS={'item': (230,250), 'adena': (180,195), 'consumable': (230,250), 'xp': (235,245)}
 
@@ -25,7 +26,7 @@ def profile_index(profile,threshold,height):
         # Keep this yellow-only; do not introduce it into the pooled index.
         # Retain every existing competing label rather than overriding it.
         add_yellow_variants(index,height,threshold)
-    return index
+    return frozen_index({},index,preserve_existing=False)
 
 
 def add_yellow_variants(index,height,threshold):
@@ -54,17 +55,39 @@ def nested_word_masks(low,high):
     return (low,high),None
 
 
-def matching_labels(low,high,start,stop,a,b):
+def matching_labels(low,high,start,stop,a,b,*,observed=None):
     """Independent threshold lookups; share packing only for identical arrays.
 
     A disjoint label pair must remain visible to partial-anchor validation.
     Full segmentation and anchor search intentionally apply different rules.
     """
-    key=np.packbits(low[:,start:stop]).tobytes()
-    one=a.get(key)
-    if not one:return None
-    two=b.get(key if low is high else np.packbits(high[:,start:stop]).tobytes())
-    return (one,two) if two else None
+    return _matching_segment(low,high,start,stop,a,b,observed=observed)
+
+
+def _matching_segment(low,high,start,stop,a,b,*,observed=None,cache=None):
+    """Word-local packed lookup; cache may be shared by the two veto searches.
+
+    The caller must keep both arrays and threshold indexes fixed. A cached
+    independent match does not bypass observed-pair verification.
+    """
+    boundary=(start,stop)
+    if cache is not None and boundary in cache:
+        result=cache[boundary]
+    else:
+        key=np.packbits(low[:,start:stop]).tobytes()
+        one=a.get(key)
+        result=None
+        if one:
+            high_key=key if low is high else np.packbits(high[:,start:stop]).tobytes()
+            two=b.get(high_key)
+            if two:result=(key,high_key,one,two)
+        if cache is not None:cache[boundary]=result
+    if result is None:return None
+    key,high_key,one,two=result
+    if observed is not None:
+        witnesses=observed.get((key,high_key),())
+        if not any(label in one and label in two for label in witnesses):return None
+    return one,two
 
 
 def common_label(one,two):
@@ -126,31 +149,42 @@ def _decode_with_index(profile,h,w,low_bits,high_bits,max_gap,lookup):
     return decode_masks_with_index(low,high,profile,max_gap,lookup)
 
 
-def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None):
-    """Strict search on already unpacked, validated exact word masks."""
+def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None,observed_pairs=None,_segment_cache=None,_weak_edges=False):
+    """Strict search on already unpacked, validated exact word masks.
+
+    Optional same-capture pair indexes further restrict admissible paths.
+    Default callers retain independent per-threshold matching semantics.
+    """
     h,w=low.shape
     identical=low is high
     ink=low.any(0);strong=ink if identical else high.any(0)
-    if not (ink[0] and ink[-1] and strong[0] and strong[-1]):return None,'boundary'
+    if not (ink[0] and ink[-1] and (_weak_edges or (strong[0] and strong[-1]))):return None,'boundary'
     t1,t2=THRESHOLDS[profile] if thresholds is None else thresholds
     a=lookup(profile,t1,h);b=lookup(profile,t2,h)
-    widths=sorted(a.keys() & b.keys())
+    widths=sorted(a.keys() & b.keys() if observed_pairs is None else
+                  a.keys() & b.keys() & observed_pairs.keys())
     following=next_ink_columns(ink)
     def paths(recurse,start):
         if start==w:return ('',)
-        if not strong[start]:return ()
+        if not _weak_edges and not strong[start]:return ()
         found=[]
         for width in widths:
             stop=start+width
             if stop>w:
                 break
-            if not strong[stop-1] or (stop<w and ink[stop]):
+            if (not ink[stop-1] if _weak_edges else not strong[stop-1]) or (stop<w and ink[stop]):
                 continue
             # The same invalid gap rejects every label of this width.
             # Check it before packing a glyph or consulting either index.
             nxt=following[stop]
             if stop<w and not 1<=nxt-stop<=max_gap:continue
-            labels=matching_labels(low,high,start,stop,a[width],b[width])
+            if _segment_cache is None:
+                labels=(matching_labels(low,high,start,stop,a[width],b[width]) if observed_pairs is None else
+                        matching_labels(low,high,start,stop,a[width],b[width],observed=observed_pairs[width]))
+            else:
+                labels=_matching_segment(low,high,start,stop,a[width],b[width],
+                                         observed=None if observed_pairs is None else observed_pairs[width],
+                                         cache=_segment_cache)
             if labels is None:continue
             one,two=labels
             matched=common_label(one,two)
@@ -171,6 +205,26 @@ def decode_masks_with_index(low,high,profile,max_gap,lookup,*,thresholds=None):
     if not result:return None,'no_common_segmentation'
     if len(result)!=1:return None,'ambiguous_segmentation'
     return result[0],'verified'
+
+
+def decode_observed_masks(low,high,profile,max_gap,lookup,observed_pairs,*,thresholds=None,weak_edges=False):
+    """Witnessed exact path plus full threshold-specific ambiguity veto.
+
+    Restricting the search to observed pairs cannot hide an alternative
+    complete path present in the independently indexed shapes. This
+    offline policy is shared by chat and target research.
+    """
+    # Both searches use the same immutable indexes and word pixels. Cache
+    # successful and failed independent segment lookups only for this call.
+    if weak_edges and (profile!='target' or low.shape[0]!=8 or thresholds!=(160,190)):
+        return None,'unsupported_weak_edges'
+    cache={}
+    value,reason=decode_masks_with_index(low,high,profile,max_gap,lookup,
+                                       thresholds=thresholds,observed_pairs=observed_pairs,_segment_cache=cache,_weak_edges=weak_edges)
+    if value is None:return value,reason
+    broad,why=decode_masks_with_index(low,high,profile,max_gap,lookup,thresholds=thresholds,_segment_cache=cache,_weak_edges=weak_edges)
+    if broad!=value or why!='verified':return None,'independent_path_conflict'
+    return value,reason
 
 
 def _anchor_context(low,high,profile):
@@ -270,6 +324,29 @@ def partial_word_pattern(low,high,profile,*,terminal=False,digits=False):
     return None
 
 
+@lru_cache(maxsize=256)
+def _outer_column_bits(height,width):
+    size=(height*width+7)//8
+    left=sum(1 << (size*8-1-y*width) for y in range(height))
+    return left,left >> (width-1)
+
+
+def packed_edge_columns(packed,height,width):
+    """Return outer-column presence and the original packed integer.
+
+    Fast path for exact-sized row-major masks. Keep the old unpack/count
+    semantics for unusual research inputs (including truncated or padded
+    byte strings); this helper is not a validator or a recognition rule.
+    """
+    bits=int.from_bytes(packed,'big')
+    size=(height*width+7)//8
+    if len(packed)!=size:
+        mask=np.unpackbits(np.frombuffer(packed,np.uint8),count=height*width).reshape(height,width)
+        return bool(mask[:,0].any() and mask[:,-1].any()),bits
+    left,right=_outer_column_bits(height,width)
+    return bool(bits & left and bits & right),bits
+
+
 def compatible_geometry(low_index,high_index,height):
     """Static isolated-label compatibility, not observed pair provenance.
 
@@ -283,10 +360,10 @@ def compatible_geometry(low_index,high_index,height):
             if not 1<=width<=128:continue
             for packed,labels in bucket.items():
                 if len(labels)!=1:continue
-                mask=np.unpackbits(np.frombuffer(packed,np.uint8),count=height*width).reshape(height,width)
-                if not mask[:,0].any() or not mask[:,-1].any():continue
+                bounded,bits=packed_edge_columns(packed,height,width)
+                if not bounded:continue
                 label=next(iter(labels))
-                by_label.setdefault(label,{}).setdefault(width,[]).append(int.from_bytes(packed,'big'))
+                by_label.setdefault(label,{}).setdefault(width,[]).append(bits)
         return by_label
     low=collect(low_index);high=collect(high_index)
     common=low.keys() & high.keys()

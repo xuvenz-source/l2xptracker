@@ -6,6 +6,7 @@ import numpy as np
 from leveling import binding_for
 from vital_digits import recognise_vital_pair,native_miss_evidence,neutral_vital_evidence,exact_native_pair,exact_pair_reader,luminance_mask_reader
 from experimental_tahoma import vital_candidate,count,active as tahoma_active
+from vital_pair_witness import provisional_hp_pair
 from PIL import Image
 from performance_stats import performance
 from diagnostics import diagnostic
@@ -178,7 +179,7 @@ class VitalMonitor:
                     if k not in numeric_bars:self.native_attempts.pop(k,None)
                 # Native recognition runs on the newest pixels, even while an
                 # older Tesseract fallback is still in flight. No process launch.
-                self.native={};self.provisional={};self.native_fill_conflicts={};self.endpoint_recovery={}
+                self.native={};self.provisional={};self.provisional_sources={};self.native_fill_conflicts={};self.endpoint_recovery={}
                 for k,bar in numeric_bars.items():
                     fraction=fractions[k]
                     raw=self.crop_identity(bar)
@@ -190,16 +191,28 @@ class VitalMonitor:
                     identity=(bar.shape,gray_shape,gray_bytes,fraction,tahoma_active())
                     previous=self.native_attempts.get(k)
                     if previous is not None and previous[0]==identity:
-                        native,provisional,fill_conflict=previous[1:]
+                        native,provisional,fill_conflict,provisional_source=previous[1:]
                     else:
                         # Decode the same luminance bytes already used by the
                         # exact cache identity. Both paths share a read-only view.
                         gray,mask_for,exact_for=self.native_geometry_for(k,gray_shape,gray_bytes)
                         native=recognise_vital_pair(bar,fraction,gray=gray,_exact_for=exact_for)
                         provisional=vital_candidate(bar,fraction,gray=gray,_mask_for=mask_for) if tahoma_active() and native is None else None
+                        provisional_source='generated' if provisional is not None else None
                         exact=exact_for() if native is None and provisional is None else None
                         fill_conflict=exact is not None and not compatible_pair(exact,fraction)
-                        self.native_attempts[k]=(identity,native,provisional,fill_conflict)
+                        # Experimental provisional display only. Preserve the
+                        # established native, generated and OCR cache priority;
+                        # do not let this witness suppress independent OCR.
+                        if k=='hp' and tahoma_active() and native is None and provisional is None and exact is None:
+                            try:
+                                provisional=provisional_hp_pair(k,mask_for,fraction)
+                                if provisional is not None:
+                                    provisional_source='observed_hp'
+                                    count('vitals_observed_hp_provisional')
+                            except Exception:
+                                diagnostic('Observed HP witness comparison failed',exc_info=True)
+                        self.native_attempts[k]=(identity,native,provisional,fill_conflict,provisional_source)
                     self.native_fill_conflicts[k]=fill_conflict
                     # Only unresolved native reads need the five-mask OCR
                     # signature. Native successes never consult OCR cache
@@ -229,6 +242,7 @@ class VitalMonitor:
                         except Exception:pass # optional diagnostics must not interrupt vitals
                     self.native[k]=native
                     self.provisional[k]=provisional
+                    if provisional_source is not None:self.provisional_sources[k]=provisional_source
                     self.scheduler_counts[k]['native_frames' if native is not None else 'unresolved_frames']+=1
                 # Experimental second chance only. The original sample,
                 # counters, miss evidence, and fallback input stay intact.
@@ -363,8 +377,11 @@ class VitalMonitor:
             candidate=self.provisional.get(k) if fraction is not None and tahoma_active() and latest is not None and not self.conflicted(k,latest[3]) else None
             if pair is not None and candidate is not None:
                 # OCR/native result always wins; candidate is never cached.
-                if latest is not None and self.compared.get(k)!=latest[3]:
-                    count('vitals_agree' if pair==candidate else 'vitals_disagree');self.compared[k]=latest[3]
+                observed=self.provisional_sources.get(k)=='observed_hp'
+                comparison=(latest[3],'observed_hp',candidate) if observed and latest is not None else latest[3] if latest is not None else None
+                if latest is not None and self.compared.get(k)!=comparison:
+                    prefix='vitals_observed_hp_' if observed else 'vitals_'
+                    count(prefix+('agree' if pair==candidate else 'disagree'));self.compared[k]=comparison
             self.readings[k]=(fraction,pair)
             text=display_value(fraction,pair)
             source=('inactive' if not active else 'no_capture' if self.sample is None else
@@ -675,6 +692,7 @@ class VitalMonitor:
                     first_displayed_captures=self.first_displayed_captures,
                     first_display_sources={k:dict(v) for k,v in self.first_display_counts.items()},
                     latest_native_fill_conflicts=dict(self.native_fill_conflicts),
+                    latest_provisional_sources=dict(self.provisional_sources),
                     latest_endpoint_recovered=sorted(self.endpoint_recovery),
                     capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
                     capture_unavailable_reasons=dict(self.capture_unavailable_reasons),
@@ -685,7 +703,7 @@ class VitalMonitor:
     def clear_evidence(self):
         self.scheduler_gates={};self.display_sources={}
         self.cache={k:OrderedDict() for k in ('hp','mp')}
-        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.compared={};self.native_attempts={};self.native_geometry_attempts={};self.signature_attempts={};self.fill_attempts={};self.native_fill_conflicts={};self.endpoint_attempts={};self.endpoint_recovery={}
+        self.attempts={};self.failed_reads={};self.latest={};self.native={};self.provisional={};self.provisional_sources={};self.compared={};self.native_attempts={};self.native_geometry_attempts={};self.signature_attempts={};self.fill_attempts={};self.native_fill_conflicts={};self.endpoint_attempts={};self.endpoint_recovery={}
 
     def retry_state(self,k,identity,now):
         history=self.failed_reads.get(k)

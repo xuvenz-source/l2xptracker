@@ -207,13 +207,17 @@ def _endpoint_anchor(mask):
 
 
 def _paired_endpoint_geometry(production,moderate,first_anchor):
+    return _endpoint_geometry(production,moderate,first_anchor,(1,2))
+
+
+def _endpoint_geometry(production,moderate,first_anchor,quorums):
     """Internal geometry after shape/nesting and first-anchor validation."""
     h,w=production.shape
     second,reason=_endpoint_anchor(moderate)
     if second is None:return None,reason
     bands=(first_anchor,second)
     endpoints=[]
-    for mask,active,quorum in ((production,bands[0],1),(moderate,bands[1],2)):
+    for mask,active,quorum in zip((production,moderate),bands,quorums):
         xs=np.flatnonzero(mask[int(active[0]):int(active[-1])+1].sum(0)>=quorum)
         if not len(xs) or xs[0]>max(5,round(h*.5)):return None,'left_anchor_missing'
         end=int(xs[-1])+1

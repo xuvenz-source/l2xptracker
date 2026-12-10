@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "sha256": "2a92ec8314d378a478c70bd173659d6f05ad52ff55c945c1433d9d6f9b207d22",
+  "rows": {
+    "row-21": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 173 Adena.",
+      "cohort": "expansion"
+    },
+    "row-22": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 203 Adena.",
+      "cohort": "expansion"
+    },
+    "row-23": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 220 Adena.",
+      "cohort": "control"
+    },
+    "row-24": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 222 Adena.",
+      "cohort": "control"
+    },
+    "row-25": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 210 Adena.",
+      "cohort": "baseline"
+    },
+    "row-26": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 410 Adena.",
+      "cohort": "baseline"
+    },
+    "row-27": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 434 Adena.",
+      "cohort": "baseline"
+    },
+    "row-28": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 267 Adena.",
+      "cohort": "baseline"
+    },
+    "row-29": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 190 Adena.",
+      "cohort": "baseline"
+    },
+    "row-30": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 184 Adena.",
+      "cohort": "control"
+    },
+    "row-31": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 215 Adena.",
+      "cohort": "control"
+    },
+    "row-32": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 464 Adena.",
+      "cohort": "control"
+    }
+  }
+}

@@ -49,9 +49,17 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
     labels=_validated_labels(labels,samples)
     if native_only:
         from reviewed_target_glyphs import analyze_profiles
-        from target_bar_audit import _inspect_with_layout
+        from reviewed_target_glyphs8 import analyze as analyze_eight
+        from observed_target_pairs import analyze as observed_target
+        from target_pairs_06357 import analyze as narrow_target
+        from target_bar_audit import _inspect_with_layout,inspect_red_geometry
+        from glyph_core import ink_bounds
     counts=Counter();details=[];threshold_counts=Counter();geometry_counts=Counter()
     pair_keys={};native_coverage=Counter();bar_counts=Counter()
+    raw_bar_counts=Counter();height_counts=Counter();presence_matrix=Counter()
+    eight_counts=Counter();eight_reasons=Counter();eight_bar_counts=Counter()
+    observed_counts=Counter();observed_reasons=Counter()
+    narrow_counts=Counter();narrow_reasons=Counter()
     native_reasons=Counter();word_results=Counter();names=Counter();pair_labels={}
     temporal_reasons=Counter();temporal_runs=Counter();temporal_word_results=Counter();temporal_counts=Counter()
     for meta,frame in samples:
@@ -70,15 +78,47 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
         extra={}
         if native_only:
             if state=='target':names[expected]+=1
+            raw=inspect_red_geometry(frame,meta['name'])
+            raw_bar_counts[state,raw['status']]+=1
+            height_pair=tuple(ink_bounds(mask)[1]-ink_bounds(mask)[0] for mask in masks) if masks is not None else ()
+            height_counts[state,height_pair]+=1
+            extra.update(raw_bar_status=raw['status'],name_ink_heights=list(height_pair))
+            if 'columns' in raw:extra['raw_bar_witness_columns']=raw['columns']
             if masks is not None:
                 import numpy as np
                 pair_key=tuple((mask.shape,np.packbits(mask).tobytes()) for mask in masks)
                 pair_keys.setdefault(state,set()).add(pair_key)
                 pair_labels.setdefault(pair_key,set()).add((state,expected))
             baseline,temporal=analyze_profiles(masks,geometry)
+            eight=analyze_eight(masks,geometry)
+            for mode in ('baseline','temporal'):
+                observed=observed_target(masks,geometry,temporal=mode=='temporal')
+                actual_pair=observed['candidate']
+                outcome=('target_abstained' if actual_pair is None else 'target_correct' if actual_pair==expected else 'target_wrong') if state=='target' else state+('_abstained' if actual_pair is None else '_false_name')
+                observed_counts[mode,outcome]+=1
+                observed_reasons[mode,state,observed['reason']]+=1
+                extra['observed_'+mode+'_actual']=actual_pair
+                extra['observed_'+mode+'_reason']=observed['reason']
+            for mode in ('baseline','expanded','reviewed','followup'):
+                narrow=narrow_target(masks,geometry,expanded=mode=='expanded',reviewed=mode=='reviewed',followup=mode=='followup')
+                candidate=narrow['candidate']
+                outcome=('target_abstained' if candidate is None else 'target_correct' if candidate==expected else 'target_wrong') if state=='target' else state+('_abstained' if candidate is None else '_false_name')
+                narrow_counts[mode,outcome]+=1
+                narrow_reasons[mode,state,narrow['reason']]+=1
+                extra['narrow_'+mode+'_actual']=candidate
+                extra['narrow_'+mode+'_reason']=narrow['reason']
+            eight_actual=clean_target(eight['actual'])
+            eight_reasons[state,eight['reason']]+=1
+            if state=='target':eight_outcome='target_abstained' if eight_actual is None else 'target_correct' if eight_actual==expected else 'target_wrong'
+            else:eight_outcome=state+('_abstained' if eight_actual is None else '_false_name')
+            eight_counts[eight_outcome]+=1
+            eight_bar=_inspect_with_layout(frame,meta['name'],eight['coverage']['status'])
+            eight_bar_counts[state,eight_bar['status']]+=1
+            extra.update(eight_actual=eight_actual,eight_reason=eight['reason'],eight_bar_status=eight_bar['status'])
             report=baseline['coverage']
             bar=_inspect_with_layout(frame,meta['name'],report['status'])
             bar_counts[state,bar['status']]+=1
+            presence_matrix[state,report['status'],raw['status']]+=1
             for word in report['words']:
                 for run in word['runs']:native_coverage[state,run['status']]+=1
             extra.update(name_layout=report['status'],bar_status=bar['status'])
@@ -131,6 +171,10 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 threshold_inputs=[dict(state=s,status=t,count=n) for (s,t),n in sorted(threshold_counts.items())],
                 name_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(geometry_counts.items())])
     if native_only:
+        from target_timeline_replay import compare_timeline
+        result.update(continuity_comparison={field:compare_timeline(samples,details,field=field)
+                      for field in ('actual','temporal_actual','eight_actual','observed_baseline_actual','observed_temporal_actual',
+                                    'narrow_baseline_actual','narrow_expanded_actual','narrow_reviewed_actual','narrow_followup_actual')})
         result.update(reader='reviewed_target_native',
             distinct_name_mask_pairs=[dict(state=s,count=len(keys)) for s,keys in sorted(pair_keys.items())],
             isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(native_coverage.items())],
@@ -144,6 +188,16 @@ def replay(path,labels,reader=read_target_name,*,bundle=False,native_only=False)
                 isolated_run_coverage=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_runs.items())],
                 word_outcomes=[dict(state=s,status=t,count=n) for (s,t),n in sorted(temporal_word_results.items())],
                 scope='Sample71 baseline plus sample72 M/m shapes; same-recording comparison, not independent holdout.'),
+            observed_pair_comparison=dict(counts=[dict(mode=m,outcome=o,count=n) for (m,o),n in sorted(observed_counts.items())],
+                reasons=[dict(mode=m,state=s,status=t,count=n) for (m,s,t),n in sorted(observed_reasons.items())],scope='Same-capture 8/10px glyph pairs; no cross-height padding or live authority.'),
+            narrow_pair_comparison=dict(counts=[dict(mode=m,outcome=o,count=n) for (m,o),n in sorted(narrow_counts.items())],
+                reasons=[dict(mode=m,state=s,status=t,count=n) for (m,s,t),n in sorted(narrow_reasons.items())],
+                scope='8px narrow-gap exact pair research; reviewed mode includes all 03:05 visible frames; followup additionally includes the 04:21 training pair. Neither is an independent holdout.'),
+            eight_pixel_comparison=dict(counts=dict(eight_counts),reasons=[dict(state=s,status=t,count=n) for (s,t),n in sorted(eight_reasons.items())],scope='Offline 8px profile from 0.63.56 frames 262–274; temporal controls only.'),
+            eight_bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(eight_bar_counts.items())],
+            raw_bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(raw_bar_counts.items())],
+            name_ink_heights=[dict(state=s,heights=list(h),count=n) for (s,h),n in sorted(height_counts.items())],
+            presence_controls=[dict(state=s,name_layout=l,raw_bar=t,count=n) for (s,l,t),n in sorted(presence_matrix.items())],
             bar_geometry=[dict(state=s,status=t,count=n) for (s,t),n in sorted(bar_counts.items())],
             scope='Offline exact target glyph comparison; repeated frames are not independent names. Geometry and coverage are not presence, HP or kill authority.')
     return result

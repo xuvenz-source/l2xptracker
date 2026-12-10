@@ -543,9 +543,40 @@ def adena_word_layouts(mask):
             layouts.append(words)
     return layouts
 
+# Visually confirmed 387 Adena, 0.63.56 final bundle row 06.
+# Threshold-specific native word and digit shapes, never OCR substitutions.
+ADENA_06356={
+180:{
+'w:You':'9x20:86000440004871128c9110851108511085110c911070d0',
+'w:have':'9x25:8000004000002c3909d102499883248c4c927e24462112231888d18780',
+'w:obtained':'9x46:01040080000404100000001716f38961c3f24d01244c9185140c91224614519244f9185144491204724911244c1171e334911e3c',
+'d:3':'9x5:f042618423f0','d:8':'9x5:746387463170','d:7':'9x6:fc108210421840',
+'w:Adena.':'9x37:1008000001c04000000a1e38b0e051132440844891220c3e44f913211224089100513044898278f22348',
+},
+195:{
+'w:You':'9x20:80000440004871128c9110851108511085110c911070d0',
+'w:have':'9x25:8000004000002c3909d102491881248c4c927e24462112231088d18780',
+'w:obtained':'9x46:01040080000404100000001716f38961c3e2450124489185140491224614519244f918514449120472491124481171e334911e34',
+'d:3':'9x5:7042600422f0','d:8':'9x5:746387463170','d:7':'9x6:fc108210420840',
+'w:Adena.':'9x37:1008000000c04000000a1e38b0e04112244080489122043e44f913211224089100512044898268f22348',
+}}
+
+# 0.63.57 row 09, visually confirmed 185 Adena. Exact word variants only.
+ADENA_06357={
+180:{'w:Adena.':'9x37:1008000001c04000000a1e38f0e051932440844891220c3e44f913a11224089110513044998278f223c8'},
+195:{'w:obtained':'9x46:1040080000404100000001716f38961c3e2450124489185140491224614519244f918514449120472491124481171e334911e3c',
+     'w:Adena.':'9x37:1008000001c04000000a1e38b0e051932440804891220c3e44f913211224089100513044898278f223c8'},
+}
+
 @lru_cache(maxsize=2)
 def small_adena_library(threshold):
-    return merge_small_library('adena',threshold,ADENA_SMALL_GLYPHS)
+    data=merge_small_library('adena',threshold,ADENA_SMALL_GLYPHS)
+    for label,encoded in (*ADENA_06356.get(threshold,{}).items(),
+                          *ADENA_06357.get(threshold,{}).items()):
+        shape,bits=encoded.split(':');sig=(shape,int(bits,16))
+        competing={key for key,values in data.items() if sig in values}
+        if competing<={label}:data.setdefault(label,set()).add(sig)
+    return data
 
 def recognise_small_adena_mask(mask,threshold):
     import numpy as np

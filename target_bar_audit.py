@@ -25,6 +25,16 @@ def _inspect_with_layout(frame,region,why):
     """Offline replay only: reuse the layout reason for this exact name crop."""
     if not _supported(frame,region):return dict(status='unsupported_geometry',rows=[])
     if why!='layout_verified':return dict(status='name_unavailable',name_geometry=why,rows=[])
+    return inspect_red_geometry(frame,region)
+
+
+def inspect_red_geometry(frame,region):
+    """Raw geometry control, including absent/unreadable name crops.
+
+    A red witness is not presence, health, or a kill. Do not use this
+    ungated control in a live reader.
+    """
+    if not _supported(frame,region):return dict(status='unsupported_geometry',rows=[])
     r,g,b=frame[25:32].astype(np.int16).transpose(2,0,1)
     mask=(r>95)&(r-g>45)&(r-b>45)
     rows=[]

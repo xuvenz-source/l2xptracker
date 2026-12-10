@@ -1,5 +1,5 @@
 """Combined full diagnostics; no session archive or preference file access."""
-import os,tempfile,uuid,zipfile
+import os,tempfile,time,uuid,zipfile
 from pathlib import Path
 from copy import deepcopy
 from datetime import datetime,timezone
@@ -7,20 +7,30 @@ from diagnostic_json import write_zip_report
 from ocr_evidence import OcrEvidence
 from version import BUILD_CHANNEL,VERSION
 
-def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None,target_evidence=None):
+def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None,target_evidence=None,_ui_stages=None):
     """Capture a detached export payload on the UI thread, before writing."""
     end=now if now is not None else datetime.now(timezone.utc)
     if end.tzinfo is None:raise ValueError('Bundle time must be timezone-aware')
     end=end.astimezone(timezone.utc)
+    timings={key:round(value,3) for key,value in (_ui_stages or {}).items()}
+    start=time.perf_counter()
     entries,context=evidence.retained_entries() if evidence is not None else ([],None)
+    timings['chat_snapshot_ms']=round((time.perf_counter()-start)*1000,3)
+    start=time.perf_counter()
     resources=monitor.report() if monitor is not None and monitor.count else None
+    timings['resource_snapshot_ms']=round((time.perf_counter()-start)*1000,3)
     counts=dict(ocr_rows=len(entries),resource_samples=len(resources['samples']) if resources is not None else 0)
+    start=time.perf_counter()
     target=target_evidence.snapshot() if target_evidence is not None else None
+    timings['target_snapshot_ms']=round((time.perf_counter()-start)*1000,3)
     if target is not None and target['samples']:counts['target_samples']=len(target['samples'])
     else:target=None
     # Freeze nested recognition metadata before handing it to a worker.
     # Do not duplicate the resource timeline: it lives in its own member.
+    start=time.perf_counter()
     tahoma=deepcopy({key:value for key,value in tahoma.items() if key!='resource_monitor'})
+    timings['recognition_copy_ms']=round((time.perf_counter()-start)*1000,3)
+    tahoma['bundle_preparation']=dict(scope='Wall-clock durations of completed UI snapshot stages for this export; excludes dialogs, worker encoding, disk writes and small assembly overhead. Not exclusive CPU.',stages=timings)
     # Count retained distinct observations, not the duplicated latest-bar
     # views or lifetime miss counters. The payload is already detached.
     vital=tahoma.get('vital_native_misses')

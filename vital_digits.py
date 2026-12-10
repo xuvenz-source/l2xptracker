@@ -13,7 +13,7 @@ from font_library import EXTRA,mask_string as signature,vital_lookup
 
 LOOKUP={threshold:vital_lookup(threshold) for threshold in (140,175)}
 
-def decode(mask,threshold,lookup=None):
+def decode(mask,threshold,lookup=None,*,_unknown_for=None):
     if mask.ndim!=2 or min(mask.shape)<3 or mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any():return None
     xs=np.flatnonzero(mask.any(0))
     if not len(xs):return None
@@ -26,7 +26,11 @@ def decode(mask,threshold,lookup=None):
         if not len(ys):return None
         top,bottom=int(ys[0]),int(ys[-1])+1
         char=(LOOKUP[threshold] if lookup is None else lookup).get(signature(part[top:bottom]))
-        if char is None:return None
+        if char is None:
+            if _unknown_for is None:return None
+            witness=_unknown_for(left,right,top,bottom)
+            if witness is None:return None
+            char,top,bottom=witness
         glyphs.append((char,left,right,top,bottom))
     text=''.join(g[0] for g in glyphs)
     if not re.fullmatch(r'(?:0|[1-9][0-9]{0,6})/[1-9][0-9]{0,6}',text):return None

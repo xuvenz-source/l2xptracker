@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "sha256": "a6d8933f118a3f8a27d7eb86ec4e1452bc6d982fe73330cce4bc114f4d95b6b2",
+  "rows": {
+    "row-01": {
+      "profile": "xp",
+      "text": "You have acquired 1,622 XP and 82 SP.",
+      "cohort": "baseline"
+    },
+    "row-02": {
+      "profile": "adena",
+      "text": "You have earned Bloody Axe Insignia.",
+      "cohort": "baseline"
+    },
+    "row-03": {
+      "profile": "xp",
+      "text": "You have acquired 1,622 XP and 82 SP.",
+      "cohort": "control"
+    },
+    "row-04": {
+      "profile": "xp",
+      "text": "You have acquired 1,622 XP and 82 SP.",
+      "cohort": "expansion"
+    },
+    "row-05": {
+      "profile": "xp",
+      "text": "You have acquired 1,622 XP and 82 SP.",
+      "cohort": "control"
+    },
+    "row-06": {
+      "profile": "adena_numeric",
+      "text": "You have obtained 387 Adena.",
+      "cohort": "baseline"
+    },
+    "row-07": {
+      "profile": "adena",
+      "text": "You have earned Bloody Axe Insignia.",
+      "cohort": "expansion"
+    },
+    "row-08": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "baseline"
+    },
+    "row-09": {
+      "profile": "xp",
+      "text": "You have acquired 1,622 XP and 82 SP.",
+      "cohort": "control"
+    },
+    "row-10": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "expansion"
+    },
+    "row-11": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "expansion"
+    },
+    "row-12": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "control"
+    },
+    "row-13": {
+      "profile": "consumable",
+      "text": "Use Soulshot: D-Grade.",
+      "cohort": "control"
+    },
+    "row-14": {
+      "profile": "adena",
+      "text": "You have earned Bloody Axe Insignia.",
+      "cohort": "control"
+    }
+  }
+}
