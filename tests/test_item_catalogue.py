@@ -79,6 +79,40 @@ class CatalogueTests(unittest.TestCase):
             again=FixtureSite();compile_catalogue(again,root,'c1')
             self.assertEqual(again.calls,[HOST+'/c1/items',HOST+'/c1/items?p=2'])
 
+    def test_missing_artwork_keeps_other_names_and_rejects_uncertain_alias(self):
+        from urllib.error import HTTPError
+        class Missing(FixtureSite):
+            def get(self,url,limit):
+                if url.endswith('/other.png'):
+                    raise HTTPError(url,404,'Not Found',None,None)
+                return super().get(url,limit)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);report=compile_catalogue(Missing(),root,'c1')
+            self.assertEqual(report['item_records'],6)
+            self.assertEqual(report['unavailable_icon_urls'],1)
+            self.assertEqual(report['unavailable_item_records'],1)
+            self.assertEqual(report['unavailable_names'],1)
+            self.assertEqual(report['mapped_names'],3)
+            records=json.loads((root/'catalogue/c1/provenance.json').read_text())['records']
+            missing=[r for r in records if r['file'] is None]
+            self.assertEqual(len(missing),1)
+            self.assertEqual(missing[0]['missing_http_status'],404)
+            icons=ItemIcons(root)
+            self.assertIsNone(icons.image('Ambiguous'))
+            self.assertIsNotNone(icons.image('Iron Ore'))
+
+    def test_access_denial_or_throttling_does_not_activate_catalogue(self):
+        from urllib.error import HTTPError
+        for code in (403,429,503):
+            class Denied(FixtureSite):
+                def get(self,url,limit):
+                    if url.endswith('.png'):raise HTTPError(url,code,'blocked',None,None)
+                    return super().get(url,limit)
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                with self.assertRaises(HTTPError):compile_catalogue(Denied(),root,'c1')
+                self.assertFalse((root/'active-catalogue.json').exists())
+
     def test_repeated_page_cannot_activate_partial_catalogue(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
