@@ -26,7 +26,7 @@ class EndpointReplayTests(unittest.TestCase):
         low[5,150]=high[5,150]=True
         self.assertEqual(symmetric_endpoint(low,high),(None,'detached_tail'))
         low,high=fixture()
-        high[4,0]=False
+        high[4,1]=False
         self.assertEqual(symmetric_endpoint(low,high),(None,'non_nested'))
 
     def test_packed_occupancy_and_padding(self):
