@@ -1,0 +1,7 @@
+# Monster history and inventory view (0.63.60 development)
+
+Open History → Target history. The default combines matching character groups by monster across the selected original-session scope. Disable the combine checkbox for character-by-character results. Character filters are applied before aggregation; monster and item filters afterward. Searching for an item selects monsters with that item but does not remove their other loot. Unattributed rewards are hidden by default and available separately via the existing checkbox. Original session IDs remain deduplicated and linked.
+
+Compact inventory mode displays a six-column page of item tiles, with quantity badges 1–99 or 99+ for 100 and above. Hover or keyboard focus shows the item name and full comma-formatted quantity and, if available, recorded units per estimated kill. Disable Inventory to see permanent text labels. Existing local PNG assignment and removal remain available via right-click or Shift+F10. Missing icons use a neutral placeholder; no game assets are bundled, downloaded or guessed.
+
+This is a read-only view of previously attributed events, not a change to capture, kill inference, loot association, history schema or event accounting. It cannot populate legacy sessions without target intervals. The existing live-target gate remains unchanged. Actual target recognition, graphical Windows interaction, monitor/DPI placement and icon coverage still need validation. No release or version change.
