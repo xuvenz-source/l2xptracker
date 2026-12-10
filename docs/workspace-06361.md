@@ -47,3 +47,7 @@ Quick navigation now provides keyboard instructions, result counts, no-match fee
 ## Responsive page headers and session navigation
 
 Shared page headers keep title and actions on one line when their measured requested widths fit, and move the existing action frame beneath the title otherwise. No controls are rebuilt. Monster History indicates the active sort column/direction and exposes Locate selected session, including Enter support; blank-list double clicks, invalid selection indices and update/capture-selection state do not trigger navigation. The prior candidate 70546fd passed Windows tests and portable build (run 2130); these new changes require their own CI and visual verification.
+
+## Dashboard readability and History refresh polish
+
+Dashboard metric cards can stack in one column below 330 px of available content width. The net-rate asterisk now has an explicit explanation, and Recent loot documents its existing 256-event lookback. History avoids replacing unchanged summary text (preserving reading position and selection), restores read-only state even on write failure, cleans up the summary trace and scheduled callback on destruction, and synchronises action availability immediately after rendering filtered rows. No change to underlying totals, historical data or recognition. New tests cover narrow metric layout and summary rendering, retry and teardown.
