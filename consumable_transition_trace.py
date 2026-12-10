@@ -1,0 +1,98 @@
+"""Opt-in bounded decision trace for short chat continuity failures.
+
+No image, text, player name, persistent hash or wall-clock time is retained.
+Anonymous row identities are assigned separately for each pair. Scores
+describe candidate displacements, not proof that any reward was missed.
+"""
+from collections import deque, Counter
+from threading import Lock
+import math
+import numpy as np
+from chat_style import row_group
+
+MAX_ROWS=16
+MAX_PIXELS=300_000
+PER_REASON=12
+MIN_INTERVAL=2.0
+REASONS=('corrected','no_overlap','changed_zero','positive_with_consumable')
+
+
+def row_identities(old,new):
+    """Pair-local exact mask equality, preserving blank and repeated rows."""
+    n=len(old)
+    ids={}
+    def encode(frame):
+        result=[]
+        for row in np.packbits(frame.reshape(n,-1),axis=1):
+            key=row.tobytes()
+            result.append(ids.setdefault(key,len(ids)))
+        return result
+    return encode(old),encode(new)
+
+
+def overlap_scores(old,new):
+    """Summaries of the actual fuzzy Dice candidate gates, not new decisions."""
+    n=len(old);a=old.sum(axis=(1,2));b=new.sum(axis=(1,2))
+    result=[]
+    for shift in range(n-1):
+        total=a[shift:]+b[:n-shift]
+        active=total>24
+        if int(active.sum())<2:continue
+        common=(old[shift:]&new[:n-shift]).sum(axis=(1,2))
+        dice=2*common[active]/total[active]
+        result.append(dict(shift=shift,active_rows=int(active.sum()),
+                           score=round(float(dice.mean()),6),
+                           passing_fraction=round(float((dice>=.55).mean()),6)))
+    return result
+
+
+class ConsumableTransitionTrace:
+    def __init__(self):
+        self.lock=Lock()
+        self.samples={reason:deque(maxlen=PER_REASON) for reason in REASONS}
+        self.last={}
+        self.counts=Counter()
+
+    def observe(self,old,new,rows,colours,live_shift,effective_shift,now,interval=None):
+        try:
+            if (old.ndim!=3 or old.shape!=new.shape or old.dtype!=np.bool_
+                    or new.dtype!=np.bool_ or not 3<=len(new)<=MAX_ROWS
+                    or new.size>MAX_PIXELS or len(rows)!=len(new)
+                    or not math.isfinite(now) or np.array_equal(old,new)):
+                return
+            reason=('corrected' if live_shift!=effective_shift else
+                    'no_overlap' if effective_shift is None else
+                    'changed_zero' if effective_shift==0 else 'positive_with_consumable')
+            # The single capture producer owns last; exporters read only
+            # complete detached samples under the lock.
+            if reason in self.last and now-self.last[reason]<MIN_INTERVAL:return
+            self.last[reason]=now
+            groups=[row_group(row,colours) for row in rows]
+            if ('consumable',) not in groups:return
+            if reason=='positive_with_consumable' and ('consumable',) not in groups[-effective_shift:]:return
+            old_ids,new_ids=row_identities(old,new)
+            sample=dict(old_ids=old_ids,new_ids=new_ids,
+                        old_populations=[int(x) for x in old.sum(axis=(1,2))],
+                        new_populations=[int(x) for x in new.sum(axis=(1,2))],
+                        new_groups=[list(g) for g in groups],
+                        live_shift=live_shift,effective_shift=effective_shift,
+                        interval_ms=round(interval*1000,3) if type(interval) in (int,float)
+                            and math.isfinite(interval) and 0<=interval<=60 else None,
+                        candidates=overlap_scores(old,new))
+            with self.lock:
+                self.samples[reason].append(sample)
+                self.counts[reason]+=1
+        except Exception:
+            with self.lock:self.counts['audit_errors']+=1
+
+    def report(self):
+        # Deep copy: callers may serialize/mutate outside the capture lock.
+        from copy import deepcopy
+        with self.lock:
+            counts={reason:self.counts[reason] for reason in (*REASONS,'audit_errors')}
+            samples={reason:deepcopy(list(values)) for reason,values in self.samples.items()}
+        return dict(schema=1,scope='Opt-in continuous short-panel transitions containing an exclusive consumable hue. '
+                    'Exact binary masks only, anonymous IDs local to each pair; no text or images. '
+                    'Changed frames sampled at most once per reason per two seconds, most recent 12 per reason. '
+                    'Candidate scores are observations, not evidence of a specific number of missed uses.',
+                    retained_limit=PER_REASON,counts=counts,samples=samples)
