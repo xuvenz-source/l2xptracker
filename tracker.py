@@ -2780,6 +2780,10 @@ class App(DiagnosticActions):
                             old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
                         else:
                             with performance.timed('chat_overlap'):shift=overlap(old,new)
+                            audit=getattr(getattr(self,'ocr_evidence',None),'consumable_overlap',None)
+                            if (audit is not None and colours and alignment and alignment[2]
+                                    and not clipped and not returning and not failures):
+                                audit.observe(old,new,row_rgb,colours,shift,reused,now)
                             if shift is None:
                                 enqueue_captured(sweep_buffer.flush())
                                 failures+=1;capture_state('SYNCING CHAT')
