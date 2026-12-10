@@ -64,4 +64,20 @@ class RowCacheTests(unittest.TestCase):
             generated.assert_called_once()
             count.assert_any_call('chat_new_disagree')
 
+    def test_exact_xp_fallback_only_calls_eligible_geometry(self):
+        from xp_exact17 import recognise_fallback
+        for height,edges,expected in ((16,(False,False),(0,1,0)),
+                                      (16,(True,True),(0,0,1)),
+                                      (16,(True,False),(0,0,0)),
+                                      (17,(False,False),(1,1,0)),
+                                      (17,(True,True),(1,0,1)),
+                                      (17,(True,False),(1,0,0)),
+                                      (19,(False,False),(0,1,0))):
+            rgb=np.zeros((height,345,3),np.uint8)
+            masks={t:np.zeros(rgb.shape[:2],bool) for t in (235,245)}
+            for t,edge in zip(masks,edges):masks[t][-1,100]=edge
+            with patch('xp_exact17.recognise',return_value=None) as exact,patch('xp_exact17.recognise_padded',return_value=None) as padded,patch('xp_exact17.recognise_descender_edge',return_value=None) as edge:
+                self.assertEqual(recognise_fallback(rgb,_mask_for=masks.__getitem__),(None,None))
+                self.assertEqual((exact.call_count,padded.call_count,edge.call_count),expected)
+
 if __name__=='__main__':unittest.main()
