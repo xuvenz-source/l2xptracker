@@ -2918,7 +2918,8 @@ class App(DiagnosticActions):
                         if clipped:
                             status('Chat bottom is clipped. Rebind the system-message panel and use Auto-fit chat, or include the full last line and a small margin. Tracking complete rows only.')
                         else:status(f'Tracking {target.title} — '+('focused only.' if pause_on_blur else 'visible chat, including in background.'))
-                        baseline=old is None;shift=None;stable=False
+                        baseline=old is None;shift=None;stable=False;resynced=False
+                        recovering=bool(failures);context_changed=not baseline and old_context!=mask_context
                         if baseline:
                             old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
                         else:
@@ -2943,7 +2944,7 @@ class App(DiagnosticActions):
                                 failures+=1;capture_state('SYNCING CHAT')
                                 if returning:failures=4
                                 if failures>=4:
-                                    self.inbox.put(('gap','No reliable row overlap; resynchronised without counting ambiguous lines.')); old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context; failures=0
+                                    self.inbox.put(('gap','No reliable row overlap; resynchronised without counting ambiguous lines.')); old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context; failures=0;resynced=True
                             else:
                                 continuous=bool(colours and alignment and alignment[2] and not clipped and not returning and not failures)
                                 failures=0;capture_state('SESSION ACTIVE' if batches else 'CHAT READY')
@@ -2984,6 +2985,9 @@ class App(DiagnosticActions):
                                               backlog=jobs.qsize())
                     if flow is not None and colours:
                         flow.observe_frame(len(new),shift,stable=stable,reused=reused,fast_requested=interval<.05,baseline=baseline)
+                        flow.observe_continuity(baseline=baseline,confirmed=bool(alignment and alignment[2]),clipped=clipped,
+                            returning=returning,recovering=recovering,rect_changed=rect_changed,measured=measured is not None,
+                            context_changed=context_changed,resynced=resynced)
                     halt.wait(remaining_wait(interval,time.monotonic()-tick))
         except Exception as e:
             diagnostic('capture exception',exc_info=True)
