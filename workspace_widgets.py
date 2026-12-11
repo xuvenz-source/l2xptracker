@@ -120,3 +120,11 @@ def bind_navigation_focus(buttons,*,vertical=False):
     for key,button in buttons.items():
         for sequence,direction in directions.items():
             button.bind(sequence,lambda event,k=key,d=direction:move_navigation_focus(buttons,k,d),add='+')
+
+
+def history_sash_position(height,fraction,row_height):
+    """Reserve room for session rows first, while retaining a detail area."""
+    if height<=1:return None
+    minimum=min(max(1,height-65),3*max(1,row_height)+50)
+    maximum=max(minimum,height-110)
+    return min(height-1,max(minimum,min(maximum,round(height*fraction))))
