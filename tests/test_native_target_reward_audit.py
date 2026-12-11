@@ -34,6 +34,19 @@ class NativeRewardAuditTests(unittest.TestCase):
         self.assertEqual(self.audit([reward(.8)],saturated=True)['status'],'transition_trace_saturated')
         self.assertEqual(correlate_native(track((0.,.5)),10.,None,[])['status'],'clock_unavailable')
 
+    def test_streaming_audit_preserves_overlap_and_competing_counts(self):
+        events=(reward(t) for t in (.8,3.1,10.,20.))
+        r=self.audit(events,((0.,.5),(.6,1.),(9.5,10.)))
+        self.assertEqual(r['counts'],{'competing_transitions':1,'competing_rewards':1,
+                                     'unique_in_retained_subset':1})
+        self.assertEqual(r['personal_xp_events'],4)
+
+    def test_large_stream_and_empty_windows(self):
+        r=self.audit((reward(100.+i) for i in range(10000)),())
+        self.assertEqual(r['counts'],{})
+        self.assertEqual(r['personal_xp_events'],10000)
+        self.assertEqual(r['transitions'],0)
+
     def test_clock_shift_latches_and_no_absolute_times_exported(self):
         now=[10.];wall=[WALL]
         c=ReceiptClock(lambda:now[0],lambda:wall[0]);c.check()

@@ -49,6 +49,10 @@ class NativeTargetTrack:
                                  end=round(received-self.origin,6),
                                  context=context,before=before,after=columns,change=kind))
 
+    def reward_snapshot(self):
+        return dict(saturated=self.saturated,changes=[dict(x) for x in self.changes
+                    if x['change']=='red_to_empty'])
+
     def report(self):
         return dict(counts=dict(self.counts),changes=[dict(x) for x in self.changes],
                     saturated=self.saturated,limit=self.limit,

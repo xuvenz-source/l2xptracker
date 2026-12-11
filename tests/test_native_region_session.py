@@ -72,6 +72,14 @@ class NativeRegionSessionTests(unittest.TestCase):
         self.assertEqual(self.session.report()['counts']['aux_yield_budget'],1)
         self.assertEqual(self.plan.mailbox.read(0,self.now),{})
 
+    def test_old_ui_time_or_revision_does_not_destroy_new_publication(self):
+        self.start()
+        self.assertEqual(self.plan.mailbox.read(0,1.05),{})
+        self.assertEqual(self.plan.mailbox.read(1,1.1),{})
+        self.assertIn('progress',self.plan.mailbox.read(0,1.2))
+        self.assertEqual(self.plan.mailbox.read(0,1.7),{})
+        self.assertEqual(self.plan.mailbox.read(0,1.2),{})
+
     def test_one_poll_per_step_and_scalar_handoff(self):
         self.start()
         self.assertEqual(self.source.poll.call_count,2)

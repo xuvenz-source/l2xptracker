@@ -82,6 +82,17 @@ class NativeProgressTests(unittest.TestCase):
         self.config['regions']=dict(self.config['regions'],level=dict(RECT,left=1))
         self.assertIsNone(self.consume(1.1))
 
+    def test_unusual_or_invalid_new_observation_marks_previous_value_unconfirmed(self):
+        self.publish(1,1.);self.consume(1.1)
+        self.publish(2,2.);self.consume(2.1)
+        self.assertTrue(self.feed.confirmed)
+        self.publish(3,3.,level=43);self.assertFalse(self.consume(3.1)[2])
+        self.assertFalse(self.feed.confirmed)
+        self.assertEqual(self.progress.level,42)
+        self.publish(4,4.,level=61);self.consume(4.1)
+        self.assertFalse(self.feed.confirmed)
+        self.assertIsNone(self.progress.candidate)
+
     def test_reset_clears_unconfirmed_but_preserves_confirmed_value(self):
         self.publish(1,1.);self.consume(1.1)
         self.publish(2,2.);self.consume(2.1)

@@ -32,10 +32,14 @@ class CandidateMailbox:
     def read(self,revision,now):
         with self.lock:
             if self.closed:return {}
-            self.latest={k:c for k,c in self.latest.items()
-                if c.delivery.revision==revision and finite(now)
-                and 0<=now-c.delivery.received_at<=MAX_AGE}
-            return dict(self.latest)
+            if not finite(now):return {}
+            # An older UI tick may read after a newer owner publication.
+            # Do not evict newer receipts or a different capture revision.
+            for k,c in tuple(self.latest.items()):
+                if c.delivery.revision==revision and now-c.delivery.received_at>MAX_AGE:
+                    self.latest.pop(k,None)
+            return {k:c for k,c in self.latest.items() if c.delivery.revision==revision
+                    and 0<=now-c.delivery.received_at<=MAX_AGE}
 
     def close(self):
         with self.lock:self.closed=True;self.latest.clear()
@@ -126,7 +130,9 @@ class NativeRegionSession:
             self.plan.completed_target_intervals=self.target_continuity.snapshot()
             self.reward_clock.check()
             track=self.target_continuity.track
-            self.plan.completed_target_track=dict(track=track.report(),origin=track.origin,
+            # Only depletion windows are needed for the post-session audit.
+            # The full anonymous transition trace remains in the report.
+            self.plan.completed_target_track=dict(track=track.reward_snapshot(),origin=track.origin,
                                                   anchor=self.reward_clock.snapshot())
         if self.character_continuity is not None:self.character_continuity.interrupt()
         self.plan.mailbox.close()

@@ -52,7 +52,7 @@ class NativeProgressFeed:
         if candidate is None:return None
         d=candidate.delivery
         if d.contexts!=contexts:return None
-        key=(id(plan),app.run_id,revision,d.epoch,d.generation,d.continuity,contexts)
+        key=(id(plan),app.run_id,revision,d.epoch,d.generation,d.continuity,contexts,config.get('cap'))
         if key!=self.key:
             self.reset(progress);self.key=key
         if self.last_token is not None and d.token<=self.last_token:return None
@@ -65,7 +65,7 @@ class NativeProgressFeed:
         if (type(cap) is not int or not 1<=cap<=len(XP) or type(level) is not int
                 or not 1<=level<=cap or not isinstance(pct,Decimal)
                 or not pct.is_finite() or not Decimal(0)<=pct<=Decimal(100)):
-            self.last_token=d.token;progress.candidate=None
+            self.last_token=d.token;progress.candidate=None;self.confirmed=False
             return None
         if native_progress_policy(app,config,context=context)!=policy:return None
         with app.pause_gate.lock:
@@ -74,5 +74,5 @@ class NativeProgressFeed:
             if latest is None or latest.delivery.token!=d.token:return None
             self.last_token=d.token;self.last_received=d.received_at
             accepted=progress.observe(level,pct,cap,now=d.received_at)
-            if accepted:self.confirmed=True
+            self.confirmed=bool(accepted)
             return level,pct,accepted

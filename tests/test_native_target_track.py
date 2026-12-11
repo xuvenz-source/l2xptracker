@@ -30,6 +30,16 @@ class NativeTargetTrackTests(unittest.TestCase):
         t.observe(2.25,'focused',150)
         self.assertEqual(t.report()['changes'],[])
 
+    def test_reward_snapshot_retains_only_depletion_windows(self):
+        t=NativeTargetTrack()
+        for when,cols in ((1.,150),(1.25,90),(1.5,0),(1.75,150)):
+            t.observe(when,CTX,cols)
+        snapshot=t.reward_snapshot()
+        self.assertEqual([x['change'] for x in snapshot['changes']],['red_to_empty'])
+        self.assertEqual(len(t.report()['changes']),3)
+        snapshot['changes'][0]['before']=1
+        self.assertEqual(t.reward_snapshot()['changes'][0]['before'],90)
+
     def test_bounded_retention_does_not_stop_counters(self):
         t=NativeTargetTrack(limit=1)
         for when,cols in ((1.,150),(1.25,0),(1.5,150),(1.75,0)):

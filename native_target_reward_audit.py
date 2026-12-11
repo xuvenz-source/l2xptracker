@@ -6,7 +6,7 @@ Never return target names, reward amounts, absolute clocks or kill counts.
 """
 from bisect import bisect_left,bisect_right
 from collections import Counter
-from datetime import datetime,timedelta
+from datetime import datetime
 import time
 from native_region_scheduler import finite
 from target_tracking import stamp
@@ -55,36 +55,44 @@ def correlate_native(track,origin,anchor,events):
                 or type(row['after']) is not int or row['after']!=0):
             return dict(base,status='invalid_transition')
         windows.append((origin+start,origin+end,origin+end+AFTER_EMPTY))
+    # Sorted, non-regressing window endpoints allow an event to affect a
+    # contiguous range of windows. Count those ranges without retaining
+    # the entire XP ledger or iterating each overlap individually.
+    windows.sort()
+    starts=[x[0]-CLOCK_TOLERANCE for x in windows]
+    ends=[x[2]+CLOCK_TOLERANCE for x in windows]
+    if any(a>b for a,b in zip(ends,ends[1:])):return dict(base,status='invalid_transition_order')
+    n=len(windows);delta=[0]*(n+1);single=[None]*n
     mono,wall=anchor
-    times=[];untimed=0
+    timed=0;untimed=0
     for e in events:
         if len(e)!=7:return dict(base,status='invalid_ledger')
         when,kind,actor,_,xp,sp,_=e
         if kind!='xp' or not isinstance(actor,str) or actor.casefold()!='you' or (xp is None and sp is None):continue
         try:point=mono+(stamp(when)-wall).total_seconds()
         except (ValueError,OverflowError):untimed+=1;continue
-        times.append((point,all(v is None or type(v) is int and v>=0 for v in (xp,sp))))
-    times.sort();points=[x[0] for x in times]
-    starts=sorted(x[0]-CLOCK_TOLERANCE for x in windows)
-    ends=sorted(x[2]+CLOCK_TOLERANCE for x in windows)
-    counts=Counter()
-    for start,end,upper in windows:
-        left=bisect_left(points,start-CLOCK_TOLERANCE)
-        right=bisect_right(points,upper+CLOCK_TOLERANCE)
+        timed+=1
+        left=bisect_left(ends,point);right=bisect_right(starts,point)
+        if left>=right:continue
+        delta[left]+=1;delta[right]-=1
+        if right-left==1:
+            single[left]=(point,all(v is None or type(v) is int and v>=0 for v in (xp,sp)))
+    counts=Counter();nearby=0
+    for i,(start,end,upper) in enumerate(windows):
+        nearby+=delta[i]
         if untimed:reason='untimed_competitor'
-        elif left==right:reason='no_observed_reward'
-        elif right-left>1:reason='competing_rewards'
+        elif nearby==0:reason='no_observed_reward'
+        elif nearby>1:reason='competing_rewards'
+        elif single[i] is None:reason='competing_transitions'
         else:
-            point,valid=times[left]
-            if bisect_right(starts,point)-bisect_left(ends,point)!=1:
-                reason='competing_transitions'
-            elif not valid:reason='invalid_reward'
+            point,valid=single[i]
+            if not valid:reason='invalid_reward'
             elif not start+CLOCK_TOLERANCE<point<upper-CLOCK_TOLERANCE:
                 reason='clock_boundary_uncertain'
             else:reason='unique_in_retained_subset'
         counts[reason]+=1
     return dict(base,status='evaluated',counts=dict(counts),
-                transitions=len(windows),personal_xp_events=len(times)+untimed,
+                transitions=n,personal_xp_events=timed+untimed,
                 untimed_xp_events=untimed)
 
 
