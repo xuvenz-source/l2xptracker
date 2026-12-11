@@ -91,6 +91,23 @@ class NativeRegionSessionTests(unittest.TestCase):
         self.poll(1,1.);self.poll(2,1.1)
         self.assertEqual(self.plan.mailbox.read(2,self.now),{})
 
+    def test_target_continuity_uses_admitted_source_without_exporting_name(self):
+        from native_region_session import NativeRegionSession
+        plan=NativeRegionPlan({'chat':CHAT,'target':RECT},
+                               {'target':Mock(return_value=('target','Wolf'))})
+        self.plan=plan
+        self.session.auxiliary=NativeRegionSession(plan,Mock(),self.target,CHAT,
+            self.halt,self.gate,clock=lambda:self.now,context=self.context)
+        self.poll(1,1.);self.poll(2,1.1);self.poll(3,1.4)
+        report=self.session.report()['regions']['target_continuity']
+        self.assertEqual(report['counts']['confirmed_intervals'],1)
+        self.assertNotIn('Wolf',str(report))
+        self.poll(4,1.5,missing=('target',))
+        self.poll(5,1.8)
+        report=self.session.report()['regions']['target_continuity']
+        self.assertEqual(report['counts']['confirmed_intervals'],1)
+        self.assertEqual(report['confirmed_seconds'],0.)
+
     def test_plan_requires_coherent_calibration(self):
         status=dict(binding=['Game','Class',800,600],regions={'level':RECT})
         self.assertIsNone(prepare_region_plan(self.target,CHAT,status,{}))

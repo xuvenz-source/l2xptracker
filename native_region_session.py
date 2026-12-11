@@ -1,13 +1,14 @@
 """Session-owned auxiliary native recognition and latest-only scalar handoff.
 
 No extra capture source, OCR, Tk calls or reward authority. The current
-experimental session may collect candidate diagnostics; no UI consumer yet.
+experimental session supplies scalar HUD candidates and target diagnostics.
 """
 from dataclasses import dataclass,field
 from threading import Lock
 import time
 from multi_capture_trial import calibrated_regions
 from native_region_candidates import NativeRegionCandidates,candidate_readers
+from native_target_continuity import NativeTargetContinuity
 from native_region_scheduler import DEFAULT_GROUPS,finite
 from window_capture import MAX_AGE
 from vitals import clean_vitals
@@ -63,6 +64,7 @@ class NativeRegionSession:
         self.halt=halt;self.gate=gate;self.clock=clock;self.context=context
         self.adapter=NativeRegionCandidates(plan.regions,plan.readers,clock=clock)
         self.failed=False
+        self.target_continuity=NativeTargetContinuity() if 'target' in plan.readers else None
 
     def contexts(self):
         result={}
@@ -91,10 +93,13 @@ class NativeRegionSession:
         with self.gate.lock:
             if self.halt.is_set() or not self.gate.accepts(revision):
                 self.interrupt();return
+            if self.target_continuity is not None:
+                self.target_continuity.observe(values.get('target'),self.clock())
             self.plan.mailbox.publish(values)
 
     def interrupt(self):
         self.adapter.interrupt()
+        if self.target_continuity is not None:self.target_continuity.interrupt()
         self.plan.mailbox.publish({})
 
     def disable(self):
@@ -102,7 +107,11 @@ class NativeRegionSession:
         self.interrupt()
 
     def close(self):
-        self.adapter.interrupt();self.plan.mailbox.close()
+        self.adapter.interrupt()
+        if self.target_continuity is not None:self.target_continuity.interrupt()
+        self.plan.mailbox.close()
 
     def report(self):
-        return dict(self.adapter.report(),failed=self.failed)
+        result=dict(self.adapter.report(),failed=self.failed)
+        if self.target_continuity is not None:result['target_continuity']=self.target_continuity.report()
+        return result
