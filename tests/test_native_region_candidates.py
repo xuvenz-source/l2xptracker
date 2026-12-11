@@ -183,7 +183,7 @@ class NativeCandidateTests(unittest.TestCase):
         for rgb in crops.values():rgb.setflags(write=False)
         batch=RegionFrame(2,1.,2,crops,0,frozenset())
         self.readers['vitals'].side_effect=lambda _: (.7,.5)
-        budget=Mock(side_effect=[None,'budget','budget'])
+        budget=Mock(side_effect=[None,None,'budget','budget'])
         result=self.a.advance(CapturePoll('frame',1,batch),0,self.contexts,self.policy,
                               should_yield=budget)
         self.assertEqual(set(result),{'vitals'})
@@ -192,6 +192,35 @@ class NativeCandidateTests(unittest.TestCase):
         fresh=self.frame(3,2.)['target']
         self.assertTrue(fresh.delivery.baseline)
         self.assertGreater(fresh.delivery.continuity,first['target'].delivery.continuity)
+
+    def test_deferred_reader_gets_first_opportunity_on_next_due_poll(self):
+        order=[]
+        for name,reader in self.readers.items():
+            value=reader.return_value
+            reader.side_effect=lambda _,n=name,v=value:(order.append(n),v)[1]
+        def poll(seq,now):
+            self.now=now
+            crops={k:np.ones((15,20,3),np.uint8) for k in self.regions}
+            for rgb in crops.values():rgb.setflags(write=False)
+            batch=RegionFrame(seq,now,seq,crops,0,frozenset())
+            budget=Mock(side_effect=[None,None,'budget','budget'])
+            return self.a.advance(CapturePoll('frame',1,batch),0,self.contexts,self.policy,
+                                  should_yield=budget)
+        self.assertEqual(set(poll(1,0.)),{'vitals'})
+        self.assertEqual(set(poll(2,1.)),{'progress'})
+        self.assertEqual(set(poll(3,2.)),{'target'})
+        self.assertEqual(order,['vitals','progress','target'])
+        self.assertEqual(self.a.report()['counts']['target']['deferred_priority_attempts'],1)
+        self.assertEqual(self.a.report()['deferred_groups'],['vitals','progress'])
+
+    def test_budget_exhaustion_during_context_check_prevents_reader_start(self):
+        crops={k:np.ones((15,20,3),np.uint8) for k in self.regions}
+        for rgb in crops.values():rgb.setflags(write=False)
+        batch=RegionFrame(1,0.,1,crops,0,frozenset())
+        budget=Mock(side_effect=[None,'budget','budget','budget'])
+        self.assertEqual(self.a.advance(CapturePoll('frame',1,batch),0,self.contexts,
+                                       self.policy,should_yield=budget),{})
+        for reader in self.readers.values():reader.assert_not_called()
 
     def test_reader_exception_is_local(self):
         self.readers['target'].side_effect=ValueError('private')

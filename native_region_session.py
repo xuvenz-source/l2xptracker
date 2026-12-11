@@ -124,18 +124,24 @@ class NativeRegionSession:
         self.interrupt()
 
     def close(self):
-        self.adapter.interrupt()
-        if self.target_continuity is not None:
-            self.target_continuity.interrupt()
-            self.plan.completed_target_intervals=self.target_continuity.snapshot()
-            self.reward_clock.check()
-            track=self.target_continuity.track
-            # Only depletion windows are needed for the post-session audit.
-            # The full anonymous transition trace remains in the report.
-            self.plan.completed_target_track=dict(track=track.reward_snapshot(),origin=track.origin,
-                                                  anchor=self.reward_clock.snapshot())
-        if self.character_continuity is not None:self.character_continuity.interrupt()
-        self.plan.mailbox.close()
+        # Disable UI delivery even if optional diagnostic finalisation fails.
+        try:
+            self.adapter.interrupt()
+            if self.target_continuity is not None:
+                self.target_continuity.interrupt()
+                self.plan.completed_target_intervals=self.target_continuity.snapshot()
+                self.reward_clock.check()
+                track=self.target_continuity.track
+                # Only depletion windows are needed for the post-session audit.
+                self.plan.completed_target_track=dict(track=track.reward_snapshot(),origin=track.origin,
+                                                      anchor=self.reward_clock.snapshot())
+            if self.character_continuity is not None:self.character_continuity.interrupt()
+        except Exception:
+            self.failed=True
+            self.plan.completed_target_intervals=None
+            self.plan.completed_target_track=None
+            raise
+        finally:self.plan.mailbox.close()
 
     def report(self):
         result=dict(self.adapter.report(),failed=self.failed)

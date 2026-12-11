@@ -64,9 +64,10 @@ class NativeChatSession:
 
     def _retire(self,status):
         self.terminal=status
-        self._interrupt()
-        try:self.source.close()
-        except Exception:self.terminal='stop_failed'
+        try:self._interrupt()
+        finally:
+            try:self.source.close()
+            except Exception:self.terminal='stop_failed'
         return self._status(self.terminal)
 
     def _context(self):
@@ -197,12 +198,19 @@ class NativeChatSession:
             if self.terminal=='stop_failed':raise RuntimeError('Native stop failed')
             return
         self.closed=True
-        if self.auxiliary is not None:self.auxiliary.close()
-        self._interrupt()
-        try:self.source.close()
-        except Exception:
-            self.terminal='stop_failed'
-            raise
+        try:
+            if self.auxiliary is not None:
+                try:self.auxiliary.close()
+                except Exception:
+                    self.counts['aux_close_errors']+=1
+            self._interrupt()
+        finally:
+            # Optional diagnostic or chat flush failure must never bypass
+            # the owner's mandatory native stop attempt.
+            try:self.source.close()
+            except Exception:
+                self.terminal='stop_failed'
+                raise
 
     def report(self):
         result=dict(counts=dict(self.counts),terminal=self.terminal,

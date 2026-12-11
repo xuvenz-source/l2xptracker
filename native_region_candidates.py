@@ -144,7 +144,7 @@ class NativeRegionCandidates:
         self.scheduler=NativeRegionScheduler(regions,{k:DEFAULT_GROUPS[k] for k in readers})
         self.readers=dict(readers);self.clock=clock
         self.current={};self.counts={k:Counter() for k in readers}
-        self.policy_counts=Counter()
+        self.policy_counts=Counter();self.deferred_order=[]
         self.cache_vitals=cache_vitals is True;self.vital_cache=None
 
     def interrupt(self):
@@ -188,22 +188,37 @@ class NativeRegionCandidates:
                 self.counts[group]['invalidated']+=1
         return dict(self.current)
 
+    def _defer(self,group):
+        self.scheduler.defer(group)
+        if group=='vitals':self.vital_cache=None
+        self.counts[group]['deferred_for_chat']+=1
+        if group not in self.deferred_order:self.deferred_order.append(group)
+
     def advance(self,poll,revision,contexts,policy,*,eligible=True,should_yield=None):
         deliveries=self.scheduler.advance(poll,revision,contexts,self.clock(),eligible=eligible)
         if self.vital_cache is not None and 'vitals' not in self.scheduler.current:
             self.vital_cache=None
         if not deliveries:return self.snapshot(policy)
         self.snapshot(policy,replaced=deliveries)
-        for group,delivery in deliveries.items():
+        # A previously deferred due reader gets first opportunity on a
+        # later fresh poll. Keep only group names, never old deliveries.
+        order=[g for g in self.deferred_order if g in deliveries]
+        order.extend(g for g in deliveries if g not in order)
+        for group in order:
+            delivery=deliveries[group]
             self.current.pop(group,None)
             count=self.counts[group]
             if should_yield is not None and should_yield() is not None:
-                self.scheduler.defer(group)
-                if group=='vitals':self.vital_cache=None
-                count['deferred_for_chat']+=1;continue
+                self._defer(group);continue
             if not self._accepted(delivery,self._policy(policy)):
                 if group=='vitals':self.vital_cache=None
                 count['discarded']+=1;continue
+            # Context validation itself can consume the remaining budget.
+            if should_yield is not None and should_yield() is not None:
+                self._defer(group);continue
+            if group in self.deferred_order:
+                self.deferred_order.remove(group)
+                count['deferred_priority_attempts']+=1
             count['attempts']+=1
             pairs=(None,None);columns=None;identity=None
             try:
@@ -243,6 +258,7 @@ class NativeRegionCandidates:
     def report(self):
         return dict(counts={k:dict(v) for k,v in self.counts.items()},
                     scheduling=self.scheduler.report(),policy=dict(self.policy_counts),
+                    deferred_groups=list(self.deferred_order),
                     vital_cache=dict(enabled=self.cache_vitals,retained_bytes=len(self.vital_cache[0][-1]) if self.vital_cache is not None else 0,
                                      max_bytes=VITAL_CACHE_MAX_BYTES,scope='One exact successful player crop; not an independent decoder vote.'),
                     scope='Native scalar candidates only; no verified readings or attribution.')

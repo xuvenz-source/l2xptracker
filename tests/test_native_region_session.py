@@ -111,6 +111,16 @@ class NativeRegionSessionTests(unittest.TestCase):
         self.assertTrue(self.plan.mailbox.closed)
         self.assertEqual(self.plan.mailbox.read(0,self.now),{})
 
+    def test_auxiliary_finalisation_error_closes_mailbox_and_retires_source(self):
+        self.start()
+        self.session.auxiliary.adapter.interrupt=Mock(side_effect=RuntimeError())
+        self.session.close()
+        self.assertTrue(self.plan.mailbox.closed)
+        self.assertTrue(self.session.auxiliary.failed)
+        self.assertIsNone(self.plan.completed_target_track)
+        self.source.close.assert_called_once()
+        self.assertEqual(self.session.counts['aux_close_errors'],1)
+
     def test_auxiliary_reader_error_is_local(self):
         self.reader.side_effect=RuntimeError()
         self.assertEqual(self.poll(1,1.),'source_baseline')

@@ -185,6 +185,22 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(self.session.step(),'context_wait')
         self.assertTrue(self.jobs.empty())
 
+    def test_auxiliary_close_failure_does_not_prevent_source_stop_or_chat_flush(self):
+        self.enable_wrap();self.hold_prefix()
+        self.session.auxiliary=Mock()
+        self.session.auxiliary.close.side_effect=RuntimeError('diagnostic error')
+        self.session.close()
+        self.session.close()
+        self.session.auxiliary.close.assert_called_once()
+        self.source.close.assert_called_once()
+        self.assertEqual(len(self.jobs.get_nowait()[1]),1)
+        self.assertEqual(self.session.counts['aux_close_errors'],1)
+
+    def test_chat_shutdown_failure_still_attempts_source_stop(self):
+        self.shadow.reset_rows.side_effect=RuntimeError('row error')
+        with self.assertRaises(RuntimeError):self.session.close()
+        self.source.close.assert_called_once()
+
     def test_stop_failure_latches_terminal(self):
         self.source.close.side_effect=RuntimeError()
         with self.assertRaises(RuntimeError):self.session.close()
