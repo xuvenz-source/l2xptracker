@@ -1865,18 +1865,51 @@ class App(DiagnosticActions):
     def open_settings(self):
         self.navigate('settings')
     def open_settings_section(self,label):
-        if self.update_busy:return
+        if self.update_busy or getattr(self,'selecting',False) or label not in self.settings_scroll:return
         self.navigate('settings');self.settings_tabs.select(self.settings_scroll[label])
+        self.sync_settings_navigation()
     def sync_settings_navigation(self,*_):
         active=self.settings_tabs.select()
         for label,button in self.settings_buttons.items():
-            button.state(['selected'] if str(self.settings_scroll[label])==active else ['!selected'])
+            selected=str(self.settings_scroll[label])==active
+            state='selected' if selected else '!selected'
+            if not button.instate([state]):button.state([state])
+            if selected and hasattr(self,'settings_choice'):
+                caption=self.settings_captions[label]
+                if self.settings_choice.get()!=caption:self.settings_choice.set(caption)
+    def choose_settings_section(self,*_):
+        label=next((key for key,caption in self.settings_captions.items()
+                    if caption==self.settings_choice.get()),None)
+        if label is not None:self.open_settings_section(label)
+        self.sync_settings_navigation()
+    def reflow_settings_index(self,width):
+        if width<=1:return
+        # Reserve enough space for the settings form, scaled with the native index.
+        compact=width<self.settings_index.winfo_reqwidth()+max(440,self.settings_index.winfo_reqwidth()*2)
+        if compact==self.settings_compact:return
+        self.settings_compact=compact
+        if compact:
+            self.settings_index.pack_forget()
+            self.settings_compact_bar.pack(side='top',fill='x',before=self.settings_tabs,pady=(0,6))
+        else:
+            self.settings_compact_bar.pack_forget()
+            self.settings_index.pack(side='left',fill='y',before=self.settings_tabs)
+        self.sync_settings_navigation()
     def build_settings(self,win,*,snapshot=None):
         if snapshot is None:snapshot=read_preferences()
         PageHeader(win,'Settings','Capture, overlays, appearance and application preferences.').pack(fill='x',pady=(0,10))
         from workspace_navigation import SETTINGS_GROUPS
         layout=ttk.Frame(win);layout.pack(fill='both',expand=True)
-        index=ttk.Frame(layout,padding=(0,0,8,0));index.pack(side='left',fill='y')
+        index=self.settings_index=ttk.Frame(layout,padding=(0,0,8,0));index.pack(side='left',fill='y')
+        self.settings_compact=False
+        self.settings_captions={key:caption for _,entries in SETTINGS_GROUPS for key,caption in entries}
+        self.settings_compact_bar=ttk.Frame(layout)
+        ttk.Label(self.settings_compact_bar,text='Preferences:').pack(side='left',padx=(0,6))
+        self.settings_choice=tk.StringVar(master=win)
+        self.settings_picker=ttk.Combobox(self.settings_compact_bar,textvariable=self.settings_choice,
+                                         values=tuple(self.settings_captions.values()),state='readonly',width=24)
+        self.settings_picker.pack(side='left',fill='x',expand=True)
+        self.settings_picker.bind('<<ComboboxSelected>>',self.choose_settings_section)
         settings_tabs=self.settings_tabs=ttk.Notebook(layout,style='Workspace.TNotebook')
         settings_tabs.pack(side='left',fill='both',expand=True)
         self.settings_scroll={};self.settings_buttons={}
@@ -1889,6 +1922,8 @@ class App(DiagnosticActions):
                     command=lambda name=label:self.open_settings_section(name))
                 button.pack(fill='x',pady=(0,3));self.settings_buttons[label]=button
         settings_tabs.bind('<<NotebookTabChanged>>',self.sync_settings_navigation,add='+')
+        layout.bind('<Configure>',lambda e:self.reflow_settings_index(e.width),add='+')
+        layout.bind('<Map>',lambda e:self.reflow_settings_index(layout.winfo_width()),add='+')
         self.sync_settings_navigation()
         content,hudpage,playerpage,appearancepage,updatepage,recognitionpage,advancedpage=(self.settings_scroll[k].content for k in ('Tracking','HUD','Player status','Appearance','Updates','Recognition','Advanced'))
         ttk.Label(content,text='Session tracking',style='Section.TLabel').pack(anchor='w')
