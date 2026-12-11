@@ -1,0 +1,34 @@
+# Window capture evolution — 0.63.62 development
+
+## Phase 1: isolated read-only prototype
+
+Microsoft Windows Graphics Capture supports selecting a window by HWND (Windows 10 1903+ for CreateForWindow). Reference:
+https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow
+
+The candidate Python adapter is windows-capture 2.0.1, optional Windows x64 dependency, not in production or portable requirements. PyPI wheel SHA-256: 209c2318e2168802b9afd1005e99499639e8835e71a1e188a3ddc77c7ccc3f04. No publishing provenance on PyPI; a hash pins identity, not trust. The upstream main wrapper exposes window_hwnd, cursor_capture, event callbacks, start_free_threaded, timespan, frame_buffer and capture control. Exact installed wheel API and native dependencies still require review and Windows smoke validation; no guarantee of compatibility based on main source alone.
+https://pypi.org/project/windows-capture/2.0.1/
+https://github.com/NiiightmareXD/windows-capture/blob/main/windows-capture-python/windows_capture/__init__.py
+
+The adapter binds the existing explicit target HWND/PID/class and calibrated client size; DWM extended bounds supply candidate frame-to-client offsets. Accept only matching uint8 BGRA dimensions; copy requested client-local RGB crops together into one bounded latest-frame batch. Never resize, guess a border, silently switch to another capture target, or use desktop pixels as a hidden fallback. Cursor capture disabled; OS capture indicator and protections retained. Duplicate/non-increasing native timestamps, stale callback receipt, invalid geometry, minimised/closed windows and wholly black requested crops are not passed on as fresh data. Callback-receipt freshness is not proof of source age or game rendering; late delivery, frame freezes, HDR, exact alignment and change-only delivery require separate tests. Latest-frame replacement can lose intermediate content and is not an event queue.
+
+No access to game process memory, injected code, renderer hooks, file changes, input synthesis, packets or restriction bypass. Follow the applicable game/server policy. This is not live tracking, and nothing imports the backend from tracker.py. No change to the published release.
+
+## Developer smoke probe
+
+Use a separate Windows x64 Python environment. Review the native wheel/source and dependency chain before installing the optional requirements. Normal installation remains unchanged.
+
+    python -m pip install -r requirements.txt -r requirements-window-capture.txt
+    python probe_window_capture.py --region LEFT TOP WIDTH HEIGHT --seconds 30
+
+Replace the four uppercase placeholders with a real calibrated client-local rectangle containing continuously changing visible content. During the countdown focus only the intended game window. Keep it visible briefly, then cover it with another application without minimising it. Output is counts only, not screenshots, titles or text. Positive changing background batches are preliminary evidence of capture; they do not establish glyph parity or complete tracking. Try a benign test window before the game. Do not use against protected content. A minimized client or blocked/black capture must remain unavailable. No forced restore. DPI awareness is set before window queries in the isolated process; production executable DPI configuration still needs verification.
+
+## Integration gates
+
+1. Review pinned native dependency, packaging, and native stop/join behaviour (including errors and device loss).
+2. Verify precise client geometry and RGB parity against MSS on stationary UI, multiple DPIs, monitors, HDR and windowed/borderless modes. Reject mismatched or uncertain geometry.
+3. Measure freshness, dropped intermediate frames, capture/copy cost and CPU/GPU/working set. Native timestamps need explicit monotonic-clock validation and baseline resets; callback receipt is not source time.
+4. Add a user-facing opt-in capture test/preview and fixed privacy-safe diagnostics; keep Desktop capture the default.
+5. Integrate a single shared capture source for chat, then vitals and target regions. Respect manual/focus pause; rebind/resize/source changes require a fresh baseline. Distinguish unavailable from unchanged without replaying stale rewards. Never silently switch sources.
+6. Verify independent gameplay counts with covered and visible game windows, restoration after minimisation, shutdown/updater lifecycle, and fallback. Only then consider enabling the experimental backend in a portable release.
+
+Eight mocked/synthetic tests cover geometry, colour conversion, identity, crop bounds, latest buffer, stop, minimisation/restore, invalid frame and revalidation. They do not exercise the native WGC implementation. Production packaging remains unchanged.
