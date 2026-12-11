@@ -15,14 +15,14 @@ POLL_INTERVAL=.05
 ACTIVE=frozenset(('queued','no_rows','queue_full'))
 GAPS=frozenset(('window_unavailable','stalled','source_closed','read_failed',
                 'sequence_regression','context_wait','expired_before_queue',
-                'revision_discarded','queue_full','source_baseline'))
+                'revision_discarded','queue_full','source_baseline','row_gap','row_wait'))
 
 
 def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
                        api_factory=Windows,session_factory=NativeChatSession,
                        clock=time.monotonic,wait=None):
     session=None;last_state=None;last_active=None;last_revision=None
-    interrupted=False;terminal=None
+    interrupted=False;terminal=None;reported_drops=0
     wait=halt.wait if wait is None else wait
     def state(value):
         nonlocal last_state
@@ -44,7 +44,7 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
             # A duplicate/no-frame poll must not advance time forever.
             # Recheck revision while accounting, independently of the queue.
             with gate.lock:
-                active=(status in ACTIVE and poll is not None and poll.status=='frame'
+                active=(status in ACTIVE and session.validated_frame is True and poll is not None and poll.status=='frame'
                         and poll.batch is not None and 0<=now-poll.batch.received_at<=MAX_AGE
                         and not halt.is_set() and gate.accepts(session.revision))
                 if active:
@@ -55,8 +55,11 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
                 elif status not in ACTIVE or last_revision!=session.revision or (
                         last_active is not None and now-last_active>MAX_AGE):
                     last_active=None
+            dropped=session.counts.get('dropped_rows',0)-reported_drops
+            if dropped>0:
+                performance.record_drop(dropped)
+                reported_drops+=dropped
             if status=='queue_full':
-                performance.record_drop(1)
                 app.inbox.put(('gap','Native chat OCR backlog full; physical rows dropped.'))
             elif status in GAPS and not interrupted:
                 if last_state in ('CHAT READY','SESSION ACTIVE'):

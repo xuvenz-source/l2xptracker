@@ -68,13 +68,36 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.manager.poll().status,'start_failed')
         self.factory.assert_called_once()
 
-    def test_retry_budget_and_pause(self):
-        for _ in range(MAX_STARTS):
+    def test_deliberate_pauses_do_not_consume_fault_budget(self):
+        for _ in range(MAX_STARTS+3):
             self.assertEqual(self.manager.poll().status,'frame')
             self.assertEqual(self.manager.poll(paused=True).status,'paused')
             self.now+=1.1
+        self.assertEqual(self.manager.poll().status,'frame')
+        self.assertEqual(self.manager.faults,0)
+
+    def test_fault_budget_still_bounded(self):
+        for _ in range(MAX_STARTS):
+            self.assertEqual(self.manager.poll().status,'frame')
+            self.manager.source.buffer.closed=True
+            self.assertEqual(self.manager.poll().status,'source_closed')
+            self.now+=1.1
         self.assertEqual(self.manager.poll().status,'retry_exhausted')
         self.assertEqual(self.factory.call_count,MAX_STARTS)
+
+    def test_stable_fresh_frames_restore_fault_budget(self):
+        self.manager.poll()
+        self.manager.source.buffer.closed=True
+        self.manager.poll()
+        self.now=1.1
+        self.manager.poll()
+        self.assertEqual(self.manager.faults,1)
+        for seq in range(2,125):
+            self.now+=.25
+            self.manager.source.read.return_value=RegionFrame(seq,self.now,seq,{'chat':np.ones((2,2,3),np.uint8)})
+            self.assertEqual(self.manager.poll().status,'frame')
+        self.assertEqual(self.manager.faults,0)
+        self.assertEqual(self.manager.report()['lifecycle']['counts']['fault_budget_resets'],1)
 
     def test_invalid_geometry_never_opens_source(self):
         self.available.return_value=None

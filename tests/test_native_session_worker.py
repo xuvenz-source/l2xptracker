@@ -13,7 +13,7 @@ class NativeWorkerTests(unittest.TestCase):
                                  inbox=Queue(),ocr_exited=threading.Event())
         self.now=1.
         self.session=Mock();self.session.terminal=None;self.session.revision=0
-        self.session.counts={'queued':0}
+        self.session.counts={'queued':0};self.session.validated_frame=True
         self.session.report.return_value={'counts':{}}
         def step():
             self.session.last_poll=SimpleNamespace(status='frame',batch=SimpleNamespace(received_at=self.now))
@@ -55,6 +55,10 @@ class NativeWorkerTests(unittest.TestCase):
         self.run_worker()
         self.assertTrue(self.halt.is_set())
         self.assertEqual(self.app.native_chat_report['worker_terminal'],'retry_exhausted')
+    def test_unvalidated_frames_do_not_advance_time(self):
+        self.session.validated_frame=False
+        self.run_worker()
+        self.assertEqual(self.app.active_seconds,0.)
     def test_paused_time_not_counted(self):
         self.gate.toggle()
         self.run_worker()

@@ -10,7 +10,8 @@ from window_capture import WindowCapture, target_geometry
 
 RETRY_DELAY=1.0
 STALL_TIMEOUT=2.0
-MAX_STARTS=4
+MAX_STARTS=4  # Initial source plus three consecutive fault-driven replacements.
+STABLE_SECONDS=30.
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class CaptureLifecycle:
         self.factory=factory;self.available=available;self.clock=clock
         self.source=None;self.epoch=0;self.starts=0;self.retry_at=0.
         self.last_fresh=None;self.last_sequence=None
+        self.faults=0;self.stable_since=None
         self.terminal=None;self.closed=False
         self.counts=Counter();self.retired=Counter()
 
@@ -47,13 +49,14 @@ class CaptureLifecycle:
         try:self.retired.update({k:v for k,v in source.buffer.report().items()
                                  if type(v) is int and v>=0})
         except Exception:self.counts['report_error']+=1
-        self.last_sequence=None;self.last_fresh=None
+        self.last_sequence=None;self.last_fresh=None;self.stable_since=None
         return True
 
     def _retire(self,now,reason):
         if not self._stop():return self._result('stop_failed')
         self.retry_at=now+RETRY_DELAY
         self.counts['retired_'+reason]+=1
+        if reason!='paused':self.faults+=1
         return self._result(reason)
 
     def poll(self,*,paused=False):
@@ -70,7 +73,7 @@ class CaptureLifecycle:
             return self._result('window_unavailable')
         if self.source is None:
             if now<self.retry_at:return self._result('retry_wait')
-            if self.starts>=MAX_STARTS:
+            if self.faults>=MAX_STARTS:
                 self.terminal='retry_exhausted'
                 return self._result(self.terminal)
             self.starts+=1
@@ -94,6 +97,10 @@ class CaptureLifecycle:
         now=self.clock()
         if batch is not None:
             if self.last_sequence is None or batch.sequence>self.last_sequence:
+                if self.stable_since is None or now-self.last_fresh>0.5:
+                    self.stable_since=now
+                if self.faults and now-self.stable_since>=STABLE_SECONDS:
+                    self.faults=0;self.counts['fault_budget_resets']+=1
                 self.last_sequence=batch.sequence;self.last_fresh=now
                 return self._result('frame',batch)
             if batch.sequence<self.last_sequence:
@@ -115,4 +122,5 @@ class CaptureLifecycle:
             except Exception:pass
         return dict(source=dict(counts,closed=self.closed and self.source is None),
                     lifecycle=dict(counts=dict(self.counts),epochs=self.epoch,
-                                   start_attempts=self.starts,terminal=self.terminal))
+                                   start_attempts=self.starts,consecutive_faults=self.faults,
+                                   fault_limit=MAX_STARTS,terminal=self.terminal))

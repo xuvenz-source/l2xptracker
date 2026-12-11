@@ -2702,9 +2702,9 @@ class App(DiagnosticActions):
             data=dict(self.saved,pitch=int(self.pitch.get())); settings.save(data); self.saved=data
         except (ValueError, OSError): pass
     def select(self,kind='chat',direct=False):
-        if self.running and getattr(self,'session_native_chat',False) is True:
-            messagebox.showinfo('Background capture','Stop the native chat session before changing bound areas.',parent=self.root);return
         if getattr(getattr(self,'capture_test_panel',None),'busy',False) is True:return
+        if getattr(self,'running',False) is True and getattr(self,'session_native_chat',False) is True:
+            messagebox.showinfo('Background capture','Stop the native chat session before changing bound areas.',parent=self.root);return
         if getattr(self,'update_busy',False) or self.selecting or self.closing:return
         if self.pending and not self.running:
             messagebox.showinfo('Bound areas','Wait for the current session to finish processing.');return

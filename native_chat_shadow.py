@@ -100,6 +100,7 @@ class NativeChatShadow:
         self.counts=Counter()
         self.preview=preview
         self.deliver_rows=bool(deliver_rows)
+        self.last_observation='unavailable'
         self.alignment=None
         self.last_alignment=None
         self.old=None
@@ -117,17 +118,21 @@ class NativeChatShadow:
         self.last_alignment=None
         self.old=None
         self.old_rgb=None
+        self.last_observation='unavailable'
 
     def observe(self,batch,now,context):
         status,rgb=self.fence.admit(batch,now,context)
         self.counts[status]+=1
+        self.last_observation=status
         if status not in ('baseline','new_frame'):
             if status!='no_new_frame':self.reset_rows()
+            self.last_observation=status
             return
         if status=='baseline':self.reset_rows()
         # Static pixels do not need another row mask or overlap calculation.
         if self.old_rgb is not None and np.array_equal(self.old_rgb,rgb):
             self.counts['identical_rgb']+=1
+            self.last_observation='valid'
             return
         if self.last_alignment is None or now-self.last_alignment>=2:
             measured=row_alignment(rgb,self.pitch,self.colours)
@@ -135,6 +140,7 @@ class NativeChatShadow:
             if not measured[2]:
                 self.counts['unconfirmed_alignment']+=1
                 self.reset_rows()
+                self.last_observation='unaligned'
                 return
             if self.alignment is not None and self.alignment[:2]!=measured[:2]:
                 self.counts['alignment_changes']+=1
@@ -144,15 +150,18 @@ class NativeChatShadow:
         if self.alignment is None or bottom_clipped(rgb,*self.alignment[:2],self.colours):
             self.counts['clipped_or_unaligned']+=1
             self.reset_rows()
+            self.last_observation='clipped'
             return
         masks,rows=aligned_rows(rgb,*self.alignment[:2],self.colours)
         delivery=None
+        self.last_observation='valid'
         if self.old is None:
             self.counts['row_baselines']+=1
         else:
             shift=overlap(self.old,masks)
             if shift is None:
                 self.counts['unresolved_overlap']+=1
+                self.last_observation='overlap_gap'
             elif shift==0:
                 self.counts['stationary_overlap']+=1
             elif exact_unique_overlap(self.old,masks,shift):
@@ -167,6 +176,7 @@ class NativeChatShadow:
                         delivery=None
             else:
                 self.counts['ambiguous_positive_overlap']+=1
+                self.last_observation='overlap_gap'
         # Every unresolved comparison becomes a baseline; never bridge a gap.
         self.old=masks.copy()
         self.old_rgb=rgb.copy()

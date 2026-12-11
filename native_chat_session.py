@@ -26,7 +26,7 @@ class NativeChatSession:
         self.shadow=shadow if shadow is not None else NativeChatShadow(
             self.region,pitch,colours,deliver_rows=True)
         self.revision=None;self.epoch=None;self.terminal=None;self.closed=False
-        self.counts=Counter();self.last_poll=None
+        self.counts=Counter();self.last_poll=None;self.validated_frame=False
 
     def _status(self,status):
         self.counts[status]+=1
@@ -54,6 +54,7 @@ class NativeChatSession:
         A generation/revision or interruption changes the baseline, not
         already committed jobs from a valid prior capture.
         """
+        self.validated_frame=False
         if self.terminal:return self._status(self.terminal)
         if self.closed or self.halt.is_set():return self._status('stopped')
         paused,rev,focus_only,target,region=self.gate.capture_context(self.target,self.region)
@@ -98,9 +99,14 @@ class NativeChatSession:
             if self.halt.is_set() or not self.gate.accepts(rev):
                 self._interrupt()
                 return self._status('revision_discarded')
+            observation=self.shadow.last_observation
+            if observation in ('unaligned','clipped','overlap_gap','expired','invalid','regression','context_reset','unavailable'):
+                return self._status('row_gap' if observation=='overlap_gap' else 'row_wait')
+            self.validated_frame=(poll.status=='frame' and observation=='valid')
             if delivery is None:
                 return self._status('no_rows')
             if not 0<=self.clock()-delivery.received_at<=MAX_AGE:
+                self.validated_frame=False
                 self._interrupt()
                 return self._status('expired_before_queue')
             # Existing OCR worker consumes (timestamp, RGB rows). No source
