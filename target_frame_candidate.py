@@ -3,8 +3,32 @@
 No scheduler, OCR fallback, target absence inference or archive authority.
 Only the reviewed icon geometry can dispatch the native name reader.
 """
+import numpy as np
 from target_icon_witness import inspect
+from target_bar_audit import REGION
 from target_tracking import clean_target,name_crop,target_name_mask_details
+
+
+# Exact additional layout observed in the 2026-12-11 09:38 UTC bundle.
+# The original two-icon foreground witness matched only offset (12,1)
+# on 24/32 frames. No offset search, scaling or relaxed palette in live use.
+EXPANDED_NAME=dict(left=32,top=4,width=124,height=19)
+
+
+def reviewed_native_geometry(frame,region):
+    """Map only the two reviewed calibrations into the original witness."""
+    if not isinstance(frame,np.ndarray) or frame.dtype!=np.uint8:return None
+    if frame.shape==(45,160,3) and region==REGION:
+        return frame,REGION
+    if frame.shape==(46,173,3) and region==EXPANDED_NAME:
+        return frame[1:46,12:172],REGION
+    return None
+
+
+def native_frame_candidate(frame,region):
+    mapped=reviewed_native_geometry(frame,region)
+    if mapped is None:return frame_candidate(frame,region)
+    return frame_candidate(*mapped)
 
 
 def native_name_details(frame,region):

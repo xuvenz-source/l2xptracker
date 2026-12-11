@@ -3,7 +3,7 @@ import base64,zlib,unittest
 from unittest.mock import Mock
 import numpy as np
 from glyph_core import unpack_mask
-from target_frame_candidate import frame_candidate
+from target_frame_candidate import frame_candidate,native_frame_candidate,reviewed_native_geometry,EXPANDED_NAME
 from target_bar_audit import REGION
 from test_target_icon_witness import fixture
 
@@ -28,6 +28,22 @@ class FrameCandidateTests(unittest.TestCase):
         result=frame_candidate(frame,REGION)
         self.assertEqual(result['presence'],'unknown');self.assertIsNone(result['name'])
         self.assertEqual(result['name_reason'],'presence_unwitnessed')
+
+    def test_exact_expanded_layout_preserves_reviewed_name_and_icon_gate(self):
+        original=named_fixture()
+        expanded=np.zeros((46,173,3),np.uint8)
+        expanded[1:46,12:172]=original
+        mapped,region=reviewed_native_geometry(expanded,EXPANDED_NAME)
+        np.testing.assert_array_equal(mapped,original)
+        self.assertEqual(region,REGION)
+        self.assertEqual(native_frame_candidate(expanded,EXPANDED_NAME),
+                         frame_candidate(original,REGION))
+        self.assertEqual(native_frame_candidate(expanded,dict(EXPANDED_NAME,left=31))['presence_reason'],
+                         'unsupported_geometry')
+        # A shifted icon or unsupported crop cannot be rescued by searching.
+        expanded[8:21,14:29]=0
+        self.assertEqual(native_frame_candidate(expanded,EXPANDED_NAME)['presence_reason'],'icon_mismatch')
+        self.assertIsNone(reviewed_native_geometry(expanded[:45],EXPANDED_NAME))
 
     def test_no_name_work_without_presence(self):
         reader=Mock(side_effect=AssertionError('must not run'))

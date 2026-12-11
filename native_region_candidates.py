@@ -16,7 +16,7 @@ from vitals import clean_vitals, crop_bar, bar_fraction, compatible_pair
 from vital_digits import recognise_vital_pair
 from vital_monitor import numeric_crop
 from target_calibration import validate_calibration, matches_binding
-from target_frame_candidate import frame_candidate
+from target_frame_candidate import native_frame_candidate as frame_candidate, reviewed_native_geometry
 from target_bar_witness import inspect_track
 from native_target_track import checked_columns
 from target_tracking import clean_target
@@ -83,7 +83,9 @@ def _normalise(group,values):
 
 def target_track_columns(rgb,region):
     try:
-        result=inspect_track(rgb,region)
+        mapped=reviewed_native_geometry(rgb,region)
+        if mapped is None:return None
+        result=inspect_track(*mapped)
         n=checked_columns(result['columns'])
         if n is not None and result['status']==('empty_track' if n==0 else 'filled_track'):
             return n
@@ -140,6 +142,8 @@ def candidate_readers(target,regions,status,saved):
                     result=frame_candidate(crops['target'],name)
                     reason=result.get('presence_reason')
                     target_counts[reason if reason in ('unsupported_geometry','icon_mismatch','icon_witness') else 'other_presence']+=1
+                    if reviewed_native_geometry(crops['target'],name) is not None:
+                        target_counts['reviewed_expanded_geometry' if crops['target'].shape==(46,173,3) else 'reviewed_original_geometry']+=1
                     if result['presence']=='target':
                         target_counts['name_candidate' if result['name'] is not None else 'name_abstained']+=1
                     columns=target_track_columns(crops['target'],name) if result['name'] is not None and result['presence']=='target' else None
