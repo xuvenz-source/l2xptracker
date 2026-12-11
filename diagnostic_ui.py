@@ -218,6 +218,8 @@ class DiagnosticActions:
         from chat_style import palette_cache_summary
         from status_telemetry import working_set
         report=tahoma_report();report['performance']=performance.report()
+        native=getattr(self,'native_chat_report',None)
+        if isinstance(native,dict):report['native_chat_session']=native
         evidence=getattr(self,'ocr_evidence',None)
         if evidence is not None and hasattr(evidence,'alignment_report'):
             report['chat_alignment']=evidence.alignment_report()

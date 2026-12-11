@@ -1970,6 +1970,10 @@ class App(DiagnosticActions):
             from window_capture_test_ui import CaptureTestPanel
             self.capture_test_panel=CaptureTestPanel(content,self)
             self.capture_test_panel.pack(fill='x',pady=(0,8))
+            self.native_chat_var=tk.BooleanVar(master=win,value=getattr(self,'native_chat_requested',False) is True)
+            ttk.Checkbutton(content,text='Use experimental background chat capture',variable=self.native_chat_var,
+                            command=self.change_native_chat_mode).pack(anchor='w')
+            wrapped_label(content,text='Optional, for this application run only. Applies to the next session. Chat can be read behind other windows; HP/MP and target evidence still require visible regions. Stop before rebinding. Recovery can miss messages; review totals carefully.',limit=500).pack(fill='x',pady=(3,8))
         hudappearance=ttk.LabelFrame(hudpage,text='General appearance',padding=8);hudappearance.pack(fill='x',pady=(0,8))
         ttk.Checkbutton(hudappearance,text='Show floating game HUD',variable=self.hud_enabled,command=self.apply_hud_config).pack(anchor='w',pady=(0,4))
         opacity=ttk.Frame(hudappearance);opacity.pack(fill='x')
@@ -2335,6 +2339,22 @@ class App(DiagnosticActions):
         self.hud_net_adena=bool(self.hud_net_adena_var.get());self.preview_hud()
         try:save_hud_net_adena(self.hud_net_adena)
         except OSError as e:self.status.set(f'HUD Adena display changed, but could not save: {e}')
+    def change_native_chat_mode(self):
+        from window_capture_test import dependency_available,eligible
+        previous=getattr(self,'native_chat_requested',False) is True
+        enabled=self.native_chat_var.get() is True
+        if not eligible(self) or getattr(getattr(self,'capture_test_panel',None),'busy',False) is True:
+            self.native_chat_var.set(previous);return
+        if enabled:
+            if not dependency_available():
+                self.native_chat_var.set(previous)
+                messagebox.showinfo('Background capture','Native capture is unavailable in this build.',parent=self.root);return
+            if not messagebox.askokcancel('Experimental background chat capture',
+                    'Use native window capture for chat in the next session? Some rewards may be missed. Vitals remain desktop-based. No automatic desktop fallback. Stop before changing the bound areas.',parent=self.root):
+                self.native_chat_var.set(previous);return
+        if not eligible(self):
+            self.native_chat_var.set(previous);return
+        self.native_chat_requested=enabled
     def change_focus_policy(self):
         value=bool(self.focus_pause_var.get())
         self.pause_on_blur=value;self.pause_gate.set_focus_policy(value)
@@ -2682,6 +2702,8 @@ class App(DiagnosticActions):
             data=dict(self.saved,pitch=int(self.pitch.get())); settings.save(data); self.saved=data
         except (ValueError, OSError): pass
     def select(self,kind='chat',direct=False):
+        if self.running and getattr(self,'session_native_chat',False) is True:
+            messagebox.showinfo('Background capture','Stop the native chat session before changing bound areas.',parent=self.root);return
         if getattr(getattr(self,'capture_test_panel',None),'busy',False) is True:return
         if getattr(self,'update_busy',False) or self.selecting or self.closing:return
         if self.pending and not self.running:
@@ -2759,6 +2781,8 @@ class App(DiagnosticActions):
         self.selection_direct=False
         if resume and self.running and self.pause_gate.snapshot()[0]:self.toggle_pause()
     def start(self,rollover=None):
+        if getattr(self,'native_capture_stop_failed',False) is True:
+            messagebox.showwarning('Window capture','Restart the tracker before starting another session; native capture did not stop cleanly.',parent=self.root);return
         if getattr(getattr(self,'capture_test_panel',None),'busy',False) is True:
             messagebox.showinfo('Window capture','Cancel or finish the window capture test before tracking.',parent=self.root);return
         if getattr(self,'update_busy',False):return
@@ -2770,6 +2794,11 @@ class App(DiagnosticActions):
             messagebox.showinfo('Diagnostics','Finish the diagnostic export before starting another session.',parent=self.root);return
         if getattr(self,'_diagnostic_save_failed',False) and not self.diagnostic_session_replacement_allowed():return
         if rollover is None and hasattr(self,'colour_vars') and not self.apply_chat_style():return
+        native_requested=TAHOMA_EXPERIMENT and getattr(self,'native_chat_requested',False) is True
+        if native_requested:
+            from window_capture_test import dependency_available
+            if not dependency_available():
+                messagebox.showwarning('Background capture','Native capture is unavailable. Disable the experimental capture setting before starting a desktop session.',parent=self.root);return
         if self.saved and (not self.target or not self.api.usable(self.target.hwnd) or self.api.pid(self.target.hwnd)!=self.target.pid):
             self.target=self.api.find_saved(self.saved)
         if not self.region or not self.target:
@@ -2826,6 +2855,7 @@ class App(DiagnosticActions):
             self.lifecycle_ui(self.pause_btn.config,state='disabled')
             if hasattr(self,'reset_btn'):self.lifecycle_ui(self.reset_btn.config,state='disabled')
             return
+        self.session_native_chat=native_requested
         self.start_session_workers(pitch,rollover)
     def start_session_workers(self,pitch,rollover):
         # Clear previous evidence before preparation so a failed new session
@@ -2833,6 +2863,7 @@ class App(DiagnosticActions):
         self.ocr_evidence=None;self.ocr_evidence_saved=None;self.ocr_evidence_note=None
         self._diagnostic_save_failed=False
         self.target_evidence_sampler=None
+        self.native_chat_report=None
         self.target_evidence_setup='session_preparation_failed' if TAHOMA_EXPERIMENT else 'unsupported_channel'
         self.ocr_exited=threading.Event()
         self._completed_chat_workers=set()
@@ -2850,7 +2881,9 @@ class App(DiagnosticActions):
             self.inbox.put(('done','capture'))
             self.stop()
             return
-        if TAHOMA_EXPERIMENT:
+        if getattr(self,'session_native_chat',False) is True:
+            self.target_evidence_setup='native_chat_not_integrated'
+        elif TAHOMA_EXPERIMENT:
             try:
                 from target_evidence_sampler import prepare_target_sampler
                 requested=self.diagnostic_collection_requested(target=True)
@@ -2872,13 +2905,17 @@ class App(DiagnosticActions):
             self.stop()
             return
         try:
-            threading.Thread(target=self.capture,args=(self.target,dict(self.region),pitch,self.halt,self.jobs,self.pause_gate),daemon=True,name='ChatCapture').start()
+            producer=self.capture_native_chat if getattr(self,'session_native_chat',False) is True else self.capture
+            threading.Thread(target=producer,args=(self.target,dict(self.region),pitch,self.halt,self.jobs,self.pause_gate),daemon=True,name='ChatCapture').start()
         except Exception:
             diagnostic('Capture worker startup failed',exc_info=True)
             self.inbox.put(('gap','Could not start capture worker.'))
             signal_end(self.jobs,self.ocr_exited)
             self.inbox.put(('done','capture'))
             self.stop()
+    def capture_native_chat(self,target,region,pitch,halt,jobs,gate):
+        from native_session_worker import run_native_session
+        run_native_session(self,target,region,pitch,halt,jobs,gate)
     def capture(self,target,region,pitch,halt,jobs,gate):
         revision=None; old=None; failures=0; last_active=None; last_status=None
         frames=0; batches=0; last_report=time.monotonic()

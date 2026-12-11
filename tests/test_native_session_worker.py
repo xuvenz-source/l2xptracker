@@ -1,0 +1,63 @@
+import threading
+import unittest
+from queue import Queue
+from types import SimpleNamespace
+from unittest.mock import Mock
+from session_pause import PauseGate
+from native_session_worker import run_native_session
+
+class NativeWorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.halt=threading.Event();self.jobs=Queue();self.gate=PauseGate()
+        self.app=SimpleNamespace(session_colours={'item':'#00FF00'},active_seconds=0.,
+                                 inbox=Queue(),ocr_exited=threading.Event())
+        self.now=1.
+        self.session=Mock();self.session.terminal=None;self.session.revision=0
+        self.session.counts={'queued':0}
+        self.session.report.return_value={'counts':{}}
+        def step():
+            self.session.last_poll=SimpleNamespace(status='frame',batch=SimpleNamespace(received_at=self.now))
+            return 'no_rows'
+        self.session.step.side_effect=step
+        self.calls=0
+    def wait(self,delay):
+        self.now+=.05;self.calls+=1
+        if self.calls==3:self.halt.set()
+    def run_worker(self):
+        run_native_session(self.app,object(),{},15,self.halt,self.jobs,self.gate,
+            api_factory=Mock(),session_factory=Mock(return_value=self.session),
+            clock=lambda:self.now,wait=self.wait)
+    def messages(self):
+        return list(self.app.inbox.queue)
+    def test_normal_shutdown_and_timing(self):
+        self.run_worker()
+        self.assertAlmostEqual(self.app.active_seconds,.1)
+        self.session.close.assert_called_once_with()
+        self.assertIsNone(self.jobs.get_nowait())
+        self.assertEqual(self.messages()[-1],('done','capture'))
+        self.assertEqual(self.app.native_chat_report['worker_terminal'],None)
+    def test_stop_failure_latched(self):
+        self.session.close.side_effect=RuntimeError()
+        self.run_worker()
+        self.assertTrue(self.app.native_capture_stop_failed)
+        self.assertEqual(self.app.native_chat_report['worker_terminal'],'stop_failed')
+        self.assertIsNone(self.jobs.get_nowait())
+    def test_exception_still_signals_worker(self):
+        self.session.step.side_effect=RuntimeError()
+        self.run_worker()
+        self.assertTrue(self.halt.is_set())
+        self.assertIsNone(self.jobs.get_nowait())
+        self.assertEqual(self.messages()[-1],('done','capture'))
+    def test_terminal_no_desktop_fallback(self):
+        self.session.step.side_effect=None
+        self.session.terminal='retry_exhausted'
+        self.session.step.return_value='retry_exhausted'
+        self.run_worker()
+        self.assertTrue(self.halt.is_set())
+        self.assertEqual(self.app.native_chat_report['worker_terminal'],'retry_exhausted')
+    def test_paused_time_not_counted(self):
+        self.gate.toggle()
+        self.run_worker()
+        self.assertEqual(self.app.active_seconds,0.)
+
+if __name__=='__main__':unittest.main()

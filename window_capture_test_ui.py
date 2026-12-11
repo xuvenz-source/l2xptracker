@@ -118,6 +118,7 @@ class CaptureTestPanel(ttk.LabelFrame):
             self.start_button.state(['!disabled']);self.all_button.state(['!disabled'])
         error=result.get('error')
         if error=='stop_failed':
+            self.app.native_capture_stop_failed=True
             text='Native capture did not stop cleanly. Restart the tracker before testing again.'
         elif error:
             text='Capture test unavailable or interrupted. Desktop tracking remains unchanged.'

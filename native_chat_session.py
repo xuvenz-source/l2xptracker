@@ -26,7 +26,7 @@ class NativeChatSession:
         self.shadow=shadow if shadow is not None else NativeChatShadow(
             self.region,pitch,colours,deliver_rows=True)
         self.revision=None;self.epoch=None;self.terminal=None;self.closed=False
-        self.counts=Counter()
+        self.counts=Counter();self.last_poll=None
 
     def _status(self,status):
         self.counts[status]+=1
@@ -67,6 +67,7 @@ class NativeChatSession:
         if suspended:self._interrupt()
         try:poll=self.source.poll(paused=suspended)
         except Exception:return self._retire('source_failed')
+        self.last_poll=poll
         if self.source.terminal:
             return self._retire(self.source.terminal)
         if poll.epoch!=self.epoch:
@@ -87,6 +88,10 @@ class NativeChatSession:
         try:
             delivery=self.shadow.observe(poll.batch,self.clock(),after)
         except Exception:return self._retire('row_error')
+        # The recognition pass may outlast a foreground/context transition.
+        if self._context()!=after:
+            self._interrupt()
+            return self._status('context_wait')
         # Check the exact revision even when no rows were found: otherwise a
         # pause/resume between samples could preserve an invalid baseline.
         with self.gate.lock:
