@@ -33,6 +33,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         target=getattr(a,'target',None);region=getattr(a,'region',None);api=getattr(a,'api',None)
         if target is None or not region or api is None:
             self.status.set('Bind the game and chat region first.');return
+        region=dict(region)
         if not messagebox.askokcancel('Background capture test',
                 'Test only the bound game chat for 20 seconds? Switch to the game briefly, then cover it with another window without minimising. No rewards or screenshots will be saved.',parent=a.root):return
         if not eligible(a) or a.target!=target or a.region!=region:return
