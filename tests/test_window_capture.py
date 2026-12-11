@@ -126,6 +126,34 @@ class WindowCaptureTests(unittest.TestCase):
             session.capture.push(pixels,3)
             self.assertIsNone(session.read())
 
+    def test_partial_black_batch_invalidates_continuity_and_counts_reason(self):
+        api,target,regions,pixels=fixture()
+        with WindowCapture(api,target,regions,factory=FakeCapture) as session:
+            session.capture.push(pixels,1)
+            before=session.read()
+            bad=pixels.copy();bad[30:32,30:32]=0
+            session.capture.push(bad,2)
+            self.assertIsNone(session.read())
+            self.assertEqual(session.buffer.report()['black_region'],1)
+            session.capture.push(pixels,3)
+            self.assertGreater(session.read().generation,before.generation)
+
+    def test_status_failure_and_failed_stop_fail_closed(self):
+        api,target,regions,pixels=fixture()
+        source=WindowCapture(api,target,regions,factory=FakeCapture).start()
+        source.capture.push(pixels,1)
+        source.control.is_finished.side_effect=RuntimeError('device lost')
+        self.assertIsNone(source.read())
+        self.assertEqual(source.error,'source_status_failed')
+        control=source.control
+        control.stop.side_effect=RuntimeError('stop failed')
+        with self.assertRaises(RuntimeError):source.stop()
+        self.assertIs(source.control,control)
+        self.assertIsNone(source.read())
+        control.stop.side_effect=None
+        source.stop()
+        self.assertIsNone(source.control)
+
     def test_geometry_checked_again_after_region_copy(self):
         api,target,regions,pixels=fixture()
         with WindowCapture(api,target,regions,factory=FakeCapture) as session:
