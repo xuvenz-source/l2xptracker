@@ -53,12 +53,29 @@ class ShadowTests(unittest.TestCase):
                 'native_chat_shadow.bottom_clipped',return_value=False),patch(
                 'native_chat_shadow.aligned_rows',side_effect=[(a,None),(b,None),(a,None)]):
             s.observe(batch(1,0.,rgb=rgb),.01,CTX)
+            self.assertEqual(s.last_observation,'row_baseline')
             s.observe(batch(2,.1,rgb=rgb+1),.11,CTX)
             s.observe(batch(3,.2,rgb=rgb+1),.21,CTX)
             s.observe(batch(4,.3,generation=1,rgb=rgb),.31,CTX)
         self.assertEqual(s.report()['observed_new_rows'],1)
         self.assertEqual(s.report()['row_baselines'],2)
+        self.assertEqual(s.last_observation,'row_baseline')
         self.assertEqual(s.report()['identical_rgb'],1)
+
+    def test_failed_delivery_is_not_valid_observation(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},deliver_rows=True)
+        rgb=np.ones((60,20,3),np.uint8)
+        masks=np.ones((4,12,20),bool)
+        with patch('native_chat_shadow.row_alignment',return_value=(15,0,True)),patch(
+                'native_chat_shadow.bottom_clipped',return_value=False),patch(
+                'native_chat_shadow.aligned_rows',return_value=(masks,None)),patch(
+                'native_chat_shadow.overlap',return_value=1),patch(
+                'native_chat_shadow.exact_unique_overlap',return_value=True),patch(
+                'native_chat_shadow.detached_rows',side_effect=ValueError()):
+            s.observe(batch(1,0.,rgb=rgb),.01,CTX)
+            self.assertIsNone(s.observe(batch(2,.1,rgb=rgb+1),.11,CTX))
+        self.assertEqual(s.last_observation,'delivery_failed')
+        self.assertEqual(s.report()['delivery_failed_rows'],1)
 
     def test_no_rows_when_alignment_unconfirmed(self):
         s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'})

@@ -66,6 +66,21 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(self.session.step(),'queue_full')
         self.assertEqual(self.jobs.get_nowait(),'existing')
         self.assertEqual(self.session.counts['dropped_rows'],1)
+        self.assertFalse(self.session.validated_frame)
+
+    def test_row_baseline_cannot_advance_time_or_queue(self):
+        self.shadow.last_observation='row_baseline'
+        self.assertEqual(self.session.step(),'row_baseline')
+        self.assertFalse(self.session.validated_frame)
+        self.assertTrue(self.jobs.empty())
+
+    def test_failed_row_delivery_forces_reset(self):
+        self.shadow.last_observation='delivery_failed'
+        before=self.shadow.reset_rows.call_count
+        self.assertEqual(self.session.step(),'row_delivery_failed')
+        self.assertEqual(self.shadow.reset_rows.call_count,before+1)
+        self.assertFalse(self.session.validated_frame)
+        self.assertTrue(self.jobs.empty())
 
     def test_focus_only_and_manual_pause(self):
         self.gate.set_focus_policy(True)

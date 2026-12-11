@@ -12,10 +12,11 @@ from performance_stats import performance
 from window_capture import MAX_AGE
 
 POLL_INTERVAL=.05
-ACTIVE=frozenset(('queued','no_rows','queue_full'))
+ACTIVE=frozenset(('queued','no_rows'))
 GAPS=frozenset(('window_unavailable','stalled','source_closed','read_failed',
                 'sequence_regression','context_wait','expired_before_queue',
-                'revision_discarded','queue_full','source_baseline','row_gap','row_wait'))
+                'revision_discarded','queue_full','source_baseline','row_gap','row_wait',
+                'row_baseline','row_delivery_failed'))
 
 
 def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
@@ -60,7 +61,9 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
                 performance.record_drop(dropped)
                 reported_drops+=dropped
             if status=='queue_full':
-                app.inbox.put(('gap','Native chat OCR backlog full; physical rows dropped.'))
+                if not interrupted:
+                    app.inbox.put(('gap','Native chat OCR backlog full; physical rows dropped.'))
+                interrupted=True
             elif status in GAPS and not interrupted:
                 if last_state in ('CHAT READY','SESSION ACTIVE'):
                     app.inbox.put(('gap','Native chat continuity interrupted; a fresh baseline is required. Rewards may have been missed.'))

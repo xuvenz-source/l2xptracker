@@ -59,6 +59,20 @@ class NativeWorkerTests(unittest.TestCase):
         self.session.validated_frame=False
         self.run_worker()
         self.assertEqual(self.app.active_seconds,0.)
+    def test_discontinuities_do_not_bridge_active_time(self):
+        for gap in ('row_baseline','row_delivery_failed','queue_full'):
+            with self.subTest(gap=gap):
+                self.setUp()
+                statuses=iter(('no_rows',gap,'no_rows'))
+                step=self.session.step.side_effect
+                def next_step():
+                    step()
+                    return next(statuses)
+                self.session.step.side_effect=next_step
+                self.run_worker()
+                self.assertEqual(self.app.active_seconds,0.)
+                self.assertTrue(any(kind=='gap' for kind,_ in self.messages()))
+
     def test_paused_time_not_counted(self):
         self.gate.toggle()
         self.run_worker()

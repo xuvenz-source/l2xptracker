@@ -157,6 +157,7 @@ class NativeChatShadow:
         self.last_observation='valid'
         if self.old is None:
             self.counts['row_baselines']+=1
+            self.last_observation='row_baseline'
         else:
             shift=overlap(self.old,masks)
             if shift is None:
@@ -173,6 +174,8 @@ class NativeChatShadow:
                         if self.preview is not None:self.preview.observe(delivery)
                     except Exception:
                         self.counts['preview_delivery_errors']+=1
+                        self.counts['delivery_failed_rows']+=shift
+                        self.last_observation='delivery_failed'
                         delivery=None
             else:
                 self.counts['ambiguous_positive_overlap']+=1

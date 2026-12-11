@@ -100,6 +100,11 @@ class NativeChatSession:
                 self._interrupt()
                 return self._status('revision_discarded')
             observation=self.shadow.last_observation
+            if observation=='row_baseline':
+                return self._status('row_baseline')
+            if observation=='delivery_failed':
+                self._interrupt()
+                return self._status('row_delivery_failed')
             if observation in ('unaligned','clipped','overlap_gap','expired','invalid','regression','context_reset','unavailable'):
                 return self._status('row_gap' if observation=='overlap_gap' else 'row_wait')
             self.validated_frame=(poll.status=='frame' and observation=='valid')
@@ -113,6 +118,7 @@ class NativeChatSession:
             # switches within a session; native metadata stays in counters.
             try:self.jobs.put_nowait((self.stamp(),delivery.rows))
             except Full:
+                self.validated_frame=False
                 self.counts['dropped_rows']+=len(delivery.rows)
                 self._interrupt()
                 return self._status('queue_full')
