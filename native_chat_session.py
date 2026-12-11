@@ -12,6 +12,7 @@ from native_chat_shadow import NativeChatShadow, VALID_CONTEXTS
 from native_wrap_buffer import NativeWrapBuffer
 from window_capture import MAX_AGE
 from window_capture_test import observation_state
+from chat_capture_cadence import capture_interval,BASE_INTERVAL
 
 AUX_BUDGET_SECONDS=.04
 AUX_QUEUE_HIGH=8
@@ -99,6 +100,15 @@ class NativeChatSession:
         if self.aux_started is not None and self.clock()-self.aux_started>=AUX_BUDGET_SECONDS:
             return 'budget'
         return None
+
+    def poll_interval(self):
+        if not self.validated_frame or self.terminal or self.closed or self.halt.is_set():return BASE_INTERVAL
+        try:
+            alignment=self.shadow.alignment
+            return capture_interval(len(self.shadow.old),configured=bool(self.colours),
+                                    confirmed=bool(alignment and alignment[2]),clipped=False,
+                                    backlog=self.jobs.qsize())
+        except Exception:return BASE_INTERVAL
 
     def step(self):
         self.aux_before=None;self.aux_started=self.clock() if self.auxiliary is not None else None

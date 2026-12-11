@@ -31,6 +31,20 @@ class NativeSessionTests(unittest.TestCase):
         rows=np.ones((1,15,20,3),np.uint8);rows.setflags(write=False)
         return ObservedRows(2,0,self.now if received is None else received,CTX,rows)
 
+    def test_short_panel_cadence_requires_validated_frame_and_healthy_queue(self):
+        self.shadow.alignment=(15,0,True);self.shadow.old=np.ones((4,15,20),bool)
+        self.assertEqual(self.session.poll_interval(),.05)
+        self.session.validated_frame=True
+        self.assertAlmostEqual(self.session.poll_interval(),1/30)
+        self.shadow.old=np.ones((9,15,20),bool)
+        self.assertEqual(self.session.poll_interval(),.05)
+        self.shadow.old=np.ones((4,15,20),bool)
+        self.session.jobs=Queue(maxsize=4)
+        self.session.jobs.put_nowait('a');self.session.jobs.put_nowait('b')
+        self.assertEqual(self.session.poll_interval(),.05)
+        self.halt.set()
+        self.assertEqual(self.session.poll_interval(),.05)
+
     def test_queue_uses_existing_worker_contract(self):
         delivery=self.delivery();self.shadow.observe.return_value=delivery
         self.assertEqual(self.session.step(),'queued')

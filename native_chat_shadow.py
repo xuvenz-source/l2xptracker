@@ -10,6 +10,7 @@ from window_capture import MAX_AGE
 from chat_style import row_alignment, aligned_rows, bottom_clipped, stabilize_alignment
 from chat_row_overlap import overlap
 from capture_continuity import exact_unique_overlap
+from consumable_overlap_audit import anchored_consumable_shift
 from native_row_preview import detached_rows, NativeRowPreview
 
 VALID_CONTEXTS=frozenset(('focused','background_visible','background_obstructed'))
@@ -115,6 +116,7 @@ class NativeChatShadow:
         self.last_measurement=None
         self.old=None
         self.old_rgb=None
+        self.old_received=None;self.overlap_failures=0
 
     def reset_source(self):
         height,width,_=self.fence.shape
@@ -130,6 +132,7 @@ class NativeChatShadow:
         self.last_measurement=None
         self.old=None
         self.old_rgb=None
+        self.old_received=None;self.overlap_failures=0
         self.last_observation='unavailable'
         self.last_comparison=None
 
@@ -146,6 +149,7 @@ class NativeChatShadow:
         # Static pixels do not need another row mask or overlap calculation.
         if self.old_rgb is not None and np.array_equal(self.old_rgb,rgb):
             self.counts['identical_rgb']+=1
+            self.old_received=batch.received_at;self.overlap_failures=0
             self.last_observation='valid'
             return
         if self.last_alignment is None or now-self.last_alignment>=2:
@@ -167,6 +171,7 @@ class NativeChatShadow:
                 self.continuity+=1
                 self.old=None
                 self.old_rgb=None
+                self.old_received=None;self.overlap_failures=0
             self.alignment=measured
             self.last_measurement=(original,stable,False,rgb.shape[:2])
         if self.alignment is None or bottom_clipped(rgb,*self.alignment[:2],self.colours):
@@ -185,6 +190,14 @@ class NativeChatShadow:
             self.last_observation='row_baseline'
         else:
             shift=overlap(self.old,masks)
+            if (self.live_overlap and shift is not None and self.last_measurement is None
+                    and self.overlap_failures==0 and self.old_received is not None
+                    and 0<batch.received_at-self.old_received<=MAX_AGE):
+                ordinary=shift
+                shift=anchored_consumable_shift(self.old,masks,rows,self.colours,ordinary)
+                if shift!=ordinary:
+                    self.counts['anchored_consumable_corrections']+=1
+                    self.counts['anchored_additional_rows']+=shift-ordinary
             if shift is None:
                 comparison_reason='unresolved_overlap'
                 self.counts['unresolved_overlap']+=1
@@ -226,8 +239,22 @@ class NativeChatShadow:
         if (self.comparison_evidence and comparison_reason is not None
                 and self.old_rgb is not None):
             self.last_comparison=(self.old_rgb,rgb,self.alignment,comparison_reason,shift)
+        # Only the live desktop-compatible path retries an unresolved
+        # comparison. Retain the previously committed baseline, not the
+        # possibly transitional image. No rows are admitted during retry.
+        if self.live_overlap and comparison_reason=='unresolved_overlap':
+            self.overlap_failures+=1
+            if (self.overlap_failures<4 and self.old_received is not None
+                    and 0<batch.received_at-self.old_received<=MAX_AGE):
+                self.counts['overlap_retries']+=1
+                return None
+            self.counts['overlap_resyncs']+=1
+        elif self.overlap_failures:
+            self.counts['overlap_recoveries']+=1
+        self.overlap_failures=0
         self.old=masks.copy()
         self.old_rgb=rgb.copy()
+        self.old_received=batch.received_at
         return delivery if self.deliver_rows else None
 
     def report(self):

@@ -108,7 +108,9 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
                 app.inbox.put(('status','Background capture: '+WAIT_REASONS[status]))
                 last_reason=status;last_reason_at=now
             performance.observe_queue(jobs.qsize())
-            wait(max(0.,POLL_INTERVAL-(clock()-tick)))
+            interval=session.poll_interval() if active and callable(getattr(session,'poll_interval',None)) else POLL_INTERVAL
+            if type(interval) not in (int,float) or not 1/30<=interval<=POLL_INTERVAL:interval=POLL_INTERVAL
+            wait(max(0.,interval-(clock()-tick)))
     except Exception:
         terminal='worker_error';halt.set()
         if session is None:
