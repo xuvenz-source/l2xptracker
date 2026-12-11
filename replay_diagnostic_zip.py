@@ -215,10 +215,10 @@ def replay_sample(archive,sample,colours,templates,tahoma,*,label=None):
         # Compare the recorded credit decision separately from the new
         # replay. Even an unavailable replay cannot erase the old baseline.
         result['recorded_independent_status']='invalid_recorded_sample'
-        if known_kind and isinstance(old_text,str) and len(old_text)<=65536:
+    try:
+        if label is not None and known_kind and isinstance(old_text,str) and len(old_text)<=65536:
             result['recorded_independent_status']=compare_label(label,[(old_kind,old_text)],
                 tracker.parse,tracker.parse_xp_resolution)
-    try:
         if not known_kind or not isinstance(old_text,str) or len(old_text)>65536:
             raise ValueError('Invalid diagnostic outcome')
         rows,passes=sample_inputs(archive,sample)

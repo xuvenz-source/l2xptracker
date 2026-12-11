@@ -14,3 +14,9 @@ python replay_diagnostic_zip.py /path/to/l2-diagnostic-bundle-20261211T112840248
 ```
 
 The replay now reports the recorded semantic baseline and transition counts against these same labels. An incomplete replay remains unavailable; a newly accepted review must be correct, not merely accepted. Actual replay on this external archive has not been executed in the connector environment. Two new regression tests exercise baseline preservation on replay failure and summary parity. CI 48795291771 passed for the preceding context audit. Do not treat review abstentions or selected-sample counts as capture accuracy. No release.
+
+## Follow-up: exact numeric 8 overlay
+
+CI 48801564917 ran 2902 tests, two skipped, one failure and one error in newly authored semantic replay tests: row 1 of the historical 1609 fixture is a withheld Spiritshot review, not an accepted parseable message. Use independently documented fixture lines, and expect one correct plus one withheld baseline and replay. Keep baseline parsing inside existing replay error handling.
+
+Reopened the exact completed ZIP and verified its SHA-256. Extracted all 16 numeric fields from the original 180/195 yellow masks (same five word spans, nine rows, no scaling). Only the isolated digit 8 in rows 01/04/07 is used as training; 01 and 04 share a mask pair, 07 has a distinct low mask, all share the high mask. Two distinct observed pairs, not necessarily new to every prior library. Row 10 (184) and the 12 previously accepted Adena samples are reserved controls. Store packed masks and per-field SHA-256 only. Offline overlay on existing exact paired numeric index, retain competing labels and historical training controls; no live integration or whole-field template acceptance. Four new/updated replay and numeric checks await CI. No claim of recovery until actual decoder output is available. No publication.
