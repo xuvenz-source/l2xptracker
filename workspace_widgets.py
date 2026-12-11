@@ -100,3 +100,23 @@ class ResponsiveFields(ttk.Frame):
                        sticky='w',padx=0 if stacked else (0,10),pady=(4,0) if stacked else 3)
             control.grid(row=i*2+1 if stacked else i,column=0 if stacked else 1,
                          columnspan=2 if stacked else 1,sticky='ew',pady=(0,4) if stacked else 3)
+
+
+def move_navigation_focus(buttons,key,direction):
+    """Move focus within one visible navigation group, without activating pages."""
+    keys=list(buttons)
+    if key not in buttons:return 'break'
+    if direction=='first':index=0
+    elif direction=='last':index=len(keys)-1
+    else:index=(keys.index(key)+direction)%len(keys)
+    buttons[keys[index]].focus_set()
+    return 'break'
+
+
+def bind_navigation_focus(buttons,*,vertical=False):
+    """Local arrow/Home/End shortcuts; normal Tab and button activation remain."""
+    directions={'<Up>':-1,'<Down>':1} if vertical else {'<Left>':-1,'<Right>':1}
+    directions.update({'<Home>':'first','<End>':'last'})
+    for key,button in buttons.items():
+        for sequence,direction in directions.items():
+            button.bind(sequence,lambda event,k=key,d=direction:move_navigation_focus(buttons,k,d),add='+')
