@@ -81,6 +81,24 @@ class MultiCaptureTrialTests(unittest.TestCase):
         self.assertNotIn('background_obstructed_changed',result['region_counts']['target'])
         self.assertIsNone(result['error'])
 
+    def test_region_preview_uses_same_source_and_context(self):
+        from native_region_preview import NativeRegionPreview
+        source=Mock();source.buffer.closed=False;source.buffer.report.return_value={}
+        pixels=np.ones((10,10,3),np.uint8)
+        source.read.return_value=RegionFrame(1,0.,1,{'chat':pixels,'target':pixels})
+        halt=threading.Event();reader=Mock(return_value='name_candidate')
+        regions={'chat':rect(),'target':rect()}
+        preview=NativeRegionPreview(regions,{'target':reader},clock=lambda:0.)
+        def wait(_):halt.set()
+        with patch('multi_capture_trial.observation_state',return_value='background_obstructed'):
+            result=multi_trial(Mock(),Mock(),regions,halt,Mock(),
+                source_factory=Mock(return_value=source),clock=lambda:0.,wait=wait,
+                region_preview=preview)
+        source.read.assert_called_once()
+        reader.assert_called_once()
+        self.assertIs(reader.call_args.args[0],pixels)
+        self.assertEqual(result['region_preview']['counts']['target']['background_obstructed_name_candidate'],1)
+
     def test_missing_region_rejects_batch(self):
         source=Mock()
         source.buffer.report.return_value={}

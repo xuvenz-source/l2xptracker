@@ -39,7 +39,8 @@ def calibrated_regions(target, chat, status, saved):
 
 
 def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCapture,
-                duration=DURATION, clock=time.monotonic, wait=None, chat_shadow=None, recover=False):
+                duration=DURATION, clock=time.monotonic, wait=None, chat_shadow=None, recover=False,
+                region_preview=None):
     """Sample all requested regions from one batch; export only counters."""
     if not regions or 'chat' not in regions or any(n not in LABELS for n in regions):
         raise ValueError('Invalid trial regions')
@@ -76,6 +77,7 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
                     if epoch:shared['source_restarts']+=1
                     epoch=delivery.epoch
                     previous.clear();sequence=0;generation=None
+                    if region_preview is not None:region_preview.reset_source()
                     if chat_shadow is not None and not shadow_failed:
                         try:chat_shadow.reset_source()
                         except Exception:shadow_failed=True
@@ -105,6 +107,9 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
                     if name=='chat' and chat_shadow is not None and not shadow_failed:
                         try:chat_shadow.observe(batch,clock(),state)
                         except Exception:shadow_failed=True
+                    if region_preview is not None:
+                        region_preview.observe(name,batch,state,
+                            lambda:observation_state(api,target,rect))
                     if name in missing:
                         count['region_unavailable'] += 1
                         previous.pop(name,None)
@@ -154,4 +159,5 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
                                   scope='Read-only row overlap; no OCR or reward counts.')
         preview=chat_shadow.preview_report()
         if preview is not None:result['chat_shadow']['native_preview']=preview
+    if region_preview is not None:result['region_preview']=region_preview.report()
     return result
