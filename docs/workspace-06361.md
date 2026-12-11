@@ -55,3 +55,7 @@ Dashboard metric cards can stack in one column below 330 px of available content
 ## Settings readability and regression consolidation
 
 Settings explanations in Capture & tracking, Chat recognition, Theme, Updates and Diagnostics & data use allocated-width wrapping rather than fixed text widths. Quick navigation indexes visible settings captions alongside legacy names, retaining existing deep links. Windows run 2140 completed 2,595 tests (2,592 passed, two skipped, one error); the measured responsive-header regression passed, while an older History performance fixture lacked the new selection-count control. Initialise the fixture with that control and assert duplicate references to one original session remain a single selection. Full rerun and visual verification still required before release.
+
+## Compact settings navigation
+
+Windows CI and portable build succeeded for candidate d584db1 (run 2144). Settings now switches between the grouped index and a labelled compact section selector using measured index width and a reserved content area. Both representations share existing preference page keys and state, and the current selection synchronises on deep links or picker changes. No preference values are written by layout changes. Unknown section keys, update-busy state and active capture selection do not trigger deep links. Added unit tests and extended the Tk integration test; verify automatic width transitions, keyboard focus and both themes on the new candidate before release.
