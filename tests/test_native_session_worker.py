@@ -2,7 +2,7 @@ import threading
 import unittest
 from queue import Queue
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 from session_pause import PauseGate
 from native_session_worker import run_native_session
 
@@ -42,6 +42,16 @@ class NativeWorkerTests(unittest.TestCase):
         self.assertTrue(self.app.native_capture_stop_failed)
         self.assertEqual(self.app.native_chat_report['worker_terminal'],'stop_failed')
         self.assertIsNone(self.jobs.get_nowait())
+    def test_final_flush_drop_accounted_before_sentinel(self):
+        def close():
+            self.session.counts['dropped_rows']=1
+        self.session.close.side_effect=close
+        with patch('native_session_worker.performance.record_drop') as drop:
+            self.run_worker()
+        drop.assert_called_once_with(1)
+        self.assertIsNone(self.jobs.get_nowait())
+        self.assertTrue(any('during shutdown' in msg for kind,msg in self.messages() if kind=='gap'))
+
     def test_exception_still_signals_worker(self):
         self.session.step.side_effect=RuntimeError()
         self.run_worker()

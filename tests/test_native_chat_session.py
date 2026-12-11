@@ -1,7 +1,7 @@
 import threading
 import unittest
 from queue import Queue
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 import numpy as np
 from capture_lifecycle import CapturePoll
 from native_chat_session import NativeChatSession
@@ -38,6 +38,82 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(stamp,'stamp')
         self.assertIs(rows,delivery.rows)
         self.assertFalse(rows.flags.writeable)
+
+    def wrap_delivery(self,seq,values,predecessor=0):
+        def row(v):return np.full((15,20,3),v,np.uint8)
+        return ObservedRows(seq,0,self.now,CTX,np.stack([row(v) for v in values]),row(predecessor),1)
+
+    def enable_wrap(self):
+        p=patch('native_wrap_buffer.SweepCaptureBuffer.tail',
+                side_effect=lambda r,c:{1:'by using',2:'continuation'}.get(int(r[0,0,0])))
+        p.start();self.addCleanup(p.stop)
+        self.shadow.last_observation='valid'
+
+    def hold_prefix(self):
+        self.shadow.observe.return_value=self.wrap_delivery(2,[1])
+        self.assertEqual(self.session.step(),'no_rows')
+        self.assertTrue(self.jobs.empty())
+
+    def test_wrap_pair_uses_one_ordered_ocr_job(self):
+        self.enable_wrap();self.hold_prefix()
+        self.now+=.1
+        self.shadow.observe.return_value=self.wrap_delivery(3,[2],1)
+        self.assertEqual(self.session.step(),'queued')
+        _,rows=self.jobs.get_nowait()
+        self.assertEqual([int(r[0,0,0]) for r in rows],[1,2])
+        self.assertEqual(self.session.counts['queued_rows'],2)
+        self.assertEqual(self.session.report()['wrap']['paired_prefixes'],1)
+
+    def test_pause_flushes_admitted_prefix_without_new_rows(self):
+        self.enable_wrap();self.hold_prefix()
+        self.gate.toggle()
+        self.assertEqual(self.session.step(),'paused')
+        self.assertEqual(len(self.jobs.get_nowait()[1]),1)
+        self.assertEqual(self.session.step(),'paused')
+        self.assertTrue(self.jobs.empty())
+
+    def test_idle_timeout_releases_prefix(self):
+        self.enable_wrap();self.hold_prefix()
+        self.now+=.8;self.shadow.observe.return_value=None
+        self.source.poll.return_value=CapturePoll('no_new_frame',1,None)
+        self.assertEqual(self.session.step(),'queued')
+        self.assertEqual(len(self.jobs.get_nowait()[1]),1)
+        self.assertEqual(self.session.step(),'no_rows')
+
+    def test_close_flushes_once_even_when_halted(self):
+        self.enable_wrap();self.hold_prefix();self.halt.set()
+        self.session.close();self.session.close()
+        self.assertEqual(len(self.jobs.get_nowait()[1]),1)
+        self.assertTrue(self.jobs.empty())
+
+    def test_overflow_after_pair_counts_remaining_and_held_rows(self):
+        self.enable_wrap();self.hold_prefix()
+        self.now+=.1
+        self.shadow.observe.return_value=self.wrap_delivery(3,[2,9,1],1)
+        self.assertEqual(self.session.step(),'queue_full')
+        _,rows=self.jobs.get_nowait()
+        self.assertEqual([int(r[0,0,0]) for r in rows],[1,2])
+        self.assertEqual(self.session.counts['dropped_rows'],2)
+        self.assertIsNone(self.session.wrap.pending)
+        self.assertFalse(self.session.validated_frame)
+
+    def test_revision_race_flushes_only_old_prefix(self):
+        self.enable_wrap();self.hold_prefix()
+        def observe(*args):
+            self.gate.toggle();self.gate.toggle()
+            return self.wrap_delivery(3,[2],1)
+        self.shadow.observe.side_effect=observe
+        self.assertEqual(self.session.step(),'revision_discarded')
+        _,rows=self.jobs.get_nowait()
+        self.assertEqual([int(r[0,0,0]) for r in rows],[1])
+        self.assertTrue(self.jobs.empty())
+
+    def test_source_epoch_flushes_and_releases_sequence(self):
+        self.enable_wrap();self.hold_prefix()
+        self.source.poll.return_value=CapturePoll('frame',2,object())
+        self.assertEqual(self.session.step(),'source_baseline')
+        self.assertEqual(len(self.jobs.get_nowait()[1]),1)
+        self.assertIsNone(self.session.wrap.last_sequence)
 
     def test_revision_race_discards_delivery(self):
         def observe(*args):

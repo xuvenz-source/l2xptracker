@@ -1,4 +1,4 @@
-"""Development-only session producer adapter, not selected by tracker startup.
+"""Opt-in native session producer adapter for the existing OCR queue.
 
 One owner thread, immutable calibration, existing OCR job format. No OCR,
 session event interpretation, fallback to desktop, or native control on Tk.
@@ -9,6 +9,7 @@ from queue import Full
 import time
 from capture_lifecycle import CaptureLifecycle
 from native_chat_shadow import NativeChatShadow, VALID_CONTEXTS
+from native_wrap_buffer import NativeWrapBuffer
 from window_capture import MAX_AGE
 from window_capture_test import observation_state
 
@@ -25,6 +26,7 @@ class NativeChatSession:
             api,target,{'chat':self.region},clock=clock)
         self.shadow=shadow if shadow is not None else NativeChatShadow(
             self.region,pitch,colours,deliver_rows=True)
+        self.wrap=NativeWrapBuffer(colours)
         self.revision=None;self.epoch=None;self.terminal=None;self.closed=False
         self.counts=Counter();self.last_poll=None;self.validated_frame=False
 
@@ -32,7 +34,21 @@ class NativeChatSession:
         self.counts[status]+=1
         return status
 
+    def _enqueue(self,batches):
+        """Commit ordered admitted jobs, without blocking or replay on overflow."""
+        for index,job in enumerate(batches):
+            try:self.jobs.put_nowait(job)
+            except Full:
+                self.counts['dropped_rows']+=sum(len(rows) for _,rows in batches[index:])
+                return False
+            self.counts['queued_rows']+=len(job[1])
+        return True
+
+    def _flush_pending(self):
+        return self._enqueue(self.wrap.flush())
+
     def _interrupt(self):
+        self._flush_pending()
         self.shadow.fence.interrupt(self.clock())
         self.shadow.reset_rows()
 
@@ -48,7 +64,7 @@ class NativeChatSession:
         except Exception:return 'uncertain'
 
     def step(self):
-        """Poll once, enqueue at most one admitted OCR job, never block on queue.
+        """Poll once and enqueue ordered admitted OCR jobs; never block on queue.
 
         Caller handles status display, active time and final FIFO sentinel.
         A generation/revision or interruption changes the baseline, not
@@ -72,6 +88,7 @@ class NativeChatSession:
         if self.source.terminal:
             return self._retire(self.source.terminal)
         if poll.epoch!=self.epoch:
+            self._enqueue(self.wrap.reset_source())
             self.shadow.reset_source()
             self.epoch=poll.epoch
             self._interrupt()
@@ -101,29 +118,33 @@ class NativeChatSession:
                 return self._status('revision_discarded')
             observation=self.shadow.last_observation
             if observation=='row_baseline':
+                self._flush_pending()
                 return self._status('row_baseline')
             if observation=='delivery_failed':
                 self._interrupt()
                 return self._status('row_delivery_failed')
             if observation in ('unaligned','clipped','overlap_gap','expired','invalid','regression','context_reset','unavailable'):
+                self._flush_pending()
                 return self._status('row_gap' if observation=='overlap_gap' else 'row_wait')
             self.validated_frame=(poll.status=='frame' and observation=='valid')
+            now=self.clock()
             if delivery is None:
-                return self._status('no_rows')
-            if not 0<=self.clock()-delivery.received_at<=MAX_AGE:
+                batches=self.wrap.expire(now)
+            else:
+                if not 0<=now-delivery.received_at<=MAX_AGE:
+                    self.validated_frame=False
+                    self._interrupt()
+                    return self._status('expired_before_queue')
+                # Previously admitted prefixes may be flushed or paired; only
+                # the current revision can admit a new physical row.
+                batches=self.wrap.observe(self.stamp(),now,delivery)
+            if not self._enqueue(batches):
                 self.validated_frame=False
-                self._interrupt()
-                return self._status('expired_before_queue')
-            # Existing OCR worker consumes (timestamp, RGB rows). No source
-            # switches within a session; native metadata stays in counters.
-            try:self.jobs.put_nowait((self.stamp(),delivery.rows))
-            except Full:
-                self.validated_frame=False
-                self.counts['dropped_rows']+=len(delivery.rows)
+                # Never commit a later held row after dropping earlier jobs.
+                self.counts['dropped_rows']+=sum(len(rows) for _,rows in self.wrap.flush())
                 self._interrupt()
                 return self._status('queue_full')
-            self.counts['queued_rows']+=len(delivery.rows)
-            return self._status('queued')
+            return self._status('queued' if batches else 'no_rows')
 
     def close(self):
         if self.closed:
@@ -138,4 +159,4 @@ class NativeChatSession:
 
     def report(self):
         return dict(counts=dict(self.counts),terminal=self.terminal,
-                    capture=self.source.report(),rows=self.shadow.report())
+                    capture=self.source.report(),rows=self.shadow.report(),wrap=self.wrap.report())

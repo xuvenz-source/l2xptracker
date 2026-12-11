@@ -1,4 +1,4 @@
-"""Development-only cross-batch Sweeper lookahead for native chat.
+"""Bounded cross-batch Sweeper lookahead for native chat.
 
 Caller owns the source epoch and pause revision. Flush on every interruption,
 timeout and before FIFO shutdown. Never submit predecessor pixels as new rows.
@@ -66,7 +66,12 @@ class NativeWrapBuffer:
             self.pending=(stamp,rows[-1].copy(),deadline,*key,delivery.received_at)
             self.counts['held_prefixes']+=1
             rows=rows[:-1]
-        if len(rows):out.append((stamp,rows.copy()))
+        if len(rows):
+            # Detached native delivery arrays are already immutable. Avoid a
+            # second allocation for the ordinary no-wrap path.
+            if rows.flags.writeable:
+                rows=rows.copy();rows.setflags(write=False)
+            out.append((stamp,rows))
         return out
 
     def report(self):

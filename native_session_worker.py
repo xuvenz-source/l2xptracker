@@ -25,6 +25,13 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
     session=None;last_state=None;last_active=None;last_revision=None
     interrupted=False;terminal=None;reported_drops=0
     wait=halt.wait if wait is None else wait
+    def account_drops():
+        nonlocal reported_drops
+        dropped=session.counts.get('dropped_rows',0)-reported_drops
+        if dropped>0:
+            performance.record_drop(dropped)
+            reported_drops+=dropped
+        return dropped>0
     def state(value):
         nonlocal last_state
         if value!=last_state:
@@ -58,11 +65,8 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
                         poll is not None and poll.status=='frame') or (
                         last_active is not None and now-last_active>MAX_AGE):
                     last_active=None
-            dropped=session.counts.get('dropped_rows',0)-reported_drops
-            if dropped>0:
-                performance.record_drop(dropped)
-                reported_drops+=dropped
-            if status=='queue_full':
+            lost=account_drops()
+            if status=='queue_full' or lost:
                 if not interrupted:
                     app.inbox.put(('gap','Native chat OCR backlog full; physical rows dropped.'))
                 interrupted=True
@@ -72,7 +76,7 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
                 interrupted=True
             if active:
                 interrupted=False
-                state('SESSION ACTIVE' if session.counts['queued'] else 'CHAT READY')
+                state('SESSION ACTIVE' if session.counts.get('queued_rows',0) else 'CHAT READY')
             elif status not in ACTIVE or (poll is not None and poll.status=='frame') or last_active is None:
                 state('WAITING FOR CHAT')
             performance.observe_queue(jobs.qsize())
@@ -89,6 +93,8 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
                     terminal='stop_failed';app.native_capture_stop_failed=True
                     app.inbox.put(('gap','Native capture did not stop cleanly. Restart the tracker.'))
                 finally:
+                    if account_drops():
+                        app.inbox.put(('gap','Native chat OCR backlog full during shutdown; physical rows dropped.'))
                     try:app.native_chat_report=dict(session.report(),worker_terminal=terminal)
                     except Exception:diagnostic('Native capture report failed',exc_info=True)
         finally:
