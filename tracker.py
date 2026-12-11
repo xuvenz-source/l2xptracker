@@ -49,7 +49,7 @@ from small_reward import recognise as recognise_small_reward
 from recognition_row_cache import result_reader
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png, LINE_PROFILE, NUMERIC_PROFILE
-from workspace_widgets import PageHeader,wrapped_label,fit_columns,reflow_controls,ResponsiveFields
+from workspace_widgets import PageHeader,wrapped_label,fit_columns,reflow_controls,ResponsiveFields,bind_navigation_focus
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
 from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data,verified_auto_reading
@@ -1509,11 +1509,12 @@ class App(DiagnosticActions):
         self.pages={};self.nav_buttons={};self.nav_labels={}
         self.section_children={};self.section_frames={};self.section_last={}
         self.current_section=None
-        for group,label,icon,pages in SECTIONS:
+        for shortcut,(group,label,icon,pages) in enumerate(SECTIONS,1):
             button=ttk.Button(self.sidebar,text=self.nav_caption(group),width=18,style='Nav.TButton',command=lambda k=group:self.navigate_section(k))
-            button.bind('<Enter>',lambda e,t=label:self.sidebar_hint.set(t))
+            hint=f'{label} (Alt+{shortcut})'
+            button.bind('<Enter>',lambda e,t=hint:self.sidebar_hint.set(t))
             button.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
-            button.bind('<FocusIn>',lambda e,t=label:self.sidebar_hint.set(t))
+            button.bind('<FocusIn>',lambda e,t=hint:self.sidebar_hint.set(t))
             button.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
             button.pack(fill='x',pady=1);self.nav_buttons[group]=button
             strip=ttk.Frame(self.section_bar)
@@ -1525,6 +1526,8 @@ class App(DiagnosticActions):
                 self.nav_labels[key]=child_label
                 child=ttk.Button(strip,text=child_label,style='SectionNav.TButton',command=lambda k=key:self.navigate(k))
                 child.pack(side='left',padx=(0,5));self.section_children[key]=child
+            bind_navigation_focus({key:self.section_children[key] for key,_ in pages})
+        bind_navigation_focus(self.nav_buttons,vertical=True)
         self.nav_buttons['dashboard'].state(['selected'])
         self.session_state=tk.StringVar(value='Idle');self.session_clock=tk.StringVar(value='00:00:00')
         self.sidebar_local=ttk.Label(self.sidebar,text='LOCAL TRACKING',style='SidebarSub.TLabel',padding=(8,7));self.sidebar_local.pack(side='bottom',anchor='w')
@@ -1797,13 +1800,16 @@ class App(DiagnosticActions):
         active=group_for(key)
         if active is None:return
         self.section_last[active]=key
-        for name,button in self.nav_buttons.items():button.state(['selected'] if name==active else ['!selected'])
+        for name,button in self.nav_buttons.items():
+            state='selected' if name==active else '!selected'
+            if not button.instate([state]):button.state([state])
         if self.current_section!=active:
             if self.current_section is not None:self.section_frames[self.current_section].pack_forget()
             self.section_frames[active].pack(fill='x')
             self.current_section=active
         for name,button in self.section_children.items():
-            button.state(['selected'] if name==key else ['!selected'])
+            state='selected' if name==key else '!selected'
+            if not button.instate([state]):button.state([state])
     def page_changed(self,*_):
         if self.update_busy:
             if self.tabs.select()!=str(self.pages['dashboard']):self.tabs.select(self.pages['dashboard'])
@@ -1921,6 +1927,7 @@ class App(DiagnosticActions):
                 button=ttk.Button(index,text=caption,style='SettingsNav.TButton',
                     command=lambda name=label:self.open_settings_section(name))
                 button.pack(fill='x',pady=(0,3));self.settings_buttons[label]=button
+        bind_navigation_focus(self.settings_buttons,vertical=True)
         settings_tabs.bind('<<NotebookTabChanged>>',self.sync_settings_navigation,add='+')
         layout.bind('<Configure>',lambda e:self.reflow_settings_index(e.width),add='+')
         layout.bind('<Map>',lambda e:self.reflow_settings_index(layout.winfo_width()),add='+')
