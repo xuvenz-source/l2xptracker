@@ -151,7 +151,7 @@ class ShadowTests(unittest.TestCase):
         changed=old.copy();changed[0,0,0]=not changed[0,0,0]
         with patch('native_chat_shadow.row_alignment',return_value=(15,0,True)),patch(
                 'native_chat_shadow.bottom_clipped',return_value=False),patch(
-                'native_chat_shadow.aligned_rows',side_effect=[(old,None),(changed,None)]):
+                'native_chat_shadow.aligned_rows',side_effect=[(old,np.zeros((4,15,20,3),np.uint8)),(changed,np.zeros((4,15,20,3),np.uint8))]):
             s.observe(batch(1,0.,rgb=rgb),.01,CTX)
             before=s.continuity
             self.assertIsNone(s.observe(batch(2,.1,rgb=rgb+1),.11,CTX))
