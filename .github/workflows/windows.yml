@@ -140,7 +140,7 @@ jobs:
           } else { Write-Host 'Tahoma unavailable; calibration skipped.' }
         continue-on-error: true
   build:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && (github.head_ref == 'fix/final-06330-replays' || github.head_ref == 'perf/offline-package-hud-telemetry' || github.head_ref == 'perf/vital-retry-efficiency' || (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation')))))
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && (github.head_ref == 'fix/final-06330-replays' || github.head_ref == 'perf/offline-package-hud-telemetry' || github.head_ref == 'perf/vital-retry-efficiency' || (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation' || github.head_ref == 'dev/06362-evidence-replay')))))
     needs: test
     runs-on: windows-2022
     steps:
@@ -152,13 +152,23 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - run: python -m pip install -r requirements-build.txt
+      - name: Install audited native research candidate dependencies
+        if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06362-evidence-replay' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture-probe.txt -d native-build-wheels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python audit_window_capture_wheel.py native-build-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output native-build-audit.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --no-index --find-links native-build-wheels --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture-probe.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
       - name: Check experimental candidate version availability
-        if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation') && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation' || github.head_ref == 'dev/06362-evidence-replay') && github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python -c "import json,sys; from version import VERSION,BUILD_CHANNEL; pages=json.load(sys.stdin); assert BUILD_CHANNEL=='experimental' and VERSION=={'dev/06355-evidence-review':'0.63.55','dev/06356-evidence-review':'0.63.56','dev/06357-hud-efficiency':'0.63.57','dev/06358-target-replay':'0.63.58','dev/06359-target-attribution':'0.63.59','dev/06361-workspace-navigation':'0.63.61'}[__import__('os').environ['GITHUB_HEAD_REF']]; assert not any(r.get('tag_name')=='v'+VERSION+'-experimental' for page in pages for r in page), 'Candidate release or draft already exists'"
+          gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python -c "import json,sys; from version import VERSION,BUILD_CHANNEL; pages=json.load(sys.stdin); assert BUILD_CHANNEL=='experimental' and VERSION=={'dev/06355-evidence-review':'0.63.55','dev/06356-evidence-review':'0.63.56','dev/06357-hud-efficiency':'0.63.57','dev/06358-target-replay':'0.63.58','dev/06359-target-attribution':'0.63.59','dev/06361-workspace-navigation':'0.63.61','dev/06362-evidence-replay':'0.63.62'}[__import__('os').environ['GITHUB_HEAD_REF']]; assert not any(r.get('tag_name')=='v'+VERSION+'-experimental' for page in pages for r in page), 'Candidate release or draft already exists'"
           if ($LASTEXITCODE -ne 0) { throw 'Candidate version availability check failed' }
       - name: Restore previously verified pinned OCR runtime
         shell: pwsh
@@ -177,9 +187,15 @@ jobs:
           "PINNED_OCR=$ocr" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build and smoke test portable app
         shell: pwsh
-        run: python build_portable.py --tesseract "$env:PINNED_OCR"
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_HEAD_REF -eq 'dev/06362-evidence-replay') {
+            python build_portable.py --tesseract "$env:PINNED_OCR" --native-capture-research
+          } else {
+            python build_portable.py --tesseract "$env:PINNED_OCR"
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify real experimental incremental reconstruction (integration PR)
-        if: github.event_name == 'pull_request' && (github.head_ref == 'integration/experimental-incremental-updates' || github.head_ref == 'perf/vital-retry-efficiency' || (github.base_ref == 'experimental' && (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation'))) && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && (github.head_ref == 'integration/experimental-incremental-updates' || github.head_ref == 'perf/vital-retry-efficiency' || (github.base_ref == 'experimental' && (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation' || github.head_ref == 'dev/06362-evidence-replay'))) && github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

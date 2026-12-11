@@ -4001,7 +4001,24 @@ def portable_self_test(report):
         output.write_text(json.dumps({'ok': False, 'error': repr(exc)}, indent=2), encoding='utf-8')
         return 1
 
+def native_capture_self_test(report):
+    """Explicit build-only owned-window check, no session or saved game binding."""
+    import json, importlib
+    output=Path(report)
+    try:
+        if BUILD_CHANNEL!='experimental':
+            raise RuntimeError('Experimental only')
+        result=importlib.import_module('smoke_window_capture').run()
+        output.write_text(json.dumps(result,indent=2),encoding='utf-8')
+        return 0 if result['passed'] else 1
+    except Exception:
+        output.write_text(json.dumps({'passed':False,'error':'native_self_test_failed'}),encoding='utf-8')
+        return 1
+
+
 if __name__=='__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--native-capture-self-test':
+        sys.exit(native_capture_self_test(sys.argv[2]))
     if len(sys.argv) == 3 and sys.argv[1] == '--self-test':
         sys.exit(portable_self_test(sys.argv[2]))
     if os.name=='nt':

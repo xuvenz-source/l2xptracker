@@ -5,6 +5,8 @@ from pathlib import Path
 from version import VERSION, BUILD_CHANNEL, APP_NAME, HELPER_NAME, MARKER, zip_name
 from updater import install_manifest, extract_portable, validate_install, updater_payload
 from package_inventory import package_inventory
+from run_capture_smoke import validate_result
+from freeze_capture_smoke import EXPECTED as NATIVE_VERSIONS
 
 ROOT = Path(__file__).resolve().parent
 NAME = APP_NAME
@@ -66,7 +68,12 @@ def validate_smoke_report(result,returncode,version,channel):
 
 
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument('--tesseract'); parser.add_argument('--embedded-only',action='store_true',help=argparse.SUPPRESS); args=parser.parse_args()
+    parser=argparse.ArgumentParser(); parser.add_argument('--tesseract'); parser.add_argument('--embedded-only',action='store_true',help=argparse.SUPPRESS); parser.add_argument('--native-capture-research',action='store_true',help='Experimental-only native capture research candidate'); args=parser.parse_args()
+    if args.native_capture_research:
+        if BUILD_CHANNEL!='experimental':
+            raise RuntimeError('Native research is restricted to Experimental builds')
+        if {name:metadata.version(name) for name in NATIVE_VERSIONS}!=NATIVE_VERSIONS:
+            raise RuntimeError('Native research dependency versions do not match the audited probe')
     if os.name!='nt' or struct.calcsize('P')!=8 or os.environ.get('PROCESSOR_ARCHITECTURE','').upper() not in ('AMD64','X86_64'):
         raise RuntimeError('Run this builder on 64-bit x86 Windows using 64-bit Python.')
     ocr=find_tesseract(args.tesseract)
@@ -76,6 +83,10 @@ def main():
         # before creating or validating the portable installation directories.
         work=Path(tmp).resolve(strict=True)
         cmd=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir','--windowed','--noupx','--name',NAME,'--distpath',str(work/'dist'),'--workpath',str(work/'build'),'--specpath',str(work),'--paths',str(ROOT),'--hidden-import','mss.windows','--copy-metadata','pytesseract','--icon',str(ROOT/'tracker.ico'),str(ROOT/'tracker.py')]
+        if args.native_capture_research:
+            cmd[-1:-1]=['--hidden-import','smoke_window_capture','--hidden-import','windows_capture']
+        else:
+            cmd[-1:-1]=['--exclude-module','windows_capture']
         subprocess.run(cmd,cwd=ROOT,check=True)
         app=work/'dist'/NAME
         helper_cmd=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onefile','--windowed','--noupx','--name',Path(HELPER_NAME).stem,'--distpath',str(work/'helper-dist'),'--workpath',str(work/'helper-build'),'--specpath',str(work),'--paths',str(ROOT),str(ROOT/'updater.py')]
@@ -87,6 +98,15 @@ def main():
         copy_python_notices(app/'Third-party notices')
         shutil.copy2(ROOT/'READ ME - Portable.txt',app/'READ ME.txt')
         shutil.copy2(ROOT/'THIRD PARTY.txt',app/'THIRD PARTY.txt')
+        if args.native_capture_research:
+            # Require actual installed notice files rather than only metadata.
+            notices=app/'Third-party notices'
+            for name in NATIVE_VERSIONS:
+                matches=[p for p in notices.iterdir() if p.name.lower().replace('_','-')==name]
+                if len(matches)!=1 or not any(p.is_file() for p in matches[0].rglob('*')):
+                    raise RuntimeError('Missing native dependency notices: '+name)
+            with (app/'THIRD PARTY.txt').open('a',encoding='utf-8') as stream:
+                stream.write('\nExperimental native capture research: Windows Capture 2.0.1, OpenCV 5.1.0.95 and NumPy 2.5.5. See bundled notices. Research candidate; redistribution review remains required.\n')
         report=work/'smoke.json'
         # Avoid relying on PATH or Python environment settings from this PC.
         env=os.environ.copy(); env['PATH']=str(Path(os.environ['WINDIR'])/'System32')+';'+os.environ['WINDIR']
@@ -96,6 +116,15 @@ def main():
         if not report.is_file(): raise RuntimeError('Frozen app did not write its self-test report. No ZIP created.')
         result=json.loads(report.read_text(encoding='utf-8'))
         validate_smoke_report(result,p.returncode,VERSION,BUILD_CHANNEL)
+        if args.native_capture_research:
+            native_report=work/'native-smoke.json'
+            p=subprocess.run([str(exe),'--native-capture-self-test',str(native_report)],
+                             cwd=work,env=env,timeout=60)
+            raw=native_report.read_bytes() if native_report.is_file() else b''
+            native=validate_result(raw,p.returncode)
+            if not native['passed']:
+                raise RuntimeError('Full portable native capture self-test failed: '+native['status'])
+            (app/'Native capture self-test.json').write_text(json.dumps(native,indent=2),encoding='utf-8')
         helper_report=work/'helper-smoke.txt'
         # Run an extracted copy outside the installation, just like a live update.
         helper_test=work/'helper-test'
