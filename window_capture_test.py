@@ -39,10 +39,9 @@ def observation_state(api,target,region):
         rect=dict(region,left=x+region['left'],top=y+region['top'])
         focused=api.foreground()==h
         clear=api.region_clear(h,rect)
-        if api.foreground()==h and focused and clear:return 'focused'
-        if api.foreground()!=h and not focused:
-            return 'background_visible' if clear else 'background_obstructed'
-        return 'uncertain'
+        if (api.foreground()==h)!=focused:return 'uncertain'
+        if focused:return 'focused' if clear else 'uncertain'
+        return 'background_visible' if clear else 'background_obstructed'
     except Exception:return 'uncertain'
 
 
