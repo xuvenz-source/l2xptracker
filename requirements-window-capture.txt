@@ -1,0 +1,3 @@
+# Developer-only native probe, not installed by normal or build requirements.
+# Windows x64 CPython; review wheel and transitive dependencies before installation.
+windows-capture==2.0.1; sys_platform == 'win32' and platform_machine == 'AMD64'
