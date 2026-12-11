@@ -2003,6 +2003,10 @@ class App(DiagnosticActions):
         self.focus_pause_var=tk.BooleanVar(master=win,value=self.pause_on_blur)
         ttk.Checkbutton(content,text='Pause when Lineage 2 loses focus',variable=self.focus_pause_var,command=self.change_focus_policy).pack(anchor='w')
         wrapped_label(content,text='Off by default. The session timer keeps running when chat is covered or the game is minimised. Rewards and player status are read only when their game regions are visible. Resized or closed windows still wait safely.',limit=500).pack(fill='x',pady=(3,10))
+        if TAHOMA_EXPERIMENT:
+            from window_capture_test_ui import CaptureTestPanel
+            self.capture_test_panel=CaptureTestPanel(content,self)
+            self.capture_test_panel.pack(fill='x',pady=(0,8))
         hudappearance=ttk.LabelFrame(hudpage,text='General appearance',padding=8);hudappearance.pack(fill='x',pady=(0,8))
         ttk.Checkbutton(hudappearance,text='Show floating game HUD',variable=self.hud_enabled,command=self.apply_hud_config).pack(anchor='w',pady=(0,4))
         opacity=ttk.Frame(hudappearance);opacity.pack(fill='x')
@@ -2715,6 +2719,7 @@ class App(DiagnosticActions):
             data=dict(self.saved,pitch=int(self.pitch.get())); settings.save(data); self.saved=data
         except (ValueError, OSError): pass
     def select(self,kind='chat',direct=False):
+        if getattr(getattr(self,'capture_test_panel',None),'busy',False) is True:return
         if getattr(self,'update_busy',False) or self.selecting or self.closing:return
         if self.pending and not self.running:
             messagebox.showinfo('Bound areas','Wait for the current session to finish processing.');return
@@ -2791,6 +2796,8 @@ class App(DiagnosticActions):
         self.selection_direct=False
         if resume and self.running and self.pause_gate.snapshot()[0]:self.toggle_pause()
     def start(self,rollover=None):
+        if getattr(getattr(self,'capture_test_panel',None),'busy',False) is True:
+            messagebox.showinfo('Window capture','Cancel or finish the window capture test before tracking.',parent=self.root);return
         if getattr(self,'update_busy',False):return
         lock=getattr(self,'archive_backup_lock',None)
         if lock is not None and lock.locked():
@@ -3249,6 +3256,8 @@ class App(DiagnosticActions):
             library=getattr(self,'item_library_page',None)
             if library is not None and library.installing and library.poll_job is None:
                 self.present('Artwork installation completion',library.poll)
+            trial=getattr(self,'capture_test_panel',None)
+            if trial is not None and trial.busy:self.present('Window capture test',trial.poll)
             with performance.timed('ui_tick'):self.process_inbox()
             if hasattr(self,'telemetry'):
                 self.present('Telemetry',self.telemetry.refresh)
@@ -3879,6 +3888,10 @@ class App(DiagnosticActions):
         self.lifecycle_ui(self.status.set,label)
         return True
     def close(self):
+        trial=getattr(self,'capture_test_panel',None)
+        if getattr(trial,'busy',False) is True:
+            trial.cancel()
+            messagebox.showinfo('Window capture','The capture test is stopping. Close after it finishes.',parent=self.root);return False
         if getattr(getattr(self,'item_library_page',None),'installing',False) is True:
             messagebox.showinfo('Item artwork','Artwork installation is in progress. Close after it finishes.',parent=self.root);return False
         if getattr(self,'diagnostic_export_busy',False) is True:
