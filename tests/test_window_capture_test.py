@@ -17,6 +17,36 @@ class CaptureTrialTests(unittest.TestCase):
             self.assertFalse(eligible(app))
             setattr(app,key,False)
 
+    def test_eligibility_rejects_backup_and_artwork_install(self):
+        app=SimpleNamespace(item_library_page=SimpleNamespace(installing=True))
+        self.assertFalse(eligible(app))
+        app.item_library_page.installing=False
+        app.archive_backup_lock=threading.Lock()
+        with app.archive_backup_lock:self.assertFalse(eligible(app))
+        self.assertTrue(eligible(app))
+
+    def test_panel_handles_absent_component_and_completed_trial(self):
+        import tkinter as tk
+        from window_capture_test_ui import CaptureTestPanel
+        try:root=tk.Tk()
+        except tk.TclError:self.skipTest('No desktop display')
+        try:
+            root.withdraw()
+            with patch('window_capture_test_ui.dependency_available',return_value=False):
+                absent=CaptureTestPanel(root,SimpleNamespace(root=root))
+                self.assertTrue(absent.start_button.instate(['disabled']))
+                self.assertIn('not installed',absent.status.get())
+            with patch('window_capture_test_ui.dependency_available',return_value=True):
+                panel=CaptureTestPanel(root,SimpleNamespace(root=root))
+                panel.controller=Mock(busy=False,failed_stop=False)
+                panel.controller.poll.return_value=(None,dict(counts={'background_changed':1},
+                    source={},error=None,cancelled=False))
+                panel.poll()
+                self.assertIn('not yet verified',panel.status.get())
+                self.assertTrue(panel.stop_button.instate(['disabled']))
+                self.assertFalse(panel.start_button.instate(['disabled']))
+        finally:root.destroy()
+
     def test_trial_counts_changed_regions_without_crossing_generation(self):
         api=Mock();api.foreground.return_value=99
         target=SimpleNamespace(hwnd=7)
