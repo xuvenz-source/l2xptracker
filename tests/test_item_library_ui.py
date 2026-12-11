@@ -72,5 +72,23 @@ class ItemLibraryLifecycleTests(unittest.TestCase):
         log.assert_called_once()
         self.assertIn('Artwork installed, but',page.status.set.call_args.args[0])
 
+    def test_installation_blocks_shutdown_and_update_until_completion(self):
+        from tracker import App
+        from update_ui import UpdateUI
+        app=App.__new__(App);app.root=Mock()
+        app.item_library_page=self.page()
+        app.item_library_page.result=queue.Queue()
+        app.diagnostic_export_busy=False
+        update=UpdateUI.__new__(UpdateUI);update.app=app
+        with patch('tracker.messagebox.showinfo') as notice:
+            self.assertFalse(app.close())
+            notice.assert_called_once()
+        app.root.destroy.assert_not_called()
+        self.assertFalse(update.idle())
+        app.item_library_page.result=None
+        app.running=app.pending=app.selecting=app.closing=app.update_busy=False
+        app.root.grab_current.return_value=None;app.root.winfo_children.return_value=[]
+        self.assertTrue(update.idle())
+
 
 if __name__=='__main__':unittest.main()
