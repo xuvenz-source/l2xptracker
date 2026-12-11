@@ -1,0 +1,107 @@
+"""Explicit multi-region research trial; no recognizers or live events."""
+from collections import Counter
+import time
+import numpy as np
+from window_capture import WindowCapture, FrameGeometry, region_slices
+from window_capture_test import observation_state, DURATION, POLL_INTERVAL
+from leveling import binding_for
+from vitals import clean_vitals
+from target_calibration import validate_calibration, matches_binding
+
+LABELS = {'chat': 'Chat', 'player': 'Player frame', 'level': 'Level',
+          'percent': 'XP %', 'target': 'Target frame'}
+FIELDS = ('left', 'top', 'width', 'height')
+
+
+def calibrated_regions(target, chat, status, saved):
+    """Use exact binding and already calibrated client rectangles only."""
+    binding = binding_for(target)
+    regions = {'chat': dict(chat)}
+    if isinstance(status, dict) and status.get('binding') == binding:
+        vitals = clean_vitals(status.get('vitals'), target.width, target.height)
+        if vitals is not None:
+            regions['player'] = {k: vitals['frame'][k] for k in FIELDS}
+        for name in ('level', 'percent'):
+            rect = status.get('regions', {}).get(name)
+            if rect is not None:
+                regions[name] = {k: rect[k] for k in FIELDS}
+    try:
+        c = validate_calibration((saved or {}).get('target_calibration'))
+        if c['enabled'] and matches_binding(c, {k: getattr(target, k) for k in
+                                               ('title', 'window_class', 'width', 'height')}):
+            regions['target'] = dict(c['frame'])
+    except (ValueError, TypeError, AttributeError, KeyError):
+        pass
+    # Validate the entire explicit selection; never silently shrink it.
+    region_slices(FrameGeometry(target.width, target.height, 0, 0,
+                                target.width, target.height), regions)
+    return regions
+
+
+def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCapture,
+                duration=DURATION, clock=time.monotonic, wait=None):
+    """Sample all requested regions from one batch; export only counters."""
+    if not regions or 'chat' not in regions or any(n not in LABELS for n in regions):
+        raise ValueError('Invalid trial regions')
+    wait = halt.wait if wait is None else wait
+    counts = {name: Counter() for name in regions}
+    previous = {}
+    sequence = 0
+    generation = None
+    shared = Counter()
+    start = last_publish = clock()
+    source = source_factory(api, target, regions)
+    error = None
+    try:
+        source.start()
+        while not halt.is_set() and clock() - start < duration:
+            before = {name: observation_state(api, target, rect)
+                      for name, rect in regions.items()}
+            batch = source.read(after=sequence)
+            if batch is not None:
+                if set(batch.crops) != set(regions):
+                    error = 'capture_failed'
+                    break
+                shared['fresh_batches'] += 1
+                if sequence:
+                    shared['superseded'] += max(0, batch.sequence-sequence-1)
+                if generation is not None and generation != batch.generation:
+                    shared['continuity_changes'] += 1
+                    previous.clear()
+                generation = batch.generation
+                sequence = batch.sequence
+                for name, rect in regions.items():
+                    after = observation_state(api, target, rect)
+                    state = after if before[name] == after else 'uncertain'
+                    count = counts[name]
+                    count[state+'_fresh'] += 1
+                    pixels = batch.crops[name]
+                    prior = previous.get(name)
+                    if prior is not None:
+                        if prior[0] != state:
+                            count['context_changes'] += 1
+                        elif state not in ('uncertain','unavailable') and not np.array_equal(pixels, prior[1]):
+                            count[state+'_changed'] += 1
+                    previous[name] = (state, pixels)
+            else:
+                for name, state in before.items():
+                    if name in previous and state != previous[name][0]:
+                        del previous[name]
+            if source.buffer.closed:
+                error = 'source_closed'
+                break
+            now = clock()
+            if now-last_publish >= .25:
+                publish(dict(counts['chat']), max(0., duration-(now-start)))
+                last_publish = now
+            wait(POLL_INTERVAL)
+    except Exception:
+        error = 'capture_failed'
+    finally:
+        try:
+            source.stop()
+        except Exception:
+            error = 'stop_failed'
+    return dict(counts=dict(counts['chat']), region_counts={n: dict(c) for n,c in counts.items()},
+                shared=dict(shared), source=source.buffer.report(), error=error,
+                cancelled=halt.is_set())

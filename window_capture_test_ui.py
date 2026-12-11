@@ -15,6 +15,8 @@ class CaptureTestPanel(ttk.LabelFrame):
         actions=ttk.Frame(self);actions.pack(fill='x')
         self.start_button=ttk.Button(actions,text='Test window capture',command=self.start)
         self.start_button.pack(side='left')
+        self.all_button=ttk.Button(actions,text='Test all calibrated areas',command=lambda:self.start(all_regions=True))
+        self.all_button.pack(side='left',padx=(6,0))
         self.stop_button=ttk.Button(actions,text='Cancel test',command=self.cancel,state='disabled')
         self.stop_button.pack(side='left',padx=6)
         self.copy_button=ttk.Button(actions,text='Copy results',command=self.copy_results,state='disabled')
@@ -23,12 +25,13 @@ class CaptureTestPanel(ttk.LabelFrame):
             'Ready — bind the game and chat first.' if self.available else
             'Native test component not installed. Desktop tracking is unchanged.'))
         wrapped_label(self,textvariable=self.status,limit=590).pack(fill='x',pady=(6,2))
-        if not self.available:self.start_button.state(['disabled'])
+        if not self.available:
+            self.start_button.state(['disabled']);self.all_button.state(['disabled'])
 
     @property
     def busy(self):return self.controller.busy
 
-    def start(self):
+    def start(self,all_regions=False):
         a=self.app
         if self.busy or not self.available or self.controller.failed_stop:return
         if not eligible(a):
@@ -37,15 +40,32 @@ class CaptureTestPanel(ttk.LabelFrame):
         if target is None or not region or api is None:
             self.status.set('Bind the game and chat region first.');return
         region=dict(region)
+        runner=None
+        selected=region
+        scope='bound game chat'
+        if all_regions:
+            from multi_capture_trial import calibrated_regions,multi_trial,LABELS
+            try:
+                selected=calibrated_regions(target,region,getattr(getattr(a,'player',None),'config',{}),getattr(a,'saved',None))
+            except (ValueError,TypeError,KeyError,AttributeError):
+                self.status.set('Invalid or oversized calibration. Check Bound areas first.');return
+            if len(selected)==1:
+                self.status.set('Only chat is calibrated. Use the chat test or bind more areas.');return
+            runner=multi_trial
+            scope=', '.join(LABELS[name] for name in selected)
         if not messagebox.askokcancel('Background capture test',
-                'Test only the bound game chat for 20 seconds? Switch to the game briefly, then cover it with another window without minimising. No rewards or screenshots will be saved.',parent=a.root):return
+                f'Test {scope} for 20 seconds? Switch to the game briefly, then cover it with another window without minimising. No rewards or screenshots will be saved.',parent=a.root):return
         if not eligible(a) or a.target!=target or a.region!=region:return
-        try:self.controller.start(api,target,region)
+        if all_regions:
+            try:
+                if selected!=calibrated_regions(target,region,getattr(getattr(a,'player',None),'config',{}),getattr(a,'saved',None)):return
+            except (ValueError,TypeError,KeyError,AttributeError):return
+        try:self.controller.start(api,target,selected,runner=runner)
         except Exception:
             self.status.set('Could not start the capture test. Desktop tracking is unchanged.');return
         self.displayed_result=None
         self.copy_button.state(['disabled'])
-        self.start_button.state(['disabled']);self.stop_button.state(['!disabled'])
+        self.start_button.state(['disabled']);self.all_button.state(['disabled']);self.stop_button.state(['!disabled'])
         self.status.set('Starting capture — switch to Lineage 2, then cover it with another window.')
 
     def cancel(self):
@@ -65,7 +85,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         if self.busy or self.displayed_result is None:return
         # Explicit user action; the worker report contains only counters and
         # fixed error labels. Never attach native exception text or pixels.
-        report=dict(schema=2,scope='Chat capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
+        report=dict(schema=3 if 'region_counts' in self.displayed_result else 2,scope='Calibrated capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
                     **self.displayed_result)
         try:
             self.clipboard_clear()
@@ -84,7 +104,8 @@ class CaptureTestPanel(ttk.LabelFrame):
         self.displayed_result=result
         self.copy_button.state(['!disabled'])
         self.stop_button.state(['disabled'])
-        if not self.controller.failed_stop:self.start_button.state(['!disabled'])
+        if not self.controller.failed_stop:
+            self.start_button.state(['!disabled']);self.all_button.state(['!disabled'])
         error=result.get('error')
         if error=='stop_failed':
             text='Native capture did not stop cleanly. Restart the tracker before testing again.'
@@ -99,4 +120,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         elif result['counts'].get('background_visible_fresh'):
             text='Background frames observed with clear chat only. Covered capture remains untested.'
         else:text='No confirmed background context was sampled. This test is inconclusive.'
+        if 'region_counts' in result:
+            from multi_capture_trial import LABELS
+            text+=' '+ ' · '.join(f"{LABELS[name]}: {counts.get('background_obstructed_fresh',0)} overlap frames / {counts.get('background_obstructed_changed',0)} changed" for name,counts in result['region_counts'].items())+' — '
         self.status.set(text+' '+self.counts_text(result['counts']))

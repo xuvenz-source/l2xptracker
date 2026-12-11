@@ -4,6 +4,7 @@ import queue
 import threading
 import time
 from collections import Counter
+from copy import deepcopy
 import numpy as np
 
 DURATION=20.
@@ -109,13 +110,14 @@ class TrialController:
         except queue.Empty:pass
         self.progress.put_nowait((dict(counts),remaining))
 
-    def start(self,api,target,region):
+    def start(self,api,target,region,*,runner=None):
         if self.busy or self.failed_stop:raise RuntimeError('Capture test already active or requires restart')
-        region=dict(region)
+        region=deepcopy(region)
+        trial=self.runner if runner is None else runner
         self.halt=threading.Event();self.result=None
         self.progress=queue.Queue(maxsize=1);self.finished=queue.Queue(maxsize=1)
         def work():
-            try:result=self.runner(api,target,dict(region),self.halt,self.publish)
+            try:result=trial(api,target,region,self.halt,self.publish)
             except Exception:result=dict(counts={},source={},error='capture_failed',cancelled=self.halt.is_set())
             self.finished.put_nowait(result)
         self.thread=self.thread_factory(target=work,name='WindowCaptureTest',daemon=True)
