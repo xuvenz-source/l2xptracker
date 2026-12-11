@@ -56,7 +56,9 @@ class CaptureTestPanel(ttk.LabelFrame):
             # Copy Tk-owned configuration before starting the worker.
             try:
                 from native_chat_shadow import NativeChatShadow
-                shadow=NativeChatShadow(region,int(a.pitch.get()),dict(a.chat_style['colours']))
+                from native_row_preview import NativeRowPreview
+                colours=dict(a.chat_style['colours'])
+                shadow=NativeChatShadow(region,int(a.pitch.get()),colours,preview=NativeRowPreview(colours))
                 runner=partial(multi_trial,chat_shadow=shadow)
             except (ValueError,TypeError,KeyError,AttributeError):
                 pass  # Pixel trial remains available without a valid chat style.
@@ -93,7 +95,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         if self.busy or self.displayed_result is None:return
         # Explicit user action; the worker report contains only counters and
         # fixed error labels. Never attach native exception text or pixels.
-        report=dict(schema=4 if 'chat_shadow' in self.displayed_result else (3 if 'region_counts' in self.displayed_result else 2),scope='Calibrated capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
+        report=dict(schema=5 if 'native_preview' in self.displayed_result.get('chat_shadow',{}) else (4 if 'chat_shadow' in self.displayed_result else (3 if 'region_counts' in self.displayed_result else 2)),scope='Calibrated capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
                     **self.displayed_result)
         try:
             self.clipboard_clear()
@@ -134,4 +136,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         if 'chat_shadow' in result:
             shadow=result['chat_shadow'];counts=shadow['counts']
             text+=' Chat row test: '+('unavailable' if shadow['failed'] else f"{counts.get('observed_new_rows',0)} observed new rows; {counts.get('unresolved_overlap',0)} unresolved comparisons (not rewards).")+' — '
+        if 'native_preview' in result.get('chat_shadow',{}):
+            preview=result['chat_shadow']['native_preview']['counts']
+            text+=f" Native preview: {preview.get('attempted_rows',0)} rows evaluated (not rewards). — "
         self.status.set(text+' '+self.counts_text(result['counts']))

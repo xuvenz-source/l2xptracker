@@ -1,6 +1,6 @@
 """Research-only native chat frame admission and row-overlap observation.
 
-No OCR, queue, event dispatch, reward interpretation, or persisted pixels.
+No OCR subprocess, queue, event dispatch, reward interpretation, or persisted pixels.
 Use one owner thread. A baseline is never a new chat row.
 """
 from collections import Counter
@@ -10,6 +10,7 @@ from window_capture import MAX_AGE
 from chat_style import row_alignment, aligned_rows, bottom_clipped
 from chat_row_overlap import overlap
 from capture_continuity import exact_unique_overlap
+from native_row_preview import detached_rows, NativeRowPreview
 
 VALID_CONTEXTS=frozenset(('focused','background_visible','background_obstructed'))
 
@@ -40,6 +41,7 @@ class ChatFrameFence:
         if batch is None:
             if self.context is not None and context!=self.context:
                 self.interrupt(now)
+                return 'context_reset',None
             if self.receipt is not None and now-self.receipt>MAX_AGE:
                 self.interrupt(now)
                 return 'expired',None
@@ -57,6 +59,7 @@ class ChatFrameFence:
             self.interrupt(now)
             return 'invalid',None
         if received<=self.blocked_at or not 0<=now-received<=MAX_AGE:
+            self.interrupt(now)
             return 'expired',None
         if self.sequence is not None:
             if seq<self.sequence or gen<self.generation or tick<self.tick or received<self.receipt:
@@ -86,7 +89,7 @@ class NativeChatShadow:
     Counters are observations, not reward counts or a live accuracy score.
     Geometry and uncertain context transitions always reset the baseline.
     """
-    def __init__(self,region,pitch,colours):
+    def __init__(self,region,pitch,colours,*,preview=None):
         if type(pitch) is not int or not 10<=pitch<=40 or region['height']//pitch<3:
             raise ValueError('Invalid chat pitch')
         if not isinstance(colours,dict) or not colours:
@@ -95,6 +98,7 @@ class NativeChatShadow:
         self.colours=dict(colours)
         self.fence=ChatFrameFence(region['width'],region['height'])
         self.counts=Counter()
+        self.preview=preview
         self.alignment=None
         self.last_alignment=None
         self.old=None
@@ -133,7 +137,7 @@ class NativeChatShadow:
             self.counts['clipped_or_unaligned']+=1
             self.reset_rows()
             return
-        masks,_=aligned_rows(rgb,*self.alignment[:2],self.colours)
+        masks,rows=aligned_rows(rgb,*self.alignment[:2],self.colours)
         if self.old is None:
             self.counts['row_baselines']+=1
         else:
@@ -145,6 +149,9 @@ class NativeChatShadow:
             elif exact_unique_overlap(self.old,masks,shift):
                 self.counts['exact_positive_overlap']+=1
                 self.counts['observed_new_rows']+=shift
+                if self.preview is not None:
+                    try:self.preview.observe(detached_rows(batch,context,rows,shift))
+                    except Exception:self.counts['preview_delivery_errors']+=1
             else:
                 self.counts['ambiguous_positive_overlap']+=1
         # Every unresolved comparison becomes a baseline; never bridge a gap.
@@ -153,3 +160,6 @@ class NativeChatShadow:
 
     def report(self):
         return dict(self.counts)
+
+    def preview_report(self):
+        return self.preview.report() if self.preview is not None else None

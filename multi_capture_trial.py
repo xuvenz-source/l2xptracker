@@ -126,4 +126,6 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
     if chat_shadow is not None:
         result['chat_shadow']=dict(counts=chat_shadow.report(),failed=shadow_failed,
                                   scope='Read-only row overlap; no OCR or reward counts.')
+        preview=chat_shadow.preview_report()
+        if preview is not None:result['chat_shadow']['native_preview']=preview
     return result
