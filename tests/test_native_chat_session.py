@@ -31,6 +31,20 @@ class NativeSessionTests(unittest.TestCase):
         rows=np.ones((1,15,20,3),np.uint8);rows.setflags(write=False)
         return ObservedRows(2,0,self.now if received is None else received,CTX,rows)
 
+    def test_short_panel_cadence_requires_validated_frame_and_healthy_queue(self):
+        self.shadow.alignment=(15,0,True);self.shadow.old=np.ones((4,15,20),bool)
+        self.assertEqual(self.session.poll_interval(),.05)
+        self.session.validated_frame=True
+        self.assertAlmostEqual(self.session.poll_interval(),1/30)
+        self.shadow.old=np.ones((9,15,20),bool)
+        self.assertEqual(self.session.poll_interval(),.05)
+        self.shadow.old=np.ones((4,15,20),bool)
+        self.session.jobs=Queue(maxsize=4)
+        self.session.jobs.put_nowait('a');self.session.jobs.put_nowait('b')
+        self.assertEqual(self.session.poll_interval(),.05)
+        self.halt.set()
+        self.assertEqual(self.session.poll_interval(),.05)
+
     def test_queue_uses_existing_worker_contract(self):
         delivery=self.delivery();self.shadow.observe.return_value=delivery
         self.assertEqual(self.session.step(),'queued')
@@ -63,6 +77,54 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual([int(r[0,0,0]) for r in rows],[1,2])
         self.assertEqual(self.session.counts['queued_rows'],2)
         self.assertEqual(self.session.report()['wrap']['paired_prefixes'],1)
+
+    def test_tolerated_stationary_flushes_exact_prefix_without_new_rows(self):
+        self.enable_wrap();self.hold_prefix()
+        self.now+=.1
+        self.shadow.observe.return_value=None
+        self.shadow.last_observation='stationary_tolerated'
+        self.assertEqual(self.session.step(),'no_rows')
+        self.assertEqual(len(self.jobs.get_nowait()[1]),1)
+        self.assertTrue(self.session.validated_frame)
+        self.assertIsNone(self.session.wrap.pending)
+        self.assertEqual(self.session.counts['queued_rows'],1)
+
+    def test_native_opt_in_records_alignment_and_actual_queue_outcomes(self):
+        from types import SimpleNamespace
+        evidence=Mock();self.session.evidence=evidence;self.session.flow=evidence.consumable_flow
+        self.shadow.pitch=15;self.shadow.alignment=(15,0,True)
+        self.shadow.last_measurement=((15,0,True),(15,0,True),False,(60,20))
+        self.shadow.last_observation='valid'
+        rgb=np.ones((60,20,3),np.uint8)
+        self.source.poll.return_value=CapturePoll('frame',1,SimpleNamespace(crops={'chat':rgb}))
+        self.shadow.observe.return_value=self.delivery()
+        self.assertEqual(self.session.step(),'queued')
+        evidence.record_alignment.assert_called_once_with(15,*self.shadow.last_measurement)
+        evidence.frame.assert_called_once()
+        args=evidence.consumable_flow.observe_queue.call_args.args
+        self.assertIs(args[0],self.shadow.observe.return_value.rows)
+        self.assertTrue(args[2])
+        # A distinct admitted batch, not a duplicate consumed by the wrap fence.
+        self.shadow.observe.return_value=self.wrap_delivery(3,[9])
+        self.assertEqual(self.session.step(),'queue_full')
+        self.assertFalse(evidence.consumable_flow.observe_queue.call_args.args[2])
+        evidence.frame.assert_called_once()
+
+    def test_optional_evidence_error_does_not_block_delivery(self):
+        evidence=Mock();self.session.flow=evidence.consumable_flow
+        self.session.flow.observe_queue.side_effect=RuntimeError()
+        self.shadow.observe.return_value=self.delivery()
+        self.assertEqual(self.session.step(),'queued')
+        self.assertEqual(self.session.counts['evidence_errors'],1)
+
+    def test_tolerated_stationary_prefix_overflow_is_reported(self):
+        self.enable_wrap();self.hold_prefix()
+        self.jobs.put_nowait('existing')
+        self.shadow.observe.return_value=None
+        self.shadow.last_observation='stationary_tolerated'
+        self.assertEqual(self.session.step(),'queue_full')
+        self.assertEqual(self.session.counts['dropped_rows'],1)
+        self.assertFalse(self.session.validated_frame)
 
     def test_pause_flushes_admitted_prefix_without_new_rows(self):
         self.enable_wrap();self.hold_prefix()

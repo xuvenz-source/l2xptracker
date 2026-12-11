@@ -97,9 +97,17 @@ def candidate_readers(target,regions,status,saved):
     if isinstance(status,dict) and status.get('binding')==binding_for(target):
         configured=status.get('regions',{})
         if all(k in regions and regions[k]==configured.get(k) for k in ('level','percent')):
+            progress_counts=Counter()
             def read_progress(crops):
-                return tuple(recognise_status(Image.fromarray(crops[k]),k)
-                             for k in ('level','percent'))
+                values=[]
+                for k in ('level','percent'):
+                    try:value=recognise_status(Image.fromarray(crops[k]),k)
+                    except Exception:
+                        progress_counts[k+'_error']+=1;value=None
+                    else:progress_counts[k+('_candidate' if value is not None else '_abstained')]+=1
+                    values.append(value)
+                return tuple(values)
+            read_progress.diagnostic_counts=progress_counts
             readers['progress']=read_progress
         v=clean_vitals(status.get('vitals'),target.width,target.height)
         if v is not None and regions.get('player')==v['frame']:
@@ -127,10 +135,16 @@ def candidate_readers(target,regions,status,saved):
             binding={k:getattr(target,k) for k in ('title','window_class','width','height')}
             if c['enabled'] and matches_binding(c,binding) and c['frame']==regions['target']:
                 name=dict(c['name'])
+                target_counts=Counter()
                 def read_target(crops):
                     result=frame_candidate(crops['target'],name)
+                    reason=result.get('presence_reason')
+                    target_counts[reason if reason in ('unsupported_geometry','icon_mismatch','icon_witness') else 'other_presence']+=1
+                    if result['presence']=='target':
+                        target_counts['name_candidate' if result['name'] is not None else 'name_abstained']+=1
                     columns=target_track_columns(crops['target'],name) if result['name'] is not None and result['presence']=='target' else None
                     return result['presence'],result['name'],columns
+                read_target.diagnostic_counts=target_counts
                 readers['target']=read_target
         except (ValueError,TypeError,AttributeError,KeyError):
             pass
@@ -245,7 +259,9 @@ class NativeRegionCandidates:
                 if group=='vitals':self.vital_cache=None
                 count['discarded']+=1;continue
             if values is None:
-                count['abstained']+=1;continue
+                count['abstained']+=1
+                if group=='progress':self.scheduler.reject(group)
+                continue
             self.current[group]=RegionCandidate(replace(delivery,crops=None),values,pairs,columns)
             count['candidates']+=1
             if group=='vitals':
@@ -259,6 +275,8 @@ class NativeRegionCandidates:
         return dict(counts={k:dict(v) for k,v in self.counts.items()},
                     scheduling=self.scheduler.report(),policy=dict(self.policy_counts),
                     deferred_groups=list(self.deferred_order),
+                    reader_diagnostics={k:dict(v.diagnostic_counts) for k,v in self.readers.items()
+                                        if isinstance(getattr(v,'diagnostic_counts',None),Counter)},
                     vital_cache=dict(enabled=self.cache_vitals,retained_bytes=len(self.vital_cache[0][-1]) if self.vital_cache is not None else 0,
                                      max_bytes=VITAL_CACHE_MAX_BYTES,scope='One exact successful player crop; not an independent decoder vote.'),
                     scope='Native scalar candidates only; no verified readings or attribution.')

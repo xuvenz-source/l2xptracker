@@ -84,6 +84,15 @@ class WindowCaptureTests(unittest.TestCase):
         self.assertIsNone(b.read(now=2.))
         self.assertFalse(b.submit({},12,2.,b.token()))
 
+    def test_older_reader_timestamp_cannot_invalidate_newer_frame(self):
+        b=LatestRegions()
+        self.assertTrue(b.submit({},10,1.1,b.token()))
+        self.assertIsNone(b.read(now=1.))
+        self.assertEqual(b.report()['invalidated'],0)
+        self.assertEqual(b.read(now=1.2).sequence,1)
+        self.assertIsNone(b.read(now=1.7))
+        self.assertEqual(b.report()['expired'],1)
+
     def test_receipt_gap_and_timestamp_regression_break_continuity(self):
         b=LatestRegions()
         self.assertTrue(b.submit({},10,1.,b.token()))

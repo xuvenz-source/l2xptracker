@@ -12,6 +12,7 @@ from native_chat_shadow import NativeChatShadow, VALID_CONTEXTS
 from native_wrap_buffer import NativeWrapBuffer
 from window_capture import MAX_AGE
 from window_capture_test import observation_state
+from chat_capture_cadence import capture_interval,BASE_INTERVAL
 
 AUX_BUDGET_SECONDS=.04
 AUX_QUEUE_HIGH=8
@@ -20,10 +21,12 @@ AUX_QUEUE_HIGH=8
 class NativeChatSession:
     def __init__(self,api,target,region,pitch,colours,halt,jobs,gate,*,
                  lifecycle=None,shadow=None,context=observation_state,
-                 clock=time.monotonic,stamp=None,region_plan=None):
+                 clock=time.monotonic,stamp=None,region_plan=None,evidence=None):
         self.api=api;self.target=target;self.region=dict(region)
         self.halt=halt;self.jobs=jobs;self.gate=gate
         self.clock=clock;self.context=context
+        self.evidence=evidence;self.colours=dict(colours)
+        self.flow=getattr(evidence,'consumable_flow',None)
         self.stamp=stamp or (lambda:datetime.now().isoformat(timespec='microseconds'))
         regions={'chat':self.region} if region_plan is None else region_plan.regions
         self.auxiliary=None;self.aux_before=None
@@ -34,15 +37,21 @@ class NativeChatSession:
         self.source=lifecycle if lifecycle is not None else CaptureLifecycle(
             api,target,regions,optional_regions=tuple(k for k in regions if k!='chat'),clock=clock)
         self.shadow=shadow if shadow is not None else NativeChatShadow(
-            self.region,pitch,colours,deliver_rows=True)
+            self.region,pitch,colours,deliver_rows=True,live_overlap=True,
+            comparison_evidence=evidence is not None)
         self.wrap=NativeWrapBuffer(colours)
         self.revision=None;self.epoch=None;self.terminal=None;self.closed=False
         self.counts=Counter();self.last_poll=None;self.validated_frame=False
-        self.aux_pressure=False;self.aux_started=None
+        self.aux_pressure=False;self.aux_started=None;self.last_comparison_at=-float('inf')
 
     def _status(self,status):
         self.counts[status]+=1
         return status
+
+    def _record(self,collector,method,*args):
+        if collector is None:return
+        try:getattr(collector,method)(*args)
+        except Exception:self.counts['evidence_errors']+=1
 
     def _enqueue(self,batches):
         """Commit ordered admitted jobs, without blocking or replay on overflow."""
@@ -50,8 +59,10 @@ class NativeChatSession:
             try:self.jobs.put_nowait(job)
             except Full:
                 self.counts['dropped_rows']+=sum(len(rows) for _,rows in batches[index:])
+                for _,rows in batches[index:]:self._record(self.flow,'observe_queue',rows,self.colours,False)
                 return False
             self.counts['queued_rows']+=len(job[1])
+            self._record(self.flow,'observe_queue',job[1],self.colours,True)
         return True
 
     def _flush_pending(self):
@@ -89,6 +100,15 @@ class NativeChatSession:
         if self.aux_started is not None and self.clock()-self.aux_started>=AUX_BUDGET_SECONDS:
             return 'budget'
         return None
+
+    def poll_interval(self):
+        if not self.validated_frame or self.terminal or self.closed or self.halt.is_set():return BASE_INTERVAL
+        try:
+            alignment=self.shadow.alignment
+            return capture_interval(len(self.shadow.old),configured=bool(self.colours),
+                                    confirmed=bool(alignment and alignment[2]),clipped=False,
+                                    backlog=self.jobs.qsize())
+        except Exception:return BASE_INTERVAL
 
     def step(self):
         self.aux_before=None;self.aux_started=self.clock() if self.auxiliary is not None else None
@@ -164,6 +184,15 @@ class NativeChatSession:
                 self._interrupt()
                 return self._status('revision_discarded')
             observation=self.shadow.last_observation
+            if self.evidence is not None:
+                measurement=self.shadow.last_measurement
+                if measurement is not None:
+                    self._record(self.evidence,'record_alignment',self.shadow.pitch,*measurement)
+                comparison=getattr(self.shadow,'last_comparison',None)
+                if isinstance(comparison,tuple) and self.clock()-self.last_comparison_at>=2.:
+                    self.last_comparison_at=self.clock()
+                    self._record(self.evidence,'record_native_comparison',*comparison)
+                self.shadow.last_comparison=None
             if observation=='row_baseline':
                 self._flush_pending()
                 return self._status('row_baseline')
@@ -173,7 +202,12 @@ class NativeChatSession:
             if observation in ('unaligned','clipped','overlap_gap','expired','invalid','regression','context_reset','unavailable'):
                 self._flush_pending()
                 return self._status('row_gap' if observation=='overlap_gap' else 'row_wait')
-            self.validated_frame=(poll.status=='frame' and observation=='valid')
+            # A tolerated zero shift admits no new rows and cannot preserve
+            # an exact cross-frame wrapped-message witness.
+            if observation=='stationary_tolerated' and not self._flush_pending():
+                self._interrupt()
+                return self._status('queue_full')
+            self.validated_frame=(poll.status=='frame' and observation in ('valid','stationary_tolerated'))
             now=self.clock()
             if delivery is None:
                 batches=self.wrap.expire(now)
@@ -185,12 +219,16 @@ class NativeChatSession:
                 # Previously admitted prefixes may be flushed or paired; only
                 # the current revision can admit a new physical row.
                 batches=self.wrap.observe(self.stamp(),now,delivery)
+            queued_before=self.counts['queued_rows']
             if not self._enqueue(batches):
                 self.validated_frame=False
                 # Never commit a later held row after dropping earlier jobs.
                 self.counts['dropped_rows']+=sum(len(rows) for _,rows in self.wrap.flush())
                 self._interrupt()
                 return self._status('queue_full')
+            if (self.evidence is not None and delivery is not None and self.counts['queued_rows']>queued_before
+                    and poll.batch is not None):
+                self._record(self.evidence,'frame',poll.batch.crops['chat'],self.shadow.alignment,self.shadow.pitch)
             return self._status('queued' if batches else 'no_rows')
 
     def close(self):

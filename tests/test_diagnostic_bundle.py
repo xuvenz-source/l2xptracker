@@ -42,6 +42,23 @@ class DiagnosticBundleTests(unittest.TestCase):
         full=self.evidence.export_automatic(self.folder,{})
         with zipfile.ZipFile(full) as z:self.assertIn('latest-queued-chat.png',z.namelist())
 
+    def test_native_comparison_is_bounded_detached_and_separate_from_ocr(self):
+        evidence=OcrEvidence()
+        old=np.ones((60,100,3),np.uint8);new=old.copy();new[-1]=9
+        evidence.record_native_comparison(old,new,(15,0,True),'tolerated_positive',1)
+        evidence.record_native_comparison(old,new,(15,0,True),'unresolved_overlap',None)
+        prepared=prepare_bundle(evidence,None,{},dict(performance={}))
+        old[:]=0;new[:]=0
+        path,counts=write_bundle(self.folder,prepared)
+        self.assertEqual(counts['ocr_rows'],0)
+        self.assertEqual(counts['native_chat_comparisons'],1)
+        from PIL import Image
+        import io
+        with zipfile.ZipFile(path) as z:
+            self.assertEqual(json.loads(z.read('native-chat-comparison.json'))['reason'],'tolerated_positive')
+            self.assertEqual(np.asarray(Image.open(io.BytesIO(z.read('native-chat-current.png'))))[-1,0,0],9)
+            self.assertNotIn('latest-queued-chat.png',z.namelist())
+
     def test_aggregate_only_bundle_is_valid_and_explicit(self):
         path,counts=export_bundle(self.folder,None,None,{},dict(performance={}))
         self.assertEqual(counts,dict(ocr_rows=0,resource_samples=0))

@@ -48,6 +48,15 @@ class NativeCandidateTests(unittest.TestCase):
         self.assertEqual(set(result),{'vitals'})
         self.assertEqual(result['vitals'].values,(None,.5))
 
+    def test_progress_abstention_breaks_confirmation_continuity(self):
+        first=self.frame(1,0.)['progress']
+        self.readers['progress'].return_value=(42,None)
+        self.assertNotIn('progress',self.frame(2,1.))
+        self.readers['progress'].return_value=(42,Decimal('12.34'))
+        second=self.frame(3,2.)['progress']
+        self.assertTrue(second.delivery.baseline)
+        self.assertGreater(second.delivery.continuity,first.delivery.continuity)
+
     def test_exact_pairs_require_same_frame_fill_agreement(self):
         self.readers['vitals'].return_value=((.7,(70,100)),(.5,(9,100)))
         result=self.frame(1,0.)['vitals']
@@ -268,6 +277,10 @@ class NativeCandidateTests(unittest.TestCase):
             self.assertEqual(readers['progress']({'level':np.ones((15,20,3),np.uint8),
                 'percent':np.ones((15,20,3),np.uint8)}),(42,Decimal('12.34')))
         self.assertEqual(native.call_count,2)
+        self.assertEqual(dict(readers['progress'].diagnostic_counts),{'level_candidate':1,'percent_candidate':1})
+        with patch('native_region_candidates.recognise_status',side_effect=[None,Decimal('12.34')]):
+            self.assertEqual(readers['progress']({'level':np.ones((15,20,3),np.uint8),'percent':np.ones((15,20,3),np.uint8)}),(None,Decimal('12.34')))
+        self.assertEqual(readers['progress'].diagnostic_counts['level_abstained'],1)
         self.assertEqual(candidate_readers(target,{'level':RECT},status,{}),{})
 
 

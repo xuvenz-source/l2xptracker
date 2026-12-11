@@ -62,6 +62,10 @@ class NativeRegionScheduler:
         self.keys.pop(name,None);self.current.pop(name,None)
         self.baselines.add(name)
 
+    def reject(self,name):
+        """An unreadable observation must not confirm an earlier vote."""
+        self._invalidate(name);self.counts[name]['recognition_rejected']+=1
+
     def defer(self,name):
         """A deliberately unprocessed delivery breaks local continuity."""
         self._invalidate(name);self.counts[name]['deferred']+=1
