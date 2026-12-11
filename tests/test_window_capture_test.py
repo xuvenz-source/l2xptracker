@@ -81,14 +81,14 @@ class CaptureTrialTests(unittest.TestCase):
 
     def test_tracker_guards_start_rebind_close_and_update(self):
         from tracker import App
-        from update_ui import UpdatePanel
+        from update_ui import UpdateUI
         a=App.__new__(App);a.root=Mock()
         a.capture_test_panel=Mock(busy=True)
         with patch('tracker.messagebox.showinfo'):
             a.start();a.select()
             self.assertFalse(a.close())
         a.capture_test_panel.cancel.assert_called_once_with()
-        update=UpdatePanel.__new__(UpdatePanel);update.app=a
+        update=UpdateUI.__new__(UpdateUI);update.app=a
         self.assertFalse(update.idle())
 
 
