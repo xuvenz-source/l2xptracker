@@ -3246,6 +3246,9 @@ class App(DiagnosticActions):
     def tick(self):
         try:
             if getattr(self,'_diagnostic_poll_recovery',None) is not None:self.recover_diagnostic_poll()
+            library=getattr(self,'item_library_page',None)
+            if library is not None and library.installing and library.poll_job is None:
+                self.present('Artwork installation completion',library.poll)
             with performance.timed('ui_tick'):self.process_inbox()
             if hasattr(self,'telemetry'):
                 self.present('Telemetry',self.telemetry.refresh)
