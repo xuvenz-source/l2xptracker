@@ -105,6 +105,13 @@ class Windows:
         if not self.u.GetClientRect(hwnd, ctypes.byref(r)) or not self.u.ClientToScreen(hwnd, ctypes.byref(p)):
             return None
         return (p.x, p.y, r.right-r.left, r.bottom-r.top)
+    def capture_frame_bounds(self,hwnd):
+        """DWM extended frame in screen pixels; never guess invisible borders."""
+        if self.dwm is None:return None
+        rect=wintypes.RECT()
+        if self.dwm(hwnd,9,ctypes.byref(rect),ctypes.sizeof(rect))!=0:return None
+        if rect.right<=rect.left or rect.bottom<=rect.top:return None
+        return (rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top)
     def bind_foreground(self):
         h = self.foreground()
         if not self.usable(h): raise RuntimeError('No usable foreground window.')
