@@ -105,6 +105,49 @@ class UnifiedDiagnosticsTests(unittest.TestCase):
         a.snapshot_window.get.return_value='15 minutes';a.export_diagnostics()
         a.export_evidence_snapshot.assert_called_once()
 
+    def test_invalid_export_range_does_not_silently_export_full_evidence(self):
+        a=self.app;a.snapshot_window=Mock(get=Mock(return_value='invalid'))
+        a.export_diagnostic_bundle=Mock();a.export_evidence_snapshot=Mock()
+        with patch('diagnostic_ui.messagebox.showwarning') as warning:
+            a.export_diagnostics()
+        warning.assert_called_once()
+        a.export_diagnostic_bundle.assert_not_called()
+        a.export_evidence_snapshot.assert_not_called()
+
+    def test_export_button_state_matches_worker_and_recovers_after_failure(self):
+        a=self.app
+        a.diagnostic_export_button=Mock()
+        button=a.diagnostic_export_button
+        button.winfo_exists.return_value=True;button.instate.return_value=False
+        a.diagnostic_export_status=Mock()
+        a.diagnostic_export_busy=True
+        a.diagnostic_export_state('Saving diagnostics…')
+        button.state.assert_called_with(['disabled'])
+        a.diagnostic_export_busy=False
+        a.diagnostic_export_state('Diagnostic operation failed — retry.')
+        button.state.assert_called_with(['!disabled'])
+        a.diagnostic_export_status.set.assert_called_with('Diagnostic operation failed — retry.')
+        button.state.reset_mock();button.instate.return_value=True
+        a.sync_diagnostic_export_control()
+        button.state.assert_not_called()
+        button.winfo_exists.return_value=False
+        a.sync_diagnostic_export_control()
+        button.state.assert_not_called()
+
+    def test_worker_completion_reenables_export_before_callback(self):
+        a=self.app;a.diagnostic_export_button=Mock()
+        button=a.diagnostic_export_button
+        button.winfo_exists.return_value=True;button.instate.return_value=False
+        complete=Mock()
+        with patch('diagnostic_ui.threading.Thread') as thread:
+            self.assertTrue(a.start_diagnostic_task('Test','test',lambda:42,complete,'Working'))
+            button.state.assert_called_with(['disabled'])
+            thread.call_args.kwargs['target']()
+            a.root.after.call_args.args[1]()
+        self.assertFalse(a.diagnostic_export_busy)
+        button.state.assert_called_with(['!disabled'])
+        complete.assert_called_once_with(42)
+
     def test_recent_target_only_bundle_uses_utc_retention_not_local_capture_time(self):
         target=TargetEvidence()
         end=datetime(2026,12,9,12,tzinfo=timezone.utc)

@@ -1,17 +1,22 @@
 """On-demand, read-only target history; no automatic archive scan per UI tick."""
 import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
-from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,import_item_icon,remove_item_icon
+from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,inventory_columns,import_item_icon,remove_item_icon
 from settings import settings_path
 from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection,association_coverage,association_text,monster_rollup
 from scroll_ui import table_scroll
+from workspace_widgets import PageHeader,wrapped_label,fit_columns
+
+TARGET_COLUMNS=(('character','Character',160),('target','Monster',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
+
 
 class TargetHistoryWindow:
-    def __init__(self,history):
-        self.history=history;self.archive=history.archive
-        self.win=tk.Toplevel(history.win)
-        self.win.title('Target history & kill tracker — experimental')
-        self.win.geometry('1000x680');self.win.minsize(760,520)
+    def __init__(self,history,parent=None):
+        self.history=history;self.archive=history.archive;self.embedded=parent is not None
+        self.win=parent if self.embedded else tk.Toplevel(history.win)
+        if not self.embedded:
+            self.win.title('Target history & kill tracker — experimental')
+            self.win.geometry('1000x680');self.win.minsize(760,520)
         self.icon_import_job=None;self.icon_import_result=None
         self.report=None;self.coverage=None;self.visible=[];self.sessions=[]
         self.table_projection=None;self.filter_job=None;self.loot_job=None
@@ -22,57 +27,70 @@ class TargetHistoryWindow:
         self.scope_ids=None
         self.loot_page=0;self.loot_key=None;self.loot_row=None
         self.loot_pages=LootPageCache();self.loot_view_key=None
-        header=ttk.Frame(self.win,padding=10);header.pack(fill='x')
-        ttk.Label(header,text='Target history & kill tracker',style='Title.TLabel').pack(side='left')
+        page_header=PageHeader(self.win,'Monster history','Estimated kills are personal XP/SP reward events. Target associations are not confirmed enemy deaths.',padding=(4,0))
+        page_header.pack(fill='x',pady=(0,8));header=page_header.actions
         ttk.Button(header,text='Refresh',command=self.refresh).pack(side='right')
-        self.icon_import_button=ttk.Button(header,text='Install icon pack…',command=self.install_icon_pack)
-        self.icon_import_button.pack(side='right',padx=4)
+        if self.embedded:
+            ttk.Button(header,text='Item artwork →',command=lambda:history.app.navigate('item_library')).pack(side='right',padx=4)
+        else:
+            self.icon_import_button=ttk.Button(header,text='Install icon pack…',command=self.install_icon_pack)
+            self.icon_import_button.pack(side='right',padx=4)
         ttk.Button(header,text='Selected sessions',command=self.use_selected).pack(side='right',padx=4)
         ttk.Button(header,text='All history',command=self.use_all).pack(side='right',padx=4)
-        ttk.Label(self.win,text='Estimated kills = personal XP/SP reward events. Target associations are not confirmed enemy deaths.',wraplength=900).pack(anchor='w',padx=10)
         filters=ttk.Frame(self.win,padding=(10,6));filters.pack(fill='x')
-        self.filters=[];self.filter_traces=[]
-        for label in ('Character','Monster','Loot item'):
-            ttk.Label(filters,text=label).pack(side='left')
+        self.filters=[];self.filter_traces=[];self.filter_cells=[];self.filter_columns=None
+        for i,label in enumerate(('Character','Monster','Loot item')):
+            cell=ttk.Frame(filters);self.filter_cells.append(cell)
+            cell.grid(row=0,column=i,sticky='ew',padx=(0,6))
+            ttk.Label(cell,text=label).pack(anchor='w')
             var=tk.StringVar(master=self.win);self.filters.append(var)
-            entry=ttk.Entry(filters,textvariable=var,width=17)
-            entry.pack(side='left',fill='x',expand=True,padx=(4,10))
+            entry=ttk.Entry(cell,textvariable=var,width=17)
+            entry.pack(fill='x',expand=True)
             self.filter_traces.append((var,var.trace_add('write',self.schedule_filter)))
-        self.include=tk.BooleanVar(master=self.win,value=False)
-        ttk.Checkbutton(filters,text='Unattributed',variable=self.include,command=self.render).pack(side='left')
+        self.filter_frame=filters
+        for i in range(3):filters.columnconfigure(i,weight=1,uniform='target_filters')
+        filters.bind('<Configure>',lambda e:self.reflow_filters(e.width),add='+')
         modes=ttk.Frame(self.win,padding=(10,0));modes.pack(fill='x')
+        self.include=tk.BooleanVar(master=self.win,value=False)
+        ttk.Checkbutton(modes,text='Include unattributed',variable=self.include,command=self.render).pack(side='left',padx=(0,10))
         self.by_monster=tk.BooleanVar(master=self.win,value=True)
         ttk.Checkbutton(modes,text='Combine matching characters by monster',variable=self.by_monster,command=self.render).pack(side='left')
+        ttk.Button(modes,text='Clear search',style='Compact.TButton',command=self.clear_search).pack(side='right')
         self.status=tk.StringVar(master=self.win,value='')
-        ttk.Label(self.win,textvariable=self.status,wraplength=900).pack(anchor='w',padx=10)
+        wrapped_label(self.win,textvariable=self.status,limit=900,style='TLabel').pack(fill='x',padx=4)
         self.coverage_label=tk.StringVar(master=self.win,value='')
-        ttk.Label(self.win,textvariable=self.coverage_label,wraplength=900,style='Muted.TLabel').pack(anchor='w',padx=10)
+        wrapped_label(self.win,textvariable=self.coverage_label,limit=900).pack(fill='x',padx=4)
         split=ttk.Panedwindow(self.win,orient='vertical');split.pack(fill='both',expand=True,padx=10,pady=8)
         top=ttk.Frame(split);split.add(top,weight=3)
-        columns=(('character','Character',160),('target','Monster',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
+        columns=TARGET_COLUMNS
         self.tree=ttk.Treeview(top,columns=[x[0] for x in columns],show='headings',selectmode='browse')
         for key,title,width in columns:
             self.tree.heading(key,text=title,command=lambda k=key:self.sort_by(k));self.tree.column(key,width=width,minwidth=55,stretch=key in ('character','target'))
+        self.refresh_sort_headers()
         table_scroll(top,self.tree)
         bottom=ttk.Frame(split);split.add(bottom,weight=2)
         self.detail=tk.StringVar(master=self.win,value='Select a target or unattributed row.')
-        ttk.Label(bottom,textvariable=self.detail,wraplength=900).pack(anchor='w')
+        wrapped_label(bottom,textvariable=self.detail,limit=900,style='TLabel').pack(fill='x')
         self.character_coverage=tk.StringVar(master=self.win,value='')
-        ttk.Label(bottom,textvariable=self.character_coverage,wraplength=900,style='Muted.TLabel').pack(anchor='w')
+        wrapped_label(bottom,textvariable=self.character_coverage,limit=900).pack(fill='x')
         self.yield_summary=tk.StringVar(master=self.win,value='')
-        ttk.Label(bottom,textvariable=self.yield_summary,wraplength=900,style='Muted.TLabel').pack(anchor='w',pady=(2,4))
+        wrapped_label(bottom,textvariable=self.yield_summary,limit=900).pack(fill='x',pady=(2,4))
         details=ttk.Panedwindow(bottom,orient='horizontal');details.pack(fill='both',expand=True)
         session_frame=ttk.Frame(details);details.add(session_frame,weight=1)
-        ttk.Label(session_frame,text='Original sessions (double-click to locate)').pack(anchor='w')
+        ttk.Label(session_frame,text='Original sessions').pack(anchor='w')
+        self.locate_button=ttk.Button(session_frame,text='Locate selected session',style='Compact.TButton',command=self.locate_session,state='disabled')
+        self.locate_button.pack(side='bottom',anchor='w',pady=(4,0))
         self.session_list=tk.Listbox(session_frame,exportselection=False,height=6)
         sb=ttk.Scrollbar(session_frame,orient='vertical',command=self.session_list.yview)
         self.session_list.configure(yscrollcommand=sb.set);sb.pack(side='right',fill='y');self.session_list.pack(fill='both',expand=True)
-        self.session_list.bind('<Double-1>',self.locate_session)
+        self.session_list.bind('<Double-1>',self.locate_pointer_session)
+        self.session_list.bind('<Return>',self.locate_session_event)
+        self.session_list.bind('<<ListboxSelect>>',self.sync_session_action)
         loot_frame=ttk.Frame(details);details.add(loot_frame,weight=2)
         ttk.Label(loot_frame,text='Associated personal loot').pack(anchor='w')
-        ttk.Label(loot_frame,text='Hover or focus an item for its full quantity. Right-click or Shift+F10 to manage artwork.',style='Muted.TLabel',wraplength=450).pack(anchor='w')
+        wrapped_label(loot_frame,text='Hover or focus for exact quantity. Right-click or Shift+F10 to manage artwork.',limit=450).pack(fill='x')
         self.loot_summary=tk.StringVar(master=self.win,value='')
-        ttk.Label(loot_frame,textvariable=self.loot_summary,wraplength=450).pack(anchor='w')
+        wrapped_label(loot_frame,textvariable=self.loot_summary,limit=450,style='TLabel').pack(fill='x')
         loot_controls=ttk.Frame(loot_frame);loot_controls.pack(fill='x',pady=3)
         self.loot_query=tk.StringVar(master=self.win,value='')
         self.loot_order=tk.StringVar(master=self.win,value='quantity')
@@ -98,7 +116,7 @@ class TargetHistoryWindow:
         self.grid=LootTileGrid(cv,ItemIcons(settings_path().with_name('item-icons')),on_icon_import=self.assign_icon,on_icon_remove=self.remove_icon,columns=6,compact=True)
         window=cv.create_window(0,0,anchor='nw',window=self.grid)
         self.grid.bind('<Configure>',lambda e:cv.configure(scrollregion=cv.bbox('all')))
-        cv.bind('<Configure>',lambda e:cv.itemconfigure(window,width=e.width))
+        cv.bind('<Configure>',lambda e:self.resize_inventory(window,e.width))
         self.tree.bind('<<TreeviewSelect>>',self.show_detail)
         if hasattr(history.app,'appearance'):history.app.appearance.restyle(self.win)
         self.refresh()
@@ -135,6 +153,23 @@ class TargetHistoryWindow:
             grid.photos=[];grid.tiles=();grid.drawn=False
         if hasattr(self,'loot_pages'):self.loot_pages.invalidate()
         self.loot_view_key=None
+
+    def reflow_filters(self,width):
+        cell_width=max(cell.winfo_reqwidth() for cell in self.filter_cells)+6
+        columns=fit_columns(width,cell_width,3)
+        if columns==self.filter_columns:return
+        self.filter_columns=columns
+        for i in range(3):
+            self.filter_frame.columnconfigure(i,weight=1 if i<columns else 0,
+                                              uniform='target_filters' if i<columns else '')
+        for i,cell in enumerate(self.filter_cells):
+            cell.grid_configure(row=i//columns,column=i%columns)
+
+    def clear_search(self):
+        # Preserve session scope, grouping, attribution and sort preferences.
+        for variable in self.filters:
+            if variable.get():variable.set('')
+        self.render()
 
     def schedule_filter(self,*_):
         self.cancel_job('filter_job')
@@ -207,16 +242,23 @@ class TargetHistoryWindow:
         self.status.set(f"{scope} · {len(rows):,} rows · {report['sessions']:,} original sessions · {report['legacy_sessions']:,} without target capture · {report['saturated_sessions']:,} timeline limits reached. Matching rows: {totals['kills']:,} est. kills · {totals['xp']:,} XP · {totals['sp']:,} SP · {totals['adena']:,} Adena. Live target capture is not enabled.")
         self.show_detail()
 
+    def refresh_sort_headers(self):
+        for column,title,_ in TARGET_COLUMNS:
+            arrow=(' ▼' if self.sort_descending else ' ▲') if column==self.sort_column else ''
+            self.tree.heading(column,text=title+arrow)
+
     def sort_by(self,column):
         if self.sort_column==column:self.sort_descending=not self.sort_descending
         else:self.sort_column=column;self.sort_descending=column not in ('character','target')
+        self.refresh_sort_headers()
         self.render()
 
     def show_detail(self,*_):
         selection=self.tree.selection()
         if not selection:
             self.update_sessions(None)
-            self.detail.set('Select a target or unattributed row.');self.yield_summary.set('');self.loot_summary.set('')
+            self.detail.set('Select a monster or unattributed row.' if self.visible else
+                            'No matching monster history. Clear search, check the session scope or include unattributed rewards.');self.yield_summary.set('');self.loot_summary.set('')
             self.character_coverage.set('')
             self.loot_row=None;self.loot_key=None;self.loot_page=0;self.render_loot();return
         index=int(selection[0])
@@ -265,6 +307,7 @@ class TargetHistoryWindow:
             index=self.sessions.index(previous)
             self.session_list.selection_set(index);self.session_list.see(index)
         self.session_projection=projection;self.session_row_key=key
+        self.sync_session_action()
 
     def install_icon_pack(self):
         if self.icon_import_result is not None:return
@@ -296,9 +339,13 @@ class TargetHistoryWindow:
             messagebox.showinfo('Item artwork',f"Installed {result['mapped_names']:,} item mappings and {result['unique_images']:,} unique icons.",parent=self.win)
         else:messagebox.showerror('Item artwork',result,parent=self.win)
 
+    def resize_inventory(self,window,width):
+        self.loot_canvas.itemconfigure(window,width=width)
+        self.grid.reflow(width,6 if self.compact_loot.get() else 3)
+
     def change_loot_layout(self):
         compact=self.compact_loot.get()
-        self.grid.set_compact(compact,6 if compact else 3)
+        self.grid.set_compact(compact,inventory_columns(self.loot_canvas.winfo_width(),compact,6 if compact else 3))
         self.render_loot()
         self.loot_canvas.yview_moveto(0)
 
@@ -357,9 +404,34 @@ class TargetHistoryWindow:
         except (OSError,ValueError,RuntimeError) as exc:
             messagebox.showerror('Item artwork',str(exc),parent=self.win)
 
-    def locate_session(self,*_):
+    def selected_session(self):
         selected=self.session_list.curselection()
-        if not selected:return
+        if selected and 0<=selected[0]<len(self.sessions):return self.sessions[selected[0]]
+        return None
+
+    def sync_session_action(self,*_):
+        self.locate_button.configure(state='normal' if self.selected_session() is not None else 'disabled')
+
+    def locate_session_event(self,event):
+        self.locate_session()
+        return 'break'
+
+    def locate_pointer_session(self,event):
+        if self.sessions:
+            index=self.session_list.nearest(event.y)
+            bounds=self.session_list.bbox(index)
+            if bounds and bounds[1]<=event.y<bounds[1]+bounds[3]:
+                self.session_list.selection_clear(0,'end')
+                self.session_list.selection_set(index)
+                self.sync_session_action()
+                self.locate_session()
+        return 'break'
+
+    def locate_session(self,*_):
+        session=self.selected_session()
+        if session is None:return
+        if self.history.app.update_busy or self.history.app.selecting:return
         self.history.clear_filters()
-        self.history.refresh(select=[self.sessions[selected[0]]])
+        self.history.refresh(select=[session])
+        if getattr(self,'embedded',False):self.history.app.navigate('history')
         self.history.win.winfo_toplevel().lift()

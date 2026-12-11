@@ -237,6 +237,7 @@ class HistoryPerformanceTests(unittest.TestCase):
             w.records,w.summaries=arc.overview()
             w.tree=ttk.Treeview(root,columns=tuple(str(i) for i in range(7)))
             w.row_records={};w.archive_count=tk.StringVar(master=root)
+            w.selection_count=tk.StringVar(master=root);w.action_entries={}
             w.search=Mock();w.search.get.return_value=''
             w.kind_filter=Mock();w.kind_filter.get.return_value='All entries'
             w.detail=Mock()
@@ -250,6 +251,7 @@ class HistoryPerformanceTests(unittest.TestCase):
             w.search.get.assert_called_once();w.kind_filter.get.assert_called_once()
             self.assertEqual(set(w.tree.selection()),{row(one,'a'),row(two,'a')})
             self.assertEqual(w.archive_count.get(),'1 / 3 sessions')
+            self.assertEqual(w.selection_count.get(),'1 selected')
             w.search.get.return_value=''
             w.render_tree()
             self.assertTrue(w.tree.item(row(one),'open'))

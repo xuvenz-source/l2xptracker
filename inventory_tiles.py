@@ -18,6 +18,11 @@ CATALOGUE_MANIFEST_LIMIT=2*1024*1024
 CATALOGUE_CHRONICLES=('lu4','c1','c2','c3','c4','c5','il','ct1','gf')
 ICON_FILE_LIMIT=1024*1024
 
+def inventory_columns(width,compact,limit):
+    """Fit the fixed-size artwork or wrapped detail label within the viewport."""
+    return max(1,min(limit,max(0,int(width))//(44 if compact else 144)))
+
+
 def loot_tiles(loot):
     valid=((name,qty) for name,qty in loot.items()
            if isinstance(name,str) and name.strip() and type(qty) is int and qty>0)
@@ -362,6 +367,23 @@ class LootTileGrid(ttk.Frame):
         self.tooltip.hide()
         for i in range(self.columns):self.columnconfigure(i,weight=0,uniform='')
         self.compact=compact;self.columns=columns;self.drawn=False
+
+    def reflow(self,width,limit):
+        if width<=1:return False
+        columns=inventory_columns(width,self.compact,limit)
+        if columns==self.columns:return False
+        self.tooltip.hide()
+        for i in range(self.columns):self.columnconfigure(i,weight=0,uniform='')
+        self.columns=columns
+        if not self.drawn:return True
+        for i in range(columns):self.columnconfigure(i,weight=0 if self.compact else 1,uniform='loot')
+        children=self.winfo_children()
+        if not self.tiles:
+            if children:children[0].grid_configure(columnspan=columns)
+        else:
+            for i,child in enumerate(children):
+                child.grid_configure(row=i//columns,column=i%columns)
+        return True
 
     def update_loot(self,loot,*,kills=None,order='name'):
         self.update_page(tile_page(loot,order=order)['tiles'],kills=kills)

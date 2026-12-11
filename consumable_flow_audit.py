@@ -14,6 +14,9 @@ INTERVALS = ('up_to_50ms', '50_to_75ms', '75_to_100ms', '100_to_250ms',
              '250_to_500ms', 'over_500ms')
 
 
+CONTINUITY_EXCLUSIONS = ('baseline','unconfirmed_geometry','clipped_bottom','visibility_return','prior_overlap_failure','rectangle_changed','alignment_sample','mask_context_changed')
+
+
 class ConsumableFlowAudit:
     def __init__(self):
         self.lock = Lock()
@@ -21,6 +24,7 @@ class ConsumableFlowAudit:
         self.intervals = dict.fromkeys(INTERVALS, 0)
         self.max_interval_ms = 0.0
         self.capture_counts = Counter()
+        self.continuity_exclusions = Counter()
 
     def observe_interval(self, seconds):
         if type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds < 0:
@@ -67,6 +71,20 @@ class ConsumableFlowAudit:
             delta['incoming_row_candidates']+=shift
         with self.lock:self.capture_counts.update(delta)
 
+    def observe_continuity(self, *, baseline, confirmed, clipped, returning,
+                           recovering, rect_changed, measured, context_changed, resynced):
+        """Count known interruptions to the strict comparison cohort.
+
+        Reasons are nonexclusive; they describe capture conditions only.
+        No pixel classification or new overlap calculation on this path.
+        """
+        reasons=(baseline,not confirmed,clipped,returning,recovering,
+                 rect_changed,measured,context_changed)
+        delta=Counter(name for name,on in zip(CONTINUITY_EXCLUSIONS,reasons) if on)
+        if resynced:delta['resynchronised']+=1
+        if delta:
+            with self.lock:self.continuity_exclusions.update(delta)
+
     def observe_outcome(self, group, kind, event, engine):
         # Shared hues cannot identify consumables without a parsed event.
         # Restrict this cohort to physical rows with an unshared colour.
@@ -91,13 +109,16 @@ class ConsumableFlowAudit:
             outcomes = dict(self.outcomes)
             intervals = dict(self.intervals)
             maximum = round(self.max_interval_ms, 3)
+            exclusions = {name:self.continuity_exclusions[name] for name in (*CONTINUITY_EXCLUSIONS,'resynchronised')}
             capture = {name:self.capture_counts[name] for name in (
                 'active_frames','fast_requested_frames','stable_frames','exact_rgb_reuse_frames',
                 'short_panel_frames','other_panel_frames','baseline_frames','no_overlap_frames','zero_shift_frames',
                 'positive_shift_frames','incoming_row_candidates','queued_rows','dropped_rows',
                 'queued_consumable_colour_rows','dropped_consumable_colour_rows',
                 'queued_consumable_before_job_end','dropped_consumable_before_job_end','audit_errors')}
-        return dict(schema=2, capture_decisions=capture,
+        return dict(schema=3, capture_decisions=capture,
+                    continuity_exclusions=exclusions,
+                    continuity_scope='Nonexclusive reasons the strict overlap audit cohort may exclude an accepted frame. Resynchronised is a separate count of baseline resets after overlap failure, not a missed-message count.',
                     queue_scope='Actual submitted or dropped physical job rows, classified by exclusive configured hue; '
                     'not verified use text. Before-job-end means inside a multi-row OCR job, not viewport position. '
                     'A snapshot can include pending or in-flight recognition.', recognition_scope='Final configured recognition decisions '

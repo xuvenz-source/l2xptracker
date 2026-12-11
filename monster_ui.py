@@ -4,6 +4,7 @@ from tkinter import ttk,messagebox
 from copy import deepcopy
 from monster_library import expected,counts,assign,learn,learning_signature,activate_learned_signature,save,reward,suggestions
 from scroll_ui import table_scroll
+from workspace_widgets import PageHeader,wrapped_label
 
 class MonsterLibraryWindow:
     def __init__(self,app,parent=None):
@@ -12,23 +13,25 @@ class MonsterLibraryWindow:
         self.full=tk.BooleanVar(value=app.monster_library['full_solo'])
         self.party_match=tk.BooleanVar(value=app.monster_library.get('party_matching',False))
         self.status=tk.StringVar()
-        ttk.Label(self.win,text='BESTIARY',style='Eyebrow.TLabel',padding=(8,0)).pack(anchor='w')
-        ttk.Label(self.win,text='Monster Library',style='Title.TLabel',padding=(8,3)).pack(anchor='w')
-        ttk.Label(self.win,text='Select profiles to inspect or edit. Add or remove them from the farming roster, then apply changes.',style='Muted.TLabel',wraplength=620,padding=(8,3)).pack(anchor='w')
+        PageHeader(self.win,'Monster library','Inspect saved profiles and manage your active farming roster.',padding=(8,0)).pack(fill='x',pady=(0,6))
         # Allocate essential controls before the expanding table, which must
         # yield space on short windows rather than clipping the action buttons.
         row=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,4));row.pack(fill='x',padx=8)
         self.apply_button=ttk.Button(row,text='Apply changes',style='Primary.TButton',command=self.apply)
         self.apply_button.pack(side='left')
         ttk.Button(row,text='Import monster…',command=self.import_new).pack(side='left',padx=(8,4))
-        ttk.Button(row,text='Edit selected…',command=self.edit).pack(side='left',padx=4)
+        self.edit_button=ttk.Button(row,text='Edit selected…',command=self.edit)
+        self.edit_button.pack(side='left',padx=4)
         ttk.Button(row,text='Review kills…',command=app.open_monster_reviews,style='Compact.TButton').pack(side='left',padx=4)
         filters=ttk.Frame(self.win,padding=(8,3));filters.pack(fill='x')
         self.search=tk.StringVar(master=self.win)
         ttk.Label(filters,text='Find:').pack(side='left')
         ttk.Entry(filters,textvariable=self.search,width=12).pack(side='left',fill='x',expand=True,padx=4)
-        ttk.Button(filters,text='Add active',command=lambda:self.change_active(True),style='Compact.TButton').pack(side='left',padx=2)
-        ttk.Button(filters,text='Remove active',command=lambda:self.change_active(False),style='Compact.TButton').pack(side='left',padx=2)
+        roster_button=ttk.Menubutton(filters,text='Farming roster')
+        self.roster_menu=tk.Menu(roster_button,tearoff=False)
+        self.roster_menu.add_command(label='Add selected to active roster',command=lambda:self.change_active(True))
+        self.roster_menu.add_command(label='Remove selected from active roster',command=lambda:self.change_active(False))
+        roster_button.configure(menu=self.roster_menu);roster_button.pack(side='left',padx=2)
         self.search.trace_add('write',lambda *_:self.render_profiles())
         panel=ttk.Frame(self.win,padding=8)
         self.tree=ttk.Treeview(panel,columns=('name','base','expected','targets','state'),show='headings',selectmode='extended',height=6)
@@ -38,7 +41,7 @@ class MonsterLibraryWindow:
         card=ttk.Frame(self.win,style='Card.TFrame',padding=10);card.pack(side='bottom',fill='x',padx=8,pady=(0,6))
         self.detail_name=tk.StringVar(value='Select a monster');self.detail_stats=tk.StringVar(value='Saved profile details')
         ttk.Label(card,textvariable=self.detail_name,style='Gold.CardTitle.TLabel').pack(anchor='w')
-        ttk.Label(card,textvariable=self.detail_stats,style='CardBody.TLabel',wraplength=700).pack(anchor='w',pady=(3,0))
+        wrapped_label(card,textvariable=self.detail_stats,style='CardBody.TLabel',limit=700).pack(fill='x',pady=(3,0))
         self.tree.bind('<<TreeviewSelect>>',self.show_profile)
         self.tree.bind('<Double-1>',lambda e:self.edit() if self.tree.identify_row(e.y) else None)
         ttk.Checkbutton(self.win,text='Enable exact reward matching: solo, full stamina, normal rewards',variable=self.full,command=self.render_profiles).pack(anchor='w',padx=10)
@@ -50,7 +53,7 @@ class MonsterLibraryWindow:
         self.reduced_mode=tk.BooleanVar(master=self.win,value=False)
         self.reduced_button=ttk.Checkbutton(default_row,text='Reduced rewards',variable=self.reduced_mode,command=self.change_reward_mode)
         self.reduced_button.pack(side='right')
-        ttk.Label(self.win,text='Default handles unmatched kills. Reduced rewards disables signature matching and learning, not actual reward tracking.',style='Muted.TLabel',wraplength=620,padding=(8,3)).pack(anchor='w')
+        wrapped_label(self.win,text='Default handles unmatched kills. Reduced rewards disables signature matching and learning, not actual reward tracking.',limit=620).pack(fill='x',padx=8,pady=(0,3))
         ttk.Label(self.win,textvariable=self.status,padding=(8,4)).pack(side='bottom',anchor='w')
         panel.pack(fill='both',expand=True)
         app.appearance.restyle(self.win);self.refresh()
@@ -111,6 +114,9 @@ class MonsterLibraryWindow:
 
     def show_profile(self,*_):
         ids=self.tree.selection();lib=self.app.monster_library
+        if hasattr(self,'edit_button'):
+            self.edit_button.configure(state='normal' if len(ids)==1 else 'disabled')
+            for index in (0,1):self.roster_menu.entryconfigure(index,state='normal' if ids else 'disabled')
         if len(ids)!=1 or ids[0] not in lib['profiles']:
             self.detail_name.set('Select a monster' if not ids else f'{len(ids)} monsters selected');self.detail_stats.set('Select one profile to see base rewards and desired drops.');return
         p=lib['profiles'][ids[0]];d=p['drop'];self.detail_name.set(d['monster'])
@@ -146,13 +152,12 @@ class KillReviewWindow:
     def __init__(self,app,parent=None):
         self.app=app;self.session=app.session_id;self.embedded=parent is not None;self.win=parent if self.embedded else tk.Toplevel(app.root)
         if not self.embedded:self.win.title('Monster identification reviews');self.win.geometry('880x580');self.win.minsize(650,420)
-        else:ttk.Button(self.win,text='← OCR reviews',command=app.open_reviews,style='Compact.TButton').pack(anchor='w',padx=8)
         self.all=tk.BooleanVar(value=False);self.learn=tk.BooleanVar(value=False);self.status=tk.StringVar()
-        ttk.Label(self.win,text='Monster identification',style='Title.TLabel',padding=10).pack(anchor='w')
-        ttk.Label(self.win,text='XP/SP is already counted. Select one or multiple kills and assign a monster. Shared damage: leave learning unchecked.',wraplength=820,padding=8).pack(anchor='w')
+        header=PageHeader(self.win,'Monster reviews','XP/SP is already counted. Assign monsters to selected kills. Leave learning unchecked for shared damage.',padding=(8,0))
+        header.pack(fill='x',pady=(0,6))
         row=ttk.Frame(self.win,padding=8);row.pack(fill='x')
         ttk.Checkbutton(row,text='Include identified kills (correct mistakes)',variable=self.all,command=self.refresh).pack(side='left')
-        ttk.Button(row,text='Refresh',command=self.refresh).pack(side='left',padx=6)
+        ttk.Button(header.actions,text='Refresh',command=self.refresh,style='Compact.TButton').pack(side='right')
         ttk.Button(row,text='Select matching rewards',command=self.matching).pack(side='left')
         ttk.Button(row,text='Correct XP / SP…',command=self.correct_reward).pack(side='left',padx=5)
         panel=ttk.Frame(self.win,padding=8)
@@ -166,8 +171,8 @@ class KillReviewWindow:
         ttk.Button(row,text='Mark unknown',command=lambda:self.apply(True)).pack(side='left',padx=5)
         ttk.Button(self.win,text='Assign all unassigned to current default…',command=self.apply_default).pack(anchor='w',padx=8)
         ttk.Checkbutton(self.win,text='Remember and use reward signature (normal solo or recorded party)',variable=self.learn).pack(anchor='w',padx=8)
-        ttk.Label(self.win,text='Requires a known capture-time level and identical complete XP/SP. Confirming enables matching for future kills and adds the monster to the active roster. Not for shared damage.',wraplength=600,padding=(8,3)).pack(anchor='w')
-        ttk.Label(self.win,textvariable=self.status,padding=8,wraplength=600).pack(anchor='w')
+        wrapped_label(self.win,text='Requires a known capture-time level and identical complete XP/SP. Confirming enables matching for future kills and adds the monster to the active roster. Not for shared damage.',limit=760).pack(fill='x',padx=8,pady=(3,0))
+        wrapped_label(self.win,textvariable=self.status,limit=760).pack(fill='x',padx=8,pady=4)
         panel.pack(fill='both',expand=True)
         app.appearance.restyle(self.win);self.refresh()
     def valid(self):

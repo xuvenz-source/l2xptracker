@@ -9,6 +9,7 @@ from history import consumables_for
 from consumable_costs import cost_summary, money, write_cost_csv
 from loot_values import loot_summary, unit_label, write_loot_csv
 from scroll_ui import table_scroll
+from workspace_widgets import PageHeader
 from performance_stats import performance
 
 def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
@@ -35,6 +36,18 @@ def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
     return [path for path in paths if tuple(path) in visible]
 
 
+def history_action_states(kinds):
+    """Presentation-only eligibility; archive operations retain their guards."""
+    kinds=tuple(kinds)
+    one=len(kinds)==1
+    reports=bool(kinds) and all(kind in ('original','merged') for kind in kinds)
+    original=one and kinds[0]=='original'
+    return dict(new_section=True,new_folder=True,destination=True,
+                move=bool(kinds),rename=one,delete=bool(kinds),
+                merge=len(kinds)>=2 and reports,review=original,
+                costs=original,export=one and reports)
+
+
 class FolderPicker(simpledialog.Dialog):
     def __init__(self,parent,records,title,current='',*,automatic=False):
         self.options=folder_options(records);self.current=current
@@ -57,13 +70,27 @@ class HistoryWindow:
     def __init__(self,app,parent=None):
         self.app=app;self.archive=app.archive;self.embedded=parent is not None;self.win=parent if self.embedded else tk.Toplevel(app.root)
         if not self.embedded:self.win.title('Farming session history');self.win.geometry('1110x710');self.win.minsize(950,600)
-        header=ttk.Frame(self.win);header.pack(fill='x',padx=4,pady=(0,5))
-        ttk.Label(header,text='Session history',style='Title.TLabel').pack(side='left')
+        page_header=PageHeader(self.win,'Session history','Browse, organise and compare your recorded farming sessions.')
+        page_header.pack(fill='x',pady=(0,10));header=page_header.actions
         ttk.Button(header,text='Refresh',command=self.refresh,style='Compact.TButton').pack(side='right')
-        ttk.Button(header,text='Target / kill tracker',command=self.open_target_history,style='Compact.TButton').pack(side='right',padx=5)
+        if not self.embedded or not hasattr(app,'section_frames'):
+            ttk.Button(header,text='Target / kill tracker',command=self.open_target_history,style='Compact.TButton').pack(side='right',padx=5)
         tools=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,5));tools.pack(fill='x',pady=(0,4))
-        for title,cmd in [('New section',self.new_section),('New folder',self.new_folder),('Move to…',self.move_selected),('Rename…',self.rename),('Delete…',self.delete_selected),('New logs here…',self.choose_destination)]:
-            ttk.Button(tools,text=title,command=cmd,style='Compact.TButton').pack(side='left',padx=(0,5))
+        self.action_entries={}
+        self.action_menu(tools,'Organise',(
+            ('new_section','New section',self.new_section),
+            ('new_folder','New folder',self.new_folder),
+            ('destination','Save new sessions in…',self.choose_destination),
+            None,('move','Move to…',self.move_selected),
+            ('rename','Rename…',self.rename),None,
+            ('delete','Delete selected…',self.delete_selected)))
+        self.action_menu(tools,'Session actions',(
+            ('review','Open for review',self.reopen),
+            ('costs','Edit values / costs',self.reopen_costs),
+            ('merge','Merge selected…',self.merge),
+            None,('export','Export CSV…',self.export)))
+        self.selection_count=tk.StringVar(master=self.win,value='No selection')
+        ttk.Label(tools,textvariable=self.selection_count,style='Page.Caption.TLabel').pack(side='left',padx=6)
         self.archive_count=tk.StringVar(value='')
         ttk.Label(tools,textvariable=self.archive_count,style='Page.Count.TLabel').pack(side='right',padx=4)
         filters=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,4));filters.pack(fill='x',pady=(0,4))
@@ -87,9 +114,6 @@ class HistoryWindow:
         for c,t,w in cols:self.tree.heading(c,text=t);self.tree.column(c,width=w,minwidth=w,stretch=False)
         table_scroll(frame,self.tree)
         lower=ttk.Frame(self.split);self.split.add(lower,weight=2)
-        actions=ttk.Frame(lower);actions.pack(fill='x',pady=(3,4))
-        for title,cmd in [('Merge selected…',self.merge),('Open for review',self.reopen),('Edit values/costs',self.reopen_costs),('Export CSV',self.export)]:
-            ttk.Button(actions,text=title,command=cmd,style='Compact.TButton').pack(side='left',padx=(0,5))
         self.detail_tabs=ttk.Notebook(lower,style='Compact.TNotebook');self.detail_tabs.pack(fill='both',expand=True)
         overview=ttk.Frame(self.detail_tabs);loot=ttk.Frame(self.detail_tabs)
         self.detail_tabs.add(overview,text='Summary');self.detail_tabs.add(loot,text='Loot & expenses')
@@ -104,8 +128,9 @@ class HistoryWindow:
         # Force display-line metrics after content changes where supported.
         # Tk's asynchronous wrapped-line measurement can leave stale scrollbar fractions.
         self.summary_text.bind('<Configure>',lambda e:self.schedule_summary_sync(),add='+')
-        self.summary_sync_job=None
-        self.details.trace_add('write',self.show_summary);self.show_summary()
+        self.summary_sync_job=None;self.summary_rendered=None
+        self.summary_trace=self.details.trace_add('write',self.show_summary);self.show_summary()
+        self.win.bind('<Destroy>',self.cleanup_summary,add='+')
         self.loot=ttk.Treeview(loot,columns=('who','item','qty'),show='headings',height=5)
         for c,t,w in [('who','Player',125),('item','Item',320),('qty','Quantity / value',230)]:
             self.loot.heading(c,text=t);self.loot.column(c,width=w,minwidth=w,stretch=c=='item')
@@ -116,9 +141,32 @@ class HistoryWindow:
         self.tree.bind('<ButtonRelease-1>',self.drag_end,add='+')
         self.tree.bind('<Escape>',self.cancel_drag)
         self.tree.bind('<Delete>',lambda e:self.delete_selected())
-        self.tree.bind('<<TreeviewSelect>>',self.detail);self.refresh()
+        self.tree.bind('<<TreeviewSelect>>',self.detail)
+        self.tree.bind('<<TreeviewSelect>>',self.refresh_action_states,add='+')
+        self.refresh();self.refresh_action_states()
         if hasattr(app,'appearance'):app.appearance.restyle(self.win)
+    def action_menu(self,parent,label,entries):
+        button=ttk.Menubutton(parent,text=label,direction='below')
+        menu=tk.Menu(button,tearoff=False,postcommand=self.refresh_action_states)
+        button.configure(menu=menu);button.pack(side='left',padx=(0,5))
+        for entry in entries:
+            if entry is None:menu.add_separator();continue
+            key,title,command=entry
+            menu.add_command(label=title,command=command)
+            self.action_entries[key]=(menu,menu.index('end'))
+
+    def refresh_action_states(self,*_):
+        ids=self.selected_records()
+        records=getattr(self,'records',{})
+        kinds=[records[i]['kind'] for i in ids if i in records]
+        states=history_action_states(kinds)
+        self.selection_count.set(f'{len(kinds):,} selected' if kinds else 'No selection')
+        for key,(menu,index) in self.action_entries.items():
+            menu.entryconfigure(index,state='normal' if states[key] else 'disabled')
+
     def open_target_history(self):
+        if self.embedded and hasattr(self.app,'open_target_history_workspace'):
+            self.app.open_target_history_workspace();return
         from target_history_ui import TargetHistoryWindow
         current=getattr(self,'target_history_window',None)
         if current is not None and current.win.winfo_exists():
@@ -129,7 +177,27 @@ class HistoryWindow:
         if self.detail_tabs.select()==str(self.inventory):self.inventory.reload_artwork()
 
     def show_summary(self,*_):
-        self.summary_text.configure(state='normal');self.summary_text.delete('1.0','end');self.summary_text.insert('1.0',self.details.get());self.summary_text.configure(state='disabled');self.summary_text.yview_moveto(0);self.schedule_summary_sync()
+        value=self.details.get()
+        if value==self.summary_rendered:return
+        self.summary_rendered=None
+        self.summary_text.configure(state='normal')
+        try:
+            self.summary_text.delete('1.0','end')
+            self.summary_text.insert('1.0',value)
+        finally:self.summary_text.configure(state='disabled')
+        self.summary_text.yview_moveto(0)
+        self.schedule_summary_sync()
+        self.summary_rendered=value
+    def cleanup_summary(self,event):
+        if event.widget is not self.win:return
+        if self.summary_sync_job is not None:
+            try:self.summary_text.after_cancel(self.summary_sync_job)
+            except tk.TclError:pass
+            self.summary_sync_job=None
+        if self.summary_trace is not None:
+            try:self.details.trace_remove('write',self.summary_trace)
+            except tk.TclError:pass
+            self.summary_trace=None
     def schedule_summary_sync(self):
         if self.summary_sync_job is None:self.summary_sync_job=self.summary_text.after_idle(self.sync_summary_layout)
     def sync_summary_layout(self):
@@ -207,6 +275,7 @@ class HistoryWindow:
         if selected:
             self.tree.selection_set(*selected);self.tree.focus(selected[0]);self.tree.see(selected[0])
         self.detail()
+        self.refresh_action_states()
     def drag_start(self,event):
         self.cancel_drag()
         if self.filtering():return

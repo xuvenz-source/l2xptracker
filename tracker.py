@@ -24,7 +24,7 @@ from item_quantity import item_name_review_reason
 from sweeper import claim as sweep_claim, hint as sweep_hint, consensus as sweep_consensus, native_tail as sweep_tail, wrapped_consensus
 from capture_continuity import SweepCaptureBuffer
 from table_updates import sync_rows, row_id, OwnedTableSnapshot
-from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
+from consumable_costs import canonical_shot_name, key as cost_key, price as validate_price, activation_price, load_prices, save_prices, clean_prices, cost_report, cost_summary, money, write_cost_csv
 from loot_values import load_loot_prices, save_loot_prices, loot_report, loot_summary, unit_label, write_loot_csv
 from history_ui import HistoryWindow
 from runtime_ocr import configure_ocr
@@ -49,6 +49,7 @@ from small_reward import recognise as recognise_small_reward
 from recognition_row_cache import result_reader
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png, LINE_PROFILE, NUMERIC_PROFILE
+from workspace_widgets import PageHeader,wrapped_label,fit_columns,reflow_controls,ResponsiveFields,bind_navigation_focus
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
 from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data,verified_auto_reading
@@ -1500,19 +1501,33 @@ class App(DiagnosticActions):
         ttk.Label(identity,text='L2 Tool',style='SidebarBrand.TLabel').pack(anchor='w')
         ttk.Label(identity,text='LINEAGE II TRACKER',style='SidebarSub.TLabel').pack(anchor='w')
         self.sidebar_caption=ttk.Label(self.sidebar,text='WORKSPACE',style='SidebarCaption.TLabel',padding=(8,4));self.sidebar_caption.pack(anchor='w',pady=(0,4))
-        self.tabs=ttk.Notebook(self.workspace,style='Workspace.TNotebook')
+        from workspace_navigation import SECTIONS
+        self.content_workspace=ttk.Frame(self.workspace)
+        self.section_bar=ttk.Frame(self.content_workspace,padding=(8,3,12,6))
+        self.section_bar.pack(fill='x')
+        self.tabs=ttk.Notebook(self.content_workspace,style='Workspace.TNotebook')
         self.pages={};self.nav_buttons={};self.nav_labels={}
-        self.nav_icons={'dashboard':'▦','progression':'↗','loot':'◇','monsters':'♧','party':'♙','history':'◷','review':'☷','activity':'≡','settings':'⚙'}
-        for key,label in [('dashboard','Dashboard'),('progression','Progression'),('loot','Loot & Adena'),('monsters','Monster Library'),('party','Party'),('history','Session History'),('review','Reviews (0)'),('activity','Activity Log'),('settings','Settings'),('kill_review','Monster Reviews')]:
-            page=ttk.Frame(self.tabs,padding=(8,5,12,8));self.pages[key]=page;self.tabs.add(page,text=label)
-            if key!='kill_review':
-                self.nav_labels[key]=label
-                button=ttk.Button(self.sidebar,text=self.nav_caption(key),width=18,style='Nav.TButton',command=lambda k=key:self.navigate(k))
-                button.bind('<Enter>',lambda e,k=key:self.sidebar_hint.set(self.nav_labels[k]))
-                button.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
-                button.bind('<FocusIn>',lambda e,k=key:self.sidebar_hint.set(self.nav_labels[k]))
-                button.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
-                button.pack(fill='x',pady=1);self.nav_buttons[key]=button
+        self.section_children={};self.section_frames={};self.section_last={}
+        self.current_section=None
+        for shortcut,(group,label,icon,pages) in enumerate(SECTIONS,1):
+            button=ttk.Button(self.sidebar,text=self.nav_caption(group),width=18,style='Nav.TButton',command=lambda k=group:self.navigate_section(k))
+            hint=f'{label} (Alt+{shortcut})'
+            button.bind('<Enter>',lambda e,t=hint:self.sidebar_hint.set(t))
+            button.bind('<Leave>',lambda e:self.sidebar_hint.set(''))
+            button.bind('<FocusIn>',lambda e,t=hint:self.sidebar_hint.set(t))
+            button.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
+            button.pack(fill='x',pady=1);self.nav_buttons[group]=button
+            strip=ttk.Frame(self.section_bar)
+            self.section_frames[group]=strip
+            self.section_last[group]=pages[0][0]
+            for key,child_label in pages:
+                page=ttk.Frame(self.tabs,padding=(8,5,12,8));self.pages[key]=page
+                self.tabs.add(page,text=child_label)
+                self.nav_labels[key]=child_label
+                child=ttk.Button(strip,text=child_label,style='SectionNav.TButton',command=lambda k=key:self.navigate(k))
+                child.pack(side='left',padx=(0,5));self.section_children[key]=child
+            bind_navigation_focus({key:self.section_children[key] for key,_ in pages})
+        bind_navigation_focus(self.nav_buttons,vertical=True)
         self.nav_buttons['dashboard'].state(['selected'])
         self.session_state=tk.StringVar(value='Idle');self.session_clock=tk.StringVar(value='00:00:00')
         self.sidebar_local=ttk.Label(self.sidebar,text='LOCAL TRACKING',style='SidebarSub.TLabel',padding=(8,7));self.sidebar_local.pack(side='bottom',anchor='w')
@@ -1524,13 +1539,13 @@ class App(DiagnosticActions):
         self.sidebar_search.bind('<FocusIn>',lambda e:self.sidebar_hint.set('Search commands (Ctrl+K)'))
         self.sidebar_search.bind('<FocusOut>',lambda e:self.sidebar_hint.set(''))
         self.apply_sidebar_layout()
-        root.bind('<Control-k>',lambda e:self.open_command_search())
+        root.bind('<Control-k>',self.command_shortcut)
+        for number,(group,_,_,_) in enumerate(SECTIONS,1):
+            root.bind(f'<Alt-Key-{number}>',lambda e,k=group:self.section_shortcut(k),add='+')
         self.dashboard_scroll=ScrollPage(self.pages['dashboard']);self.dashboard_scroll.pack(fill='both',expand=True)
         overview=self.dashboard_scroll.content
-        top=ttk.Frame(overview);top.pack(fill='x',pady=(0,6))
-        intro=ttk.Frame(top);intro.pack(side='left')
-        ttk.Label(intro,text='Dashboard',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(top,textvariable=self.session_state,style='Live.TLabel').pack(side='right')
+        top=PageHeader(overview,'Dashboard','Your current farming session at a glance.');top.pack(fill='x',pady=(0,10))
+        ttk.Label(top.actions,textvariable=self.session_state,style='Live.TLabel').pack(side='right')
         self.dashboard=PrestigeCards(overview);self.dashboard.pack(fill='x',pady=(0,6))
         middle=ttk.Frame(overview);middle.pack(fill='x',pady=(0,6))
         middle.columnconfigure(0,weight=3);middle.columnconfigure(1,weight=1,minsize=224)
@@ -1574,8 +1589,7 @@ class App(DiagnosticActions):
         summary.bind('<Configure>',lambda e:summary.configure(wraplength=max(100,e.width-8)))
         progression_scroll=ScrollPage(self.pages['progression']);progression_scroll.pack(fill='both',expand=True)
         progression=progression_scroll.content
-        ttk.Label(progression,text='Progression',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(progression,text='Experience, levels and skill points',style='Muted.TLabel').pack(anchor='w',pady=(0,10))
+        PageHeader(progression,'Progression','Experience, levels and skill points.').pack(fill='x',pady=(0,10))
         self.player.build_dashboard(progression)
         row=ttk.Frame(progression);row.pack(fill='x',pady=8)
         ttk.Button(row,text='Set level / XP %',command=self.open_quick_player_progress).pack(side='left')
@@ -1583,7 +1597,7 @@ class App(DiagnosticActions):
         ttk.Button(row,text='Player settings',command=lambda:self.open_settings_section('Player status')).pack(side='left',padx=5)
         loot_scroll=ScrollPage(self.pages['loot']);loot_scroll.pack(fill='both',expand=True)
         dash=loot_scroll.content
-        ttk.Label(dash,text='Loot & Adena',style='Title.TLabel').pack(anchor='w')
+        PageHeader(dash,'Loot & Adena','Recorded acquisitions, item values and consumable expenses.').pack(fill='x',pady=(0,6))
         self.drop_summary=tk.StringVar(value='No desired drops selected.')
         targets=ttk.Frame(dash,style='Card.TFrame',padding=12);targets.pack(fill='x',pady=(8,12))
         ttk.Label(targets,text='Desired drops',style='CardTitle.TLabel').pack(anchor='w')
@@ -1594,7 +1608,7 @@ class App(DiagnosticActions):
         loot_header=ttk.Frame(dash);loot_header.pack(fill='x',pady=(2,8))
         ttk.Label(loot_header,text='Session loot',style='Section.TLabel').pack(side='left')
         ttk.Button(loot_header,text='Export CSV',command=self.export,style='Compact.TButton').pack(side='right')
-        ttk.Button(loot_header,text='Default value…',command=self.edit_default_loot_value,style='Compact.TButton').pack(side='right',padx=5)
+        ttk.Button(loot_header,text='Price library →',command=lambda:self.navigate('price_library'),style='Compact.TButton').pack(side='right',padx=5)
         ttk.Button(loot_header,text='Edit value…',command=self.edit_loot_value,style='Compact.TButton').pack(side='right',padx=5)
         loot=ttk.Frame(dash);loot.pack(fill='both',expand=True)
         self.tree=ttk.Treeview(loot,columns=('who','item','qty','unit','value'),show='headings',height=9,selectmode='browse')
@@ -1607,19 +1621,18 @@ class App(DiagnosticActions):
         usage=ttk.LabelFrame(dash,text='Consumables used (observed activations)',padding=6);usage.pack(fill='x',pady=(8,0))
         cost_controls=ttk.Frame(usage);cost_controls.pack(fill='x')
         ttk.Button(cost_controls,text='Edit selected cost…',command=self.edit_consumable_cost).pack(side='left')
-        ttk.Button(cost_controls,text='Set default cost…',command=self.edit_default_cost).pack(side='left',padx=6)
-        ttk.Label(usage,text='Adena per activation; double-click a row to edit.',style='Muted.TLabel').pack(anchor='w',pady=3)
+        ttk.Button(cost_controls,text='Price library →',command=lambda:self.navigate('price_library')).pack(side='left',padx=6)
+        wrapped_label(usage,text='Counts are activations, not physical units. Enter combined cost, or unit price × units (e.g. 8 x 2).').pack(fill='x',pady=3)
         cost_table=ttk.Frame(usage);cost_table.pack(fill='x')
         self.consumable_tree=ttk.Treeview(cost_table,columns=('item','uses','unit','cost'),show='headings',height=4,selectmode='browse')
-        for c,label,w in [('item','Consumable',310),('uses','Uses',80),('unit','Adena / use',120),('cost','Known cost',130)]:
+        for c,label,w in [('item','Consumable',310),('uses','Activations',90),('unit','Adena / activation',145),('cost','Known cost',130)]:
             self.consumable_tree.heading(c,text=label);self.consumable_tree.column(c,width=w,anchor='w' if c=='item' else 'e',stretch=c=='item')
         self.consumable_tree.bind('<Double-1>',self.edit_consumable_cost)
         table_scroll(cost_table,self.consumable_tree)
         self.cost_status=tk.StringVar(value='No recorded consumable costs.')
         ttk.Label(dash,textvariable=self.cost_status,style='Muted.TLabel',wraplength=870).pack(fill='x',pady=(3,0))
         activity=self.pages['activity']
-        ttk.Label(activity,text='Activity log',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(activity,text='Filter displayed messages without changing recorded events or exports.',style='Muted.TLabel').pack(anchor='w',pady=(3,6))
+        PageHeader(activity,'Activity log','Filter displayed messages without changing recorded events or exports.').pack(fill='x',pady=(0,10))
         log_controls=ttk.Frame(activity,style='Page.Toolbar.TFrame',padding=(8,5));log_controls.pack(fill='x',pady=(0,6))
         ttk.Label(log_controls,text='Show:',style='Page.Caption.TLabel').pack(side='left',padx=(0,6))
         self.activity_filter=tk.StringVar(value='All messages')
@@ -1635,7 +1648,9 @@ class App(DiagnosticActions):
         self.telemetry=StatusStrip(root,self);self.telemetry.pack(side='bottom',fill='x')
         bottom=ttk.Frame(root,padding=(12,3,12,7));bottom.pack(side='bottom',fill='x')
         self.workspace.pack(fill='both',expand=True,padx=(12,8),pady=(0,4))
-        self.tabs.pack(side='left',fill='both',expand=True)
+        self.content_workspace.pack(side='left',fill='both',expand=True)
+        self.tabs.pack(fill='both',expand=True)
+        self.sync_navigation('dashboard')
         status_label=ttk.Label(bottom,textvariable=self.status,wraplength=600,style='Status.TLabel');status_label.pack(side='left',fill='x',expand=True)
         status_label.bind('<Configure>',lambda e:status_label.configure(wraplength=max(100,e.width-8)))
         self.updates=UpdateUI(self,bottom)
@@ -1657,12 +1672,17 @@ class App(DiagnosticActions):
                               padx=(0 if stacked else 4,0),pady=(6,0) if stacked else 0)
 
     def nav_caption(self,key):
-        icon=self.nav_icons[key]
-        if not self.sidebar_collapsed:return icon+'   '+self.nav_labels[key]
-        if key=='review':
-            count=len(self.reviews.pending)
-            return icon+(' '+str(min(count,99))+('+' if count>99 else '') if count else '')
-        return icon
+        from workspace_navigation import primary_caption
+        return primary_caption(key,self.sidebar_collapsed,len(self.reviews.pending))
+    def navigate_section(self,group):
+        self.navigate(self.section_last[group])
+    def section_shortcut(self,group):
+        if not self.update_busy and not self.selecting:
+            self.navigate_section(group)
+        return 'break'
+    def open_target_history_workspace(self):
+        if self.update_busy or not self.archive:return
+        self.navigate('target_history')
     def apply_sidebar_layout(self):
         collapsed=self.sidebar_collapsed
         self.sidebar_toggle.configure(text='»' if collapsed else '«  Collapse sidebar',width=5 if collapsed else 18)
@@ -1683,47 +1703,129 @@ class App(DiagnosticActions):
         try:write_preference('sidebar_collapsed',self.sidebar_collapsed)
         except OSError as exc:self.status.set('Sidebar preference not saved: '+str(exc))
     def navigation_commands(self):
-        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items()]
+        commands=[(label,lambda k=key:self.navigate(k)) for key,label in self.nav_labels.items() if key!='kill_review']
         commands.append(('Monster reviews',self.open_monster_reviews))
+        from workspace_navigation import SECTIONS
+        for group,label,_,_ in SECTIONS:
+            if label not in {name for name,_ in commands} and label!='Settings':
+                commands.append((label,lambda k=group:self.navigate_section(k)))
+        commands.extend((('Session history',lambda:self.navigate('history')),
+                         ('Party',lambda:self.navigate('party')),
+                         ('Reviews',lambda:self.navigate('review')),
+                         ('Settings',lambda:self.navigate('settings')),
+                         ('Target / kill tracker',self.open_target_history_command)))
         for section in self.settings_scroll:
             commands.append((section+' settings',lambda s=section:self.open_settings_section(s)))
         commands.append(('Game capture settings',lambda:self.open_settings_section('Tracking')))
         commands.append(('Chat recognition settings',lambda:self.open_settings_section('Recognition')))
+        from workspace_navigation import SETTINGS_GROUPS
+        existing={label for label,_ in commands}
+        for _,entries in SETTINGS_GROUPS:
+            for key,caption in entries:
+                label=caption+' settings'
+                if key in self.settings_scroll and label not in existing:
+                    commands.append((label,lambda k=key:self.open_settings_section(k)))
+                    existing.add(label)
         commands.append(('Expand sidebar' if self.sidebar_collapsed else 'Collapse sidebar',self.toggle_sidebar))
         return commands
     @staticmethod
     def matching_commands(commands,query):
         words=query.casefold().split()
         return [(label,cmd) for label,cmd in commands if all(word in label.casefold() for word in words)]
+    def open_target_history_command(self):
+        self.open_target_history_workspace()
+    def command_shortcut(self,event=None):
+        self.open_command_search()
+        return 'break'
+    def run_navigation_command(self,window,command):
+        if self.update_busy or self.selecting:return False
+        window.destroy()
+        command()
+        return True
+    def dismiss_command_search(self,window,previous_focus):
+        window.destroy()
+        if previous_focus is not None and not self.update_busy and not self.selecting:
+            try:
+                if previous_focus.winfo_exists() and previous_focus.winfo_viewable():
+                    previous_focus.focus_set()
+            except tk.TclError:pass
+        return 'break'
     def open_command_search(self):
         if self.update_busy or self.selecting:return
         old=getattr(self,'command_window',None)
-        if old and old.winfo_exists():old.lift();return
-        win=self.command_window=tk.Toplevel(self.root);win.title('Quick navigation');win.transient(self.root);win.geometry('430x360')
+        if old and old.winfo_exists():
+            old.deiconify();old.lift();self.command_entry.focus_set()
+            return
+        previous_focus=self.root.focus_get()
+        win=self.command_window=tk.Toplevel(self.root);win.title('Quick navigation');win.transient(self.root);win.geometry('430x360');win.minsize(300,240)
         frame=ttk.Frame(win,padding=14);frame.pack(fill='both',expand=True)
-        query=tk.StringVar();entry=ttk.Entry(frame,textvariable=query);entry.pack(fill='x',pady=(0,8))
-        items=tk.Listbox(frame,exportselection=False,activestyle='none');items.pack(fill='both',expand=True)
+        ttk.Label(frame,text='Quick navigation',style='Title.TLabel').pack(anchor='w',pady=(0,5))
+        query=tk.StringVar(master=win);entry=self.command_entry=ttk.Entry(frame,textvariable=query);entry.pack(fill='x',pady=(0,8))
+        results=ttk.Frame(frame);results.pack(fill='both',expand=True)
+        items=tk.Listbox(results,exportselection=False,activestyle='none')
+        scroll=ttk.Scrollbar(results,orient='vertical',command=items.yview);items.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y');items.pack(side='left',fill='both',expand=True)
+        hint=tk.StringVar(master=win)
+        wrapped_label(frame,textvariable=hint).pack(fill='x',pady=(6,0))
         matches=[]
         commands=self.navigation_commands()
         def search(*_):
             matches[:]=self.matching_commands(commands,query.get());items.delete(0,'end')
             for label,_ in matches:items.insert('end',label)
-            if matches:items.selection_set(0)
+            if matches:
+                items.selection_set(0);items.activate(0);items.see(0)
+                hint.set(f'{len(matches)} commands · ↑ ↓ Navigate · Enter Open · Esc Close')
+            else:hint.set('No matching commands. Try a different search.')
         def choose(*_):
             sel=items.curselection()
-            if sel:cmd=matches[sel[0]][1];win.destroy();cmd()
+            if sel and sel[0]<len(matches):
+                self.run_navigation_command(win,matches[sel[0]][1])
+            return 'break'
+        def choose_pointer(event):
+            if matches:
+                index=items.nearest(event.y);bounds=items.bbox(index)
+                if bounds and bounds[1]<=event.y<bounds[1]+bounds[3]:
+                    items.selection_clear(0,'end');items.selection_set(index)
+                    return choose()
+            return 'break'
         def move(delta):
             if matches:
-                sel=items.curselection();i=max(0,min(len(matches)-1,(sel[0] if sel else 0)+delta));items.selection_clear(0,'end');items.selection_set(i);items.see(i)
+                sel=items.curselection();i=max(0,min(len(matches)-1,(sel[0] if sel else 0)+delta));items.selection_clear(0,'end');items.selection_set(i);items.activate(i);items.see(i)
             return 'break'
-        query.trace_add('write',search);entry.bind('<Down>',lambda e:move(1));entry.bind('<Up>',lambda e:move(-1));win.bind('<Return>',choose);win.bind('<Escape>',lambda e:win.destroy());items.bind('<Double-1>',choose)
+        def dismiss(*_):
+            return self.dismiss_command_search(win,previous_focus)
+        trace=query.trace_add('write',search)
+        def cleanup(event):
+            if event.widget is not win:return
+            try:query.trace_remove('write',trace)
+            except tk.TclError:pass
+            if self.command_window is win:
+                self.command_window=None;self.command_entry=None
+            matches.clear();commands.clear()
+        win.bind('<Destroy>',cleanup,add='+')
+        entry.bind('<Down>',lambda e:move(1));entry.bind('<Up>',lambda e:move(-1))
+        win.bind('<Return>',choose);win.bind('<Escape>',dismiss);items.bind('<Double-1>',choose_pointer)
+        win.bind('<Control-k>',self.command_shortcut)
+        win.protocol('WM_DELETE_WINDOW',dismiss)
         self.appearance.restyle(win);search();entry.focus_set()
     def navigate(self,key):
         if not self.update_busy:
             self.tabs.select(self.pages[key]);self.sync_navigation(key)
     def sync_navigation(self,key):
-        active='review' if key=='kill_review' else key
-        for name,button in self.nav_buttons.items():button.state(['selected'] if name==active else ['!selected'])
+        from workspace_navigation import group_for
+        active=group_for(key)
+        if active is None:return
+        self.section_last[active]=key
+        for name,button in self.nav_buttons.items():
+            state='selected' if name==active else '!selected'
+            if not button.instate([state]):button.state([state])
+        if self.current_section!=active:
+            if self.current_section is not None:self.section_frames[self.current_section].pack_forget()
+            self.section_frames[active].pack(fill='x')
+            self.current_section=active
+        for name,button in self.section_children.items():
+            state='selected' if name==key else '!selected'
+            if not button.instate([state]):button.state([state])
     def page_changed(self,*_):
         if self.update_busy:
             if self.tabs.select()!=str(self.pages['dashboard']):self.tabs.select(self.pages['dashboard'])
@@ -1735,37 +1837,128 @@ class App(DiagnosticActions):
             if self.session_id and not self.save_session():return
             if self.history_window:self.history_window.refresh()
             else:self.history_window=HistoryWindow(self,self.pages['history'])
+        elif key=='target_history':
+            if not self.archive:return
+            if self.session_id and not self.save_session():return
+            if self.history_window is None:self.history_window=HistoryWindow(self,self.pages['history'])
+            from target_history_ui import TargetHistoryWindow
+            current=getattr(self.history_window,'target_history_window',None)
+            if current is None or not current.win.winfo_exists():
+                self.history_window.target_history_window=TargetHistoryWindow(self.history_window,self.pages['target_history'])
+            else:current.refresh()
         elif key=='review':self.build_reviews()
         elif key=='monsters':
             if not getattr(self,'monster_window',None):self.monster_window=MonsterLibraryWindow(self,self.pages['monsters'])
             else:self.monster_window.sync_reward_mode()
+        elif key=='item_library':
+            if not getattr(self,'item_library_page',None):
+                from item_library_ui import ItemLibraryPage
+                self.item_library_page=ItemLibraryPage(self.pages['item_library'],self.refresh_history_artwork)
+                self.item_library_page.pack(fill='both',expand=True)
+                self.appearance.restyle(self.pages['item_library'])
+            else:self.item_library_page.refresh()
+        elif key=='price_library':
+            if not getattr(self,'price_library_page',None):
+                from price_library_ui import PriceLibraryPage
+                self.price_library_page=PriceLibraryPage(self.pages['price_library'],self.read_price_defaults,self.write_price_defaults)
+                self.price_library_page.pack(fill='both',expand=True)
+                self.appearance.restyle(self.pages['price_library'])
+            else:self.price_library_page.refresh()
         elif key=='kill_review':self.build_monster_reviews()
         elif key=='party':
             if not getattr(self,'party_setup_window',None):self.party_setup_window=PartySetup(self,self.pages['party'])
             else:self.party_setup_window.refresh_observed()
+    def read_price_defaults(self,consumable):
+        return dict(self.default_prices if consumable else self.default_loot_prices)
+    def write_price_defaults(self,consumable,values):
+        if self.update_busy:raise RuntimeError('Cannot change defaults during an application update.')
+        if consumable:
+            save_prices(values);self.default_prices=dict(values)
+        else:
+            save_loot_prices(values);self.default_loot_prices=dict(values)
+        self.status.set('Default prices saved for future sessions. Current and saved sessions are unchanged.')
+    def refresh_history_artwork(self):
+        history=getattr(self,'history_window',None)
+        if history is None:return
+        history.inventory.reload_artwork()
+        target=getattr(history,'target_history_window',None)
+        if target is not None and target.win.winfo_exists():
+            target.grid.reload_icons();target.render_loot()
     def open_settings(self):
         self.navigate('settings')
     def open_settings_section(self,label):
-        if self.update_busy:return
+        if self.update_busy or getattr(self,'selecting',False) or label not in self.settings_scroll:return
         self.navigate('settings');self.settings_tabs.select(self.settings_scroll[label])
+        self.sync_settings_navigation()
+    def sync_settings_navigation(self,*_):
+        active=self.settings_tabs.select()
+        for label,button in self.settings_buttons.items():
+            selected=str(self.settings_scroll[label])==active
+            state='selected' if selected else '!selected'
+            if not button.instate([state]):button.state([state])
+            if selected and hasattr(self,'settings_choice'):
+                caption=self.settings_captions[label]
+                if self.settings_choice.get()!=caption:self.settings_choice.set(caption)
+    def choose_settings_section(self,*_):
+        label=next((key for key,caption in self.settings_captions.items()
+                    if caption==self.settings_choice.get()),None)
+        if label is not None:self.open_settings_section(label)
+        self.sync_settings_navigation()
+    def reflow_settings_index(self,width):
+        if width<=1:return
+        # Reserve enough space for the settings form, scaled with the native index.
+        compact=width<self.settings_index.winfo_reqwidth()+max(440,self.settings_index.winfo_reqwidth()*2)
+        if compact==self.settings_compact:return
+        self.settings_compact=compact
+        if compact:
+            self.settings_index.pack_forget()
+            self.settings_compact_bar.pack(side='top',fill='x',before=self.settings_tabs,pady=(0,6))
+        else:
+            self.settings_compact_bar.pack_forget()
+            self.settings_index.pack(side='left',fill='y',before=self.settings_tabs)
+        self.sync_settings_navigation()
     def build_settings(self,win,*,snapshot=None):
         if snapshot is None:snapshot=read_preferences()
-        ttk.Label(win,text='Settings',style='Title.TLabel').pack(anchor='w',pady=(0,3))
-        ttk.Label(win,text='Capture, overlays, appearance and application preferences',style='Muted.TLabel').pack(anchor='w',pady=(0,8))
-        settings_tabs=self.settings_tabs=ttk.Notebook(win);settings_tabs.pack(fill='both',expand=True)
-        self.settings_scroll={}
-        for label in ('Tracking','HUD','Player status','Appearance','Updates','Recognition','Advanced'):
-            page=ScrollPage(settings_tabs,padding=8);settings_tabs.add(page,text=label);self.settings_scroll[label]=page
+        PageHeader(win,'Settings','Capture, overlays, appearance and application preferences.').pack(fill='x',pady=(0,10))
+        from workspace_navigation import SETTINGS_GROUPS
+        layout=ttk.Frame(win);layout.pack(fill='both',expand=True)
+        index=self.settings_index=ttk.Frame(layout,padding=(0,0,8,0));index.pack(side='left',fill='y')
+        self.settings_compact=False
+        self.settings_captions={key:caption for _,entries in SETTINGS_GROUPS for key,caption in entries}
+        self.settings_compact_bar=ttk.Frame(layout)
+        ttk.Label(self.settings_compact_bar,text='Preferences:').pack(side='left',padx=(0,6))
+        self.settings_choice=tk.StringVar(master=win)
+        self.settings_picker=ttk.Combobox(self.settings_compact_bar,textvariable=self.settings_choice,
+                                         values=tuple(self.settings_captions.values()),state='readonly',width=24)
+        self.settings_picker.pack(side='left',fill='x',expand=True)
+        self.settings_picker.bind('<<ComboboxSelected>>',self.choose_settings_section)
+        settings_tabs=self.settings_tabs=ttk.Notebook(layout,style='Workspace.TNotebook')
+        settings_tabs.pack(side='left',fill='both',expand=True)
+        self.settings_scroll={};self.settings_buttons={}
+        for heading,entries in SETTINGS_GROUPS:
+            ttk.Label(index,text=heading,style='Muted.TLabel').pack(anchor='w',pady=(7,3))
+            for label,caption in entries:
+                page=ScrollPage(settings_tabs,padding=8);settings_tabs.add(page,text=caption)
+                self.settings_scroll[label]=page
+                button=ttk.Button(index,text=caption,style='SettingsNav.TButton',
+                    command=lambda name=label:self.open_settings_section(name))
+                button.pack(fill='x',pady=(0,3));self.settings_buttons[label]=button
+        bind_navigation_focus(self.settings_buttons,vertical=True)
+        settings_tabs.bind('<<NotebookTabChanged>>',self.sync_settings_navigation,add='+')
+        layout.bind('<Configure>',lambda e:self.reflow_settings_index(e.width),add='+')
+        layout.bind('<Map>',lambda e:self.reflow_settings_index(layout.winfo_width()),add='+')
+        self.sync_settings_navigation()
         content,hudpage,playerpage,appearancepage,updatepage,recognitionpage,advancedpage=(self.settings_scroll[k].content for k in ('Tracking','HUD','Player status','Appearance','Updates','Recognition','Advanced'))
         ttk.Label(content,text='Session tracking',style='Section.TLabel').pack(anchor='w')
         ttk.Label(content,text='Game binding and pause behaviour.',style='Muted.TLabel').pack(anchor='w',pady=(2,10))
         ttk.Button(content,text='View / edit bound areas',command=self.select).pack(anchor='w',pady=(0,8))
+        wrapped_label(content,text='For busy system messages, show 10–12 lines if possible. Bind the text column only (exclude scrollbars, arrows and borders); leave room for long messages and the complete bottom line. Use Auto-fit chat after binding.').pack(fill='x',pady=(0,8))
         ttk.Button(content,text='Calibrate target frame (experimental)',command=lambda:self.select('target_frame')).pack(anchor='w',pady=(0,4))
         if TAHOMA_EXPERIMENT:
-            ttk.Label(content,text='Calibrate the frame and enemy-name region, then enable Collect diagnostic information before your next session. Automatic target recognition and kill attribution are not enabled.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,4))
+            wrapped_label(content,text='Calibrate the frame and enemy-name region, then enable Collect diagnostic information before your next session. Automatic target recognition and kill attribution are not enabled.',limit=440).pack(fill='x',pady=(0,4))
             ttk.Button(content,text='Target evidence settings →',command=lambda:self.open_settings_section('Advanced'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
         else:
-            ttk.Label(content,text='Save target geometry for testing. Live target evidence is available only in Experimental.',style='Muted.TLabel',wraplength=440).pack(anchor='w',pady=(0,8))
+            wrapped_label(content,text='Save target geometry for testing. Live target evidence is available only in Experimental.',limit=440).pack(fill='x',pady=(0,8))
         ttk.Button(content,text='Chat recognition settings →',command=lambda:self.open_settings_section('Recognition'),style='Compact.TButton').pack(anchor='w',pady=(0,8))
         ttk.Label(recognitionpage,text='Chat recognition',style='Section.TLabel').pack(anchor='w',pady=(0,5))
         calibration=ttk.Frame(recognitionpage);calibration.pack(fill='x',pady=(0,6))
@@ -1777,142 +1970,202 @@ class App(DiagnosticActions):
         hudtools=ttk.Frame(hudpage);hudtools.pack(fill='x',pady=(0,8))
         ttk.Button(hudtools,text='Position XP/SP…',command=self.open_position).pack(side='left')
         self.move_btn=ttk.Button(hudtools,text='Move HUD in game',command=self.arm_hud_move);self.move_btn.pack(side='left',padx=8)
-        ttk.Label(hudtools,text='HUD: double-click lock to unlock; drag; click to lock.',style='Muted.TLabel').pack(side='left',padx=4)
+        wrapped_label(hudpage,text='HUD: double-click lock to unlock; drag; click to lock.').pack(fill='x',pady=(0,8))
         palette=ttk.LabelFrame(recognitionpage,text='In-game system message colours',padding=6);palette.pack(fill='x',pady=(0,6))
-        self.colour_vars={};self.colour_swatches={}
+        self.colour_vars={};self.colour_swatches={};palette_cells=[]
         for i,(key,label) in enumerate(LABELS.items()):
-            cell=ttk.Frame(palette);cell.grid(row=i//3,column=i%3,sticky='w',padx=(0,12),pady=2)
+            cell=ttk.Frame(palette);cell.grid(row=i//3,column=i%3,sticky='w',padx=(0,12),pady=2);palette_cells.append(cell)
             ttk.Label(cell,text=label).pack(side='left',padx=(0,4))
             var=tk.StringVar(value=self.chat_style['colours'][key]);self.colour_vars[key]=var
             ttk.Entry(cell,textvariable=var,width=9).pack(side='left')
             swatch=tk.Button(cell,text=' ',width=2,bg=var.get(),command=lambda k=key:self.choose_chat_colour(k));swatch.pack(side='left',padx=3);self.colour_swatches[key]=swatch
-        controls=ttk.Frame(palette);controls.grid(row=2,column=0,columnspan=3,sticky='w',pady=(4,0))
+        controls=ttk.Frame(palette);controls.grid(row=(len(palette_cells)+2)//3,column=0,columnspan=3,sticky='w',pady=(4,0))
         ttk.Button(controls,text='L2 defaults',command=lambda:self.set_chat_palette(DEFAULT_COLOURS)).pack(side='left')
         ttk.Button(controls,text='Distinct colours',command=lambda:self.set_chat_palette(CUSTOM_COLOURS)).pack(side='left',padx=5)
         ttk.Button(controls,text='Apply chat settings',command=self.apply_chat_style).pack(side='left',padx=5)
+        def resize_palette(event):
+            if event.width<=1:return
+            cell_width=max(c.winfo_reqwidth()+12 for c in palette_cells)
+            columns=fit_columns(event.width-12,cell_width,3)
+            if getattr(palette,'_columns',None)==columns:return
+            palette._columns=columns
+            reflow_controls(palette_cells,columns,controls)
+        palette.bind('<Configure>',resize_palette,add='+')
         self.numeric_templates_var=tk.BooleanVar(value=load_numeric_templates(snapshot=snapshot))
         ttk.Checkbutton(recognitionpage,text='Native chat recognition — Large / Medium / Small (experimental)',variable=self.numeric_templates_var,command=self.change_numeric_templates).pack(anchor='w',pady=(3,0))
-        ttk.Label(recognitionpage,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
+        wrapped_label(recognitionpage,text='Experimental; off by default. Uses verified digit shapes for magenta XP/SP and yellow Adena. Uncertain rows fall back to OCR. Applies from the next session.',limit=680).pack(fill='x')
         if TAHOMA_EXPERIMENT:
             self.tahoma_var=tk.BooleanVar(value=tahoma_active())
             ttk.Checkbutton(recognitionpage,text='Enable experimental Tahoma candidates',variable=self.tahoma_var,command=self.change_tahoma).pack(anchor='w',pady=(3,0))
-            ttk.Label(recognitionpage,text='Enables experimental Tahoma recognition paths, including eligible chat rewards when native chat recognition is enabled. Uncertain readings may require review; ~ marks provisional HP/MP values. Disable to use the existing recognition paths.',style='Muted.TLabel',wraplength=680).pack(anchor='w')
+            wrapped_label(recognitionpage,text='Enables experimental Tahoma recognition paths, including eligible chat rewards when native chat recognition is enabled. Uncertain readings may require review; ~ marks provisional HP/MP values. Disable to use the existing recognition paths.',limit=680).pack(fill='x')
         ttk.Label(recognitionpage,text='Match your game colours and text size; apply before starting a session.',style='Muted.TLabel').pack(anchor='w')
         ttk.Label(content,text='Tracking',style='Section.TLabel').pack(anchor='w',pady=(4,5))
         self.focus_pause_var=tk.BooleanVar(master=win,value=self.pause_on_blur)
         ttk.Checkbutton(content,text='Pause when Lineage 2 loses focus',variable=self.focus_pause_var,command=self.change_focus_policy).pack(anchor='w')
-        ttk.Label(content,text='Off by default. The session timer keeps running when chat is covered or the game is minimised. Rewards and player status are read only when their game regions are visible. Resized or closed windows still wait safely.',style='Muted.TLabel',wraplength=500).pack(anchor='w',pady=(3,10))
-        hudappearance=ttk.Frame(hudpage);hudappearance.pack(fill='x',pady=(0,2))
-        ttk.Checkbutton(hudappearance,text='Show floating game HUD',variable=self.hud_enabled,command=self.apply_hud_config).pack(side='left')
-        ttk.Label(hudappearance,text='HUD opacity:').pack(side='left',padx=(16,5))
+        wrapped_label(content,text='Off by default. The session timer keeps running when chat is covered or the game is minimised. Rewards and player status are read only when their game regions are visible. Resized or closed windows still wait safely.',limit=500).pack(fill='x',pady=(3,10))
+        hudappearance=ttk.LabelFrame(hudpage,text='General appearance',padding=8);hudappearance.pack(fill='x',pady=(0,8))
+        ttk.Checkbutton(hudappearance,text='Show floating game HUD',variable=self.hud_enabled,command=self.apply_hud_config).pack(anchor='w',pady=(0,4))
+        opacity=ttk.Frame(hudappearance);opacity.pack(fill='x')
+        ttk.Label(opacity,text='HUD opacity:').pack(side='left',padx=(0,5))
         self.hud_opacity_var=tk.DoubleVar(value=self.hud_opacity)
         self.hud_opacity_label=tk.StringVar(value=f'{self.hud_opacity}%')
-        self.opacity_slider=ttk.Scale(hudappearance,from_=HUD_OPACITY_MIN,to=HUD_OPACITY_MAX,variable=self.hud_opacity_var,command=self.change_hud_opacity,length=160);self.opacity_slider.pack(side='left')
-        ttk.Label(hudappearance,textvariable=self.hud_opacity_label,width=5).pack(side='left',padx=5)
-        ttk.Button(hudappearance,text='Reset',command=self.reset_hud_opacity).pack(side='left')
+        self.opacity_slider=ttk.Scale(opacity,from_=HUD_OPACITY_MIN,to=HUD_OPACITY_MAX,variable=self.hud_opacity_var,command=self.change_hud_opacity,length=160);self.opacity_slider.pack(side='left',fill='x',expand=True)
+        ttk.Label(opacity,textvariable=self.hud_opacity_label,width=5).pack(side='left',padx=5)
+        ttk.Button(opacity,text='Reset',command=self.reset_hud_opacity).pack(side='left')
         self.hud_net_adena_var=tk.BooleanVar(value=self.hud_net_adena)
-        ttk.Checkbutton(hudpage,text='Subtract consumable costs from HUD Adena/hr (net)',variable=self.hud_net_adena_var,command=self.change_hud_net_adena).pack(anchor='w')
-        ttk.Label(hudpage,text='Net Adena/h* indicates some recorded uses have no price. Only known costs are deducted.',style='Muted.TLabel',wraplength=760).pack(anchor='w',pady=(0,2))
+        ttk.Checkbutton(hudappearance,text='Subtract consumable costs from HUD Adena/hr (net)',variable=self.hud_net_adena_var,command=self.change_hud_net_adena).pack(anchor='w')
+        wrapped_label(hudappearance,text='Net Adena/h* indicates some recorded uses have no price. Only known costs are deducted.').pack(fill='x',pady=(0,2))
         self.build_hud_widgets(hudpage)
         self.player.build(playerpage)
         ttk.Label(appearancepage,text='Appearance',style='Section.TLabel').pack(anchor='w')
         ttk.Label(appearancepage,text='Desktop theme',style='Muted.TLabel').pack(anchor='w',pady=(10,4))
         for name,description in (('Prestige','Ornate gold accents, fantasy typography and decorative details.'),('Classic','Clean, compact panels, neutral colours and modern typography.')):
             ttk.Radiobutton(appearancepage,text=name,value=name,variable=self.desktop_theme,command=self.toggle_appearance).pack(anchor='w',pady=(5,0))
-            ttk.Label(appearancepage,text=description,style='Muted.TLabel',wraplength=560).pack(anchor='w',padx=(22,0))
+            wrapped_label(appearancepage,text=description,limit=560).pack(fill='x',padx=(22,0))
         ttk.Separator(appearancepage).pack(fill='x',pady=12)
         ttk.Label(appearancepage,text='Colour mode',style='Section.TLabel').pack(anchor='w')
         ttk.Checkbutton(appearancepage,text='Light mode',variable=self.dark_mode,onvalue=False,offvalue=True,command=self.toggle_appearance).pack(anchor='w',pady=(6,5))
         ttk.Label(updatepage,text='Updates',style='Section.TLabel').pack(anchor='w')
         self.auto_update_var=tk.BooleanVar(master=win,value=self.auto_update)
         ttk.Checkbutton(updatepage,text='Automatically install updates',variable=self.auto_update_var,command=self.change_update_policy).pack(anchor='w',pady=(6,3))
-        ttk.Label(updatepage,text='On by default. Checks GitHub on launch and every 30 minutes; installs published releases and restarts only when idle. Turn off to approve updates manually.',style='Muted.TLabel',wraplength=500).pack(anchor='w')
-        channel_row=ttk.Frame(updatepage);channel_row.pack(fill='x',pady=(10,2))
-        ttk.Label(channel_row,text='Update channel:').pack(side='left',padx=(0,8))
+        wrapped_label(updatepage,text='On by default. Checks GitHub on launch and every 30 minutes; installs published releases and restarts only when idle. Turn off to approve updates manually.',limit=500).pack(fill='x')
+        channel_row=ResponsiveFields(updatepage);channel_row.pack(fill='x',pady=(10,2))
         self.update_channel_var=tk.StringVar(value=load_update_channel(snapshot=snapshot).title())
-        channel_picker=ttk.Combobox(channel_row,textvariable=self.update_channel_var,values=('Stable','Experimental'),state='readonly',width=18);channel_picker.pack(side='left');channel_picker.bind('<<ComboboxSelected>>',self.change_update_channel)
-        ttk.Label(updatepage,text=f'Installed: {BUILD_CHANNEL.title()} v{VERSION}. Experimental builds may contain bugs or inaccurate tracking. Switching channels requires confirmation; future updates follow your selected channel. Return to Dashboard to install.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
-        backup_row=ttk.Frame(updatepage);backup_row.pack(fill='x',pady=(8,2))
-        ttk.Label(backup_row,text='Keep installation backups:').pack(side='left',padx=(0,8))
+        channel_picker=channel_row.add('Update channel:',ttk.Combobox(channel_row,textvariable=self.update_channel_var,values=('Stable','Experimental'),state='readonly',width=18));channel_picker.bind('<<ComboboxSelected>>',self.change_update_channel)
+        wrapped_label(updatepage,text=f'Installed: {BUILD_CHANNEL.title()} v{VERSION}. Experimental builds may contain bugs or inaccurate tracking. Switching channels requires confirmation; future updates follow your selected channel. Return to Dashboard to install.',limit=620).pack(fill='x')
+        backup_row=ResponsiveFields(updatepage);backup_row.pack(fill='x',pady=(8,2))
         self.backup_retention_var=tk.StringVar(value={1:'1 previous version',2:'2 previous versions',0:'Keep all'}[load_backup_retention(snapshot=snapshot)])
-        backup_picker=ttk.Combobox(backup_row,textvariable=self.backup_retention_var,values=('1 previous version','2 previous versions','Keep all'),state='readonly',width=22);backup_picker.pack(side='left');backup_picker.bind('<<ComboboxSelected>>',self.change_backup_retention)
-        ttk.Label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',style='Muted.TLabel',wraplength=620).pack(anchor='w')
+        backup_picker=backup_row.add('Keep installation backups:',ttk.Combobox(backup_row,textvariable=self.backup_retention_var,values=('1 previous version','2 previous versions','Keep all'),state='readonly',width=22));backup_picker.bind('<<ComboboxSelected>>',self.change_backup_retention)
+        wrapped_label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',limit=620).pack(fill='x')
         ttk.Label(updatepage,text='Preferences are saved automatically.',style='Muted.TLabel').pack(anchor='w',pady=(10,0))
         ttk.Label(advancedpage,text='Diagnostics',style='Section.TLabel').pack(anchor='w')
+        wrapped_label(advancedpage,text='One collection preference and one export for troubleshooting. Nothing is sent automatically.').pack(fill='x',pady=(2,8))
         if not hasattr(self,'diagnostics_var'):
             self.diagnostics_var=tk.BooleanVar(master=self.root,value=self.diagnostics_enabled)
         ttk.Checkbutton(advancedpage,text='Collect diagnostic information',variable=self.diagnostics_var,
                         command=self.change_diagnostics_preference).pack(anchor='w')
-        ttk.Label(advancedpage,text='Enable before starting a session. Collects bounded chat/OCR evidence, HP/MP diagnostics, CPU and memory samples, and calibrated target frames on Experimental. Automatically saves one ZIP on stop. Images may contain player names; nothing is uploaded. Change collection only while stopped.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,6))
+        wrapped_label(advancedpage,text='Enable before starting a session. Collects bounded chat/OCR evidence, HP/MP diagnostics, CPU and memory samples, and calibrated target frames on Experimental. Automatically saves one ZIP on stop. Images may contain player names; nothing is uploaded. Change collection only while stopped.',limit=650).pack(fill='x',pady=(2,6))
         self.resource_summary=tk.StringVar(value='Recording — collecting samples…' if self.resource_monitor.enabled else 'Recording disabled.')
-        ttk.Label(advancedpage,textvariable=self.resource_summary,style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,3))
+        wrapped_label(advancedpage,textvariable=self.resource_summary,limit=650).pack(fill='x',pady=(2,3))
         if TAHOMA_EXPERIMENT:
             ttk.Button(advancedpage,text='Check target evidence status',command=self.show_target_evidence_status,style='Compact.TButton').pack(anchor='w',pady=(2,4))
-        self.unified_diagnostic_export_controls(advancedpage).pack(anchor='w',pady=(8,0))
-        ttk.Label(advancedpage,text='Full export includes all retained diagnostic components. Recent export limits retained chat, resource, vital and target evidence to the selected time window. Review files before sharing.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,6))
+        ttk.Separator(advancedpage).pack(fill='x',pady=(10,8))
+        ttk.Label(advancedpage,text='Export evidence',style='Section.TLabel').pack(anchor='w')
+        self.unified_diagnostic_export_controls(advancedpage).pack(fill='x',pady=(8,0))
+        wrapped_label(advancedpage,text='Full export includes all retained diagnostic components. Recent export limits retained chat, resource, vital and target evidence to the selected time window. Review files before sharing.',limit=650).pack(fill='x',pady=(2,6))
         ttk.Label(advancedpage,text='Diagnostic files',style='Section.TLabel').pack(anchor='w',pady=(12,4))
-        actions=ttk.Frame(advancedpage);actions.pack(anchor='w',pady=(5,0))
-        ttk.Button(actions,text='Open diagnostics folder',command=self.open_diagnostic_folder).pack(side='left')
-        ttk.Button(actions,text='Clean up outdated diagnostics…',command=self.clear_outdated_diagnostics).pack(side='left',padx=(8,0))
-        ttk.Label(advancedpage,text='Generated ZIPs older than 30 days can be removed after confirmation. The newest of each type, manually named exports and session history are kept.',style='Muted.TLabel',wraplength=650).pack(anchor='w',pady=(2,0))
+        actions=ttk.Frame(advancedpage);actions.pack(fill='x',pady=(5,0))
+        diagnostic_buttons=[]
+        for label,command in (('Open diagnostics folder',self.open_diagnostic_folder),
+                              ('Clean up outdated diagnostics…',self.clear_outdated_diagnostics)):
+            button=ttk.Button(actions,text=label,command=command)
+            button.grid(row=0,column=len(diagnostic_buttons),sticky='w',padx=(0,8),pady=2)
+            diagnostic_buttons.append(button)
+        def reflow_diagnostic_actions(event):
+            if event.width<=1:return
+            columns=2 if event.width>=sum(b.winfo_reqwidth()+8 for b in diagnostic_buttons) else 1
+            if getattr(actions,'_columns',None)==columns:return
+            actions._columns=columns
+            reflow_controls(diagnostic_buttons,columns)
+        actions.bind('<Configure>',reflow_diagnostic_actions,add='+')
+        wrapped_label(advancedpage,text='Generated ZIPs older than 30 days can be removed after confirmation. The newest of each type, manually named exports and session history are kept.',limit=650).pack(fill='x',pady=(2,0))
         ttk.Button(advancedpage,text='Open application logs (AppData)',command=self.open_application_logs).pack(anchor='w',pady=(5,0))
         ttk.Label(advancedpage,text='Session archive',style='Section.TLabel').pack(anchor='w',pady=(12,4))
         ttk.Button(advancedpage,text='Check session archive integrity…',command=self.check_session_archive).pack(anchor='w')
         ttk.Button(advancedpage,text='Export session archive backup…',command=self.export_session_archive).pack(anchor='w',pady=(5,0))
         ttk.Button(advancedpage,text='Open automatic history backups',command=self.open_managed_backups).pack(anchor='w',pady=(5,0))
-        ttk.Label(advancedpage,text='Automatic local snapshots: once per UTC day while idle, up to seven healthy copies. Restore is not available yet.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
-        ttk.Label(advancedpage,text='Checks local history without repairing it. Backup includes saved sessions, folders, reviews and reports; it may contain player names and chat.',style='Muted.TLabel',wraplength=650).pack(anchor='w')
+        wrapped_label(advancedpage,text='Automatic local snapshots: once per UTC day while idle, up to seven healthy copies. Restore is not available yet.',limit=650).pack(fill='x')
+        wrapped_label(advancedpage,text='Checks local history without repairing it. Backup includes saved sessions, folders, reviews and reports; it may contain player names and chat.',limit=650).pack(fill='x')
 
         self.appearance.restyle(win)
     def build_hud_widgets(self,parent):
-        row=ttk.Frame(parent);row.pack(fill='x',pady=4)
         self.hud_size=tk.StringVar(value=self.hud_config['size']);self.hud_rows=tk.StringVar(value=row_choice(self.hud_config))
         self.hud_show={k:tk.BooleanVar(value=self.hud_config[k]) for k in ('show_xp','show_loot','show_vitals')}
         self.hud_panel_rows={k:tk.StringVar(value=self.hud_config['panel_rows'].get(k,'Shared default')) for k in ('progression','loot','vitals')}
-        visibility=ttk.Frame(parent);visibility.pack(fill='x',pady=4)
-        for k,label in [('show_xp','Show XP/SP'),('show_loot','Show Adena/Loot'),('show_vitals','Show HP/MP')]:ttk.Checkbutton(visibility,text=label,variable=self.hud_show[k],command=self.apply_hud_config).pack(side='left',padx=4)
         self.vital_modes={k:tk.StringVar(value=self.hud_config['vital_modes'][k]) for k in VITALS}
         self.vital_style=tk.StringVar(value=self.hud_config['vital_style'])
         self.globe_sizes=dict(self.hud_config['globe_sizes'])
-        vital_row=ttk.Frame(parent);vital_row.pack(fill='x',pady=4)
-        for label,var,options in [('HP/MP style',self.vital_style,('Numbers','Globes')),('HP text',self.vital_modes['hp'],DISPLAY_MODES),('MP text',self.vital_modes['mp'],DISPLAY_MODES)]:
-            ttk.Label(vital_row,text=label).pack(side='left',padx=4)
-            cb=ttk.Combobox(vital_row,textvariable=var,values=options,state='readonly',width=10)
-            cb.pack(side='left');cb.bind('<<ComboboxSelected>>',self.apply_hud_config)
-        globe_row=ttk.Frame(parent);globe_row.pack(fill='x',pady=4)
+        def group(title):
+            frame=ttk.LabelFrame(parent,text=title,padding=8);frame.pack(fill='x',pady=(4,8));return frame
+        def choices(frame,entries):
+            fields=ResponsiveFields(frame);fields.pack(fill='x')
+            for label,var,options in entries:
+                cb=fields.add(label,ttk.Combobox(fields,textvariable=var,values=options,state='readonly',width=18))
+                cb.bind('<<ComboboxSelected>>',self.apply_hud_config)
+        visibility=group('Visible panels')
+        for k,label in [('show_xp','XP / SP'),('show_loot','Adena / Loot'),('show_vitals','Health / Mana')]:
+            ttk.Checkbutton(visibility,text=label,variable=self.hud_show[k],command=self.apply_hud_config).pack(anchor='w',pady=2)
+        layout=group('Panel layout')
+        choices(layout,[('Font',self.hud_size,('compact','standard','large')),('Default widgets per row',self.hud_rows,ROW_OPTIONS)]+[
+            (title,self.hud_panel_rows[panel],('Shared default',*ROW_OPTIONS[:2],*tuple(str(i) for i in range(1,len(keys)+1))))
+            for panel,title,keys in (('progression','XP / SP rows',PROGRESSION),('loot','Adena / Loot rows',LOOT),('vitals','Health / Mana rows',VITALS))])
+        vitals=group('Health & mana appearance')
+        choices(vitals,[('HP/MP style',self.vital_style,('Numbers','Globes')),('HP text',self.vital_modes['hp'],DISPLAY_MODES),('MP text',self.vital_modes['mp'],DISPLAY_MODES)])
         for kind in VITALS:
-            ttk.Button(globe_row,text='Move '+kind.upper()+' globe',command=lambda k=kind:self.place_globe(k)).pack(side='left',padx=3)
-            ttk.Button(globe_row,text='Resize '+kind.upper(),command=lambda k=kind:self.resize_globe(k)).pack(side='left',padx=3)
-        for label,var,options in [('Font',self.hud_size,('compact','standard','large')),('Default rows',self.hud_rows,ROW_OPTIONS)]:
-            ttk.Label(row,text=label).pack(side='left',padx=4)
-            cb=ttk.Combobox(row,textvariable=var,values=options,state='readonly',width=18 if var is self.hud_rows else 10);cb.pack(side='left');cb.bind('<<ComboboxSelected>>',self.apply_hud_config)
-        presets=ttk.Frame(parent);presets.pack(fill='x',pady=3)
-        for name in PRESETS:ttk.Button(presets,text=name,command=lambda n=name:self.hud_preset(n),style='Compact.TButton').pack(side='left',padx=3)
-        self.hud_order=list(self.hud_config['order']);self.hud_vars={k:tk.BooleanVar(value=k in self.hud_config['enabled']) for k in WIDGETS}
-        self.hud_list=ttk.Frame(parent);self.hud_list.pack(fill='x')
-        self.draw_hud_list()
-        row=ttk.Frame(parent);row.pack(fill='x',pady=4)
+            buttons=ttk.Frame(vitals);buttons.pack(anchor='w',pady=3)
+            ttk.Button(buttons,text='Move '+kind.upper()+' globe',command=lambda k=kind:self.place_globe(k)).pack(side='left',padx=(0,5))
+            ttk.Button(buttons,text='Resize '+kind.upper(),command=lambda k=kind:self.resize_globe(k)).pack(side='left')
+        controls=group('Session controls')
         self.hud_controls={k:tk.BooleanVar(value=self.hud_config[k]) for k in ('pause','reset')}
-        for k,v in self.hud_controls.items():ttk.Checkbutton(row,text='Show '+k,variable=v,command=self.apply_hud_config).pack(side='left',padx=4)
-        ttk.Button(row,text='Restore defaults',command=self.hud_defaults).pack(side='right')
-        ttk.Label(parent,text='Widget order • drag the handles or use arrows to reorder',style='Muted.TLabel').pack(anchor='w')
-        self.hud_preview= tk.Canvas(parent,height=110,bg='#454f35',highlightthickness=0);self.hud_preview.pack(fill='x',pady=4)
+        for k,v in self.hud_controls.items():ttk.Checkbutton(controls,text='Show '+k,variable=v,command=self.apply_hud_config).pack(anchor='w',pady=2)
+        ttk.Button(controls,text='Restore HUD defaults',command=self.hud_defaults).pack(anchor='w',pady=(6,0))
+        widgets=group('Widgets & presets')
+        presets=ttk.Frame(widgets);presets.pack(fill='x',pady=(0,4))
+        preset_buttons=[]
+        for i,name in enumerate(PRESETS):
+            button=ttk.Button(presets,text=name,command=lambda n=name:self.hud_preset(n),style='Compact.TButton')
+            button.grid(row=i//3,column=i%3,sticky='w',padx=(0,4),pady=2);preset_buttons.append(button)
+        def reflow_presets(event):
+            if event.width<=1:return
+            columns=fit_columns(event.width,max(b.winfo_reqwidth()+4 for b in preset_buttons),3)
+            if getattr(presets,'_columns',None)==columns:return
+            presets._columns=columns;reflow_controls(preset_buttons,columns)
+        presets.bind('<Configure>',reflow_presets,add='+')
+        wrapped_label(widgets,text='Choose visible widgets and use the handles or arrows to change their order.').pack(fill='x',pady=(2,4))
+        self.hud_order=list(self.hud_config['order']);self.hud_vars={k:tk.BooleanVar(value=k in self.hud_config['enabled']) for k in WIDGETS}
+        self.hud_list=ttk.Frame(widgets);self.hud_list.pack(fill='x')
+        self.hud_list.bind('<Configure>',lambda e:self.reflow_hud_list(e.width),add='+')
+        self.draw_hud_list()
+        preview=group('Live layout preview (sample values)')
+        self.hud_preview=tk.Canvas(preview,height=110,bg='#454f35',highlightthickness=0);self.hud_preview.pack(fill='x',pady=4)
         self.hud_preview.bind('<Configure>',lambda e:self.preview_hud())
         self.preview_hud()
     def draw_hud_list(self):
-        for child in self.hud_list.winfo_children():child.destroy()
+        # Keep widget identities stable through reordering and presets. Commands
+        # resolve the current position by key instead of capturing an old index.
+        if getattr(self,'_hud_rows_parent',None) is not self.hud_list:
+            self._hud_rows_parent=self.hud_list;self._hud_rows_by_key={}
+        rows=self._hud_rows_by_key
+        for key in tuple(rows):
+            if key not in self.hud_order:
+                rows.pop(key).destroy()
         self.hud_order_rows=[]
-        for i,k in enumerate(self.hud_order):
-            r=ttk.Frame(self.hud_list);r.grid(row=i%4,column=i//4,sticky='ew',padx=5);self.hud_order_rows.append(r)
-            grip=ttk.Label(r,text='☷',cursor='fleur');grip.pack(side='left',padx=3)
-            grip.bind('<ButtonPress-1>',lambda e,j=i:setattr(self,'hud_drag_index',j))
-            grip.bind('<ButtonRelease-1>',self.drop_widget)
-            ttk.Checkbutton(r,text=WIDGETS[k][0],variable=self.hud_vars[k],command=self.apply_hud_config,width=24).pack(side='left')
-            ttk.Button(r,text='↑',width=2,command=lambda j=i:self.move_widget(j,-1)).pack(side='left')
-            ttk.Button(r,text='↓',width=2,command=lambda j=i:self.move_widget(j,1)).pack(side='left')
+        for k in self.hud_order:
+            if k not in rows:
+                r=rows[k]=ttk.Frame(self.hud_list)
+                grip=ttk.Label(r,text='☷',cursor='fleur');grip.pack(side='left',padx=3)
+                grip.bind('<ButtonPress-1>',lambda e,key=k:setattr(self,'hud_drag_key',key))
+                grip.bind('<ButtonRelease-1>',self.drop_widget)
+                ttk.Checkbutton(r,text=WIDGETS[k][0],variable=self.hud_vars[k],command=self.apply_hud_config,width=24).pack(side='left')
+                ttk.Button(r,text='↑',width=2,command=lambda key=k:self.move_hud_key(key,-1)).pack(side='left')
+                ttk.Button(r,text='↓',width=2,command=lambda key=k:self.move_hud_key(key,1)).pack(side='left')
+                r.grid(row=len(self.hud_order_rows),column=0,sticky='w',padx=(0,5),pady=1)
+            self.hud_order_rows.append(rows[k])
+        self._hud_list_columns=None
+        self.reflow_hud_list(max(2,self.hud_list.winfo_width()))
+    def move_hud_key(self,key,delta):
+        if key in self.hud_order:self.move_widget(self.hud_order.index(key),delta)
+    def reflow_hud_list(self,width):
+        if width<=1 or not self.hud_order_rows:return
+        columns=fit_columns(width,max(r.winfo_reqwidth()+5 for r in self.hud_order_rows),3)
+        if self._hud_list_columns==columns:return
+        self._hud_list_columns=columns
+        # Match logical reading order; drag indices remain attached to rows.
+        reflow_controls(self.hud_order_rows,columns)
     def drop_widget(self,event):
-        i=getattr(self,'hud_drag_index',None);self.hud_drag_index=None
-        if i is None:return
+        key=getattr(self,'hud_drag_key',None);self.hud_drag_key=None
+        if key not in self.hud_order:return
+        i=self.hud_order.index(key)
         for j,row in enumerate(self.hud_order_rows):
             x,y=row.winfo_rootx(),row.winfo_rooty()
             if x<=event.x_root<x+row.winfo_width() and y<=event.y_root<y+row.winfo_height():
@@ -1937,7 +2190,7 @@ class App(DiagnosticActions):
         for v in self.vital_modes.values():v.set('Both')
         for v in self.hud_panel_rows.values():v.set('Shared default')
         for v in self.hud_controls.values():v.set(True)
-        self.draw_hud_list();self.hud_preset('Classic');self.reset_hud_opacity()
+        self.hud_preset('Classic');self.reset_hud_opacity()
         self.hud_net_adena_var.set(False);self.change_hud_net_adena()
     def apply_hud_config(self,*_):
         show=getattr(self,'hud_show',{}).get('show_vitals')
@@ -2348,8 +2601,8 @@ class App(DiagnosticActions):
         if not self.session_id:
             for child in page.winfo_children():child.destroy()
             self.kill_review_window=None
-            ttk.Label(page,text='No session selected.',style='Muted.TLabel').pack(anchor='w')
-            ttk.Button(page,text='Back to reviews',command=self.open_reviews).pack(anchor='w',pady=5)
+            PageHeader(page,'Monster reviews','Open a saved session or begin tracking to review recorded kills.').pack(fill='x',pady=(0,10))
+            ttk.Button(page,text='Open session history',command=lambda:self.navigate('history')).pack(anchor='w',pady=5)
             return
         if old and old.session==self.session_id:
             old.refresh();return
@@ -2790,7 +3043,8 @@ class App(DiagnosticActions):
                         if clipped:
                             status('Chat bottom is clipped. Rebind the system-message panel and use Auto-fit chat, or include the full last line and a small margin. Tracking complete rows only.')
                         else:status(f'Tracking {target.title} — '+('focused only.' if pause_on_blur else 'visible chat, including in background.'))
-                        baseline=old is None;shift=None;stable=False
+                        baseline=old is None;shift=None;stable=False;resynced=False
+                        recovering=bool(failures);context_changed=not baseline and old_context!=mask_context
                         if baseline:
                             old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context;capture_state('CHAT READY' if new.sum()>=24 else 'WAITING FOR CHAT')
                         else:
@@ -2815,7 +3069,7 @@ class App(DiagnosticActions):
                                 failures+=1;capture_state('SYNCING CHAT')
                                 if returning:failures=4
                                 if failures>=4:
-                                    self.inbox.put(('gap','No reliable row overlap; resynchronised without counting ambiguous lines.')); old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context; failures=0
+                                    self.inbox.put(('gap','No reliable row overlap; resynchronised without counting ambiguous lines.')); old=new;old_rgb=rgb.copy() if colours else None;old_context=mask_context; failures=0;resynced=True
                             else:
                                 continuous=bool(colours and alignment and alignment[2] and not clipped and not returning and not failures)
                                 failures=0;capture_state('SESSION ACTIVE' if batches else 'CHAT READY')
@@ -2856,6 +3110,9 @@ class App(DiagnosticActions):
                                               backlog=jobs.qsize())
                     if flow is not None and colours:
                         flow.observe_frame(len(new),shift,stable=stable,reused=reused,fast_requested=interval<.05,baseline=baseline)
+                        flow.observe_continuity(baseline=baseline,confirmed=bool(alignment and alignment[2]),clipped=clipped,
+                            returning=returning,recovering=recovering,rect_changed=rect_changed,measured=measured is not None,
+                            context_changed=context_changed,resynced=resynced)
                     halt.wait(remaining_wait(interval,time.monotonic()-tick))
         except Exception as e:
             diagnostic('capture exception',exc_info=True)
@@ -2989,6 +3246,9 @@ class App(DiagnosticActions):
     def tick(self):
         try:
             if getattr(self,'_diagnostic_poll_recovery',None) is not None:self.recover_diagnostic_poll()
+            library=getattr(self,'item_library_page',None)
+            if library is not None and library.installing and library.poll_job is None:
+                self.present('Artwork installation completion',library.poll)
             with performance.timed('ui_tick'):self.process_inbox()
             if hasattr(self,'telemetry'):
                 self.present('Telemetry',self.telemetry.refresh)
@@ -3269,12 +3529,12 @@ class App(DiagnosticActions):
         if event is not None and self.consumable_tree.identify_region(event.x,event.y)!='cell':return
         selection=self.consumable_tree.selection()
         if not selection:
-            messagebox.showinfo('Consumable costs','Select a recorded consumable first, or use Set default cost to enter a price before use.',parent=self.root);return
+            messagebox.showinfo('Consumable costs','Select a recorded consumable first, or use Library → Prices & valuations to set a future default.',parent=self.root);return
         name=self.consumable_tree.item(selection[0],'values')[0];k=cost_key(name)
-        value=simpledialog.askstring('Consumable cost',f'{name}: Adena per observed activation. If each use consumes multiple units, enter their combined cost. Blank removes the price. Applies to all uses in this session.',initialvalue=self.session_prices.get(k,''),parent=self.root)
+        value=simpledialog.askstring('Consumable cost',f'{name}: Adena per observed activation. Enter the combined cost, or unit price x units (e.g. 8 x 2 for two shots). Blank removes the price. Applies to ALL recorded activations in this session; do not use a single rate across different weapons.',initialvalue=self.session_prices.get(k,''),parent=self.root)
         if value is None:return
         try:
-            if value.strip():self.session_prices[k]=validate_price(value)
+            if value.strip():self.session_prices[k]=activation_price(value)
             else:self.session_prices.pop(k,None)
         except ValueError as e:messagebox.showwarning('Consumable cost',str(e),parent=self.root);return
         # A historical edit must not silently reprice future sessions.
@@ -3293,11 +3553,11 @@ class App(DiagnosticActions):
         name=simpledialog.askstring('Default consumable cost','Enter the consumable name exactly as shown in game (e.g. Soulshot: No Grade).',initialvalue=initial,parent=self.root)
         if name is None or not cost_key(name):return
         k=cost_key(name)
-        value=simpledialog.askstring('Default cost',f'{name}: Adena per activation for future sessions. Blank removes the default. This does not reprice saved sessions.',initialvalue=self.default_prices.get(k,''),parent=self.root)
+        value=simpledialog.askstring('Default cost',f'{name}: Adena per activation for future sessions. Enter total, or unit price x units (e.g. 8 x 2). Blank removes the default. This does not reprice saved sessions.',initialvalue=self.default_prices.get(k,''),parent=self.root)
         if value is None:return
         try:
             defaults=dict(self.default_prices)
-            if value.strip():defaults[k]=validate_price(value)
+            if value.strip():defaults[k]=activation_price(value)
             else:defaults.pop(k,None)
             save_prices(defaults);self.default_prices=defaults
         except (ValueError,OSError) as e:messagebox.showwarning('Default cost',str(e),parent=self.root);return
@@ -3309,10 +3569,13 @@ class App(DiagnosticActions):
         label=f'Reviews ({len(self.reviews.pending)})'
         if hasattr(self,'tabs') and self.tabs.tab(self.pages['review'],'text')!=label:self.tabs.tab(self.pages['review'],text=label)
         if hasattr(self,'nav_buttons'):
+            from workspace_navigation import child_caption
             button=self.nav_buttons['review']
-            self.nav_labels['review']=label
             label=self.nav_caption('review')
             if button.cget('text')!=label:button.configure(text=label)
+            child=self.section_children['review']
+            text=child_caption('review','OCR reviews',len(self.reviews.pending))
+            if child.cget('text')!=text:child.configure(text=text)
         if not self.review_win or not self.review_win.winfo_exists(): return
         # Preserve current selection and any unsaved manual edit as new OCR arrives.
         ids=set(self.review_tree.get_children())
@@ -3338,9 +3601,7 @@ class App(DiagnosticActions):
         if self.review_win and self.review_win.winfo_exists():return
         self.review_win=self.pages['review']
         self.review_scroll=ScrollPage(self.review_win);self.review_scroll.pack(fill='both',expand=True);win=self.review_scroll.content
-        ttk.Label(win,text='OCR review',style='Title.TLabel',padding=(12,10,12,0)).pack(anchor='w')
-        ttk.Button(win,text='Review unidentified monster kills…',command=self.open_monster_reviews).pack(anchor='w',padx=10,pady=4)
-        ttk.Label(win,text='Select a message, confirm the type and enter the missing numbers. Already-counted amounts are locked.',wraplength=740,padding=10).pack(fill='x')
+        PageHeader(win,'OCR reviews','Correct uncertain messages. Already-counted amounts remain locked.',padding=(10,0)).pack(fill='x',pady=(0,8))
         filters=ttk.Frame(win,style='Page.Toolbar.TFrame',padding=(8,5));filters.pack(fill='x',padx=10,pady=(0,6))
         self.review_filter=tk.StringVar(value='all');self.review_filters={}
         self.review_labels={'all':'All','xp':'XP / SP','adena':'Adena','item':'Items','consumable':'Consumables'}
@@ -3352,8 +3613,9 @@ class App(DiagnosticActions):
         for c,t,w in [('time','Captured',155),('state','Status',130),('line','Message',460)]:
             self.review_tree.heading(c,text=t); self.review_tree.column(c,width=w)
         table_scroll(frame,self.review_tree)
-        ttk.Label(win,text='Captured message and OCR evidence',style='Section.TLabel').pack(anchor='w',padx=10,pady=(9,2))
-        ttk.Button(win,text='Diagnostics settings →',command=lambda:self.open_settings_section('Advanced'),style='Compact.TButton').pack(anchor='w',padx=10,pady=(0,3))
+        evidence_header=ttk.Frame(win);evidence_header.pack(fill='x',padx=10,pady=(9,2))
+        ttk.Label(evidence_header,text='Captured message & evidence',style='Section.TLabel').pack(side='left')
+        ttk.Button(evidence_header,text='Diagnostics settings →',command=lambda:self.open_settings_section('Advanced'),style='Compact.TButton').pack(side='right')
         evidence=ttk.Frame(win,style='Page.Toolbar.TFrame',padding=4);evidence.pack(fill='x',padx=10,pady=5)
         self.review_evidence=tk.Text(evidence,height=5,wrap='word',state='disabled'); self.review_evidence.pack(side='left',fill='x',expand=True)
         sb=ttk.Scrollbar(evidence,orient='vertical',command=self.review_evidence.yview);sb.pack(side='right',fill='y');self.review_evidence.configure(yscrollcommand=sb.set)
@@ -3381,11 +3643,11 @@ class App(DiagnosticActions):
         self.review_edit.pack(side='left',fill='x',expand=True)
         self.review_native_btn=ttk.Button(self.review_item_frame,text='Use native suggestion',command=self.select_native_review)
         self.review_native_btn.pack(side='right',padx=(8,0))
-        self.review_hint=tk.StringVar();self.review_hint_label=ttk.Label(editor,textvariable=self.review_hint,wraplength=740);self.review_hint_label.pack(fill='x',pady=(5,0))
+        self.review_hint=tk.StringVar();self.review_hint_label=wrapped_label(editor,textvariable=self.review_hint,limit=740);self.review_hint_label.pack(fill='x',pady=(5,0))
         buttons=ttk.Frame(win,padding=10); buttons.pack(fill='x')
         self.approve_btn=ttk.Button(buttons,text='Approve & count',command=self.approve_review,style='Primary.TButton'); self.approve_btn.pack(side='left')
         self.dismiss_btn=ttk.Button(buttons,text='Dismiss (ignore)',command=self.dismiss_review); self.dismiss_btn.pack(side='left',padx=8)
-        ttk.Button(buttons,text='Dashboard',command=lambda:self.navigate('dashboard')).pack(side='right')
+        ttk.Label(buttons,textvariable=self.review_count,style='Muted.TLabel').pack(side='right')
         self.appearance.restyle(win)
         self.review_tree.bind('<<TreeviewSelect>>',self.show_review); self.review_selected=None; self.refresh_reviews()
     def selected_review(self):
@@ -3617,6 +3879,8 @@ class App(DiagnosticActions):
         self.lifecycle_ui(self.status.set,label)
         return True
     def close(self):
+        if getattr(getattr(self,'item_library_page',None),'installing',False) is True:
+            messagebox.showinfo('Item artwork','Artwork installation is in progress. Close after it finishes.',parent=self.root);return False
         if getattr(self,'diagnostic_export_busy',False) is True:
             messagebox.showinfo('Diagnostics','A diagnostic operation is in progress. Close after it finishes.',parent=self.root);return False
         lock=getattr(self,'archive_backup_lock',None)

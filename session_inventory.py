@@ -6,7 +6,7 @@ to the stored events, valuations, attribution or character identities.
 from collections import Counter
 import tkinter as tk
 from tkinter import ttk
-from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache
+from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,inventory_columns
 from settings import settings_path
 
 
@@ -54,10 +54,14 @@ class SessionInventory(ttk.Frame):
         self.grid_view=LootTileGrid(self.canvas,ItemIcons(settings_path().with_name('item-icons')),columns=10,compact=True)
         window=self.canvas.create_window(0,0,window=self.grid_view,anchor='nw')
         self.grid_view.bind('<Configure>',lambda e:self.canvas.configure(scrollregion=self.canvas.bbox('all')))
-        self.canvas.bind('<Configure>',lambda e:self.canvas.itemconfigure(window,width=e.width))
+        self.canvas.bind('<Configure>',lambda e:self.resize_inventory(window,e.width))
         self.trace=self.query.trace_add('write',self.schedule)
         self.bind('<Destroy>',self.cleanup,add='+')
         self.render()
+
+    def resize_inventory(self,window,width):
+        self.canvas.itemconfigure(window,width=width)
+        self.grid_view.reflow(width,10 if self.compact.get() else 4)
 
     def cleanup(self,event):
         if event.widget is not self:return
@@ -94,7 +98,7 @@ class SessionInventory(ttk.Frame):
 
     def layout(self):
         compact=self.compact.get()
-        self.grid_view.set_compact(compact,10 if compact else 4)
+        self.grid_view.set_compact(compact,inventory_columns(self.canvas.winfo_width(),compact,10 if compact else 4))
         self.logical_page=None;self.render()
 
     def render(self):

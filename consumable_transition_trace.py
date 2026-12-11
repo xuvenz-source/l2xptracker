@@ -14,6 +14,8 @@ MAX_ROWS=16
 MAX_PIXELS=300_000
 PER_REASON=12
 MIN_INTERVAL=2.0
+PROBE_INTERVAL=.5
+EDGE_PROBE_PIXELS=20
 REASONS=('corrected','no_overlap','changed_zero','positive_with_consumable')
 
 
@@ -46,12 +48,31 @@ def overlap_scores(old,new):
     return result
 
 
+def left_edge_probe(old,new):
+    """Comparison only: match the same row masks without the left UI strip.
+
+    The 20-pixel probe reflects the observed 0.63.60 scrollbar crop.
+    It is not a validated text boundary and must never drive capture.
+    """
+    if old.shape!=new.shape or new.ndim!=3 or new.shape[2]<100:return None
+    width=EDGE_PROBE_PIXELS
+    a,b=old[:,:,width:],new[:,:,width:]
+    old_edge=old[:,:,:width].sum(axis=(1,2))
+    new_edge=new[:,:,:width].sum(axis=(1,2))
+    from consumable_overlap_audit import exact_hypotheses
+    return dict(trimmed_left_pixels=width,
+                old_removed_populations=[int(x) for x in old_edge],
+                new_removed_populations=[int(x) for x in new_edge],
+                exact_candidates=[list(x) for x in exact_hypotheses(a,b)],
+                candidates=overlap_scores(a,b))
+
+
 class ConsumableTransitionTrace:
     def __init__(self):
         self.lock=Lock()
         self.samples={reason:deque(maxlen=PER_REASON) for reason in REASONS}
-        self.last={}
-        self.counts=Counter()
+        self.last={};self.last_probe={}
+        self.counts=Counter();self.probe_counts=Counter()
 
     def observe(self,old,new,rows,colours,live_shift,effective_shift,now,interval=None):
         try:
@@ -63,14 +84,23 @@ class ConsumableTransitionTrace:
             reason=('corrected' if live_shift!=effective_shift else
                     'no_overlap' if effective_shift is None else
                     'changed_zero' if effective_shift==0 else 'positive_with_consumable')
-            # The single capture producer owns last; exporters read only
-            # complete detached samples under the lock.
+            # Bound full sample construction separately from eligibility probes.
+            # Unrelated changes must not consume the next two-second sample slot.
+            # The single capture producer owns both clocks.
             if reason in self.last and now-self.last[reason]<MIN_INTERVAL:return
-            self.last[reason]=now
-            if np.array_equal(old,new):return
+            if reason in self.last_probe and now-self.last_probe[reason]<PROBE_INTERVAL:return
+            self.last_probe[reason]=now
+            with self.lock:self.probe_counts['attempted']+=1
+            if np.array_equal(old,new):
+                with self.lock:self.probe_counts['unchanged_mask']+=1
+                return
             groups=[row_group(row,colours) for row in rows]
-            if ('consumable',) not in groups:return
-            if reason=='positive_with_consumable' and ('consumable',) not in groups[-effective_shift:]:return
+            if ('consumable',) not in groups:
+                with self.lock:self.probe_counts['no_exclusive_consumable']+=1
+                return
+            if reason=='positive_with_consumable' and ('consumable',) not in groups[-effective_shift:]:
+                with self.lock:self.probe_counts['no_incoming_consumable']+=1
+                return
             old_ids,new_ids=row_identities(old,new)
             sample=dict(old_ids=old_ids,new_ids=new_ids,
                         old_populations=[int(x) for x in old.sum(axis=(1,2))],
@@ -79,10 +109,13 @@ class ConsumableTransitionTrace:
                         live_shift=live_shift,effective_shift=effective_shift,
                         interval_ms=round(interval*1000,3) if type(interval) in (int,float)
                             and math.isfinite(interval) and 0<=interval<=60 else None,
-                        candidates=overlap_scores(old,new))
+                        candidates=overlap_scores(old,new),
+                        left_edge_probe=left_edge_probe(old,new))
+            self.last[reason]=now
             with self.lock:
                 self.samples[reason].append(sample)
                 self.counts[reason]+=1
+                self.probe_counts['retained']+=1
         except Exception:
             with self.lock:self.counts['audit_errors']+=1
 
@@ -92,8 +125,12 @@ class ConsumableTransitionTrace:
         with self.lock:
             counts={reason:self.counts[reason] for reason in (*REASONS,'audit_errors')}
             samples={reason:deepcopy(list(values)) for reason,values in self.samples.items()}
-        return dict(schema=1,scope='Opt-in continuous short-panel transitions containing an exclusive consumable hue. '
+            probes={name:self.probe_counts[name] for name in
+                    ('attempted','unchanged_mask','no_exclusive_consumable','no_incoming_consumable','retained')}
+        return dict(schema=3,scope='Opt-in continuous short-panel transitions containing an exclusive consumable hue. '
                     'Exact binary masks only, anonymous IDs local to each pair; no text or images. '
-                    'Changed frames sampled at most once per reason per two seconds, most recent 12 per reason. '
-                    'Candidate scores are observations, not evidence of a specific number of missed uses.',
-                    retained_limit=PER_REASON,counts=counts,samples=samples)
+                    'Retained samples at most once per reason per two seconds, most recent 12 per reason. '
+                    'Eligibility probes at most once per reason per 0.5 seconds when a sample slot is available. '
+                    'Candidate scores are observations, not evidence of a specific number of missed uses. '
+                    'The optional left-edge probe removes 20 columns only for comparison; not a validated text boundary or live decision.',
+                    retained_limit=PER_REASON,counts=counts,samples=samples,eligibility_probes=probes)

@@ -75,6 +75,22 @@ class ConsumableFlowAuditTests(unittest.TestCase):
         self.assertEqual(counts['fast_requested_frames'], 2)
         self.assertEqual(counts['exact_rgb_reuse_frames'], 1)
 
+    def test_continuity_reasons_are_nonexclusive_and_resync_is_not_a_use(self):
+        audit=ConsumableFlowAudit()
+        stable=dict(baseline=False,confirmed=True,clipped=False,returning=False,
+                    recovering=False,rect_changed=False,measured=False,context_changed=False,resynced=False)
+        audit.observe_continuity(**stable)
+        audit.observe_continuity(**dict(stable,baseline=True,confirmed=False,measured=True))
+        audit.observe_continuity(**dict(stable,clipped=True,returning=True,recovering=True,
+                                       rect_changed=True,context_changed=True,resynced=True))
+        report=audit.report()
+        self.assertEqual(report['schema'],3)
+        self.assertTrue(all(x==1 for x in report['continuity_exclusions'].values()))
+        self.assertEqual(report['recognition_decisions'],0)
+        self.assertEqual(report['capture_decisions']['incoming_row_candidates'],0)
+        report['continuity_exclusions']['resynchronised']=99
+        self.assertEqual(audit.report()['continuity_exclusions']['resynchronised'],1)
+
     @patch('consumable_flow_audit.row_group', side_effect=ValueError('bad frame'))
     def test_capture_audit_failure_is_contained(self, group):
         audit = ConsumableFlowAudit()
