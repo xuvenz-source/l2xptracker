@@ -8,6 +8,7 @@ relative interval times and contexts only, never target names.
 from collections import Counter
 from native_region_scheduler import finite,VALID_CONTEXTS
 from target_tracking import clean_target
+from native_target_track import NativeTargetTrack
 from window_capture import MAX_AGE
 
 MAX_OBSERVATION_GAP=.75
@@ -19,7 +20,7 @@ class NativeTargetContinuity:
         if type(limit) is not int or not 1<=limit<=MAX_INTERVALS:
             raise ValueError('Invalid interval budget')
         self.limit=limit;self.intervals=[];self.origin=None;self.saturated=False
-        self.active_interval=None
+        self.active_interval=None;self.track=NativeTargetTrack()
         self.counts=Counter();self.key=None;self.name=None
         self.last_token=None;self.last_received=None
         self.confirmed=False;self.confirmed_seconds=0.
@@ -28,6 +29,7 @@ class NativeTargetContinuity:
         if self.name is not None:self.counts['interruptions']+=1
         self.key=None;self.name=None;self.last_received=None
         self.confirmed=False;self.active_interval=None
+        self.track.interrupt()
         # Keep the dispatch high-water mark across pauses and gaps.
         # The scheduler's token is monotonic for the whole session.
 
@@ -83,6 +85,7 @@ class NativeTargetContinuity:
         self.last_received=d.received_at
         self.counts['confirmed_observations']+=1
         self.counts[d.contexts[0]+'_confirmed']+=1
+        self.track.observe(d.received_at,d.contexts[0],candidate.target_columns)
         return True
 
     def snapshot(self):
@@ -94,7 +97,7 @@ class NativeTargetContinuity:
         # Only elapsed times, never absolute capture clocks or target names.
         trace=[dict(start=round(x['start']-self.origin,6),end=round(x['end']-self.origin,6),
                     context=x['context'],observations=x['observations']) for x in self.intervals]
-        return dict(counts=dict(self.counts),trace=dict(intervals=trace,saturated=self.saturated,
+        return dict(counts=dict(self.counts),track=self.track.report(),trace=dict(intervals=trace,saturated=self.saturated,
                     limit=self.limit,time_basis='seconds since first admitted target observation'),
                     confirmed_seconds=round(self.confirmed_seconds,6),
                     max_observation_gap=MAX_OBSERVATION_GAP,

@@ -82,6 +82,14 @@ class NativeCandidateTests(unittest.TestCase):
         self.assertTrue((native.call_args_list[0].args[0]==7).all())
         self.assertEqual(native.call_args_list[0].args[1],.7)
 
+    def test_target_track_is_scalar_and_requires_name(self):
+        self.readers['target'].return_value=('target','Wolf',98)
+        result=self.frame(1,0.)['target']
+        self.assertEqual(result.values,('target','Wolf'))
+        self.assertEqual(result.target_columns,98)
+        self.readers['target'].return_value=('target',None,0)
+        self.assertIsNone(self.frame(2,.3)['target'].target_columns)
+
     def test_reader_exception_is_local(self):
         self.readers['target'].side_effect=ValueError('private')
         result=self.frame(1,0.)

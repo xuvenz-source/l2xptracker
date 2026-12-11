@@ -17,6 +17,8 @@ from vital_digits import recognise_vital_pair
 from vital_monitor import numeric_crop
 from target_calibration import validate_calibration, matches_binding
 from target_frame_candidate import frame_candidate
+from target_bar_witness import inspect_track
+from native_target_track import checked_columns
 from target_tracking import clean_target
 from character_identity import clean_character
 from native_character import character_reader
@@ -28,6 +30,7 @@ class RegionCandidate:
     delivery:object  # metadata only; crops are stripped before storage
     values:tuple
     pairs:tuple=(None,None)  # HP/MP only; same-frame independently checked digits
+    target_columns:object=None  # fully witnessed rendered track, not HP
 
 
 def _fraction(value):
@@ -75,6 +78,16 @@ def _normalise(group,values):
     return None
 
 
+def target_track_columns(rgb,region):
+    try:
+        result=inspect_track(rgb,region)
+        n=checked_columns(result['columns'])
+        if n is not None and result['status']==('empty_track' if n==0 else 'filled_track'):
+            return n
+    except Exception:pass
+    return None
+
+
 def candidate_readers(target,regions,status,saved):
     """Build native-only readers from the exact existing calibration."""
     readers={}
@@ -113,7 +126,8 @@ def candidate_readers(target,regions,status,saved):
                 name=dict(c['name'])
                 def read_target(crops):
                     result=frame_candidate(crops['target'],name)
-                    return result['presence'],result['name']
+                    columns=target_track_columns(crops['target'],name) if result['name'] is not None and result['presence']=='target' else None
+                    return result['presence'],result['name'],columns
                 readers['target']=read_target
         except (ValueError,TypeError,AttributeError,KeyError):
             pass
@@ -154,10 +168,13 @@ class NativeRegionCandidates:
             if not self._accepted(delivery,policy):
                 count['discarded']+=1;continue
             count['attempts']+=1
-            pairs=(None,None)
+            pairs=(None,None);columns=None
             try:
                 raw=self.readers[group](delivery.crops)
                 if group=='vitals':values,pairs=normalise_vitals(raw)
+                elif group=='target' and isinstance(raw,tuple) and len(raw)==3:
+                    values=_normalise(group,raw[:2]);columns=checked_columns(raw[2])
+                    if values is None or values[1] is None:columns=None
                 else:values=_normalise(group,raw)
             except Exception:
                 count['errors']+=1;continue
@@ -165,7 +182,7 @@ class NativeRegionCandidates:
                 count['discarded']+=1;continue
             if values is None:
                 count['abstained']+=1;continue
-            self.current[group]=RegionCandidate(replace(delivery,crops=None),values,pairs)
+            self.current[group]=RegionCandidate(replace(delivery,crops=None),values,pairs,columns)
             count['candidates']+=1
             if group=='vitals':
                 for k,fraction,pair in zip(('hp','mp'),values,pairs):
