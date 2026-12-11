@@ -92,7 +92,7 @@ class NativeChatShadow:
     Counters are observations, not reward counts or a live accuracy score.
     Geometry and uncertain context transitions always reset the baseline.
     """
-    def __init__(self,region,pitch,colours,*,preview=None,deliver_rows=False,live_overlap=False):
+    def __init__(self,region,pitch,colours,*,preview=None,deliver_rows=False,live_overlap=False,comparison_evidence=False):
         if type(pitch) is not int or not 10<=pitch<=40 or region['height']//pitch<3:
             raise ValueError('Invalid chat pitch')
         if not isinstance(colours,dict) or not colours:
@@ -106,6 +106,8 @@ class NativeChatShadow:
         # Keep research preview exact-only. Live ordinary rows use the
         # established desktop overlap decision, not an exact-pixel veto.
         self.live_overlap=live_overlap is True and self.deliver_rows
+        self.comparison_evidence=comparison_evidence is True
+        self.last_comparison=None
         self.continuity=0
         self.last_observation='unavailable'
         self.alignment=None
@@ -129,9 +131,10 @@ class NativeChatShadow:
         self.old=None
         self.old_rgb=None
         self.last_observation='unavailable'
+        self.last_comparison=None
 
     def observe(self,batch,now,context):
-        self.last_measurement=None
+        self.last_measurement=None;self.last_comparison=None
         status,rgb=self.fence.admit(batch,now,context)
         self.counts[status]+=1
         self.last_observation=status
@@ -175,7 +178,7 @@ class NativeChatShadow:
             self.last_observation='clipped'
             return
         masks,rows=aligned_rows(rgb,*self.alignment[:2],self.colours)
-        delivery=None
+        delivery=None;comparison_reason=None;shift=None
         self.last_observation='valid'
         if self.old is None:
             self.counts['row_baselines']+=1
@@ -183,6 +186,7 @@ class NativeChatShadow:
         else:
             shift=overlap(self.old,masks)
             if shift is None:
+                comparison_reason='unresolved_overlap'
                 self.counts['unresolved_overlap']+=1
                 self.last_observation='overlap_gap'
             elif shift==0:
@@ -199,7 +203,8 @@ class NativeChatShadow:
                     self.last_observation='overlap_gap'
             elif (exact:=exact_unique_overlap(self.old,masks,shift)) or self.live_overlap:
                 self.counts['exact_positive_overlap' if exact else 'tolerated_positive_overlap']+=1
-                if not exact:self.continuity+=1
+                if not exact:
+                    self.continuity+=1;comparison_reason='tolerated_positive'
                 self.counts['observed_new_rows']+=shift
                 if self.preview is not None or self.deliver_rows:
                     try:
@@ -212,11 +217,15 @@ class NativeChatShadow:
                         self.last_observation='delivery_failed'
                         delivery=None
             else:
+                comparison_reason='ambiguous_positive'
                 self.counts['ambiguous_positive_overlap']+=1
                 self.last_observation='overlap_gap'
         # Every unresolved comparison becomes a baseline; never bridge a gap.
         if self.last_observation in ('overlap_gap','delivery_failed'):
             self.continuity+=1
+        if (self.comparison_evidence and comparison_reason is not None
+                and self.old_rgb is not None):
+            self.last_comparison=(self.old_rgb,rgb,self.alignment,comparison_reason,shift)
         self.old=masks.copy()
         self.old_rgb=rgb.copy()
         return delivery if self.deliver_rows else None

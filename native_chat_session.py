@@ -36,11 +36,12 @@ class NativeChatSession:
         self.source=lifecycle if lifecycle is not None else CaptureLifecycle(
             api,target,regions,optional_regions=tuple(k for k in regions if k!='chat'),clock=clock)
         self.shadow=shadow if shadow is not None else NativeChatShadow(
-            self.region,pitch,colours,deliver_rows=True,live_overlap=True)
+            self.region,pitch,colours,deliver_rows=True,live_overlap=True,
+            comparison_evidence=evidence is not None)
         self.wrap=NativeWrapBuffer(colours)
         self.revision=None;self.epoch=None;self.terminal=None;self.closed=False
         self.counts=Counter();self.last_poll=None;self.validated_frame=False
-        self.aux_pressure=False;self.aux_started=None
+        self.aux_pressure=False;self.aux_started=None;self.last_comparison_at=-float('inf')
 
     def _status(self,status):
         self.counts[status]+=1
@@ -177,6 +178,11 @@ class NativeChatSession:
                 measurement=self.shadow.last_measurement
                 if measurement is not None:
                     self._record(self.evidence,'record_alignment',self.shadow.pitch,*measurement)
+                comparison=getattr(self.shadow,'last_comparison',None)
+                if isinstance(comparison,tuple) and self.clock()-self.last_comparison_at>=2.:
+                    self.last_comparison_at=self.clock()
+                    self._record(self.evidence,'record_native_comparison',*comparison)
+                self.shadow.last_comparison=None
             if observation=='row_baseline':
                 self._flush_pending()
                 return self._status('row_baseline')

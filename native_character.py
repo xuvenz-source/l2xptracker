@@ -18,12 +18,17 @@ def character_reader(frame,region):
     if not name_region_inside(region,frame):return None
     x=region['left']-frame['left'];y=region['top']-frame['top']
     w=region['width'];h=region['height']
+    counts=Counter()
     def read(crops):
         rgb=crops['player'][y:y+h,x:x+w]
-        if rgb.shape!=(h,w,3):return None
+        if rgb.shape!=(h,w,3):
+            counts['geometry_mismatch']+=1;return None
         masks,reason=target_name_mask_details(rgb)
         result=analyze(masks,reason,followup=True)
-        return clean_character(result['candidate']) if result['reason']=='candidate' else None
+        value=clean_character(result['candidate']) if result['reason']=='candidate' else None
+        counts['candidate' if value is not None else 'grammar_rejected' if result['reason']=='candidate' else 'glyph_or_layout_abstained']+=1
+        return value
+    read.diagnostic_counts=counts
     return read
 
 

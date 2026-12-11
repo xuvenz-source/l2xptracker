@@ -15,6 +15,7 @@ def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None,target_evidence=N
     timings={key:round(value,3) for key,value in (_ui_stages or {}).items()}
     start=time.perf_counter()
     entries,context=evidence.retained_entries() if evidence is not None else ([],None)
+    comparison=evidence.native_comparison_snapshot() if evidence is not None and hasattr(evidence,'native_comparison_snapshot') else None
     timings['chat_snapshot_ms']=round((time.perf_counter()-start)*1000,3)
     start=time.perf_counter()
     resources=monitor.report() if monitor is not None and monitor.count else None
@@ -47,11 +48,15 @@ def prepare_bundle(evidence,monitor,metadata,tahoma,*,now=None,target_evidence=N
     if target is not None:
         scope['components']['target_evidence']='target-evidence.zip'
         scope['note']+=' Target crops are sparse evidence only, not synchronized kill attribution.'
-    return end,dict(deepcopy(metadata) if evidence is not None else {},bundle=scope),entries,context,tahoma,resources,counts,target
+    if comparison is not None:
+        counts['native_chat_comparisons']=1
+        scope['components']['native_chat_comparison']='native-chat-comparison.json'
+    return end,dict(deepcopy(metadata) if evidence is not None else {},bundle=scope),entries,context,tahoma,resources,counts,target,comparison
 
 def write_bundle(directory,prepared):
     """Write only captured data; no UI, live monitor or evidence access."""
-    end,metadata,entries,context,tahoma,resources,counts,target_evidence=prepared
+    end,metadata,entries,context,tahoma,resources,counts,target_evidence,*extra=prepared
+    comparison=extra[0] if extra else None
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
     target=directory/f'l2-diagnostic-bundle-{end.strftime("%Y%m%dT%H%M%S%fZ")}-{uuid.uuid4().hex[:12]}.zip'
     fd,name=tempfile.mkstemp(prefix='.diagnostic-bundle-',suffix='.tmp',dir=directory);os.close(fd)
@@ -59,6 +64,13 @@ def write_bundle(directory,prepared):
     try:
         with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as archive:
             OcrEvidence.write_entries(archive,metadata,entries,context)
+            if comparison is not None:
+                from PIL import Image
+                from ocr_evidence import png
+                previous,current,size,info=comparison
+                for name,data in (('previous',previous),('current',current)):
+                    archive.writestr('native-chat-'+name+'.png',png(Image.frombytes('RGB',size,data)),compress_type=zipfile.ZIP_STORED)
+                write_zip_report(archive,'native-chat-comparison.json',info)
             write_zip_report(archive,'l2-tahoma-diagnostics.json',tahoma)
             if resources is not None:write_zip_report(archive,'l2-resource-diagnostics.json',resources)
             if target_evidence is not None:

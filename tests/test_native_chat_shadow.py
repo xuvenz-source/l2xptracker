@@ -123,7 +123,7 @@ class ShadowTests(unittest.TestCase):
 
     def test_live_tolerated_scroll_delivers_only_new_rows_without_wrap_proof(self):
         s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},
-                           deliver_rows=True,live_overlap=True)
+                           deliver_rows=True,live_overlap=True,comparison_evidence=True)
         rgb=np.ones((60,20,3),np.uint8)
         rng=np.random.default_rng(21)
         masks=rng.random((5,15,20))>.5
@@ -141,6 +141,7 @@ class ShadowTests(unittest.TestCase):
         self.assertIsNone(d.continuity)
         self.assertIsNone(d.predecessor)
         self.assertEqual(s.report()['tolerated_positive_overlap'],1)
+        self.assertEqual(s.last_comparison[3:],('tolerated_positive',1))
 
     def test_live_tolerated_stationary_never_delivers_rows(self):
         s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},

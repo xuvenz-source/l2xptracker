@@ -84,11 +84,39 @@ class OcrEvidence:
         self.sweeper_items=OrderedDict()
         self.sweeper_reviews=deque(maxlen=4)
         self.context=None
+        self.native_comparison=None
         self.alignment_history=deque(maxlen=64)
         self.alignment_observations=0
         self.consumable_overlap=ConsumableOverlapAudit()
         self.consumable_flow=ConsumableFlowAudit()
         self.consumable_transition_trace=ConsumableTransitionTrace()
+
+    def record_native_comparison(self,previous,current,alignment,reason,shift):
+        """Opt-in bounded replay pair, not OCR rows or verified reward evidence."""
+        try:
+            if reason not in ('unresolved_overlap','ambiguous_positive','tolerated_positive'):return
+            if (previous.shape!=current.shape or current.ndim!=3 or current.shape[2]!=3
+                    or str(previous.dtype)!='uint8' or str(current.dtype)!='uint8'
+                    or not 0<current.shape[0]*current.shape[1]<=1000000):return
+            p,phase,confident=alignment
+            if type(p) is not int or not 10<=p<=40 or type(phase) is not int or not 0<=phase<p or confident is not True:return
+            if reason=='unresolved_overlap':
+                if shift is not None:return
+            elif type(shift) is not int or not 0<shift<current.shape[0]//p:return
+            with self.lock:
+                # Preserve the more useful positive-scroll example over a
+                # later unresolved comparison. At most two selected crops.
+                if self.native_comparison is not None and reason=='unresolved_overlap' and self.native_comparison[3]['reason']!='unresolved_overlap':return
+                self.native_comparison=(previous.tobytes(),current.tobytes(),
+                    (current.shape[1],current.shape[0]),
+                    dict(alignment=list(alignment),reason=reason,shift=shift,
+                         scope='Native chat overlap comparison; not verified new messages.'))
+        except Exception:pass
+
+    def native_comparison_snapshot(self):
+        with self.lock:
+            from copy import deepcopy
+            return deepcopy(self.native_comparison)
 
     def record_alignment(self,configured,measured,adopted,clipped,shape):
         """Bounded transitions of revision-accepted lattice measurements.
