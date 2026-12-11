@@ -9,6 +9,7 @@ from queue import Full
 import time
 from capture_lifecycle import CaptureLifecycle
 from native_chat_shadow import NativeChatShadow, VALID_CONTEXTS
+from native_context_audit import NativeContextAudit
 from native_wrap_buffer import NativeWrapBuffer
 from window_capture import MAX_AGE
 from window_capture_test import observation_state
@@ -43,6 +44,8 @@ class NativeChatSession:
         self.revision=None;self.epoch=None;self.terminal=None;self.closed=False
         self.counts=Counter();self.last_poll=None;self.validated_frame=False
         self.aux_pressure=False;self.aux_started=None;self.last_comparison_at=-float('inf')
+        self.context_audit=NativeContextAudit() if evidence is not None else None
+        self.step_context=None;self.step_rows=0
 
     def _status(self,status):
         self.counts[status]+=1
@@ -112,7 +115,11 @@ class NativeChatSession:
 
     def step(self):
         self.aux_before=None;self.aux_started=self.clock() if self.auxiliary is not None else None
+        self.step_context=None;self.step_rows=0
         status=self._step()
+        if self.context_audit is not None:
+            self._record(self.context_audit,'observe',self.step_context,status,self.last_poll,
+                         self.revision,self.validated_frame,self.step_rows,self.clock())
         aux=self.auxiliary
         if aux is not None and not aux.failed:
             try:
@@ -183,6 +190,9 @@ class NativeChatSession:
             if self.halt.is_set() or not self.gate.accepts(rev):
                 self._interrupt()
                 return self._status('revision_discarded')
+            # Attribution begins only after all three context checks and
+            # the unchanged capture revision check; earlier exits stay unknown.
+            self.step_context=after
             observation=self.shadow.last_observation
             if self.evidence is not None:
                 measurement=self.shadow.last_measurement
@@ -222,6 +232,7 @@ class NativeChatSession:
                     return self._status('expired_before_queue')
                 # Previously admitted prefixes may be flushed or paired; only
                 # the current revision can admit a new physical row.
+                self.step_rows=len(delivery.rows)
                 batches=self.wrap.observe(self.stamp(),now,delivery)
             queued_before=self.counts['queued_rows']
             if not self._enqueue(batches):
@@ -260,4 +271,5 @@ class NativeChatSession:
         result=dict(counts=dict(self.counts),terminal=self.terminal,
                     capture=self.source.report(),rows=self.shadow.report(),wrap=self.wrap.report())
         if self.auxiliary is not None:result['regions']=self.auxiliary.report()
+        if self.context_audit is not None:result['chat_contexts']=self.context_audit.report()
         return result

@@ -31,6 +31,25 @@ class NativeSessionTests(unittest.TestCase):
         rows=np.ones((1,15,20,3),np.uint8);rows.setflags(write=False)
         return ObservedRows(2,0,self.now if received is None else received,CTX,rows)
 
+    def test_context_audit_uses_revision_checked_source_and_pre_wrap_rows(self):
+        from types import SimpleNamespace
+        from native_context_audit import NativeContextAudit
+        self.session.context_audit=NativeContextAudit()
+        self.shadow.last_observation='valid'
+        self.source.poll.return_value=CapturePoll('frame',1,
+            SimpleNamespace(received_at=self.now,generation=0))
+        self.shadow.observe.return_value=self.delivery()
+        self.assertEqual(self.session.step(),'queued')
+        self.jobs.get_nowait()
+        self.context.side_effect=['focused',CTX]
+        self.assertEqual(self.session.step(),'context_wait')
+        report=self.session.report()['chat_contexts']['contexts']
+        self.assertEqual(report[CTX]['physical_rows_offered'],1)
+        self.assertEqual(report[CTX]['validated_fresh_frames'],1)
+        self.assertEqual(report['unverified']['steps'],1)
+        self.assertEqual(report['focused']['physical_rows_offered'],0)
+        self.assertNotIn('stamp',str(report))
+
     def test_short_panel_cadence_requires_validated_frame_and_healthy_queue(self):
         self.shadow.alignment=(15,0,True);self.shadow.old=np.ones((4,15,20),bool)
         self.assertEqual(self.session.poll_interval(),.05)
