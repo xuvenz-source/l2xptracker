@@ -1,5 +1,6 @@
 """Experimental source-checkout capture trial panel. No automatic capture."""
 import json
+from functools import partial
 import tkinter as tk
 from tkinter import ttk,messagebox
 from workspace_widgets import wrapped_label
@@ -51,7 +52,23 @@ class CaptureTestPanel(ttk.LabelFrame):
                 self.status.set('Invalid or oversized calibration. Check Bound areas first.');return
             if len(selected)==1:
                 self.status.set('Only chat is calibrated. Use the chat test or bind more areas.');return
-            runner=multi_trial
+            preview=None
+            try:
+                from native_region_preview import NativeRegionPreview,readers_for
+                readers=readers_for(target,selected,getattr(getattr(a,'player',None),'config',{}),getattr(a,'saved',None))
+                if readers:preview=NativeRegionPreview(selected,readers)
+            except (ValueError,TypeError,KeyError,AttributeError):
+                pass  # Keep the pixel test available if recognition setup fails.
+            runner=partial(multi_trial,recover=True,region_preview=preview)
+            # Copy Tk-owned configuration before starting the worker.
+            try:
+                from native_chat_shadow import NativeChatShadow
+                from native_row_preview import NativeRowPreview
+                colours=dict(a.chat_style['colours'])
+                shadow=NativeChatShadow(region,int(a.pitch.get()),colours,preview=NativeRowPreview(colours))
+                runner=partial(multi_trial,chat_shadow=shadow,recover=True,region_preview=preview)
+            except (ValueError,TypeError,KeyError,AttributeError):
+                pass  # Pixel trial remains available without a valid chat style.
             scope=', '.join(LABELS[name] for name in selected)
         if not messagebox.askokcancel('Background capture test',
                 f'Test {scope} for 20 seconds? Switch to the game briefly, then cover it with another window without minimising. No rewards or screenshots will be saved.',parent=a.root):return
@@ -85,7 +102,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         if self.busy or self.displayed_result is None:return
         # Explicit user action; the worker report contains only counters and
         # fixed error labels. Never attach native exception text or pixels.
-        report=dict(schema=3 if 'region_counts' in self.displayed_result else 2,scope='Calibrated capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
+        report=dict(schema=7 if 'region_preview' in self.displayed_result else 6 if 'lifecycle' in self.displayed_result else (5 if 'native_preview' in self.displayed_result.get('chat_shadow',{}) else (4 if 'chat_shadow' in self.displayed_result else (3 if 'region_counts' in self.displayed_result else 2))),scope='Calibrated capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
                     **self.displayed_result)
         try:
             self.clipboard_clear()
@@ -108,6 +125,7 @@ class CaptureTestPanel(ttk.LabelFrame):
             self.start_button.state(['!disabled']);self.all_button.state(['!disabled'])
         error=result.get('error')
         if error=='stop_failed':
+            self.app.native_capture_stop_failed=True
             text='Native capture did not stop cleanly. Restart the tracker before testing again.'
         elif error:
             text='Capture test unavailable or interrupted. Desktop tracking remains unchanged.'
@@ -123,4 +141,17 @@ class CaptureTestPanel(ttk.LabelFrame):
         if 'region_counts' in result:
             from multi_capture_trial import LABELS
             text+=' '+ ' · '.join(f"{LABELS[name]}: {counts.get('background_obstructed_fresh',0)} overlap frames / {counts.get('background_obstructed_changed',0)} changed / {counts.get('region_unavailable',0)} unavailable" for name,counts in result['region_counts'].items())+' — '
+        if 'chat_shadow' in result:
+            shadow=result['chat_shadow'];counts=shadow['counts']
+            text+=' Chat row test: '+('unavailable' if shadow['failed'] else f"{counts.get('observed_new_rows',0)} observed new rows; {counts.get('unresolved_overlap',0)} unresolved comparisons (not rewards).")+' — '
+        if 'native_preview' in result.get('chat_shadow',{}):
+            preview=result['chat_shadow']['native_preview']['counts']
+            text+=f" Native preview: {preview.get('attempted_rows',0)} rows evaluated (not rewards). — "
+        if 'region_preview' in result:
+            counts=result['region_preview']['counts']
+            text+=' Region recognition candidates (not verified readings): '+', '.join(
+                f"{name}: {sum(v for k,v in c.items() if k.endswith('_candidate'))}/{c.get('attempts',0)}" for name,c in counts.items())+' — '
+        if 'lifecycle' in result:
+            lifecycle=result['lifecycle']
+            text+=f" Capture starts: {lifecycle['start_attempts']} (bounded recovery). — "
         self.status.set(text+' '+self.counts_text(result['counts']))

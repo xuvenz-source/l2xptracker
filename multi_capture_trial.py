@@ -39,7 +39,8 @@ def calibrated_regions(target, chat, status, saved):
 
 
 def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCapture,
-                duration=DURATION, clock=time.monotonic, wait=None):
+                duration=DURATION, clock=time.monotonic, wait=None, chat_shadow=None, recover=False,
+                region_preview=None):
     """Sample all requested regions from one batch; export only counters."""
     if not regions or 'chat' not in regions or any(n not in LABELS for n in regions):
         raise ValueError('Invalid trial regions')
@@ -51,14 +52,40 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
     shared = Counter()
     start = last_publish = clock()
     # Target UI can be absent. Chat and other calibrated regions remain strict.
-    source = source_factory(api, target, regions, optional_regions=('target',) if 'target' in regions else ())
+    optional=('target',) if 'target' in regions else ()
+    if recover:
+        from capture_lifecycle import CaptureLifecycle
+        source=CaptureLifecycle(api,target,regions,optional_regions=optional,
+                                factory=source_factory,clock=clock)
+    else:
+        source=source_factory(api,target,regions,optional_regions=optional)
+    epoch=0
     error = None
+    shadow_failed=False
     try:
-        source.start()
+        if not recover:source.start()
         while not halt.is_set() and clock() - start < duration:
             before = {name: observation_state(api, target, rect)
                       for name, rect in regions.items()}
-            batch = source.read(after=sequence)
+            if recover:
+                delivery=source.poll()
+                if source.terminal is not None:
+                    error=source.terminal
+                    break
+                batch=delivery.batch
+                if delivery.epoch!=epoch:
+                    if epoch:shared['source_restarts']+=1
+                    epoch=delivery.epoch
+                    previous.clear();sequence=0;generation=None
+                    if region_preview is not None:region_preview.reset_source()
+                    if chat_shadow is not None and not shadow_failed:
+                        try:chat_shadow.reset_source()
+                        except Exception:shadow_failed=True
+                if delivery.status not in ('frame','no_new_frame'):
+                    previous.clear()
+                    before={name:'unavailable' for name in regions}
+            else:
+                batch=source.read(after=sequence)
             if batch is not None:
                 missing=batch.unavailable
                 if (missing-set(('target',)) or missing.intersection(batch.crops)
@@ -77,6 +104,12 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
                     after = observation_state(api, target, rect)
                     state = after if before[name] == after else 'uncertain'
                     count = counts[name]
+                    if name=='chat' and chat_shadow is not None and not shadow_failed:
+                        try:chat_shadow.observe(batch,clock(),state)
+                        except Exception:shadow_failed=True
+                    if region_preview is not None:
+                        region_preview.observe(name,batch,state,
+                            lambda:observation_state(api,target,rect))
                     if name in missing:
                         count['region_unavailable'] += 1
                         previous.pop(name,None)
@@ -95,10 +128,13 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
                             count[state+'_changed'] += 1
                     previous[name] = (state, pixels, epoch)
             else:
+                if chat_shadow is not None and not shadow_failed:
+                    try:chat_shadow.observe(None,clock(),before['chat'])
+                    except Exception:shadow_failed=True
                 for name, state in before.items():
                     if name in previous and state != previous[name][0]:
                         del previous[name]
-            if source.buffer.closed:
+            if not recover and source.buffer.closed:
                 error = 'source_closed'
                 break
             now = clock()
@@ -110,9 +146,18 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
         error = 'capture_failed'
     finally:
         try:
-            source.stop()
+            if recover:source.close()
+            else:source.stop()
         except Exception:
             error = 'stop_failed'
-    return dict(counts=dict(counts['chat']), region_counts={n: dict(c) for n,c in counts.items()},
-                shared=dict(shared), source=source.buffer.report(), error=error,
+    result=dict(counts=dict(counts['chat']), region_counts={n: dict(c) for n,c in counts.items()},
+                shared=dict(shared), source=source.report()['source'] if recover else source.buffer.report(), error=error,
                 cancelled=halt.is_set())
+    if recover:result['lifecycle']=source.report()['lifecycle']
+    if chat_shadow is not None:
+        result['chat_shadow']=dict(counts=chat_shadow.report(),failed=shadow_failed,
+                                  scope='Read-only row overlap; no OCR or reward counts.')
+        preview=chat_shadow.preview_report()
+        if preview is not None:result['chat_shadow']['native_preview']=preview
+    if region_preview is not None:result['region_preview']=region_preview.report()
+    return result

@@ -1,0 +1,207 @@
+"""Research-only native chat frame admission and row-overlap observation.
+
+No OCR subprocess, queue, event dispatch, reward interpretation, or persisted pixels.
+Use one owner thread. A baseline is never a new chat row.
+"""
+from collections import Counter
+import math
+import numpy as np
+from window_capture import MAX_AGE
+from chat_style import row_alignment, aligned_rows, bottom_clipped
+from chat_row_overlap import overlap
+from capture_continuity import exact_unique_overlap
+from native_row_preview import detached_rows, NativeRowPreview
+
+VALID_CONTEXTS=frozenset(('focused','background_visible','background_obstructed'))
+
+
+class ChatFrameFence:
+    """Admission for latest-only detached RGB batches, with explicit resets."""
+    def __init__(self, width, height):
+        if any(type(v) is not int or v<=0 for v in (width,height)):
+            raise ValueError('Invalid chat geometry')
+        self.shape=(height,width,3)
+        self.sequence=None
+        self.generation=None
+        self.tick=None
+        self.receipt=None
+        self.context=None
+        self.blocked_at=-math.inf
+        self.baseline=True
+
+    def interrupt(self, now):
+        self.blocked_at=max(self.blocked_at,now)
+        self.baseline=True
+        self.context=None
+
+    def admit(self,batch,now,context):
+        if context not in VALID_CONTEXTS:
+            self.interrupt(now)
+            return 'unavailable',None
+        if batch is None:
+            if self.context is not None and context!=self.context:
+                self.interrupt(now)
+                return 'context_reset',None
+            if self.receipt is not None and now-self.receipt>MAX_AGE:
+                self.interrupt(now)
+                return 'expired',None
+            return 'no_new_frame',None
+        try:
+            seq,gen,tick,received=batch.sequence,batch.generation,batch.source_tick,batch.received_at
+            rgb=batch.crops.get('chat')
+            if (any(type(v) is not int or v<0 for v in (seq,gen,tick))
+                    or not seq or type(received) not in (int,float)
+                    or not math.isfinite(received) or not math.isfinite(now)
+                    or not isinstance(rgb,np.ndarray) or rgb.dtype!=np.uint8
+                    or rgb.shape!=self.shape or 'chat' in batch.unavailable):
+                raise ValueError('Invalid batch')
+        except (AttributeError,TypeError,ValueError):
+            self.interrupt(now)
+            return 'invalid',None
+        if received<=self.blocked_at or not 0<=now-received<=MAX_AGE:
+            self.interrupt(now)
+            return 'expired',None
+        if self.sequence is not None:
+            if seq<self.sequence or gen<self.generation or tick<self.tick or received<self.receipt:
+                self.interrupt(now)
+                return 'regression',None
+            if seq==self.sequence:
+                if (gen,tick,received)!=(self.generation,self.tick,self.receipt):
+                    self.interrupt(now)
+                    return 'regression',None
+                if context!=self.context:
+                    self.interrupt(now)
+                    return 'context_reset',None
+                return 'no_new_frame',None
+            if tick==self.tick:
+                self.interrupt(now)
+                return 'regression',None
+            if gen!=self.generation or received-self.receipt>MAX_AGE:
+                self.baseline=True
+        if context!=self.context:
+            self.baseline=True
+        status='baseline' if self.baseline else 'new_frame'
+        self.sequence,self.generation,self.tick,self.receipt,self.context=seq,gen,tick,received,context
+        self.baseline=False
+        return status,rgb
+
+
+class NativeChatShadow:
+    """Use existing row masks and conservative exact positive overlap.
+
+    Counters are observations, not reward counts or a live accuracy score.
+    Geometry and uncertain context transitions always reset the baseline.
+    """
+    def __init__(self,region,pitch,colours,*,preview=None,deliver_rows=False):
+        if type(pitch) is not int or not 10<=pitch<=40 or region['height']//pitch<3:
+            raise ValueError('Invalid chat pitch')
+        if not isinstance(colours,dict) or not colours:
+            raise ValueError('Configured chat colours required')
+        self.pitch=pitch
+        self.colours=dict(colours)
+        self.fence=ChatFrameFence(region['width'],region['height'])
+        self.counts=Counter()
+        self.preview=preview
+        self.deliver_rows=bool(deliver_rows)
+        self.continuity=0
+        self.last_observation='unavailable'
+        self.alignment=None
+        self.last_alignment=None
+        self.old=None
+        self.old_rgb=None
+
+    def reset_source(self):
+        height,width,_=self.fence.shape
+        self.fence=ChatFrameFence(width,height)
+        self.reset_rows()
+        self.counts['source_resets']+=1
+        if self.preview is not None:self.preview.last_sequence=None
+
+    def reset_rows(self):
+        self.continuity+=1
+        self.alignment=None
+        self.last_alignment=None
+        self.old=None
+        self.old_rgb=None
+        self.last_observation='unavailable'
+
+    def observe(self,batch,now,context):
+        status,rgb=self.fence.admit(batch,now,context)
+        self.counts[status]+=1
+        self.last_observation=status
+        if status not in ('baseline','new_frame'):
+            if status!='no_new_frame':self.reset_rows()
+            self.last_observation=status
+            return
+        if status=='baseline':self.reset_rows()
+        # Static pixels do not need another row mask or overlap calculation.
+        if self.old_rgb is not None and np.array_equal(self.old_rgb,rgb):
+            self.counts['identical_rgb']+=1
+            self.last_observation='valid'
+            return
+        if self.last_alignment is None or now-self.last_alignment>=2:
+            measured=row_alignment(rgb,self.pitch,self.colours)
+            self.last_alignment=now
+            if not measured[2]:
+                self.counts['unconfirmed_alignment']+=1
+                self.reset_rows()
+                self.last_observation='unaligned'
+                return
+            if self.alignment is not None and self.alignment[:2]!=measured[:2]:
+                self.counts['alignment_changes']+=1
+                self.continuity+=1
+                self.old=None
+                self.old_rgb=None
+            self.alignment=measured
+        if self.alignment is None or bottom_clipped(rgb,*self.alignment[:2],self.colours):
+            self.counts['clipped_or_unaligned']+=1
+            self.reset_rows()
+            self.last_observation='clipped'
+            return
+        masks,rows=aligned_rows(rgb,*self.alignment[:2],self.colours)
+        delivery=None
+        self.last_observation='valid'
+        if self.old is None:
+            self.counts['row_baselines']+=1
+            self.last_observation='row_baseline'
+        else:
+            shift=overlap(self.old,masks)
+            if shift is None:
+                self.counts['unresolved_overlap']+=1
+                self.last_observation='overlap_gap'
+            elif shift==0:
+                if np.array_equal(self.old,masks):
+                    self.counts['stationary_overlap']+=1
+                else:
+                    # A fuzzy zero-scroll match can hide changed physical rows.
+                    # Never use it as evidence of uninterrupted native tracking.
+                    self.counts['ambiguous_stationary_overlap']+=1
+                    self.last_observation='overlap_gap'
+            elif exact_unique_overlap(self.old,masks,shift):
+                self.counts['exact_positive_overlap']+=1
+                self.counts['observed_new_rows']+=shift
+                if self.preview is not None or self.deliver_rows:
+                    try:
+                        delivery=detached_rows(batch,context,rows,shift,
+                            continuity=self.continuity if self.deliver_rows else None)
+                        if self.preview is not None:self.preview.observe(delivery)
+                    except Exception:
+                        self.counts['preview_delivery_errors']+=1
+                        self.counts['delivery_failed_rows']+=shift
+                        self.last_observation='delivery_failed'
+                        delivery=None
+            else:
+                self.counts['ambiguous_positive_overlap']+=1
+                self.last_observation='overlap_gap'
+        # Every unresolved comparison becomes a baseline; never bridge a gap.
+        if self.last_observation in ('overlap_gap','delivery_failed'):
+            self.continuity+=1
+        self.old=masks.copy()
+        self.old_rgb=rgb.copy()
+        return delivery if self.deliver_rows else None
+
+    def report(self):
+        return dict(self.counts)
+
+    def preview_report(self):
+        return self.preview.report() if self.preview is not None else None
