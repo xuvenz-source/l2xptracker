@@ -37,7 +37,7 @@ def validate_result(raw,returncode):
 def run_smoke(*,runner=subprocess.run):
     script=Path(__file__).resolve().with_name('smoke_window_capture.py')
     try:
-        process=runner([sys.executable,'-I',str(script)],cwd=script.parent,
+        process=runner([sys.executable,'-E','-s',str(script)],cwd=script.parent,
                        capture_output=True,timeout=TIMEOUT,check=False)
     except subprocess.TimeoutExpired:
         return dict(passed=False,status='timeout',checks={})
