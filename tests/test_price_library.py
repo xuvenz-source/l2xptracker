@@ -50,6 +50,7 @@ class PriceLibraryTests(unittest.TestCase):
     def test_rebuilt_rows_restore_focus_by_name_not_old_index(self):
         page=PriceLibraryPage.__new__(PriceLibraryPage)
         page.tree=Mock();page.tree.selection.return_value=('0',)
+        page.tree.get_children.return_value=('0',)
         page.kind=Mock(get=Mock(return_value='Item values'))
         page.query=Mock(get=Mock(return_value=''))
         page.row_names={'0':'iron ore'};page.rendered_kind='Item values'
