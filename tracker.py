@@ -1742,21 +1742,30 @@ class App(DiagnosticActions):
         window.destroy()
         command()
         return True
+    def dismiss_command_search(self,window,previous_focus):
+        window.destroy()
+        if previous_focus is not None and not self.update_busy and not self.selecting:
+            try:
+                if previous_focus.winfo_exists() and previous_focus.winfo_viewable():
+                    previous_focus.focus_set()
+            except tk.TclError:pass
+        return 'break'
     def open_command_search(self):
         if self.update_busy or self.selecting:return
         old=getattr(self,'command_window',None)
         if old and old.winfo_exists():
             old.deiconify();old.lift();self.command_entry.focus_set()
             return
+        previous_focus=self.root.focus_get()
         win=self.command_window=tk.Toplevel(self.root);win.title('Quick navigation');win.transient(self.root);win.geometry('430x360');win.minsize(300,240)
         frame=ttk.Frame(win,padding=14);frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='Quick navigation',style='Title.TLabel').pack(anchor='w',pady=(0,5))
-        query=tk.StringVar();entry=self.command_entry=ttk.Entry(frame,textvariable=query);entry.pack(fill='x',pady=(0,8))
+        query=tk.StringVar(master=win);entry=self.command_entry=ttk.Entry(frame,textvariable=query);entry.pack(fill='x',pady=(0,8))
         results=ttk.Frame(frame);results.pack(fill='both',expand=True)
         items=tk.Listbox(results,exportselection=False,activestyle='none')
         scroll=ttk.Scrollbar(results,orient='vertical',command=items.yview);items.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y');items.pack(side='left',fill='both',expand=True)
-        hint=tk.StringVar()
+        hint=tk.StringVar(master=win)
         wrapped_label(frame,textvariable=hint).pack(fill='x',pady=(6,0))
         matches=[]
         commands=self.navigation_commands()
@@ -1784,9 +1793,16 @@ class App(DiagnosticActions):
                 sel=items.curselection();i=max(0,min(len(matches)-1,(sel[0] if sel else 0)+delta));items.selection_clear(0,'end');items.selection_set(i);items.activate(i);items.see(i)
             return 'break'
         def dismiss(*_):
-            win.destroy()
-            return 'break'
-        query.trace_add('write',search)
+            return self.dismiss_command_search(win,previous_focus)
+        trace=query.trace_add('write',search)
+        def cleanup(event):
+            if event.widget is not win:return
+            try:query.trace_remove('write',trace)
+            except tk.TclError:pass
+            if self.command_window is win:
+                self.command_window=None;self.command_entry=None
+            matches.clear();commands.clear()
+        win.bind('<Destroy>',cleanup,add='+')
         entry.bind('<Down>',lambda e:move(1));entry.bind('<Up>',lambda e:move(-1))
         win.bind('<Return>',choose);win.bind('<Escape>',dismiss);items.bind('<Double-1>',choose_pointer)
         win.bind('<Control-k>',self.command_shortcut)
