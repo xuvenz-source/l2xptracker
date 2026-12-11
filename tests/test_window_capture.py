@@ -84,6 +84,24 @@ class WindowCaptureTests(unittest.TestCase):
         self.assertIsNone(b.read(now=2.))
         self.assertFalse(b.submit({},12,2.,b.token()))
 
+    def test_receipt_gap_and_timestamp_regression_break_continuity(self):
+        b=LatestRegions()
+        self.assertTrue(b.submit({},10,1.,b.token()))
+        first=b.read(now=1.)
+        self.assertTrue(b.submit({},11,1.6,b.token()))
+        second=b.read(now=1.6)
+        self.assertGreater(second.generation,first.generation)
+        self.assertEqual(b.report()['receipt_gap'],1)
+        self.assertFalse(b.submit({},9,1.7,b.token()))
+        self.assertIsNone(b.read(now=1.7))
+        self.assertEqual(b.report()['timestamp_regression'],1)
+        self.assertTrue(b.submit({},12,1.8,b.token()))
+        self.assertGreater(b.read(now=1.8).generation,second.generation)
+        self.assertIsNone(b.read(after=3,now=2.4))
+        self.assertEqual(b.report()['expired'],1)
+        self.assertTrue(b.submit({},13,2.5,b.token()))
+        self.assertGreater(b.read(now=2.5).generation,second.generation+1)
+
     def test_capture_uses_exact_handle_and_never_reads_desktop(self):
         api,target,regions,pixels=fixture()
         with WindowCapture(api,target,regions,factory=FakeCapture) as session:
