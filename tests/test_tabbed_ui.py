@@ -68,6 +68,23 @@ class TabbedUITests(unittest.TestCase):
                     self.assertFalse(a.settings_buttons['Tracking'].instate(['selected']))
                     a.open_settings_section('Tracking')
                     self.assertEqual(a.settings_tabs.select(),str(a.settings_scroll['Tracking']))
+                    # Compact settings retains the same notebook, variables and deep links.
+                    original_page=a.settings_scroll['Recognition']
+                    a.reflow_settings_index(320)
+                    self.assertTrue(a.settings_compact)
+                    self.assertEqual(a.settings_compact_bar.winfo_manager(),'pack')
+                    self.assertFalse(a.settings_index.winfo_manager())
+                    a.settings_choice.set('Chat recognition')
+                    a.choose_settings_section()
+                    self.assertEqual(a.settings_tabs.select(),str(original_page))
+                    a.open_settings_section('Advanced')
+                    self.assertEqual(a.settings_choice.get(),'Diagnostics & data')
+                    a.reflow_settings_index(2000)
+                    self.assertFalse(a.settings_compact)
+                    self.assertEqual(a.settings_index.winfo_manager(),'pack')
+                    self.assertFalse(a.settings_compact_bar.winfo_manager())
+                    self.assertTrue(a.settings_buttons['Advanced'].instate(['selected']))
+                    self.assertIs(a.settings_scroll['Recognition'],original_page)
                     # Exercise actual pack geometry and navigation in both modes.
                     a.sidebar_collapsed=False;a.apply_sidebar_layout()
                     root.update_idletasks();wide=a.sidebar.winfo_reqwidth()
