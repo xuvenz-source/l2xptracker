@@ -7,6 +7,88 @@ on:
 permissions:
   contents: read
 jobs:
+  window_capture_dependency_audit:
+    if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06362-evidence-replay' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Download exact candidate wheel without installing
+        run: |
+          python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture.txt -d wheel-audit
+      - name: Inspect static wheel metadata and wrapper
+        run: |
+          python audit_window_capture_wheel.py wheel-audit/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output window-capture-wheel-audit.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content window-capture-wheel-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window-capture-static-audit
+          path: window-capture-wheel-audit.json
+          if-no-files-found: error
+  window_capture_native_probe:
+    if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06362-evidence-replay' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: window_capture_dependency_audit
+    runs-on: windows-2022
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Download exact probe dependency closure
+        run: |
+          python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture-probe.txt -d probe-wheels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python audit_window_capture_wheel.py probe-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output native-wheel-audit.json
+      - name: Inventory exact native dependency closure without executing it
+        run: |
+          python audit_native_closure.py probe-wheels --output native-closure-inventory.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content native-closure-inventory.json
+      - name: Install into disposable isolated virtual environment
+        run: |
+          python -m venv capture-probe-env
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & capture-probe-env/Scripts/python.exe -m pip install --no-index --find-links probe-wheels --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture-probe.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & capture-probe-env/Scripts/python.exe -m pip check
+      - name: Verify native imports and installed versions
+        run: |
+          & capture-probe-env/Scripts/python.exe -I -c "from importlib.metadata import version; import numpy,cv2,windows_capture; assert version('windows-capture')=='2.0.1'; assert version('numpy')=='2.5.5'; assert version('opencv-python')=='5.1.0.95'; print('Pinned native modules imported successfully')"
+      - name: Capture owned synthetic windows only
+        run: |
+          & capture-probe-env/Scripts/python.exe run_capture_smoke.py --reviewed-dependency > native-smoke.json
+          $status = $LASTEXITCODE
+          Get-Content native-smoke.json
+          exit $status
+      - name: Install isolated frozen-probe build tooling
+        run: |
+          & capture-probe-env/Scripts/python.exe -m pip install --only-binary=:all: "PyInstaller>=6.11,<7"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & capture-probe-env/Scripts/python.exe -m pip check
+      - name: Freeze and test standalone owned-window executable
+        run: |
+          & capture-probe-env/Scripts/python.exe freeze_capture_smoke.py --reviewed-dependency --output frozen-capture-smoke.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-capture-native-probe
+          path: |
+            native-wheel-audit.json
+            native-closure-inventory.json
+            native-smoke.json
+            frozen-capture-smoke.json
+          if-no-files-found: warn
   test:
     runs-on: windows-2022
     steps:
@@ -64,7 +146,7 @@ jobs:
           } else { Write-Host 'Tahoma unavailable; calibration skipped.' }
         continue-on-error: true
   build:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && (github.head_ref == 'fix/final-06330-replays' || github.head_ref == 'perf/offline-package-hud-telemetry' || github.head_ref == 'perf/vital-retry-efficiency' || (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation')))))
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/experimental') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && (github.base_ref == 'experimental' || (github.base_ref == 'integration/stabilisation-2026-11-29' && github.head_ref == 'integration/efficiency-audit')) && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || (github.base_ref == 'experimental' && (github.head_ref == 'fix/final-06330-replays' || github.head_ref == 'perf/offline-package-hud-telemetry' || github.head_ref == 'perf/vital-retry-efficiency' || (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation' || github.head_ref == 'dev/06362-evidence-replay')))))
     needs: test
     runs-on: windows-2022
     steps:
@@ -76,13 +158,30 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - run: python -m pip install -r requirements-build.txt
+      - name: Install audited native research candidate dependencies
+        if: (github.ref == 'refs/heads/experimental' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06362-evidence-replay' && github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          python -c "from version import BUILD_CHANNEL,NATIVE_CAPTURE_RESEARCH; assert BUILD_CHANNEL=='experimental' and type(NATIVE_CAPTURE_RESEARCH) is bool"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $enabled = python -c "from version import NATIVE_CAPTURE_RESEARCH; print(int(NATIVE_CAPTURE_RESEARCH))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($enabled -ne '1') { Write-Host 'Native research disabled for this version'; exit 0 }
+          python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture.txt -r requirements-window-capture-numpy.txt -d native-build-wheels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python audit_window_capture_wheel.py native-build-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output native-build-audit.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; from audit_native_closure import WHEELS,inspect_distribution; p=next(Path('native-build-wheels').glob('numpy-*.whl')); print(inspect_distribution(p,WHEELS[p.name]))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --no-index --find-links native-build-wheels --only-binary=:all: --no-deps --require-hashes --force-reinstall -r requirements-window-capture-numpy.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
       - name: Check experimental candidate version availability
-        if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation') && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation' || github.head_ref == 'dev/06362-evidence-replay') && github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python -c "import json,sys; from version import VERSION,BUILD_CHANNEL; pages=json.load(sys.stdin); assert BUILD_CHANNEL=='experimental' and VERSION=={'dev/06355-evidence-review':'0.63.55','dev/06356-evidence-review':'0.63.56','dev/06357-hud-efficiency':'0.63.57','dev/06358-target-replay':'0.63.58','dev/06359-target-attribution':'0.63.59','dev/06361-workspace-navigation':'0.63.61'}[__import__('os').environ['GITHUB_HEAD_REF']]; assert not any(r.get('tag_name')=='v'+VERSION+'-experimental' for page in pages for r in page), 'Candidate release or draft already exists'"
+          gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | python -c "import json,sys; from version import VERSION,BUILD_CHANNEL; pages=json.load(sys.stdin); assert BUILD_CHANNEL=='experimental' and VERSION=={'dev/06355-evidence-review':'0.63.55','dev/06356-evidence-review':'0.63.56','dev/06357-hud-efficiency':'0.63.57','dev/06358-target-replay':'0.63.58','dev/06359-target-attribution':'0.63.59','dev/06361-workspace-navigation':'0.63.61','dev/06362-evidence-replay':'0.63.62'}[__import__('os').environ['GITHUB_HEAD_REF']]; assert not any(r.get('tag_name')=='v'+VERSION+'-experimental' for page in pages for r in page), 'Candidate release or draft already exists'"
           if ($LASTEXITCODE -ne 0) { throw 'Candidate version availability check failed' }
       - name: Restore previously verified pinned OCR runtime
         shell: pwsh
@@ -101,9 +200,17 @@ jobs:
           "PINNED_OCR=$ocr" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build and smoke test portable app
         shell: pwsh
-        run: python build_portable.py --tesseract "$env:PINNED_OCR"
+        run: |
+          $native = python -c "import version; print(int(version.BUILD_CHANNEL=='experimental' and getattr(version,'NATIVE_CAPTURE_RESEARCH',False)))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($native -eq '1') {
+            python build_portable.py --tesseract "$env:PINNED_OCR" --native-capture-research --native-capture-wheel native-build-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl
+          } else {
+            python build_portable.py --tesseract "$env:PINNED_OCR"
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify real experimental incremental reconstruction (integration PR)
-        if: github.event_name == 'pull_request' && (github.head_ref == 'integration/experimental-incremental-updates' || github.head_ref == 'perf/vital-retry-efficiency' || (github.base_ref == 'experimental' && (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation'))) && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && (github.head_ref == 'integration/experimental-incremental-updates' || github.head_ref == 'perf/vital-retry-efficiency' || (github.base_ref == 'experimental' && (github.head_ref == 'dev/06355-evidence-review' || github.head_ref == 'dev/06356-evidence-review' || github.head_ref == 'dev/06357-hud-efficiency' || github.head_ref == 'dev/06358-target-replay' || github.head_ref == 'dev/06359-target-attribution' || github.head_ref == 'dev/06361-workspace-navigation' || github.head_ref == 'dev/06362-evidence-replay'))) && github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -124,6 +231,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Base download failed' }
           python -c "import sys,hashlib; from pathlib import Path; from updater import expected_hash; p=Path(sys.argv[1]); assert hashlib.file_digest(p.open('rb'),'sha256').hexdigest()==expected_hash(p.with_name(p.name+'.sha256').read_bytes(),p.name)" (Join-Path $dir $old)
           if ($LASTEXITCODE -ne 0) { throw 'Base checksum failed' }
+          if ($env:GITHUB_HEAD_REF -eq 'dev/06362-evidence-replay') {
+            python -c "import json,sys; from pathlib import Path; from package_inventory import package_inventory; a,b=map(Path,sys.argv[1:]); x,y=map(package_inventory,(a,b)); print(json.dumps(dict(scope='Whole release comparison, not isolated native cost',previous_archive_bytes=a.stat().st_size,candidate_archive_bytes=b.stat().st_size,archive_delta_bytes=b.stat().st_size-a.stat().st_size,installed_delta_bytes=y['totals']['installed_bytes']-x['totals']['installed_bytes']),indent=2))" (Join-Path $dir $old) (Join-Path 'Share with friends' $name)
+            if ($LASTEXITCODE -ne 0) { throw 'Package size comparison failed' }
+          }
           python delta.py (Join-Path $dir $old) (Join-Path 'Share with friends' $name) ($previous.TrimStart('v')) $version (Join-Path $dir $patch) --channel experimental
           if ($LASTEXITCODE -ne 0) { throw 'Experimental reconstruction failed' }
           if (Test-Path (Join-Path $dir $patch)) {
@@ -293,6 +404,7 @@ jobs:
           cd release-files
           sha256sum -c "$NAME.sha256"
           unzip -tq "$NAME"
+          python3 ../release_capture_gate.py "$NAME" "$VERSION"
           existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | if length <= 1 then .[0] // null else error("Ambiguous release") end')
           if [[ "$existing" != null ]]; then
             if jq -e --arg sha "$GITHUB_SHA" '.draft == false and .prerelease == true and .target_commitish == $sha' <<< "$existing" >/dev/null; then

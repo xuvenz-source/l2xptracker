@@ -400,6 +400,49 @@ class DiagnosticZipReplayTests(unittest.TestCase):
         native=next(r for r in summary['readers'] if r['reader']=='native')
         self.assertEqual(native['unavailable'],18)
 
+    def test_glyph_coverage_distinguishes_missing_audit_and_threshold_ambiguity(self):
+        from reviewed_native_audit import glyph_coverage_summary
+        rows=[
+            dict(kind='xp',status='compared',capture_geometry='consistent',
+                 comparison=dict(word_failures=[
+                     dict(role='number',paired_reason='no_common_segmentation',
+                          thresholds=dict(low='unique',high='ambiguous',relation='not_comparable'))])),
+            dict(kind='xp',status='compared',capture_geometry='legacy_unavailable',
+                 comparison=dict(word_failures=[])),
+            dict(kind='xp',status='compared',capture_geometry='inconsistent',
+                 comparison=dict(word_failures=None)),
+            dict(kind='xp',status='unavailable')]
+        report=glyph_coverage_summary(rows)
+        geom=report['capture_geometry'][0]
+        self.assertEqual(geom['rows'],4)
+        self.assertEqual(geom['consistent'],1)
+        self.assertEqual(geom['legacy_unavailable'],1)
+        self.assertEqual(geom['inconsistent'],1)
+        self.assertEqual(geom['unavailable'],1)
+        tokens=report['token_profiles'][0]
+        self.assertEqual(tokens['audited_rows'],2)
+        self.assertEqual(tokens['unavailable_rows'],2)
+        self.assertEqual(tokens['rows_with_failed_tokens'],1)
+        self.assertEqual(tokens['failed_tokens'],1)
+        self.assertEqual(tokens['categories'],[dict(role='number',reason='no_common_segmentation',
+            low='unique',high='ambiguous',relation='not_comparable',count=1)])
+
+    def test_glyph_coverage_keeps_colour_profiles_separate_and_redacts_categories(self):
+        from reviewed_native_audit import glyph_coverage_summary
+        rows=[dict(kind='item',status='compared',capture_geometry='private',
+                   comparison=dict(word_failures=[],
+                                   yellow_profile=dict(word_failures=[
+                                       dict(role='private',paired_reason='private',
+                                            thresholds=dict(low='private',high='missing'))])))]
+        report=glyph_coverage_summary(rows)
+        green,yellow=report['token_profiles']
+        self.assertEqual((green['profile'],green['failed_tokens']),('green',0))
+        self.assertEqual((yellow['profile'],yellow['failed_tokens']),('yellow',1))
+        self.assertEqual(yellow['categories'],[dict(role='other',reason='other',
+             low='unavailable',high='missing',relation='unavailable',count=1)])
+        self.assertNotIn('private',json.dumps(report))
+        self.assertEqual(glyph_coverage_summary([])['token_profiles'],[])
+
     def test_native_summary_uses_fixed_profiles_and_no_untrusted_values(self):
         from reviewed_native_audit import comparison_summary
         rows=[dict(kind='xp',status='compared',comparison={'paired':'wrong','context_alternate':'correct'}),

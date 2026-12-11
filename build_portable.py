@@ -5,6 +5,9 @@ from pathlib import Path
 from version import VERSION, BUILD_CHANNEL, APP_NAME, HELPER_NAME, MARKER, zip_name
 from updater import install_manifest, extract_portable, validate_install, updater_payload
 from package_inventory import package_inventory
+from run_capture_smoke import validate_result
+from stage_capture_wrapper import stage_capture, verify_no_opencv
+from release_capture_gate import validate_capture_package
 
 ROOT = Path(__file__).resolve().parent
 NAME = APP_NAME
@@ -66,7 +69,14 @@ def validate_smoke_report(result,returncode,version,channel):
 
 
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument('--tesseract'); parser.add_argument('--embedded-only',action='store_true',help=argparse.SUPPRESS); args=parser.parse_args()
+    parser=argparse.ArgumentParser(); parser.add_argument('--tesseract'); parser.add_argument('--embedded-only',action='store_true',help=argparse.SUPPRESS); parser.add_argument('--native-capture-research',action='store_true',help='Experimental-only native capture research candidate'); parser.add_argument('--native-capture-wheel',type=Path); args=parser.parse_args()
+    if args.native_capture_research:
+        if BUILD_CHANNEL!='experimental':
+            raise RuntimeError('Native research is restricted to Experimental builds')
+        if args.native_capture_wheel is None or metadata.version('numpy')!='2.5.5':
+            raise RuntimeError('Native research requires the pinned capture wheel and NumPy')
+    elif args.native_capture_wheel is not None:
+        raise RuntimeError('Native capture wheel requires explicit research build')
     if os.name!='nt' or struct.calcsize('P')!=8 or os.environ.get('PROCESSOR_ARCHITECTURE','').upper() not in ('AMD64','X86_64'):
         raise RuntimeError('Run this builder on 64-bit x86 Windows using 64-bit Python.')
     ocr=find_tesseract(args.tesseract)
@@ -76,6 +86,12 @@ def main():
         # before creating or validating the portable installation directories.
         work=Path(tmp).resolve(strict=True)
         cmd=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir','--windowed','--noupx','--name',NAME,'--distpath',str(work/'dist'),'--workpath',str(work/'build'),'--specpath',str(work),'--paths',str(ROOT),'--hidden-import','mss.windows','--copy-metadata','pytesseract','--icon',str(ROOT/'tracker.ico'),str(ROOT/'tracker.py')]
+        if args.native_capture_research:
+            package=stage_capture(args.native_capture_wheel,work/'capture-stage')
+            cmd[-1:-1]=['--paths',str(package.parent),'--hidden-import','smoke_window_capture',
+                       '--hidden-import','windows_capture','--exclude-module','cv2']
+        else:
+            cmd[-1:-1]=['--exclude-module','windows_capture']
         subprocess.run(cmd,cwd=ROOT,check=True)
         app=work/'dist'/NAME
         helper_cmd=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onefile','--windowed','--noupx','--name',Path(HELPER_NAME).stem,'--distpath',str(work/'helper-dist'),'--workpath',str(work/'helper-build'),'--specpath',str(work),'--paths',str(ROOT),str(ROOT/'updater.py')]
@@ -87,6 +103,21 @@ def main():
         copy_python_notices(app/'Third-party notices')
         shutil.copy2(ROOT/'READ ME - Portable.txt',app/'READ ME.txt')
         shutil.copy2(ROOT/'THIRD PARTY.txt',app/'THIRD PARTY.txt')
+        if args.native_capture_research:
+            # Require actual installed notice files rather than only metadata.
+            notices=app/'Third-party notices'
+            for name in ('numpy',):
+                matches=[p for p in notices.iterdir() if p.name.lower().replace('_','-')==name]
+                if len(matches)!=1 or not any(p.is_file() for p in matches[0].rglob('*')):
+                    raise RuntimeError('Missing native dependency notices: '+name)
+            with (app/'READ ME.txt').open('a',encoding='utf-8') as stream:
+                stream.write('\nEXPERIMENTAL BACKGROUND CAPTURE RESEARCH\nStop tracking and bind chat. In Settings > Advanced, use the background capture research panel to test chat or all calibrated areas for 20 seconds. Switch to the game, then cover it without minimising. Copy results to report scalar diagnostics. The test does not save images or track rewards. Live tracking still uses the desktop capture engine.\n')
+            capture_notices=notices/'windows-capture'
+            capture_notices.mkdir(exist_ok=False)
+            shutil.copy2(package/'LICENCE',capture_notices/'LICENCE')
+            verify_no_opencv(app)
+            with (app/'THIRD PARTY.txt').open('a',encoding='utf-8') as stream:
+                stream.write('\nExperimental native capture research: Windows Capture 2.0.1 (MIT), adapted Python wrapper with image export disabled; original native extension unchanged. NumPy 2.5.5. OpenCV not bundled. See bundled notices and https://github.com/NiiightmareXD/windows-capture. Research candidate; redistribution review remains required.\n')
         report=work/'smoke.json'
         # Avoid relying on PATH or Python environment settings from this PC.
         env=os.environ.copy(); env['PATH']=str(Path(os.environ['WINDIR'])/'System32')+';'+os.environ['WINDIR']
@@ -96,6 +127,15 @@ def main():
         if not report.is_file(): raise RuntimeError('Frozen app did not write its self-test report. No ZIP created.')
         result=json.loads(report.read_text(encoding='utf-8'))
         validate_smoke_report(result,p.returncode,VERSION,BUILD_CHANNEL)
+        if args.native_capture_research:
+            native_report=work/'native-smoke.json'
+            p=subprocess.run([str(exe),'--native-capture-self-test',str(native_report)],
+                             cwd=work,env=env,timeout=60)
+            raw=native_report.read_bytes() if native_report.is_file() else b''
+            native=validate_result(raw,p.returncode)
+            if not native['passed']:
+                raise RuntimeError('Full portable native capture self-test failed: '+native['status'])
+            (app/'Native capture self-test.json').write_text(json.dumps(native,indent=2),encoding='utf-8')
         helper_report=work/'helper-smoke.txt'
         # Run an extracted copy outside the installation, just like a live update.
         helper_test=work/'helper-test'
@@ -127,6 +167,8 @@ def main():
             staged=extract_portable(partial,work/'archive-check')
             validate_install(staged,VERSION)
             print('Release archive extraction and installation validation passed.',flush=True)
+            if args.native_capture_research:
+                validate_capture_package(partial, VERSION, required=True)
             inventory=package_inventory(partial)
             inventory['archive_bytes']=partial.stat().st_size
             print('Portable package inventory (bytes):\n'+json.dumps(inventory,indent=2),flush=True)

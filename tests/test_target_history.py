@@ -256,6 +256,51 @@ class TargetHistoryTests(unittest.TestCase):
         w.tree.heading.assert_any_call('kills',text='Est. kills ▲')
         self.assertEqual(w.render.call_count,2)
 
+    def test_monster_history_mapped_pane_modes_preserve_selection_and_filters(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from unittest.mock import Mock,patch
+        from appearance import Appearance
+        from target_history_ui import TargetHistoryWindow
+        from workspace_widgets import history_sash_position
+        try:root=tk.Tk()
+        except tk.TclError:self.skipTest('No desktop display')
+        try:
+            root.geometry('1100x660')
+            appearance=Appearance(root);appearance.apply('dark','classic')
+            parent=ttk.Frame(root);parent.pack(fill='both',expand=True)
+            history=SimpleNamespace(win=root,archive=Mock(),
+                app=SimpleNamespace(appearance=appearance))
+            with patch.object(TargetHistoryWindow,'refresh'),patch.object(TargetHistoryWindow,'show_detail'):
+                page=TargetHistoryWindow(history,parent=parent)
+                for i in range(8):page.tree.insert('','end',iid=str(i),values=('You',f'Monster {i}',i))
+                page.tree.selection_set('0')
+                page.filters[1].set('Monster')
+                root.update()
+                for width,height,theme in ((1100,660,'classic'),(850,520,'classic'),
+                                           (1100,660,'prestige')):
+                    appearance.apply('dark',theme)
+                    root.geometry(f'{width}x{height}');root.update()
+                    expected=history_sash_position(page.split.winfo_height(),page.split_fraction,
+                        int(ttk.Style(root).lookup('Treeview','rowheight')))
+                    self.assertGreaterEqual(page.split.sashpos(0),expected-8)
+                    x,y,w,h=page.tree.bbox('0')
+                    self.assertGreater(h,0)
+                    self.assertLessEqual(y+h,page.tree.winfo_height())
+                before=page.tree.winfo_height()
+                page.view_choice.set('Monster list');page.change_pane_view();root.update()
+                self.assertEqual(tuple(map(str,page.split.panes())),(str(page.list_pane),))
+                self.assertGreater(page.tree.winfo_height(),before)
+                page.view_choice.set('Details');page.change_pane_view();root.update()
+                self.assertEqual(tuple(map(str,page.split.panes())),(str(page.detail_pane),))
+                page.view_choice.set('Split');page.change_pane_view();root.update()
+                self.assertEqual(tuple(map(str,page.split.panes())),
+                                 (str(page.list_pane),str(page.detail_pane)))
+                self.assertEqual(page.tree.selection(),('0',))
+                self.assertEqual(page.filters[1].get(),'Monster')
+                self.assertAlmostEqual(page.split_fraction,.55)
+        finally:root.destroy()
+
     def test_locate_session_rejects_stale_selection_and_busy_state(self):
         from unittest.mock import Mock
         from target_history_ui import TargetHistoryWindow

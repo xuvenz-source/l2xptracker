@@ -1,0 +1,5 @@
+# Isolated Windows x64 CPython 3.12 native probe only; never production requirements.
+# Install from a hash-checked local wheelhouse with --no-index --no-deps.
+windows-capture==2.0.1 --hash=sha256:209c2318e2168802b9afd1005e99499639e8835e71a1e188a3ddc77c7ccc3f04
+numpy==2.5.5 --hash=sha256:919eb420662b0b4ba34889df503f3d5329775b0c1d5f7e5f5af4fba8315b1e30
+opencv-python==5.1.0.95 --hash=sha256:ab505983b1c1e21e89b5c43bf59cccc805b8aa7981f4385a17812efa63ceccb9

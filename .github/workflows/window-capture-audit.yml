@@ -1,0 +1,33 @@
+name: Window capture dependency audit
+on:
+  pull_request:
+    paths:
+      - 'audit_window_capture_wheel.py'
+      - 'requirements-window-capture.txt'
+      - '.github/workflows/window-capture-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/06362-evidence-replay')
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Download pinned binary without installing or resolving dependencies
+        run: |
+          python -m pip download --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture.txt -d wheel-audit
+      - name: Inspect wheel archive and exact wrapper API
+        run: python audit_window_capture_wheel.py wheel-audit/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output window-capture-wheel-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window-capture-wheel-audit
+          path: window-capture-wheel-audit.json
+          if-no-files-found: error
