@@ -34,7 +34,12 @@ class WheelAuditTests(unittest.TestCase):
             z.writestr(DIST+'licenses/LICENSE','MIT')
             z.writestr('windows_capture/__init__.py',wrapper)
             z.writestr('windows_capture/windows_capture.pyd',b'fake binary')
-            if extra:z.writestr(extra,b'unsafe')
+            if extra:
+                # ZipInfo normalizes os.sep on Windows. Preserve the actual
+                # malicious archive name so the fixture tests the same bytes.
+                info=zipfile.ZipInfo('placeholder')
+                info.filename=extra
+                z.writestr(info,b'unsafe')
         return hashlib.sha256(self.path.read_bytes()).hexdigest()
 
     def test_static_metadata_and_api_report_without_execution(self):
@@ -53,9 +58,20 @@ class WheelAuditTests(unittest.TestCase):
 
     def test_traversal_and_unexpected_package_members_rejected(self):
         for name in ('windows_capture/../evil.py','outside.pth','windows_capture/evil\\path'):
-            digest=self.write(extra=name)
-            with patch('audit_window_capture_wheel.SHA256',digest):
-                with self.assertRaises(ValueError):inspect_wheel(self.path)
+            with self.subTest(name=name):
+                digest=self.write(extra=name)
+                with zipfile.ZipFile(self.path) as archive:
+                    self.assertIn(name,[i.orig_filename for i in archive.infolist()])
+                with patch('audit_window_capture_wheel.SHA256',digest):
+                    with self.assertRaises(ValueError):inspect_wheel(self.path)
+
+    def test_windows_case_collision_and_noncanonical_path_rejected(self):
+        for name in ('windows_capture/__INIT__.py','windows_capture/./extra.py',
+                     'windows_capture//extra.py'):
+            with self.subTest(name=name):
+                digest=self.write(extra=name)
+                with patch('audit_window_capture_wheel.SHA256',digest):
+                    with self.assertRaises(ValueError):inspect_wheel(self.path)
 
     def test_handle_binding_and_frame_timestamp_contract_required(self):
         for wrapper in (WRAPPER.replace('window_hwnd','window_name'),
