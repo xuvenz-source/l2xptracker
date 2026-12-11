@@ -188,7 +188,7 @@ class NativeRegionCandidates:
                 self.counts[group]['invalidated']+=1
         return dict(self.current)
 
-    def advance(self,poll,revision,contexts,policy,*,eligible=True):
+    def advance(self,poll,revision,contexts,policy,*,eligible=True,should_yield=None):
         deliveries=self.scheduler.advance(poll,revision,contexts,self.clock(),eligible=eligible)
         if self.vital_cache is not None and 'vitals' not in self.scheduler.current:
             self.vital_cache=None
@@ -197,6 +197,10 @@ class NativeRegionCandidates:
         for group,delivery in deliveries.items():
             self.current.pop(group,None)
             count=self.counts[group]
+            if should_yield is not None and should_yield() is not None:
+                self.scheduler.defer(group)
+                if group=='vitals':self.vital_cache=None
+                count['deferred_for_chat']+=1;continue
             if not self._accepted(delivery,self._policy(policy)):
                 if group=='vitals':self.vital_cache=None
                 count['discarded']+=1;continue

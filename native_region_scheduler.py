@@ -62,6 +62,10 @@ class NativeRegionScheduler:
         self.keys.pop(name,None);self.current.pop(name,None)
         self.baselines.add(name)
 
+    def defer(self,name):
+        """A deliberately unprocessed delivery breaks local continuity."""
+        self._invalidate(name);self.counts[name]['deferred']+=1
+
     def interrupt(self):
         for name in self.groups:self._invalidate(name)
         self.sequence=None;self.received=None;self.tick=None;self.generation=None

@@ -45,6 +45,33 @@ class NativeRegionSessionTests(unittest.TestCase):
         self.assertEqual(self.poll(2,1.1),'no_rows')
         self.assertIn('progress',self.plan.mailbox.read(0,self.now))
 
+    def test_backlog_yields_auxiliary_but_preserves_chat_polling(self):
+        self.session.jobs=Queue(maxsize=8)
+        for _ in range(4):self.session.jobs.put_nowait('existing')
+        self.poll(1,1.);self.poll(2,1.1)
+        self.reader.assert_not_called()
+        self.assertEqual(self.source.poll.call_count,2)
+        self.assertEqual(self.session.jobs.qsize(),4)
+        self.assertEqual(self.plan.mailbox.read(0,self.now),{})
+        self.session.jobs.get_nowait()
+        self.poll(3,1.2)
+        self.reader.assert_not_called() # hysteresis
+        self.session.jobs.get_nowait()
+        self.poll(4,1.3)
+        self.reader.assert_called_once()
+        self.assertEqual(self.session.report()['counts']['aux_yield_backlog'],3)
+
+    def test_slow_chat_processing_yields_auxiliary(self):
+        self.poll(1,1.)
+        def slow(*args):
+            self.now+=.05
+            return None
+        self.shadow.observe.side_effect=slow
+        self.assertEqual(self.poll(2,1.1),'no_rows')
+        self.reader.assert_not_called()
+        self.assertEqual(self.session.report()['counts']['aux_yield_budget'],1)
+        self.assertEqual(self.plan.mailbox.read(0,self.now),{})
+
     def test_one_poll_per_step_and_scalar_handoff(self):
         self.start()
         self.assertEqual(self.source.poll.call_count,2)

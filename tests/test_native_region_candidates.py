@@ -176,6 +176,23 @@ class NativeCandidateTests(unittest.TestCase):
         self.assertEqual(self.readers['target'].call_count,4)
         self.assertEqual(self.readers['progress'].call_count,2)
 
+    def test_chat_budget_defers_remaining_groups_and_breaks_continuity(self):
+        first=self.frame(1,0.)
+        self.now=1.
+        crops={k:np.ones((15,20,3),np.uint8) for k in self.regions}
+        for rgb in crops.values():rgb.setflags(write=False)
+        batch=RegionFrame(2,1.,2,crops,0,frozenset())
+        self.readers['vitals'].side_effect=lambda _: (.7,.5)
+        budget=Mock(side_effect=[None,'budget','budget'])
+        result=self.a.advance(CapturePoll('frame',1,batch),0,self.contexts,self.policy,
+                              should_yield=budget)
+        self.assertEqual(set(result),{'vitals'})
+        self.assertEqual(self.readers['target'].call_count,1)
+        self.assertEqual(self.a.report()['counts']['target']['deferred_for_chat'],1)
+        fresh=self.frame(3,2.)['target']
+        self.assertTrue(fresh.delivery.baseline)
+        self.assertGreater(fresh.delivery.continuity,first['target'].delivery.continuity)
+
     def test_reader_exception_is_local(self):
         self.readers['target'].side_effect=ValueError('private')
         result=self.frame(1,0.)

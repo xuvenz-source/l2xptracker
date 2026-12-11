@@ -13,6 +13,9 @@ from native_wrap_buffer import NativeWrapBuffer
 from window_capture import MAX_AGE
 from window_capture_test import observation_state
 
+AUX_BUDGET_SECONDS=.04
+AUX_QUEUE_HIGH=8
+
 
 class NativeChatSession:
     def __init__(self,api,target,region,pitch,colours,halt,jobs,gate,*,
@@ -35,6 +38,7 @@ class NativeChatSession:
         self.wrap=NativeWrapBuffer(colours)
         self.revision=None;self.epoch=None;self.terminal=None;self.closed=False
         self.counts=Counter();self.last_poll=None;self.validated_frame=False
+        self.aux_pressure=False;self.aux_started=None
 
     def _status(self,status):
         self.counts[status]+=1
@@ -69,15 +73,35 @@ class NativeChatSession:
         try:return self.context(self.api,self.target,self.region)
         except Exception:return 'uncertain'
 
+    def _aux_yield(self):
+        """Advisory backlog hysteresis; never block or remove chat jobs."""
+        try:
+            capacity=self.jobs.maxsize
+            high=min(AUX_QUEUE_HIGH,max(1,(capacity+1)//2)) if capacity>0 else AUX_QUEUE_HIGH
+            depth=self.jobs.qsize()
+            if self.aux_pressure:
+                if depth<=high//2:self.aux_pressure=False
+            elif depth>=high:self.aux_pressure=True
+            if self.aux_pressure:return 'backlog'
+        except Exception:return 'queue_unknown'
+        if self.halt.is_set():return 'halt'
+        if self.aux_started is not None and self.clock()-self.aux_started>=AUX_BUDGET_SECONDS:
+            return 'budget'
+        return None
+
     def step(self):
-        self.aux_before=None
+        self.aux_before=None;self.aux_started=self.clock() if self.auxiliary is not None else None
         status=self._step()
         aux=self.auxiliary
         if aux is not None and not aux.failed:
             try:
-                if (self.aux_before is not None and status in ('queued','no_rows','row_baseline',
-                        'row_wait','row_gap','row_delivery_failed','queue_full','expired_before_queue')):
-                    aux.advance(self.last_poll,self.revision,self.aux_before)
+                reason=self._aux_yield()
+                if status in ('queue_full','expired_before_queue','row_delivery_failed'):reason='chat_gap'
+                if reason is not None:
+                    self.counts['aux_yield_'+reason]+=1;aux.interrupt()
+                elif (self.aux_before is not None and status in ('queued','no_rows','row_baseline',
+                        'row_wait','row_gap')):
+                    aux.advance(self.last_poll,self.revision,self.aux_before,should_yield=self._aux_yield)
                 else:aux.interrupt()
             except Exception:aux.disable()
         return status
@@ -101,7 +125,7 @@ class NativeChatSession:
         before=self._context()
         suspended=paused or (focus_only and before!='focused')
         if suspended:self._interrupt()
-        elif self.auxiliary is not None and not self.auxiliary.failed:
+        elif self.auxiliary is not None and not self.auxiliary.failed and self._aux_yield() is None:
             try:self.aux_before=self.auxiliary.contexts()
             except Exception:self.auxiliary.disable()
         try:poll=self.source.poll(paused=suspended)

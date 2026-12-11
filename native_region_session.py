@@ -88,14 +88,14 @@ class NativeRegionSession:
         return revision,contexts,not (paused or self.halt.is_set() or
                                      target!=self.target or chat!=self.chat)
 
-    def advance(self,poll,revision,before):
+    def advance(self,poll,revision,before,*,should_yield=None):
         if self.failed:return
         if self.reward_clock is not None:self.reward_clock.check()
         current,after,eligible=self.policy()
         contexts={k:v if before.get(k)==v else 'uncertain' for k,v in after.items()}
         with performance.timed('native_region_dispatch'):
             values=self.adapter.advance(poll,revision,contexts,self.policy,
-                                        eligible=eligible and current==revision)
+                                        eligible=eligible and current==revision,should_yield=should_yield)
         # Policy queries and recognition are outside the gate lock. Only
         # publish scalar data under the exact unchanged capture revision.
         with self.gate.lock:
