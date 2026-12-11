@@ -126,6 +126,19 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(self.session.counts['dropped_rows'],1)
         self.assertFalse(self.session.validated_frame)
 
+    def test_baseline_or_gap_prefix_overflow_is_reported(self):
+        for observation in ('row_baseline','overlap_gap','unaligned'):
+            with self.subTest(observation=observation):
+                self.setUp()
+                self.enable_wrap();self.hold_prefix()
+                self.jobs.put_nowait('existing')
+                self.shadow.observe.return_value=None
+                self.shadow.last_observation=observation
+                self.assertEqual(self.session.step(),'queue_full')
+                self.assertEqual(self.session.counts['dropped_rows'],1)
+                self.assertIsNone(self.session.wrap.pending)
+                self.assertFalse(self.session.validated_frame)
+
     def test_pause_flushes_admitted_prefix_without_new_rows(self):
         self.enable_wrap();self.hold_prefix()
         self.gate.toggle()
@@ -152,7 +165,10 @@ class NativeSessionTests(unittest.TestCase):
         self.enable_wrap();self.hold_prefix()
         self.now+=.1
         self.shadow.observe.return_value=self.wrap_delivery(3,[2,9,1],1)
+        self.session.flow=Mock()
         self.assertEqual(self.session.step(),'queue_full')
+        calls=self.session.flow.observe_queue.call_args_list
+        self.assertEqual([(len(c.args[0]),c.args[2]) for c in calls],[(2,True),(1,False),(1,False)])
         _,rows=self.jobs.get_nowait()
         self.assertEqual([int(r[0,0,0]) for r in rows],[1,2])
         self.assertEqual(self.session.counts['dropped_rows'],2)

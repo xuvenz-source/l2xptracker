@@ -155,6 +155,7 @@ class NativeChatShadow:
         # Static pixels do not need another row mask or overlap calculation.
         if self.old_rgb is not None and np.array_equal(self.old_rgb,rgb):
             self.counts['identical_rgb']+=1
+            if self.overlap_failures:self.counts['overlap_recovered_stationary']+=1
             self.old_received=batch.received_at;self.overlap_failures=0
             self.last_observation='valid'
             return
@@ -169,7 +170,8 @@ class NativeChatShadow:
                 return
             # Match the established desktop aligner for harmless one-pixel
             # phase jitter; never retain a boundary crossing palette ink.
-            stable=stabilize_alignment(self.alignment,measured,rgb,self.old_rgb,self.colours)
+            stable=stabilize_alignment(self.alignment,measured,rgb,self.old_rgb,self.colours,
+                                       exact_reassigned=self.live_overlap)
             if stable[:2]!=measured[:2]:self.counts['alignment_jitter_stabilized']+=1
             original=measured;measured=stable
             if self.alignment is not None and self.alignment[:2]!=measured[:2]:

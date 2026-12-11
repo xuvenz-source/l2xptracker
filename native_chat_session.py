@@ -194,13 +194,17 @@ class NativeChatSession:
                     self._record(self.evidence,'record_native_comparison',*comparison)
                 self.shadow.last_comparison=None
             if observation=='row_baseline':
-                self._flush_pending()
+                if not self._flush_pending():
+                    self._interrupt()
+                    return self._status('queue_full')
                 return self._status('row_baseline')
             if observation=='delivery_failed':
                 self._interrupt()
                 return self._status('row_delivery_failed')
             if observation in ('unaligned','clipped','overlap_gap','expired','invalid','regression','context_reset','unavailable'):
-                self._flush_pending()
+                if not self._flush_pending():
+                    self._interrupt()
+                    return self._status('queue_full')
                 return self._status('row_gap' if observation=='overlap_gap' else 'row_wait')
             # A tolerated zero shift admits no new rows and cannot preserve
             # an exact cross-frame wrapped-message witness.
@@ -223,7 +227,9 @@ class NativeChatSession:
             if not self._enqueue(batches):
                 self.validated_frame=False
                 # Never commit a later held row after dropping earlier jobs.
-                self.counts['dropped_rows']+=sum(len(rows) for _,rows in self.wrap.flush())
+                for _,rows in self.wrap.flush():
+                    self.counts['dropped_rows']+=len(rows)
+                    self._record(self.flow,'observe_queue',rows,self.colours,False)
                 self._interrupt()
                 return self._status('queue_full')
             if (self.evidence is not None and delivery is not None and self.counts['queued_rows']>queued_before
