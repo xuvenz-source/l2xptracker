@@ -49,11 +49,13 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
                         and poll.batch is not None and 0<=now-poll.batch.received_at<=MAX_AGE
                         and not halt.is_set() and gate.accepts(session.revision))
                 if active:
+                    received=poll.batch.received_at
                     if last_active is not None and last_revision==session.revision:
-                        elapsed=now-last_active
+                        elapsed=received-last_active
                         if 0<=elapsed<=MAX_AGE:app.active_seconds+=elapsed
-                    last_active=now;last_revision=session.revision
+                    last_active=received;last_revision=session.revision
                 elif status not in ACTIVE or last_revision!=session.revision or (
+                        poll is not None and poll.status=='frame') or (
                         last_active is not None and now-last_active>MAX_AGE):
                     last_active=None
             dropped=session.counts.get('dropped_rows',0)-reported_drops
@@ -71,7 +73,8 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
             if active:
                 interrupted=False
                 state('SESSION ACTIVE' if session.counts['queued'] else 'CHAT READY')
-            elif status not in ACTIVE:state('WAITING FOR CHAT')
+            elif status not in ACTIVE or (poll is not None and poll.status=='frame') or last_active is None:
+                state('WAITING FOR CHAT')
             performance.observe_queue(jobs.qsize())
             wait(max(0.,POLL_INTERVAL-(clock()-tick)))
     except Exception:

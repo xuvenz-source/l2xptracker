@@ -73,6 +73,29 @@ class NativeWorkerTests(unittest.TestCase):
                 self.assertEqual(self.app.active_seconds,0.)
                 self.assertTrue(any(kind=='gap' for kind,_ in self.messages()))
 
+    def test_active_time_uses_receipt_not_processing_time(self):
+        frames=iter(((1.,.01),(1.1,.07),(1.2,.04)))
+        def step():
+            received,latency=next(frames)
+            self.now=received+latency
+            self.session.last_poll=SimpleNamespace(status='frame',
+                batch=SimpleNamespace(received_at=received))
+            return 'no_rows'
+        self.session.step.side_effect=step
+        # Receipt/processing schedules remain monotonic in the test.
+        self.run_worker()
+        self.assertAlmostEqual(self.app.active_seconds,.2)
+
+    def test_invalid_fresh_frame_breaks_timing_even_with_no_rows(self):
+        step=self.session.step.side_effect
+        def next_step():
+            self.session.validated_frame=self.calls!=1
+            return step()
+        self.session.step.side_effect=next_step
+        self.run_worker()
+        self.assertEqual(self.app.active_seconds,0.)
+        self.assertIn(('capture_state','WAITING FOR CHAT'),self.messages())
+
     def test_paused_time_not_counted(self):
         self.gate.toggle()
         self.run_worker()

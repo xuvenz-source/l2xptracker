@@ -34,6 +34,14 @@ class FrameFenceTests(unittest.TestCase):
         self.assertEqual(f.admit(batch(2,.61),.62,CTX)[0],'baseline')
         self.assertEqual(f.admit(batch(3,.63),.64,'focused')[0],'baseline')
 
+    def test_duplicate_cannot_bridge_context_change(self):
+        f=ChatFrameFence(20,60)
+        original=batch(1,0.)
+        self.assertEqual(f.admit(original,.01,CTX)[0],'baseline')
+        self.assertEqual(f.admit(original,.02,'focused')[0],'context_reset')
+        self.assertEqual(f.admit(batch(2,.015),.03,CTX)[0],'expired')
+        self.assertEqual(f.admit(batch(3,.04),.05,CTX)[0],'baseline')
+
     def test_regressed_and_invalid_frames(self):
         f=ChatFrameFence(20,60)
         f.admit(batch(3,0.),.01,CTX)
@@ -76,6 +84,24 @@ class ShadowTests(unittest.TestCase):
             self.assertIsNone(s.observe(batch(2,.1,rgb=rgb+1),.11,CTX))
         self.assertEqual(s.last_observation,'delivery_failed')
         self.assertEqual(s.report()['delivery_failed_rows'],1)
+
+    def test_fuzzy_stationary_match_is_a_gap(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'})
+        rgb=np.ones((60,20,3),np.uint8)
+        old=np.ones((4,12,20),bool)
+        changed=old.copy();changed[-1,0,0]=False
+        with patch('native_chat_shadow.row_alignment',return_value=(15,0,True)),patch(
+                'native_chat_shadow.bottom_clipped',return_value=False),patch(
+                'native_chat_shadow.aligned_rows',side_effect=[(old,None),(changed,None),(changed,None)]),patch(
+                'native_chat_shadow.overlap',return_value=0):
+            s.observe(batch(1,0.,rgb=rgb),.01,CTX)
+            s.observe(batch(2,.1,rgb=rgb+1),.11,CTX)
+            self.assertEqual(s.last_observation,'overlap_gap')
+            s.observe(batch(3,.2,rgb=rgb+2),.21,CTX)
+            self.assertEqual(s.last_observation,'valid')
+        self.assertEqual(s.report()['ambiguous_stationary_overlap'],1)
+        self.assertEqual(s.report()['stationary_overlap'],1)
+        self.assertNotIn('observed_new_rows',s.report())
 
     def test_no_rows_when_alignment_unconfirmed(self):
         s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'})

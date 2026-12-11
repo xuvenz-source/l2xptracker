@@ -69,6 +69,9 @@ class ChatFrameFence:
                 if (gen,tick,received)!=(self.generation,self.tick,self.receipt):
                     self.interrupt(now)
                     return 'regression',None
+                if context!=self.context:
+                    self.interrupt(now)
+                    return 'context_reset',None
                 return 'no_new_frame',None
             if tick==self.tick:
                 self.interrupt(now)
@@ -164,7 +167,13 @@ class NativeChatShadow:
                 self.counts['unresolved_overlap']+=1
                 self.last_observation='overlap_gap'
             elif shift==0:
-                self.counts['stationary_overlap']+=1
+                if np.array_equal(self.old,masks):
+                    self.counts['stationary_overlap']+=1
+                else:
+                    # A fuzzy zero-scroll match can hide changed physical rows.
+                    # Never use it as evidence of uninterrupted native tracking.
+                    self.counts['ambiguous_stationary_overlap']+=1
+                    self.last_observation='overlap_gap'
             elif exact_unique_overlap(self.old,masks,shift):
                 self.counts['exact_positive_overlap']+=1
                 self.counts['observed_new_rows']+=shift
