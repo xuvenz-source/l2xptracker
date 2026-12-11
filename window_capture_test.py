@@ -46,6 +46,50 @@ def observation_state(api,target,region):
     except Exception:return 'uncertain'
 
 
+def observation_states(api,target,regions,*,context=observation_state):
+    """Coherent auxiliary-region context snapshot, no cross-poll cache.
+
+    Custom or older API implementations retain independent checks. A
+    failed native batch scan is never interpreted as actual obstruction.
+    """
+    if not regions:return {}
+    if context is not observation_state or not callable(getattr(type(api),'regions_clear',None)):
+        out={}
+        for name,region in regions.items():
+            try:out[name]=context(api,target,region)
+            except Exception:out[name]='uncertain'
+        return out
+    uncertain=dict.fromkeys(regions,'uncertain')
+    try:
+        h=target.hwnd
+        if not api.usable(h) or api.pid(h)!=target.pid:
+            return dict.fromkeys(regions,'unavailable')
+        geo=api.geometry(h)
+        if geo is None or geo[2:]!=(target.width,target.height):
+            return dict.fromkeys(regions,'unavailable')
+        focused=api.foreground()==h
+        x,y,w,height=geo
+        rects={}
+        for name,r in regions.items():
+            l,t,rw,rh=(r[k] for k in ('left','top','width','height'))
+            if (any(type(v) is not int for v in (l,t,rw,rh)) or min(l,t)<0
+                    or min(rw,rh)<=0 or l+rw>w or t+rh>height):
+                continue
+            rects[name]=dict(left=x+l,top=y+t,width=rw,height=rh)
+        clear=api.regions_clear(h,rects)
+        if (not api.usable(h) or api.pid(h)!=target.pid or api.geometry(h)!=geo
+                or (api.foreground()==h)!=focused):
+            return uncertain
+        if (not isinstance(clear,dict) or set(clear)!=set(rects)
+                or any(type(v) is not bool for v in clear.values())):
+            return uncertain
+        for name,visible in clear.items():
+            uncertain[name]=('focused' if visible else 'uncertain') if focused else (
+                'background_visible' if visible else 'background_obstructed')
+        return uncertain
+    except Exception:return uncertain
+
+
 def capture_trial(api,target,region,halt,publish,*,source_factory=None,duration=DURATION,
                   clock=time.monotonic,wait=None):
     """Worker-only trial; publish immutable scalar summaries, never pixels."""

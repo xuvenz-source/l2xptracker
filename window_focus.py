@@ -100,6 +100,33 @@ class Windows:
                     if intersects(region,(rect.left,rect.top,rect.right,rect.bottom)):return False
             h=self.u.GetWindow(h,3)
         return bool(self.usable(hwnd))
+    def regions_clear(self,hwnd,regions):
+        """One conservative Z-order traversal for a set of screen rectangles.
+
+        None means the scan was incomplete, not proof of obstruction.
+        No window metadata is retained beyond this call. The single-region
+        desktop capture method deliberately remains unchanged.
+        """
+        if not regions:return {}
+        result=dict.fromkeys(regions,True)
+        visited={hwnd};h=self.u.GetWindow(hwnd,3)
+        while h:
+            if h in visited or len(visited)>2048:return None
+            visited.add(h)
+            if self.usable(h):
+                cloaked=wintypes.DWORD()
+                hidden=bool(self.dwm and self.dwm(h,14,ctypes.byref(cloaked),
+                            ctypes.sizeof(cloaked))==0 and cloaked.value)
+                if not hidden:
+                    rect=wintypes.RECT()
+                    if not self.u.GetWindowRect(h,ctypes.byref(rect)):return None
+                    bounds=(rect.left,rect.top,rect.right,rect.bottom)
+                    if bounds[2]<bounds[0] or bounds[3]<bounds[1]:return None
+                    for name,region in regions.items():
+                        if result[name] and intersects(region,bounds):result[name]=False
+            h=self.u.GetWindow(h,3)
+        return result if self.usable(hwnd) else None
+
     def geometry(self, hwnd):
         r = wintypes.RECT(); p = wintypes.POINT(0, 0)
         if not self.u.GetClientRect(hwnd, ctypes.byref(r)) or not self.u.ClientToScreen(hwnd, ctypes.byref(p)):

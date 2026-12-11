@@ -14,7 +14,7 @@ from native_target_reward_audit import ReceiptClock
 from native_region_scheduler import DEFAULT_GROUPS,finite
 from window_capture import MAX_AGE
 from vitals import clean_vitals
-from window_capture_test import observation_state
+from window_capture_test import observation_state,observation_states
 from performance_stats import performance
 
 
@@ -76,13 +76,9 @@ class NativeRegionSession:
         if self.reward_clock is not None:self.reward_clock.check()
 
     def contexts(self):
-        result={}
         with performance.timed('native_region_context'):
-            for name,rect in self.plan.regions.items():
-                if name=='chat':continue
-                try:result[name]=self.context(self.api,self.target,rect)
-                except Exception:result[name]='uncertain'
-        return result
+            regions={name:rect for name,rect in self.plan.regions.items() if name!='chat'}
+            return observation_states(self.api,self.target,regions,context=self.context)
 
     def policy(self):
         paused,revision,focus,target,chat=self.gate.capture_context(self.target,self.chat)
