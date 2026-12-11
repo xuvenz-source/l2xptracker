@@ -24,9 +24,9 @@ class NativeCandidateTests(unittest.TestCase):
     def policy(self):
         return self.revision,self.contexts,self.eligible
 
-    def frame(self,seq,now,missing=()):
+    def frame(self,seq,now,missing=(),pixel=1):
         self.now=now
-        crops={k:np.ones((15,20,3),np.uint8) for k in self.regions if k not in missing}
+        crops={k:np.full((15,20,3),pixel,np.uint8) for k in self.regions if k not in missing}
         for rgb in crops.values():rgb.setflags(write=False)
         batch=RegionFrame(seq,now,seq,crops,0,frozenset(missing))
         return self.a.advance(CapturePoll('frame',1,batch),self.revision,self.contexts,
@@ -119,6 +119,62 @@ class NativeCandidateTests(unittest.TestCase):
         self.assertEqual(set(result),{'vitals','progress'})
         self.contexts['target']=CTX
         self.assertNotIn('target',self.a.snapshot(self.policy))
+
+    def enable_vital_cache(self):
+        self.readers['vitals'].return_value=((.7,(70,100)),(.5,(50,100)))
+        self.a=NativeRegionCandidates(self.regions,self.readers,clock=lambda:self.now,cache_vitals=True)
+
+    def test_identical_success_reuses_decoder_but_not_delivery_metadata(self):
+        self.enable_vital_cache()
+        first=self.frame(1,0.)['vitals']
+        second=self.frame(2,.2)['vitals']
+        self.assertEqual(first.pairs,second.pairs)
+        self.assertNotEqual(first.delivery.token,second.delivery.token)
+        self.assertEqual(second.delivery.received_at,.2)
+        self.readers['vitals'].assert_called_once()
+        self.frame(3,.4,pixel=2)
+        self.assertEqual(self.readers['vitals'].call_count,2)
+        report=self.a.report()
+        self.assertEqual(report['counts']['vitals']['exact_input_reused'],1)
+        self.assertEqual(report['counts']['vitals']['decoder_calls'],2)
+        self.assertEqual(report['vital_cache']['retained_bytes'],900)
+
+    def test_partial_or_failed_decode_never_cached(self):
+        self.enable_vital_cache()
+        self.readers['vitals'].return_value=((.7,(70,100)),(.5,None))
+        self.frame(1,0.);self.frame(2,.2)
+        self.assertEqual(self.readers['vitals'].call_count,2)
+        self.assertEqual(self.a.report()['vital_cache']['retained_bytes'],0)
+        self.readers['vitals'].side_effect=RuntimeError()
+        self.frame(3,.4)
+        self.assertEqual(self.a.report()['vital_cache']['retained_bytes'],0)
+
+    def test_context_gap_and_interrupt_clear_cache(self):
+        self.enable_vital_cache()
+        self.frame(1,0.)
+        self.frame(2,.1,missing=('player',))
+        self.assertEqual(self.a.report()['vital_cache']['retained_bytes'],0)
+        self.frame(3,.2)
+        self.contexts['player']='focused'
+        self.frame(4,.4)
+        self.assertEqual(self.readers['vitals'].call_count,3)
+        self.a.interrupt()
+        self.assertEqual(self.a.report()['vital_cache']['retained_bytes'],0)
+
+    def test_oversized_input_does_not_retain_pixels(self):
+        self.enable_vital_cache()
+        with patch('native_region_candidates.VITAL_CACHE_MAX_BYTES',100):
+            self.frame(1,0.);self.frame(2,.2)
+        self.assertEqual(self.readers['vitals'].call_count,2)
+        self.assertEqual(self.a.report()['vital_cache']['retained_bytes'],0)
+
+    def test_other_groups_continue_independent_decoding(self):
+        self.enable_vital_cache()
+        self.frame(1,0.);self.frame(2,.3)
+        self.frame(3,.6);self.frame(4,1.)
+        self.assertEqual(self.readers['vitals'].call_count,1)
+        self.assertEqual(self.readers['target'].call_count,4)
+        self.assertEqual(self.readers['progress'].call_count,2)
 
     def test_reader_exception_is_local(self):
         self.readers['target'].side_effect=ValueError('private')

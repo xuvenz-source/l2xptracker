@@ -68,7 +68,7 @@ class NativeRegionSession:
                  context=observation_state):
         self.plan=plan;self.api=api;self.target=target;self.chat=dict(chat)
         self.halt=halt;self.gate=gate;self.clock=clock;self.context=context
-        self.adapter=NativeRegionCandidates(plan.regions,plan.readers,clock=clock)
+        self.adapter=NativeRegionCandidates(plan.regions,plan.readers,clock=clock,cache_vitals=True)
         self.failed=False
         self.target_continuity=NativeTargetContinuity() if 'target' in plan.readers else None
         self.character_continuity=CharacterCandidateContinuity() if 'character' in plan.readers else None

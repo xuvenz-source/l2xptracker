@@ -25,6 +25,8 @@ from native_character import character_reader
 from native_region_scheduler import NativeRegionScheduler, DEFAULT_GROUPS
 from performance_stats import performance
 
+VITAL_CACHE_MAX_BYTES=128*1024
+
 
 @dataclass(frozen=True)
 class RegionCandidate:
@@ -136,16 +138,17 @@ def candidate_readers(target,regions,status,saved):
 
 
 class NativeRegionCandidates:
-    def __init__(self,regions,readers,*,clock=time.monotonic):
+    def __init__(self,regions,readers,*,clock=time.monotonic,cache_vitals=False):
         if not set(readers).issubset(DEFAULT_GROUPS):
             raise ValueError('Unknown native candidate group')
         self.scheduler=NativeRegionScheduler(regions,{k:DEFAULT_GROUPS[k] for k in readers})
         self.readers=dict(readers);self.clock=clock
         self.current={};self.counts={k:Counter() for k in readers}
         self.policy_counts=Counter()
+        self.cache_vitals=cache_vitals is True;self.vital_cache=None
 
     def interrupt(self):
-        self.scheduler.interrupt();self.current.clear()
+        self.scheduler.interrupt();self.current.clear();self.vital_cache=None
 
     def _policy(self,policy):
         self.policy_counts['queries']+=1
@@ -163,7 +166,15 @@ class NativeRegionCandidates:
             return self.scheduler.accepts(delivery,self.clock(),revision,contexts,eligible=eligible)
         except Exception:return False
 
-    def snapshot(self,policy):
+    @staticmethod
+    def _vital_identity(delivery):
+        rgb=delivery.crops['player']
+        if rgb.nbytes>VITAL_CACHE_MAX_BYTES:return None
+        # Exact bytes, not a hash or similarity threshold. No array retained.
+        return (delivery.epoch,delivery.revision,delivery.generation,delivery.continuity,
+                delivery.contexts,rgb.shape,rgb.tobytes())
+
+    def snapshot(self,policy,*,replaced=()):
         """Return only current scalar candidates; invalidation is permanent."""
         if not self.current:return {}
         # One fresh, detached context snapshot for all existing scalar
@@ -173,37 +184,54 @@ class NativeRegionCandidates:
         for group,candidate in tuple(self.current.items()):
             if not self._accepted(candidate.delivery,state):
                 self.current.pop(group,None)
+                if group=='vitals' and group not in replaced:self.vital_cache=None
                 self.counts[group]['invalidated']+=1
         return dict(self.current)
 
     def advance(self,poll,revision,contexts,policy,*,eligible=True):
         deliveries=self.scheduler.advance(poll,revision,contexts,self.clock(),eligible=eligible)
+        if self.vital_cache is not None and 'vitals' not in self.scheduler.current:
+            self.vital_cache=None
         if not deliveries:return self.snapshot(policy)
-        self.snapshot(policy)
+        self.snapshot(policy,replaced=deliveries)
         for group,delivery in deliveries.items():
             self.current.pop(group,None)
             count=self.counts[group]
             if not self._accepted(delivery,self._policy(policy)):
+                if group=='vitals':self.vital_cache=None
                 count['discarded']+=1;continue
             count['attempts']+=1
-            pairs=(None,None);columns=None
+            pairs=(None,None);columns=None;identity=None
             try:
                 with performance.timed('native_region_'+group):
-                    raw=self.readers[group](delivery.crops)
-                    if group=='vitals':values,pairs=normalise_vitals(raw)
-                    elif group=='target' and isinstance(raw,tuple) and len(raw)==3:
-                        values=_normalise(group,raw[:2]);columns=checked_columns(raw[2])
-                        if values is None or values[1] is None:columns=None
-                    else:values=_normalise(group,raw)
+                    if group=='vitals' and self.cache_vitals:
+                        identity=self._vital_identity(delivery)
+                    if (identity is not None and not delivery.baseline
+                            and self.vital_cache is not None and self.vital_cache[0]==identity):
+                        values,pairs=self.vital_cache[1:]
+                        count['exact_input_reused']+=1
+                    else:
+                        if group=='vitals':self.vital_cache=None
+                        count['decoder_calls']+=1
+                        raw=self.readers[group](delivery.crops)
+                        if group=='vitals':values,pairs=normalise_vitals(raw)
+                        elif group=='target' and isinstance(raw,tuple) and len(raw)==3:
+                            values=_normalise(group,raw[:2]);columns=checked_columns(raw[2])
+                            if values is None or values[1] is None:columns=None
+                        else:values=_normalise(group,raw)
             except Exception:
+                if group=='vitals':self.vital_cache=None
                 count['errors']+=1;continue
             if not self._accepted(delivery,self._policy(policy)):
+                if group=='vitals':self.vital_cache=None
                 count['discarded']+=1;continue
             if values is None:
                 count['abstained']+=1;continue
             self.current[group]=RegionCandidate(replace(delivery,crops=None),values,pairs,columns)
             count['candidates']+=1
             if group=='vitals':
+                if identity is not None and all(pair is not None for pair in pairs):
+                    self.vital_cache=(identity,values,pairs)
                 for k,fraction,pair in zip(('hp','mp'),values,pairs):
                     count[k+('_exact' if pair is not None else '_fill_only' if fraction is not None else '_unreadable')]+=1
         return self.snapshot(policy)
@@ -211,4 +239,6 @@ class NativeRegionCandidates:
     def report(self):
         return dict(counts={k:dict(v) for k,v in self.counts.items()},
                     scheduling=self.scheduler.report(),policy=dict(self.policy_counts),
+                    vital_cache=dict(enabled=self.cache_vitals,retained_bytes=len(self.vital_cache[0][-1]) if self.vital_cache is not None else 0,
+                                     max_bytes=VITAL_CACHE_MAX_BYTES,scope='One exact successful player crop; not an independent decoder vote.'),
                     scope='Native scalar candidates only; no verified readings or attribution.')
