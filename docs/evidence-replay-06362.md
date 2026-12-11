@@ -19,3 +19,7 @@ Record weapon, grade, known units consumed per activation, starting and ending s
 ## Verification
 
 Seven new regressions cover current and legacy counters, missing values, tied shadow candidates, inconsistent totals, nonfinite scores, archive digest and duplicate/invalid JSON handling. Windows CI and real 0.63.61 evidence remain required. Developer-only script; no runtime import from the tracker.
+
+## Native glyph coverage summary
+
+`python reviewed_native_audit.py BUNDLE.zip --labels LABELS.json` now includes `glyph_coverage`: capture geometry coverage by independently labelled personal reward type; and fixed token-failure cohorts for XP, Adena, green items, yellow items and blue consumables. Each reports audited rows, unavailable rows, failed-token rows, total failed tokens and closed categories for strict failure reason, role and low/high threshold state and relation. An empty failure list is an observed audit without failed tokens; a missing audit is unavailable. Item colour profile cohorts overlap and must not be added together. This is offline prioritisation, not a new recognizer or a production authorization. Two new tests exercise missing geometry, threshold ambiguity, distinct colour profiles and fixed-field redaction. No additional live processing.
