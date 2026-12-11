@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock
 import tkinter as tk
 from tkinter import ttk
-from workspace_widgets import fit_columns,reflow_controls,PageHeader,wrapped_label
+from workspace_widgets import fit_columns,reflow_controls,PageHeader,wrapped_label,ResponsiveFields,move_navigation_focus,bind_navigation_focus
 
 
 class WorkspaceWidgetTests(unittest.TestCase):
@@ -33,6 +33,76 @@ class WorkspaceWidgetTests(unittest.TestCase):
         self.assertEqual(app._hud_list_columns,1)
         self.assertEqual(app.hud_order,['a','b','c','d','e'])
         app.apply_hud_config.assert_not_called()
+
+    def test_responsive_fields_stack_and_restore_without_recreating_controls(self):
+        form=ResponsiveFields.__new__(ResponsiveFields)
+        label=Mock(winfo_reqwidth=Mock(return_value=160))
+        control=Mock(winfo_reqwidth=Mock(return_value=180))
+        form.fields=[(label,control)];form.stacked=None
+        form.winfo_width=Mock(return_value=400);form.columnconfigure=Mock()
+        form.reflow()
+        control.grid.assert_called_once_with(row=0,column=1,columnspan=1,sticky='ew',pady=3)
+        form.winfo_width.return_value=300;form.reflow()
+        self.assertTrue(form.stacked)
+        control.grid.assert_called_with(row=1,column=0,columnspan=2,sticky='ew',pady=(0,4))
+        form.reflow()
+        self.assertEqual(control.grid.call_count,2)
+        form.winfo_width.return_value=400;form.reflow()
+        self.assertFalse(form.stacked)
+        self.assertEqual(control.grid.call_count,3)
+        control.destroy.assert_not_called()
+
+    def test_navigation_arrows_move_focus_without_activation(self):
+        buttons={key:Mock() for key in ('a','b','c')}
+        self.assertEqual(move_navigation_focus(buttons,'a',-1),'break')
+        buttons['c'].focus_set.assert_called_once_with()
+        move_navigation_focus(buttons,'c',1)
+        buttons['a'].focus_set.assert_called_once_with()
+        move_navigation_focus(buttons,'a','last')
+        self.assertEqual(buttons['c'].focus_set.call_count,2)
+        move_navigation_focus(buttons,'c','first')
+        self.assertEqual(buttons['a'].focus_set.call_count,2)
+        move_navigation_focus(buttons,'unknown',1)
+        for button in buttons.values():button.invoke.assert_not_called()
+        bind_navigation_focus(buttons,vertical=True)
+        callbacks={call.args[0]:call.args[1] for call in buttons['b'].bind.call_args_list}
+        self.assertEqual(set(callbacks),{'<Up>','<Down>','<Home>','<End>'})
+        callbacks['<Down>'](None)
+        self.assertEqual(buttons['c'].focus_set.call_count,3)
+
+    def test_hud_reorder_reuses_existing_rows_and_resolves_current_index(self):
+        from tracker import App
+        app=App.__new__(App)
+        app.hud_list=Mock(winfo_width=Mock(return_value=500))
+        app._hud_rows_parent=app.hud_list
+        rows={key:Mock(winfo_reqwidth=Mock(return_value=195)) for key in ('a','b','c')}
+        app._hud_rows_by_key=rows;app.hud_order=['a','b','c'];app.apply_hud_config=Mock()
+        app.draw_hud_list()
+        app.move_hud_key('a',1)
+        self.assertEqual(app.hud_order,['b','a','c'])
+        self.assertEqual(app.hud_order_rows,[rows['b'],rows['a'],rows['c']])
+        app.move_hud_key('a',1)
+        self.assertEqual(app.hud_order,['b','c','a'])
+        self.assertIs(app.hud_order_rows[2],rows['a'])
+        app.move_hud_key('a',1)
+        app.move_hud_key('missing',-1)
+        self.assertEqual(app.apply_hud_config.call_count,2)
+        for row in rows.values():row.destroy.assert_not_called()
+
+    def test_hud_drag_resolves_key_after_order_change(self):
+        from tracker import App
+        app=App.__new__(App)
+        app.hud_order=['b','a','c'];app.hud_drag_key='a'
+        app.hud_order_rows=[Mock(winfo_rootx=Mock(return_value=0),
+                                 winfo_rooty=Mock(return_value=i*20),
+                                 winfo_width=Mock(return_value=100),
+                                 winfo_height=Mock(return_value=20)) for i in range(3)]
+        app.draw_hud_list=Mock();app.apply_hud_config=Mock()
+        app.drop_widget(Mock(x_root=10,y_root=45))
+        self.assertEqual(app.hud_order,['b','c','a'])
+        self.assertIsNone(app.hud_drag_key)
+        app.draw_hud_list.assert_called_once_with()
+        app.apply_hud_config.assert_called_once_with()
 
     def test_target_filters_reflow_without_recreating_entries(self):
         from target_history_ui import TargetHistoryWindow
