@@ -50,6 +50,11 @@ jobs:
           python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture-probe.txt -d probe-wheels
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python audit_window_capture_wheel.py probe-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output native-wheel-audit.json
+      - name: Inventory exact native dependency closure without executing it
+        run: |
+          python audit_native_closure.py probe-wheels --output native-closure-inventory.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content native-closure-inventory.json
       - name: Install into disposable isolated virtual environment
         run: |
           python -m venv capture-probe-env
@@ -80,6 +85,7 @@ jobs:
           name: window-capture-native-probe
           path: |
             native-wheel-audit.json
+            native-closure-inventory.json
             native-smoke.json
             frozen-capture-smoke.json
           if-no-files-found: warn
