@@ -62,3 +62,41 @@ def reflow_controls(cells,columns,footer=None):
         cell.grid_configure(row=i//columns,column=i%columns,sticky='w')
     if footer is not None:
         footer.grid_configure(row=(len(cells)+columns-1)//columns,column=0,columnspan=columns)
+
+
+class ResponsiveFields(ttk.Frame):
+    """Keep labelled controls side-by-side or stack them at their native widths."""
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.fields=[];self.stacked=None
+        self.columnconfigure(0,weight=0)
+        self.columnconfigure(1,weight=1)
+        self.bind('<Configure>',self.reflow,add='+')
+        self.bind('<Map>',self.reflow,add='+')
+
+    def add(self,title,control):
+        if control.master is not self:raise ValueError('Field must belong to this form')
+        label=ttk.Label(self,text=title)
+        self.fields.append((label,control))
+        self.stacked=None
+        self.layout_fields(False)
+        return control
+
+    def reflow(self,event=None):
+        if not self.fields:return
+        width=self.winfo_width()
+        if width<=1:return
+        needed=max(label.winfo_reqwidth() for label,_ in self.fields)+max(
+            control.winfo_reqwidth() for _,control in self.fields)+10
+        self.layout_fields(width<needed)
+
+    def layout_fields(self,stacked):
+        if stacked==self.stacked:return
+        self.stacked=stacked
+        self.columnconfigure(0,weight=1 if stacked else 0)
+        self.columnconfigure(1,weight=0 if stacked else 1)
+        for i,(label,control) in enumerate(self.fields):
+            label.grid(row=i*2 if stacked else i,column=0,columnspan=2 if stacked else 1,
+                       sticky='w',padx=0 if stacked else (0,10),pady=(4,0) if stacked else 3)
+            control.grid(row=i*2+1 if stacked else i,column=0 if stacked else 1,
+                         columnspan=2 if stacked else 1,sticky='ew',pady=(0,4) if stacked else 3)
