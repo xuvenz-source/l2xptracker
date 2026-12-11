@@ -86,7 +86,9 @@ class ItemLibraryPage(ttk.Frame):
         if self.result is None:return
         try:ok,result=self.result.get_nowait()
         except queue.Empty:
-            self.poll_job=self.after(100,self.poll);return
+            try:self.poll_job=self.after(100,self.poll)
+            except Exception:diagnostic('Artwork completion poll scheduling failed; heartbeat will retry',exc_info=True)
+            return
         self.result=None;self.set_install_controls(False)
         if not ok:
             self.status.set('Artwork installation failed; previous catalogue retained.')
