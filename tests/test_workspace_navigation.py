@@ -100,6 +100,51 @@ class WorkspaceNavigationTests(unittest.TestCase):
                                ('theme','Theme settings')):
             self.assertIn(expected,[label for label,_ in app.matching_commands(commands,query)])
 
+    def test_settings_index_switches_layout_without_recreating_pages(self):
+        from tracker import App
+        from unittest.mock import Mock
+        app=App.__new__(App)
+        app.settings_index=Mock(winfo_reqwidth=Mock(return_value=200))
+        app.settings_compact_bar=Mock();app.settings_tabs=Mock()
+        app.settings_compact=False;app.sync_settings_navigation=Mock()
+        app.reflow_settings_index(1)
+        app.reflow_settings_index(700)
+        app.settings_index.pack_forget.assert_not_called()
+        app.reflow_settings_index(600)
+        self.assertTrue(app.settings_compact)
+        app.settings_index.pack_forget.assert_called_once_with()
+        app.settings_compact_bar.pack.assert_called_once_with(side='top',fill='x',before=app.settings_tabs,pady=(0,6))
+        app.reflow_settings_index(590)
+        app.settings_index.pack_forget.assert_called_once_with()
+        app.reflow_settings_index(700)
+        self.assertFalse(app.settings_compact)
+        app.settings_compact_bar.pack_forget.assert_called_once_with()
+        app.settings_index.pack.assert_called_once_with(side='left',fill='y',before=app.settings_tabs)
+        app.settings_tabs.pack_forget.assert_not_called()
+        app.settings_tabs.select.assert_not_called()
+        self.assertEqual(app.sync_settings_navigation.call_count,2)
+
+    def test_settings_picker_and_deep_link_respect_busy_state(self):
+        from tracker import App
+        from unittest.mock import Mock
+        app=App.__new__(App)
+        app.settings_scroll={'HUD':'hud-page','Advanced':'diagnostics-page'}
+        app.settings_captions={'HUD':'Game HUD','Advanced':'Diagnostics & data'}
+        app.settings_choice=Mock(get=Mock(return_value='Diagnostics & data'))
+        app.settings_tabs=Mock();app.navigate=Mock();app.sync_settings_navigation=Mock()
+        app.update_busy=False;app.selecting=True
+        app.choose_settings_section()
+        app.settings_tabs.select.assert_not_called()
+        app.selecting=False;app.update_busy=True
+        app.choose_settings_section()
+        app.settings_tabs.select.assert_not_called()
+        app.update_busy=False
+        app.open_settings_section('missing')
+        app.settings_tabs.select.assert_not_called()
+        app.choose_settings_section()
+        app.navigate.assert_called_once_with('settings')
+        app.settings_tabs.select.assert_called_once_with('diagnostics-page')
+
     def test_settings_deep_link_keys_preserved(self):
         keys=[key for _,entries in SETTINGS_GROUPS for key,_ in entries]
         self.assertEqual(len(keys),len(set(keys)))
