@@ -159,8 +159,13 @@ jobs:
           architecture: x64
       - run: python -m pip install -r requirements-build.txt
       - name: Install audited native research candidate dependencies
-        if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06362-evidence-replay' && github.event.pull_request.head.repo.full_name == github.repository
+        if: (github.ref == 'refs/heads/experimental' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06362-evidence-replay' && github.event.pull_request.head.repo.full_name == github.repository)
         run: |
+          python -c "from version import BUILD_CHANNEL,NATIVE_CAPTURE_RESEARCH; assert BUILD_CHANNEL=='experimental' and type(NATIVE_CAPTURE_RESEARCH) is bool"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $enabled = python -c "from version import NATIVE_CAPTURE_RESEARCH; print(int(NATIVE_CAPTURE_RESEARCH))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($enabled -ne '1') { Write-Host 'Native research disabled for this version'; exit 0 }
           python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture.txt -r requirements-window-capture-numpy.txt -d native-build-wheels
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python audit_window_capture_wheel.py native-build-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output native-build-audit.json
@@ -196,7 +201,9 @@ jobs:
       - name: Build and smoke test portable app
         shell: pwsh
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_HEAD_REF -eq 'dev/06362-evidence-replay') {
+          $native = python -c "import version; print(int(version.BUILD_CHANNEL=='experimental' and getattr(version,'NATIVE_CAPTURE_RESEARCH',False)))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($native -eq '1') {
             python build_portable.py --tesseract "$env:PINNED_OCR" --native-capture-research --native-capture-wheel native-build-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl
           } else {
             python build_portable.py --tesseract "$env:PINNED_OCR"
@@ -397,6 +404,7 @@ jobs:
           cd release-files
           sha256sum -c "$NAME.sha256"
           unzip -tq "$NAME"
+          python3 ../release_capture_gate.py "$NAME" "$VERSION"
           existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | if length <= 1 then .[0] // null else error("Ambiguous release") end')
           if [[ "$existing" != null ]]; then
             if jq -e --arg sha "$GITHUB_SHA" '.draft == false and .prerelease == true and .target_commitish == $sha' <<< "$existing" >/dev/null; then

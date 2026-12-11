@@ -7,6 +7,7 @@ from updater import install_manifest, extract_portable, validate_install, update
 from package_inventory import package_inventory
 from run_capture_smoke import validate_result
 from stage_capture_wrapper import stage_capture, verify_no_opencv
+from release_capture_gate import validate_capture_package
 
 ROOT = Path(__file__).resolve().parent
 NAME = APP_NAME
@@ -109,6 +110,8 @@ def main():
                 matches=[p for p in notices.iterdir() if p.name.lower().replace('_','-')==name]
                 if len(matches)!=1 or not any(p.is_file() for p in matches[0].rglob('*')):
                     raise RuntimeError('Missing native dependency notices: '+name)
+            with (app/'READ ME.txt').open('a',encoding='utf-8') as stream:
+                stream.write('\nEXPERIMENTAL BACKGROUND CAPTURE RESEARCH\nStop tracking and bind chat. In Settings > Advanced, use the background capture research panel to test chat or all calibrated areas for 20 seconds. Switch to the game, then cover it without minimising. Copy results to report scalar diagnostics. The test does not save images or track rewards. Live tracking still uses the desktop capture engine.\n')
             capture_notices=notices/'windows-capture'
             capture_notices.mkdir(exist_ok=False)
             shutil.copy2(package/'LICENCE',capture_notices/'LICENCE')
@@ -164,6 +167,8 @@ def main():
             staged=extract_portable(partial,work/'archive-check')
             validate_install(staged,VERSION)
             print('Release archive extraction and installation validation passed.',flush=True)
+            if args.native_capture_research:
+                validate_capture_package(partial, VERSION, required=True)
             inventory=package_inventory(partial)
             inventory['archive_bytes']=partial.stat().st_size
             print('Portable package inventory (bytes):\n'+json.dumps(inventory,indent=2),flush=True)
