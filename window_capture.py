@@ -62,11 +62,16 @@ def region_slices(geometry,regions):
 
 def crop_regions(bgra,geometry,regions):
     """Strict BGRA geometry, detached RGB crops; never resize or infer borders."""
+    return crop_slices(bgra,geometry,region_slices(geometry,regions))
+
+
+def crop_slices(bgra,geometry,slices):
+    """Use prevalidated immutable coordinates for a fixed capture session."""
     if (not isinstance(bgra,np.ndarray) or bgra.dtype!=np.uint8
             or bgra.shape!=(geometry.height,geometry.width,4)):
         raise ValueError('Frame geometry or format mismatch')
     result={}
-    for name,(ys,xs) in region_slices(geometry,regions).items():
+    for name,(ys,xs) in slices.items():
         crop=np.array(bgra[ys,xs,2::-1],dtype=np.uint8,order='C',copy=True)
         crop.setflags(write=False)
         result[name]=crop
@@ -79,6 +84,7 @@ class RegionFrame:
     received_at:float
     source_tick:int
     crops:dict
+    generation:int=0
 
 
 class LatestRegions:
@@ -86,7 +92,8 @@ class LatestRegions:
     def __init__(self):
         self.lock=Lock();self.latest=None;self.sequence=0;self.last_tick=None
         self.closed=False;self.generation=0
-        self.counts=dict(accepted=0,rejected=0,duplicate=0,invalidated=0)
+        self.counts=dict(accepted=0,rejected=0,duplicate=0,invalidated=0,
+                         geometry_invalid=0,black_region=0,frame_error=0)
 
     def token(self):
         with self.lock:return self.generation
@@ -99,13 +106,14 @@ class LatestRegions:
             if self.last_tick is not None and source_tick<=self.last_tick:
                 self.counts['duplicate']+=1;return False
             self.sequence+=1;self.last_tick=source_tick
-            self.latest=RegionFrame(self.sequence,received_at,source_tick,crops)
+            self.latest=RegionFrame(self.sequence,received_at,source_tick,dict(crops),generation)
             self.counts['accepted']+=1
             return True
 
-    def invalidate(self):
+    def invalidate(self,reason=None):
         with self.lock:
             self.generation+=1;self.latest=None;self.counts['invalidated']+=1
+            if reason in ('geometry_invalid','black_region','frame_error'):self.counts[reason]+=1
 
     def close(self):
         with self.lock:
@@ -117,7 +125,7 @@ class LatestRegions:
             item=self.latest
             if self.closed or item is None or item.sequence<=after:return None
             if not 0<=now-item.received_at<=max_age:return None
-            return RegionFrame(item.sequence,item.received_at,item.source_tick,dict(item.crops))
+            return RegionFrame(item.sequence,item.received_at,item.source_tick,dict(item.crops),item.generation)
 
     def report(self):
         with self.lock:return dict(self.counts,closed=self.closed)
@@ -130,7 +138,7 @@ class WindowCapture:
         self.regions={name:dict(rect) for name,rect in regions.items()}
         self.factory=factory;self.buffer=LatestRegions()
         self.control=None;self.capture=None;self.geometry=None;self.started=False
-        self.error=None
+        self.error=None;self.slices=None
 
     def start(self):
         if self.started or self.buffer.closed:raise RuntimeError('Capture already used')
@@ -138,7 +146,7 @@ class WindowCapture:
         try:
             self.geometry=target_geometry(self.api,self.target)
             if self.geometry is None:raise RuntimeError('Bound window geometry unavailable')
-            region_slices(self.geometry,self.regions)
+            self.slices=region_slices(self.geometry,self.regions)
             factory=self.factory
             if factory is None:
                 from windows_capture import WindowsCapture as factory
@@ -163,22 +171,27 @@ class WindowCapture:
         received=time.monotonic();generation=self.buffer.token()
         try:
             if target_geometry(self.api,self.target)!=self.geometry:
-                self.buffer.invalidate();return
-            crops=crop_regions(frame.frame_buffer,self.geometry,self.regions)
+                self.buffer.invalidate('geometry_invalid');return
+            crops=crop_slices(frame.frame_buffer,self.geometry,self.slices)
             if target_geometry(self.api,self.target)!=self.geometry:
-                self.buffer.invalidate();return
-            if not any(crop.any() for crop in crops.values()):
-                self.buffer.invalidate();return
+                self.buffer.invalidate('geometry_invalid');return
+            # A fully black region is not trusted, even if others contain ink.
+            # This conservative prototype rejects the whole batch.
+            if any(not crop.any() for crop in crops.values()):
+                self.buffer.invalidate('black_region');return
             self.buffer.submit(crops,frame.timespan,received,generation)
         except Exception:
-            self.error='frame_rejected';self.buffer.invalidate()
+            self.error='frame_rejected';self.buffer.invalidate('frame_error')
 
     def read(self,after=0,*,now=None):
         if self.buffer.closed:return None
         if target_geometry(self.api,self.target)!=self.geometry:
-            self.buffer.invalidate();return None
-        if self.control is not None and self.control.is_finished():
-            self.buffer.close();return None
+            self.buffer.invalidate('geometry_invalid');return None
+        try:
+            if self.control is not None and self.control.is_finished():
+                self.buffer.close();return None
+        except Exception:
+            self.error='source_status_failed';self.buffer.close();return None
         return self.buffer.read(after,now=now)
 
     def stop(self):
@@ -186,7 +199,10 @@ class WindowCapture:
         control=self.control
         if control is not None:
             # Do not hold our lock across native stop/join.
-            control.stop()
+            try:control.stop()
+            except Exception:
+                self.error='source_stop_failed'
+                raise
             self.control=None
         self.capture=None
 
