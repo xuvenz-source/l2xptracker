@@ -11,6 +11,11 @@ class NativeCandidateSelfTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'Adena digit probe'):
                 verify()
 
+    def test_missing_observed_cash_witness_fails_closed(self):
+        with patch('observed_adena_live.indexes',return_value=({}, {}, {})):
+            with self.assertRaisesRegex(RuntimeError,'observed Adena pair probe'):
+                verify()
+
     def test_missing_historical_library_fails_closed(self):
         with patch('historical_item_composition.indexes',return_value=({}, {}, {})):
             with self.assertRaisesRegex(RuntimeError,'historical composition index'):

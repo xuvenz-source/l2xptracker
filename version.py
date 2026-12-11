@@ -1,4 +1,4 @@
-VERSION = '0.63.64'
+VERSION = '0.63.65'
 BUILD_CHANNEL = 'experimental'
 # Explicit package capability; stable builds never enable research capture.
 NATIVE_CAPTURE_RESEARCH = True
