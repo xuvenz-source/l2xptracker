@@ -20,7 +20,8 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - name: Download exact candidate wheel without installing
-        run: python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture.txt -d wheel-audit
+        run: |
+          python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture.txt -d wheel-audit
       - name: Inspect static wheel metadata and wrapper
         run: |
           python audit_window_capture_wheel.py wheel-audit/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output window-capture-wheel-audit.json
