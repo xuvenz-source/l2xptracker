@@ -1,4 +1,4 @@
-"""10:53 evidence: explicitly staged individual Adena digits, not live authority."""
+"""Reviewed individual Adena field indexes; no standalone reward authority."""
 from functools import lru_cache
 import re
 import numpy as np

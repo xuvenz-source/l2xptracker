@@ -703,7 +703,7 @@ def paired_small_reward(row,kind,*,_mask_for=None):
     if not adapted or not values or values[0]<=0:return None
     return tuple(values)
 
-def recognise(row,kind,*,allow_paired=True,_mask_for=None):
+def recognise(row,kind,*,allow_paired=True,allow_observed_adena=False,_mask_for=None):
     if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
     # Alignment pitch is padding, not glyph size. Keep the established
     # 16/18-pixel legacy readers; the strict glyph paths validate complete
@@ -730,8 +730,16 @@ def recognise(row,kind,*,allow_paired=True,_mask_for=None):
     if strict[0] is not None and strict[0]==strict[1]:return strict[0]
     if not allow_paired:return None
     candidate=paired_small_reward(row,kind,_mask_for=mask_for)
-    if candidate is not None and all(v==candidate for v in known):
+    if candidate is not None:
+        if not all(v==candidate for v in known):return None
         from experimental_tahoma import active,count
         if active():count('small_'+kind+'_paired_word_recovery')
         return candidate
+    if kind=='adena' and allow_observed_adena:
+        from observed_adena_live import recognise as observed
+        candidate=observed(row,_mask_for=mask_for)
+        if candidate is not None and all(v==candidate for v in known):
+            from experimental_tahoma import active,count
+            if active():count('small_adena_observed_pair_recovery')
+            return candidate
     return None

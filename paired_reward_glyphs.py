@@ -1,7 +1,8 @@
 """Offline comparison of complete rewards using same-colour paired glyphs.
 
-This module deliberately has no tracker integration or reward authority.
-No fuzzy matching, generated glyphs, or full-line witnesses are consulted.
+Geometry and exact token helpers can be reused by a separately gated reader.
+This module alone grants no reward authority. No fuzzy matching, generated
+glyphs, or full-line witnesses are consulted.
 """
 import re
 import numpy as np

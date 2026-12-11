@@ -778,7 +778,11 @@ def configured_ocr_rows(rows,colours,use_templates=False,evidence=None):
         # a failed call can still be retried by the established fallback.
         small_for=None;shared_reward_for=None;native_reward_for=None
         if reward_kind:
-            small_for=result_reader(lambda:recognise_small_reward(row,reward_kind,_mask_for=reward_mask_for))
+            # Only the existing experimental recognition opt-in admits the
+            # additional exact paired cash fallback. XP and stable unchanged.
+            small_for=result_reader(lambda:recognise_small_reward(
+                row,reward_kind,_mask_for=reward_mask_for,
+                **({'allow_observed_adena':True} if reward_kind=='adena' and tahoma_active() else {})))
             native_reward_for=result_reader(lambda:recognise_native_chat(row,reward_kind,_mask_for=reward_mask_for))
             def shared_reward():
                 from chat_glyphs import reward_candidate
