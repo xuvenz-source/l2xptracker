@@ -400,15 +400,20 @@ class PlayerStatus:
         self.update_sp(remaining,stale)
         if hasattr(self,'vital_monitor'):
             values=self.vital_monitor.tick(a,self.config,self.generation,now)
+            readings=self.vital_monitor.readings;native_bars=set()
+            if getattr(a,'session_native_chat',False) is True:
+                from native_hud_vitals import supplement_vitals
+                values,readings,native_bars=supplement_vitals(a,self.config,now,values,readings)
             modes=getattr(a,'hud_config',{}).get('vital_modes',{})
-            for k,(fraction,pair) in self.vital_monitor.readings.items():
+            for k,(fraction,pair) in readings.items():
                 # The monitor's text can include a provisional ~current/max.
                 # Never convert a provisional candidate into a verified pair.
                 text=values[k][1];exact,percent=text.split(' - ',1)
                 mode=modes.get(k,'Both')
                 self.widgets[k]=(k.upper(),exact if mode=='Value' else percent if mode=='Percent' else text)
                 self.widgets[k+'_fill']=fraction
-            summary='  •  '.join(label+' '+value for label,value in values.values())
+            summary='  •  '.join(label+' '+value+(' (native estimate)' if k in native_bars else '')
+                                 for k,(label,value) in values.items())
             if self.vital_summary.get()!=summary:self.vital_summary.set(summary)
         if hasattr(self,'character_summary'):
             name=clean_character(getattr(a,'session_character',None))

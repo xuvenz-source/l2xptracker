@@ -10,6 +10,7 @@ from multi_capture_trial import calibrated_regions
 from native_region_candidates import NativeRegionCandidates,candidate_readers
 from native_region_scheduler import DEFAULT_GROUPS,finite
 from window_capture import MAX_AGE
+from vitals import clean_vitals
 from window_capture_test import observation_state
 
 
@@ -41,6 +42,8 @@ class NativeRegionPlan:
     regions:dict
     readers:dict
     mailbox:CandidateMailbox=field(default_factory=CandidateMailbox)
+    target:object=None
+    vitals_layout:object=None
 
 
 def prepare_region_plan(target,chat,status,saved):
@@ -48,7 +51,9 @@ def prepare_region_plan(target,chat,status,saved):
     readers=candidate_readers(target,regions,status,saved)
     if not readers:return None
     needed={'chat'}|{r for group in readers for r in DEFAULT_GROUPS[group][0]}
-    return NativeRegionPlan({k:dict(v) for k,v in regions.items() if k in needed},readers)
+    layout=clean_vitals(status.get('vitals'),target.width,target.height) if 'vitals' in readers else None
+    return NativeRegionPlan({k:dict(v) for k,v in regions.items() if k in needed},readers,
+                            target=target,vitals_layout=layout)
 
 
 class NativeRegionSession:
