@@ -93,7 +93,8 @@ class LatestRegions:
         self.lock=Lock();self.latest=None;self.sequence=0;self.last_tick=None
         self.closed=False;self.generation=0
         self.counts=dict(accepted=0,rejected=0,duplicate=0,invalidated=0,
-                         geometry_invalid=0,black_region=0,frame_error=0)
+                         geometry_invalid=0,black_region=0,frame_error=0,
+                         timestamp_regression=0,expired=0,receipt_gap=0)
 
     def token(self):
         with self.lock:return self.generation
@@ -101,19 +102,30 @@ class LatestRegions:
     def submit(self,crops,source_tick,received_at,generation):
         with self.lock:
             if self.closed or generation!=self.generation:return False
-            if type(source_tick) is not int or source_tick<0 or not math.isfinite(received_at):
-                self.counts['rejected']+=1;self.latest=None;return False
+            if (type(source_tick) is not int or source_tick<0
+                    or type(received_at) not in (int,float) or not math.isfinite(received_at)):
+                self.counts['rejected']+=1;self._invalidate_locked();return False
             if self.last_tick is not None and source_tick<=self.last_tick:
-                self.counts['duplicate']+=1;return False
+                if source_tick==self.last_tick:self.counts['duplicate']+=1
+                else:self._invalidate_locked('timestamp_regression')
+                return False
+            if self.latest is not None:
+                gap=received_at-self.latest.received_at
+                if gap<0:
+                    self._invalidate_locked('timestamp_regression');return False
+                if gap>MAX_AGE:self._invalidate_locked('receipt_gap')
             self.sequence+=1;self.last_tick=source_tick
-            self.latest=RegionFrame(self.sequence,received_at,source_tick,dict(crops),generation)
+            self.latest=RegionFrame(self.sequence,received_at,source_tick,dict(crops),self.generation)
             self.counts['accepted']+=1
             return True
 
+    def _invalidate_locked(self,reason=None):
+        self.generation+=1;self.latest=None;self.counts['invalidated']+=1
+        if reason in ('geometry_invalid','black_region','frame_error',
+                      'timestamp_regression','expired','receipt_gap'):self.counts[reason]+=1
+
     def invalidate(self,reason=None):
-        with self.lock:
-            self.generation+=1;self.latest=None;self.counts['invalidated']+=1
-            if reason in ('geometry_invalid','black_region','frame_error'):self.counts[reason]+=1
+        with self.lock:self._invalidate_locked(reason)
 
     def close(self):
         with self.lock:
@@ -123,8 +135,10 @@ class LatestRegions:
         now=time.monotonic() if now is None else now
         with self.lock:
             item=self.latest
-            if self.closed or item is None or item.sequence<=after:return None
-            if not 0<=now-item.received_at<=max_age:return None
+            if self.closed or item is None:return None
+            if not 0<=now-item.received_at<=max_age:
+                self._invalidate_locked('expired');return None
+            if item.sequence<=after:return None
             return RegionFrame(item.sequence,item.received_at,item.source_tick,dict(item.crops),item.generation)
 
     def report(self):
