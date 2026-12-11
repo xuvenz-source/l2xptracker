@@ -50,8 +50,50 @@ def overlay():
     extra=build_pair_index(tuple(r for _,r in observations()),9)
     return tuple(frozen_index(a,b,preserve_existing=False) for a,b in zip(index(True),extra))
 
-def candidate(low,high):
-    text,reason=read(low,high,'adena',4,overlay())
+# Same three training fields, reviewed individual digit boundaries.
+# The thirteen reserved fields remain excluded from all training.
+ALL_INTERVALS={1:((0,4),(7,12),(13,18)),
+               4:((0,4),(7,12),(14,19)),
+               7:((0,5),(7,12),(13,18))}
+
+
+def all_digit_observations():
+    for field in FIELDS:
+        source,amount,width,*_=field
+        if source not in ALL_INTERVALS:continue
+        low,high=masks(field)
+        intervals=ALL_INTERVALS[source]
+        digits=str(amount)
+        if len(digits)!=len(intervals):raise ValueError('Digit count')
+        covered=np.zeros(width,bool)
+        previous=0
+        for digit,(a,b) in zip(digits,intervals):
+            if not previous<=a<b<=width or (a and not 1<=a-previous<=4):
+                raise ValueError('Digit spacing')
+            for mask in (low,high):
+                if not mask[:,a].any() or not mask[:,b-1].any():
+                    raise ValueError('Missing reviewed edges')
+                if (a and mask[:,a-1].any()) or (b<width and mask[:,b].any()):
+                    raise ValueError('Joined digit')
+            covered[a:b]=True;previous=b
+            yield source,(digit,9,b-a,*(np.packbits(m[:,a:b]).tobytes().hex() for m in (low,high)))
+        if low[:,~covered].any() or high[:,~covered].any():
+            raise ValueError('Unaccounted field pixels')
+
+
+@lru_cache(maxsize=1)
+def full_training_overlay():
+    extra=build_pair_index(tuple(r for _,r in all_digit_observations()),9)
+    return tuple(frozen_index(a,b,preserve_existing=False) for a,b in zip(index(True),extra))
+
+
+def candidate(low,high,*,all_digits=False):
+    if (not isinstance(low,np.ndarray) or not isinstance(high,np.ndarray)
+            or low.dtype!=bool or high.dtype!=bool or low.ndim!=2
+            or low.shape!=high.shape or low.shape[0]!=9 or not 1<=low.shape[1]<=70):
+        return None,'geometry'
+    if np.any(high & ~low):return None,'non_nested'
+    text,reason=read(low,high,'adena',4,full_training_overlay() if all_digits else overlay())
     if text is None:return None,reason
     if not re.fullmatch(r'[1-9][0-9]{0,6}',text):return None,'numeric_grammar'
     return int(text),'verified'
