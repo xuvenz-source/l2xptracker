@@ -53,6 +53,7 @@ class UpdateUI:
     def idle(self):
         a=self.app
         if getattr(a,'diagnostic_export_busy',False) is True:return False
+        if getattr(getattr(a,'item_library_page',None),'installing',False) is True:return False
         lock=getattr(a,'archive_backup_lock',None)
         if lock is not None and lock.locked():return False
         if a.running or a.pending or a.selecting or a.closing or a.update_busy or getattr(a,'reset_request',None) is not None:return False
