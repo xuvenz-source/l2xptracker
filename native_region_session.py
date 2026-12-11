@@ -10,6 +10,7 @@ from multi_capture_trial import calibrated_regions
 from native_region_candidates import NativeRegionCandidates,candidate_readers
 from native_target_continuity import NativeTargetContinuity
 from native_character import CharacterCandidateContinuity
+from native_target_reward_audit import ReceiptClock
 from native_region_scheduler import DEFAULT_GROUPS,finite
 from window_capture import MAX_AGE
 from vitals import clean_vitals
@@ -47,6 +48,8 @@ class NativeRegionPlan:
     target:object=None
     vitals_layout:object=None
     completed_target_intervals:object=None  # detached local-only trace after owner shutdown
+    completed_target_track:object=None
+    session_id:object=None
 
 
 def prepare_region_plan(target,chat,status,saved):
@@ -68,6 +71,8 @@ class NativeRegionSession:
         self.failed=False
         self.target_continuity=NativeTargetContinuity() if 'target' in plan.readers else None
         self.character_continuity=CharacterCandidateContinuity() if 'character' in plan.readers else None
+        self.reward_clock=ReceiptClock(clock) if self.target_continuity is not None else None
+        if self.reward_clock is not None:self.reward_clock.check()
 
     def contexts(self):
         result={}
@@ -87,6 +92,7 @@ class NativeRegionSession:
 
     def advance(self,poll,revision,before):
         if self.failed:return
+        if self.reward_clock is not None:self.reward_clock.check()
         current,after,eligible=self.policy()
         contexts={k:v if before.get(k)==v else 'uncertain' for k,v in after.items()}
         values=self.adapter.advance(poll,revision,contexts,self.policy,
@@ -104,6 +110,7 @@ class NativeRegionSession:
             self.plan.mailbox.publish(values)
 
     def interrupt(self):
+        if self.reward_clock is not None:self.reward_clock.check()
         self.adapter.interrupt()
         if self.target_continuity is not None:self.target_continuity.interrupt()
         if self.character_continuity is not None:self.character_continuity.interrupt()
@@ -118,6 +125,10 @@ class NativeRegionSession:
         if self.target_continuity is not None:
             self.target_continuity.interrupt()
             self.plan.completed_target_intervals=self.target_continuity.snapshot()
+            self.reward_clock.check()
+            track=self.target_continuity.track
+            self.plan.completed_target_track=dict(track=track.report(),origin=track.origin,
+                                                  anchor=self.reward_clock.snapshot())
         if self.character_continuity is not None:self.character_continuity.interrupt()
         self.plan.mailbox.close()
 

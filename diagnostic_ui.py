@@ -219,7 +219,14 @@ class DiagnosticActions:
         from status_telemetry import working_set
         report=tahoma_report();report['performance']=performance.report()
         native=getattr(self,'native_chat_report',None)
-        if isinstance(native,dict):report['native_chat_session']=native
+        if isinstance(native,dict):
+            report['native_chat_session']=native
+            try:
+                from native_target_reward_audit import completed_audit
+                audit=completed_audit(self)
+                if audit is not None:report['native_target_reward_audit']=audit
+            except Exception:
+                report['native_target_reward_audit']={'status':'audit_error'}
         evidence=getattr(self,'ocr_evidence',None)
         if evidence is not None and hasattr(evidence,'alignment_report'):
             report['chat_alignment']=evidence.alignment_report()

@@ -2889,6 +2889,7 @@ class App(DiagnosticActions):
                     from native_region_session import prepare_region_plan
                     self.native_region_plan=prepare_region_plan(self.target,self.region,
                         getattr(getattr(self,'player',None),'config',{}),self.saved)
+                    if self.native_region_plan is not None:self.native_region_plan.session_id=self.session_id
                 except Exception:
                     diagnostic('Native auxiliary recognition setup unavailable',exc_info=True)
         elif TAHOMA_EXPERIMENT:
