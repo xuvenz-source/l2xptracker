@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import Mock
-from history_ui import HistoryWindow,history_action_states
+from history_ui import HistoryWindow,history_action_states,history_sash_position
 from inventory_tiles import inventory_columns,LootTileGrid
 
 
@@ -23,6 +23,31 @@ class HistoryActionTests(unittest.TestCase):
         self.assertTrue(history_action_states(['original','merged'])['merge'])
         self.assertFalse(history_action_states(['original','folder'])['merge'])
         self.assertFalse(history_action_states(['original','merged'])['export'])
+
+
+class HistoryPaneTests(unittest.TestCase):
+    def test_sash_reserves_session_rows_at_small_heights(self):
+        self.assertIsNone(history_sash_position(1,.60,29))
+        self.assertEqual(history_sash_position(400,.60,29),240)
+        self.assertEqual(history_sash_position(220,.05,29),137)
+        self.assertEqual(history_sash_position(200,.60,34),135)
+        self.assertEqual(history_sash_position(400,.95,29),290)
+        self.assertGreater(history_sash_position(80,.60,34),0)
+
+    def test_expand_and_restore_preserves_pane_and_fraction(self):
+        page=HistoryWindow.__new__(HistoryWindow)
+        page.session_list_expanded=False;page.sash_dragging=False;page.split_fraction=.65
+        page.split=Mock();page.detail_pane=Mock();page.expand_sessions_button=Mock()
+        page.schedule_split_layout=Mock()
+        page.toggle_session_list()
+        self.assertTrue(page.session_list_expanded)
+        page.split.forget.assert_called_once_with(page.detail_pane)
+        page.expand_sessions_button.configure.assert_called_with(text='Show session details')
+        page.toggle_session_list()
+        self.assertFalse(page.session_list_expanded)
+        page.split.add.assert_called_once_with(page.detail_pane,weight=2)
+        self.assertEqual(page.split_fraction,.65)
+        page.schedule_split_layout.assert_called_once_with()
 
 
 class HistorySummaryTests(unittest.TestCase):
