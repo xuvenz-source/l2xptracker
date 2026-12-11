@@ -31,9 +31,9 @@ class NativeHudVitalsTests(unittest.TestCase):
         self.readings={'hp':(None,None),'mp':(None,None)}
         self.publish()
 
-    def publish(self,values=(.8,.4)):
+    def publish(self,values=(.8,.4),pairs=(None,None)):
         d=RegionDelivery('vitals',1,1,0,2,0,1.,(CTX,),None,False)
-        self.plan.mailbox.publish({'vitals':RegionCandidate(d,values)})
+        self.plan.mailbox.publish({'vitals':RegionCandidate(d,values,pairs)})
 
     def merge(self,now=1.1):
         return supplement_vitals(self.app,self.config,now,self.values,self.readings,
@@ -45,6 +45,20 @@ class NativeHudVitalsTests(unittest.TestCase):
         self.assertEqual(values['hp'],('HP','— - ~80%'))
         self.assertEqual(readings['mp'],(.4,None))
         self.assertEqual(self.readings['hp'],(None,None))
+
+    def test_exact_native_pair_and_fill_only_can_coexist(self):
+        self.publish(pairs=((80,100),None))
+        values,readings,used=self.merge()
+        self.assertEqual(values['hp'],('HP','80/100 - 80%'))
+        self.assertEqual(readings['hp'],(.8,(80,100)))
+        self.assertEqual(values['mp'],('MP','— - ~40%'))
+        self.assertEqual(used,{'hp','mp'})
+
+    def test_mismatched_pair_is_not_rendered_as_exact(self):
+        self.publish(pairs=((1,100),(0,0)))
+        values,readings,used=self.merge()
+        self.assertEqual(values['hp'],('HP','— - ~80%'))
+        self.assertEqual(readings['mp'],(.4,None))
 
     def test_existing_desktop_value_and_provisional_text_win(self):
         self.readings['hp']=(.9,(90,100))

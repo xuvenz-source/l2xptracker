@@ -48,6 +48,40 @@ class NativeCandidateTests(unittest.TestCase):
         self.assertEqual(set(result),{'vitals'})
         self.assertEqual(result['vitals'].values,(None,.5))
 
+    def test_exact_pairs_require_same_frame_fill_agreement(self):
+        self.readers['vitals'].return_value=((.7,(70,100)),(.5,(9,100)))
+        result=self.frame(1,0.)['vitals']
+        self.assertEqual(result.values,(.7,.5))
+        self.assertEqual(result.pairs,((70,100),None))
+        counts=self.a.report()['counts']['vitals']
+        self.assertEqual((counts['hp_exact'],counts['mp_fill_only']),(1,1))
+        self.assertNotIn('70, 100',str(self.a.report()))
+
+    def test_invalid_pair_preserves_fill_and_never_divides_by_zero(self):
+        for pair in ((1,0),(-1,100),(101,100),(True,100),[50,100],(50.,100)):
+            with self.subTest(pair=pair):
+                self.setUp()
+                self.readers['vitals'].return_value=((.5,pair),(None,(0,100)))
+                result=self.frame(1,0.)['vitals']
+                self.assertEqual(result.values,(.5,None))
+                self.assertEqual(result.pairs,(None,None))
+
+    def test_calibrated_vitals_use_exact_padded_numeric_crop(self):
+        target=Target(7,42,'Game',800,600,'Class')
+        frame=dict(left=0,top=0,width=160,height=80)
+        bars={'hp':dict(left=4,top=20,width=120,height=10),
+              'mp':dict(left=4,top=35,width=120,height=10)}
+        status=dict(binding=['Game','Class',800,600],vitals=dict(frame=frame,bars=bars))
+        reader=candidate_readers(target,{'player':frame},status,{})['vitals']
+        rgb=np.zeros((80,160,3),np.uint8)
+        rgb[19:31,14:114]=7
+        with patch('native_region_candidates.bar_fraction',side_effect=[.7,.5]),patch(
+                'native_region_candidates.recognise_vital_pair',side_effect=[(70,100),RuntimeError()]) as native:
+            self.assertEqual(reader({'player':rgb}),((.7,(70,100)),(.5,None)))
+        self.assertEqual(native.call_args_list[0].args[0].shape,(12,100,3))
+        self.assertTrue((native.call_args_list[0].args[0]==7).all())
+        self.assertEqual(native.call_args_list[0].args[1],.7)
+
     def test_reader_exception_is_local(self):
         self.readers['target'].side_effect=ValueError('private')
         result=self.frame(1,0.)

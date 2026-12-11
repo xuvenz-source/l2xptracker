@@ -412,7 +412,7 @@ class PlayerStatus:
                 mode=modes.get(k,'Both')
                 self.widgets[k]=(k.upper(),exact if mode=='Value' else percent if mode=='Percent' else text)
                 self.widgets[k+'_fill']=fraction
-            summary='  •  '.join(label+' '+value+(' (native estimate)' if k in native_bars else '')
+            summary='  •  '.join(label+' '+value+((' (native)' if readings[k][1] is not None else ' (native estimate)') if k in native_bars else '')
                                  for k,(label,value) in values.items())
             if self.vital_summary.get()!=summary:self.vital_summary.set(summary)
         if hasattr(self,'character_summary'):

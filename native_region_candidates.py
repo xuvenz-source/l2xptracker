@@ -12,7 +12,9 @@ import time
 from PIL import Image
 from leveling import binding_for
 from status_digits import recognise_status
-from vitals import clean_vitals, crop_bar, bar_fraction
+from vitals import clean_vitals, crop_bar, bar_fraction, compatible_pair
+from vital_digits import recognise_vital_pair
+from vital_monitor import numeric_crop
 from target_calibration import validate_calibration, matches_binding
 from target_frame_candidate import frame_candidate
 from target_tracking import clean_target
@@ -23,6 +25,7 @@ from native_region_scheduler import NativeRegionScheduler, DEFAULT_GROUPS
 class RegionCandidate:
     delivery:object  # metadata only; crops are stripped before storage
     values:tuple
+    pairs:tuple=(None,None)  # HP/MP only; same-frame independently checked digits
 
 
 def _fraction(value):
@@ -31,12 +34,30 @@ def _fraction(value):
     return float(value)
 
 
+def checked_pair(pair,fraction):
+    if (fraction is None or not isinstance(pair,tuple) or len(pair)!=2
+            or any(type(v) is not int for v in pair)
+            or not 0<=pair[0]<=pair[1] or not 1<=pair[1]<=999999999):
+        return None
+    return pair if compatible_pair(pair,fraction) else None
+
+
+def normalise_vitals(values):
+    """Accept independently verified pairs, retaining fill-only abstentions."""
+    if not isinstance(values,tuple) or len(values)!=2:return None,(None,None)
+    fractions=[];pairs=[]
+    for value in values:
+        fraction,pair=value if isinstance(value,tuple) and len(value)==2 else (value,None)
+        fraction=_fraction(fraction)
+        fractions.append(fraction);pairs.append(checked_pair(pair,fraction))
+    return (tuple(fractions) if any(v is not None for v in fractions) else None),tuple(pairs)
+
+
 def _normalise(group,values):
     if not isinstance(values,tuple) or len(values)!=2:return None
     a,b=values
     if group=='vitals':
-        a,b=_fraction(a),_fraction(b)
-        return (a,b) if a is not None or b is not None else None
+        return normalise_vitals(values)[0]
     if group=='progress':
         if (type(a) is not int or not 1<=a<=999 or not isinstance(b,Decimal)
                 or not b.is_finite() or not Decimal(0)<=b<=Decimal(100)):
@@ -63,8 +84,19 @@ def candidate_readers(target,regions,status,saved):
         if v is not None and regions.get('player')==v['frame']:
             bars=v['bars']
             def read_vitals(crops):
-                return tuple(bar_fraction(crop_bar(crops['player'],bars[k]),k)
-                             for k in ('hp','mp'))
+                rgb=crops['player'];result=[]
+                for k in ('hp','mp'):
+                    fraction=None;pair=None
+                    try:
+                        fraction=bar_fraction(crop_bar(rgb,bars[k]),k)
+                        if fraction is not None:
+                            pair=recognise_vital_pair(numeric_crop(rgb,bars[k]),fraction)
+                    except Exception:
+                        # Numeric failure must not discard an available fill
+                        # or suppress the other independently decoded bar.
+                        pass
+                    result.append((fraction,pair))
+                return tuple(result)
             readers['vitals']=read_vitals
     if 'target' in regions:
         try:
@@ -115,15 +147,22 @@ class NativeRegionCandidates:
             if not self._accepted(delivery,policy):
                 count['discarded']+=1;continue
             count['attempts']+=1
-            try:values=_normalise(group,self.readers[group](delivery.crops))
+            pairs=(None,None)
+            try:
+                raw=self.readers[group](delivery.crops)
+                if group=='vitals':values,pairs=normalise_vitals(raw)
+                else:values=_normalise(group,raw)
             except Exception:
                 count['errors']+=1;continue
             if not self._accepted(delivery,policy):
                 count['discarded']+=1;continue
             if values is None:
                 count['abstained']+=1;continue
-            self.current[group]=RegionCandidate(replace(delivery,crops=None),values)
+            self.current[group]=RegionCandidate(replace(delivery,crops=None),values,pairs)
             count['candidates']+=1
+            if group=='vitals':
+                for k,fraction,pair in zip(('hp','mp'),values,pairs):
+                    count[k+('_exact' if pair is not None else '_fill_only' if fraction is not None else '_unreadable')]+=1
         return self.snapshot(policy)
 
     def report(self):

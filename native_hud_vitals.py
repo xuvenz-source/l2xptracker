@@ -1,4 +1,4 @@
-"""Experimental native fill fallback for the existing HP/MP presentation.
+"""Experimental native fallback for the existing HP/MP presentation.
 
 No desktop reading replacement, exact number inference, new capture or
 mutation of the monitor's caches. A current UI calibration must still match
@@ -7,11 +7,12 @@ the detached session plan. Manual pause retains ordinary desktop behaviour.
 from vitals import display_value,clean_vitals
 from leveling import binding_for
 from native_region_session import NativeRegionPlan
+from native_region_candidates import checked_pair
 from window_capture_test import observation_state
 
 
 def supplement_vitals(app,config,now,values,readings,*,context=observation_state):
-    """Return display values/readings and the set of native-estimate bars."""
+    """Return display values/readings and the set of native-sourced bars."""
     plan=getattr(app,'native_region_plan',None)
     if (getattr(app,'session_native_chat',False) is not True
             or not isinstance(plan,NativeRegionPlan) or 'vitals' not in plan.readers
@@ -27,8 +28,8 @@ def supplement_vitals(app,config,now,values,readings,*,context=observation_state
         if layout is None or layout!=plan.vitals_layout:
             return values,readings,set()
         gate=app.pause_gate
-        paused,revision,focus,_,chat=gate.capture_context(target,plan.regions['chat'])
-        if paused or chat!=plan.regions['chat']:return values,readings,set()
+        paused,revision,focus,bound,chat=gate.capture_context(target,plan.regions['chat'])
+        if paused or bound!=target or chat!=plan.regions['chat']:return values,readings,set()
         # Query only when a fresh native candidate could actually help.
         candidate=plan.mailbox.read(revision,now).get('vitals')
         if candidate is None:return values,readings,set()
@@ -42,10 +43,11 @@ def supplement_vitals(app,config,now,values,readings,*,context=observation_state
             if latest is None or latest.delivery.token!=candidate.delivery.token:
                 return values,readings,set()
             result=dict(values);merged=dict(readings);used=set()
-            for k,fraction in zip(('hp','mp'),candidate.values):
+            for k,fraction,pair in zip(('hp','mp'),candidate.values,candidate.pairs):
                 if fraction is None or merged.get(k,(None,None))[0] is not None:continue
-                merged[k]=(fraction,None)
-                result[k]=(k.upper(),display_value(fraction))
+                pair=checked_pair(pair,fraction)
+                merged[k]=(fraction,pair)
+                result[k]=(k.upper(),display_value(fraction,pair))
                 used.add(k)
             return result,merged,used
     except Exception:
