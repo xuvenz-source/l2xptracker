@@ -7,7 +7,7 @@ from collections import Counter
 import math
 import numpy as np
 from window_capture import MAX_AGE
-from chat_style import row_alignment, aligned_rows, bottom_clipped
+from chat_style import row_alignment, aligned_rows, bottom_clipped, stabilize_alignment
 from chat_row_overlap import overlap
 from capture_continuity import exact_unique_overlap
 from native_row_preview import detached_rows, NativeRowPreview
@@ -147,6 +147,11 @@ class NativeChatShadow:
                 self.reset_rows()
                 self.last_observation='unaligned'
                 return
+            # Match the established desktop aligner for harmless one-pixel
+            # phase jitter; never retain a boundary crossing palette ink.
+            stable=stabilize_alignment(self.alignment,measured,rgb,self.old_rgb,self.colours)
+            if stable[:2]!=measured[:2]:self.counts['alignment_jitter_stabilized']+=1
+            measured=stable
             if self.alignment is not None and self.alignment[:2]!=measured[:2]:
                 self.counts['alignment_changes']+=1
                 self.continuity+=1

@@ -146,10 +146,16 @@ class LatestRegions:
             self.closed=True;self.generation+=1;self.latest=None
 
     def read(self,after=0,*,now=None,max_age=MAX_AGE):
-        now=time.monotonic() if now is None else now
         with self.lock:
+            # Take the implicit read timestamp after acquiring the lock.
+            # A callback may publish a newer receipt while the reader waits.
+            now=time.monotonic() if now is None else now
             item=self.latest
             if self.closed or item is None:return None
+            if now<item.received_at:
+                # An explicitly supplied older snapshot must not destroy a
+                # newer publication. It is not eligible for this read.
+                return None
             if not 0<=now-item.received_at<=max_age:
                 self._invalidate_locked('expired');return None
             if item.sequence<=after:return None

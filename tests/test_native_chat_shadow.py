@@ -103,6 +103,23 @@ class ShadowTests(unittest.TestCase):
         self.assertEqual(s.report()['stationary_overlap'],1)
         self.assertNotIn('observed_new_rows',s.report())
 
+    def test_harmless_phase_jitter_preserves_exact_overlap(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'})
+        rgb=np.ones((60,20,3),np.uint8)
+        masks=np.random.default_rng(13).random((5,15,20))>.5
+        # Re-measure after two seconds while the frame fence remains fresh.
+        with patch('native_chat_shadow.row_alignment',side_effect=[(15,0,True),(15,1,True)]),patch(
+                'native_chat_shadow.bottom_clipped',return_value=False),patch(
+                'native_chat_shadow.aligned_rows',side_effect=[(masks[:4],None),(masks[1:],None)]):
+            s.observe(batch(1,0.,rgb=rgb),.01,CTX)
+            for seq in range(2,7):
+                t=(seq-1)*.35
+                s.observe(batch(seq,t,rgb=rgb),t+.01,CTX)
+            s.observe(batch(7,2.1,rgb=rgb+1),2.11,CTX)
+        self.assertEqual(s.report()['alignment_jitter_stabilized'],1)
+        self.assertEqual(s.report()['observed_new_rows'],1)
+        self.assertEqual(s.alignment[:2],(15,0))
+
     def test_no_rows_when_alignment_unconfirmed(self):
         s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'})
         with patch('native_chat_shadow.row_alignment',return_value=(15,0,False)):

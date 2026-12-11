@@ -106,6 +106,24 @@ class NativeWorkerTests(unittest.TestCase):
         self.assertEqual(self.app.active_seconds,0.)
         self.assertIn(('capture_state','WAITING FOR CHAT'),self.messages())
 
+    def test_wait_reason_is_visible_and_rate_limited(self):
+        step=self.session.step.side_effect
+        def waiting():
+            step()
+            return 'row_gap'
+        self.session.step.side_effect=waiting
+        self.run_worker()
+        reasons=[msg for kind,msg in self.messages() if kind=='status' and 'overlap' in msg]
+        self.assertEqual(len(reasons),1)
+
+    def test_initialization_failure_still_exports_scalar_reason(self):
+        run_native_session(self.app,object(),{},15,self.halt,self.jobs,self.gate,
+            api_factory=Mock(),session_factory=Mock(side_effect=RuntimeError()),
+            clock=lambda:self.now,wait=self.wait)
+        self.assertTrue(self.app.native_chat_report['initialization_failed'])
+        self.assertEqual(self.app.native_chat_report['worker_terminal'],'worker_error')
+        self.assertIsNone(self.jobs.get_nowait())
+
     def test_paused_time_not_counted(self):
         self.gate.toggle()
         self.run_worker()
