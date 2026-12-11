@@ -83,7 +83,7 @@ class PriceLibraryPage(ttk.Frame):
         self.query.set('')
 
     def change_kind(self,*_):
-        self.tree.selection_remove(self.tree.selection())
+        self.tree.selection_remove(*self.tree.selection())
         self.refresh()
 
     def refresh(self,*_,select=None):
@@ -91,7 +91,8 @@ class PriceLibraryPage(ttk.Frame):
         defaults=self.read_defaults(self.consumable)
         rows=default_price_rows(defaults,self.query.get())
         kind=self.kind.get()
-        if self.rendered_kind!=kind or self.projection!=rows:
+        rebuilt=self.rendered_kind!=kind or self.projection!=rows
+        if rebuilt:
             self.tree.delete(*self.tree.get_children());self.row_names={}
             for i,(name,cost) in enumerate(rows):
                 iid=str(i);self.row_names[iid]=name
@@ -104,8 +105,10 @@ class PriceLibraryPage(ttk.Frame):
             iid=next((iid for iid,name in self.row_names.items() if name==selected),None)
             if iid is not None:
                 if self.tree.selection()!=(iid,):self.tree.selection_set(iid)
-                if select is not None:self.tree.focus(iid);self.tree.see(iid)
-            elif self.tree.selection():self.tree.selection_remove(*self.tree.selection())
+                if rebuilt or select is not None:self.tree.focus(iid);self.tree.see(iid)
+            else:
+                if self.tree.selection():self.tree.selection_remove(*self.tree.selection())
+                self.tree.focus('')
         self.empty_status.set('No defaults yet. Use Add price to create one.' if not defaults else
                               'No matching defaults. Clear or change your search.' if not rows else '')
         self.selection_changed()
