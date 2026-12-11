@@ -55,6 +55,8 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
     try:
         plan=getattr(app,'native_region_plan',None)
         options={'region_plan':plan} if plan is not None else {}
+        evidence=getattr(app,'ocr_evidence',None)
+        if evidence is not None:options['evidence']=evidence
         session=session_factory(api_factory(),target,region,pitch,
                                 app.session_colours,halt,jobs,gate,clock=clock,**options)
         app.inbox.put(('status','Experimental background chat capture — waiting for a fresh baseline.'))

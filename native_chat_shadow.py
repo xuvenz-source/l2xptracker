@@ -110,6 +110,7 @@ class NativeChatShadow:
         self.last_observation='unavailable'
         self.alignment=None
         self.last_alignment=None
+        self.last_measurement=None
         self.old=None
         self.old_rgb=None
 
@@ -124,11 +125,13 @@ class NativeChatShadow:
         self.continuity+=1
         self.alignment=None
         self.last_alignment=None
+        self.last_measurement=None
         self.old=None
         self.old_rgb=None
         self.last_observation='unavailable'
 
     def observe(self,batch,now,context):
+        self.last_measurement=None
         status,rgb=self.fence.admit(batch,now,context)
         self.counts[status]+=1
         self.last_observation=status
@@ -148,22 +151,27 @@ class NativeChatShadow:
             if not measured[2]:
                 self.counts['unconfirmed_alignment']+=1
                 self.reset_rows()
+                self.last_measurement=(measured,measured,False,rgb.shape[:2])
                 self.last_observation='unaligned'
                 return
             # Match the established desktop aligner for harmless one-pixel
             # phase jitter; never retain a boundary crossing palette ink.
             stable=stabilize_alignment(self.alignment,measured,rgb,self.old_rgb,self.colours)
             if stable[:2]!=measured[:2]:self.counts['alignment_jitter_stabilized']+=1
-            measured=stable
+            original=measured;measured=stable
             if self.alignment is not None and self.alignment[:2]!=measured[:2]:
                 self.counts['alignment_changes']+=1
                 self.continuity+=1
                 self.old=None
                 self.old_rgb=None
             self.alignment=measured
+            self.last_measurement=(original,stable,False,rgb.shape[:2])
         if self.alignment is None or bottom_clipped(rgb,*self.alignment[:2],self.colours):
             self.counts['clipped_or_unaligned']+=1
+            witness=self.last_measurement
             self.reset_rows()
+            if witness is not None:
+                self.last_measurement=(*witness[:2],True,witness[3])
             self.last_observation='clipped'
             return
         masks,rows=aligned_rows(rgb,*self.alignment[:2],self.colours)

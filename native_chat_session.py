@@ -20,10 +20,12 @@ AUX_QUEUE_HIGH=8
 class NativeChatSession:
     def __init__(self,api,target,region,pitch,colours,halt,jobs,gate,*,
                  lifecycle=None,shadow=None,context=observation_state,
-                 clock=time.monotonic,stamp=None,region_plan=None):
+                 clock=time.monotonic,stamp=None,region_plan=None,evidence=None):
         self.api=api;self.target=target;self.region=dict(region)
         self.halt=halt;self.jobs=jobs;self.gate=gate
         self.clock=clock;self.context=context
+        self.evidence=evidence;self.colours=dict(colours)
+        self.flow=getattr(evidence,'consumable_flow',None)
         self.stamp=stamp or (lambda:datetime.now().isoformat(timespec='microseconds'))
         regions={'chat':self.region} if region_plan is None else region_plan.regions
         self.auxiliary=None;self.aux_before=None
@@ -44,14 +46,21 @@ class NativeChatSession:
         self.counts[status]+=1
         return status
 
+    def _record(self,collector,method,*args):
+        if collector is None:return
+        try:getattr(collector,method)(*args)
+        except Exception:self.counts['evidence_errors']+=1
+
     def _enqueue(self,batches):
         """Commit ordered admitted jobs, without blocking or replay on overflow."""
         for index,job in enumerate(batches):
             try:self.jobs.put_nowait(job)
             except Full:
                 self.counts['dropped_rows']+=sum(len(rows) for _,rows in batches[index:])
+                for _,rows in batches[index:]:self._record(self.flow,'observe_queue',rows,self.colours,False)
                 return False
             self.counts['queued_rows']+=len(job[1])
+            self._record(self.flow,'observe_queue',job[1],self.colours,True)
         return True
 
     def _flush_pending(self):
@@ -164,6 +173,10 @@ class NativeChatSession:
                 self._interrupt()
                 return self._status('revision_discarded')
             observation=self.shadow.last_observation
+            if self.evidence is not None:
+                measurement=self.shadow.last_measurement
+                if measurement is not None:
+                    self._record(self.evidence,'record_alignment',self.shadow.pitch,*measurement)
             if observation=='row_baseline':
                 self._flush_pending()
                 return self._status('row_baseline')
@@ -175,7 +188,9 @@ class NativeChatSession:
                 return self._status('row_gap' if observation=='overlap_gap' else 'row_wait')
             # A tolerated zero shift admits no new rows and cannot preserve
             # an exact cross-frame wrapped-message witness.
-            if observation=='stationary_tolerated':self._flush_pending()
+            if observation=='stationary_tolerated' and not self._flush_pending():
+                self._interrupt()
+                return self._status('queue_full')
             self.validated_frame=(poll.status=='frame' and observation in ('valid','stationary_tolerated'))
             now=self.clock()
             if delivery is None:
@@ -188,12 +203,16 @@ class NativeChatSession:
                 # Previously admitted prefixes may be flushed or paired; only
                 # the current revision can admit a new physical row.
                 batches=self.wrap.observe(self.stamp(),now,delivery)
+            queued_before=self.counts['queued_rows']
             if not self._enqueue(batches):
                 self.validated_frame=False
                 # Never commit a later held row after dropping earlier jobs.
                 self.counts['dropped_rows']+=sum(len(rows) for _,rows in self.wrap.flush())
                 self._interrupt()
                 return self._status('queue_full')
+            if (self.evidence is not None and delivery is not None and self.counts['queued_rows']>queued_before
+                    and poll.batch is not None):
+                self._record(self.evidence,'frame',poll.batch.crops['chat'],self.shadow.alignment,self.shadow.pitch)
             return self._status('queued' if batches else 'no_rows')
 
     def close(self):
