@@ -21,12 +21,13 @@ def inspect_wheel(path):
     if hashlib.sha256(raw).hexdigest()!=SHA256:
         raise ValueError('Wheel SHA-256 mismatch')
     with zipfile.ZipFile(path) as z:
-        entries=z.infolist();names=[i.filename for i in entries]
-        if len(entries)>200 or len(set(names))!=len(names) or sum(i.file_size for i in entries)>MAX_BYTES:
+        entries=z.infolist();names=[i.orig_filename for i in entries]
+        if len(entries)>200 or len({n.casefold() for n in names})!=len(names) or sum(i.file_size for i in entries)>MAX_BYTES:
             raise ValueError('Unexpected archive layout or size')
-        for name in names:
+        for entry,name in zip(entries,names):
+            if name!=entry.filename:raise ValueError('Normalized archive path')
             p=PurePosixPath(name)
-            if p.is_absolute() or '..' in p.parts or '\\' in name or ':' in name:
+            if p.is_absolute() or any(part in ('','.','..') for part in name.rstrip('/').split('/')) or '\\' in name or ':' in name:
                 raise ValueError('Unsafe archive path')
             if not name.startswith(('windows_capture/',DIST)):
                 raise ValueError('Unexpected top-level wheel member')
