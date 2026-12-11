@@ -92,7 +92,7 @@ class NativeChatShadow:
     Counters are observations, not reward counts or a live accuracy score.
     Geometry and uncertain context transitions always reset the baseline.
     """
-    def __init__(self,region,pitch,colours,*,preview=None,deliver_rows=False):
+    def __init__(self,region,pitch,colours,*,preview=None,deliver_rows=False,live_overlap=False):
         if type(pitch) is not int or not 10<=pitch<=40 or region['height']//pitch<3:
             raise ValueError('Invalid chat pitch')
         if not isinstance(colours,dict) or not colours:
@@ -103,6 +103,9 @@ class NativeChatShadow:
         self.counts=Counter()
         self.preview=preview
         self.deliver_rows=bool(deliver_rows)
+        # Keep research preview exact-only. Live ordinary rows use the
+        # established desktop overlap decision, not an exact-pixel veto.
+        self.live_overlap=live_overlap is True and self.deliver_rows
         self.continuity=0
         self.last_observation='unavailable'
         self.alignment=None
@@ -177,18 +180,23 @@ class NativeChatShadow:
             elif shift==0:
                 if np.array_equal(self.old,masks):
                     self.counts['stationary_overlap']+=1
+                elif self.live_overlap:
+                    # Desktop-equivalent zero shift never creates a row.
+                    # Break exact continuity so a held prefix cannot bridge it.
+                    self.counts['tolerated_stationary_overlap']+=1
+                    self.continuity+=1
+                    self.last_observation='stationary_tolerated'
                 else:
-                    # A fuzzy zero-scroll match can hide changed physical rows.
-                    # Never use it as evidence of uninterrupted native tracking.
                     self.counts['ambiguous_stationary_overlap']+=1
                     self.last_observation='overlap_gap'
-            elif exact_unique_overlap(self.old,masks,shift):
-                self.counts['exact_positive_overlap']+=1
+            elif (exact:=exact_unique_overlap(self.old,masks,shift)) or self.live_overlap:
+                self.counts['exact_positive_overlap' if exact else 'tolerated_positive_overlap']+=1
+                if not exact:self.continuity+=1
                 self.counts['observed_new_rows']+=shift
                 if self.preview is not None or self.deliver_rows:
                     try:
                         delivery=detached_rows(batch,context,rows,shift,
-                            continuity=self.continuity if self.deliver_rows else None)
+                            continuity=self.continuity if self.deliver_rows and exact else None)
                         if self.preview is not None:self.preview.observe(delivery)
                     except Exception:
                         self.counts['preview_delivery_errors']+=1

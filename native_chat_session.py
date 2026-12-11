@@ -34,7 +34,7 @@ class NativeChatSession:
         self.source=lifecycle if lifecycle is not None else CaptureLifecycle(
             api,target,regions,optional_regions=tuple(k for k in regions if k!='chat'),clock=clock)
         self.shadow=shadow if shadow is not None else NativeChatShadow(
-            self.region,pitch,colours,deliver_rows=True)
+            self.region,pitch,colours,deliver_rows=True,live_overlap=True)
         self.wrap=NativeWrapBuffer(colours)
         self.revision=None;self.epoch=None;self.terminal=None;self.closed=False
         self.counts=Counter();self.last_poll=None;self.validated_frame=False
@@ -173,7 +173,10 @@ class NativeChatSession:
             if observation in ('unaligned','clipped','overlap_gap','expired','invalid','regression','context_reset','unavailable'):
                 self._flush_pending()
                 return self._status('row_gap' if observation=='overlap_gap' else 'row_wait')
-            self.validated_frame=(poll.status=='frame' and observation=='valid')
+            # A tolerated zero shift admits no new rows and cannot preserve
+            # an exact cross-frame wrapped-message witness.
+            if observation=='stationary_tolerated':self._flush_pending()
+            self.validated_frame=(poll.status=='frame' and observation in ('valid','stationary_tolerated'))
             now=self.clock()
             if delivery is None:
                 batches=self.wrap.expire(now)

@@ -104,8 +104,9 @@ class ShadowTests(unittest.TestCase):
         self.assertNotIn('observed_new_rows',s.report())
 
     def test_harmless_phase_jitter_preserves_exact_overlap(self):
-        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'})
-        rgb=np.ones((60,20,3),np.uint8)
+        # Both phase 0 and 1 have four complete bands at this height.
+        s=NativeChatShadow({'width':20,'height':62},15,{'item':'#00FF00'})
+        rgb=np.ones((62,20,3),np.uint8)
         masks=np.random.default_rng(13).random((5,15,20))>.5
         # Re-measure after two seconds while the frame fence remains fresh.
         with patch('native_chat_shadow.row_alignment',side_effect=[(15,0,True),(15,1,True)]),patch(
@@ -119,6 +120,56 @@ class ShadowTests(unittest.TestCase):
         self.assertEqual(s.report()['alignment_jitter_stabilized'],1)
         self.assertEqual(s.report()['observed_new_rows'],1)
         self.assertEqual(s.alignment[:2],(15,0))
+
+    def test_live_tolerated_scroll_delivers_only_new_rows_without_wrap_proof(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},
+                           deliver_rows=True,live_overlap=True)
+        rgb=np.ones((60,20,3),np.uint8)
+        rng=np.random.default_rng(21)
+        masks=rng.random((5,15,20))>.5
+        old=masks[:4].copy();new=masks[1:].copy()
+        new[0,0,0]=not new[0,0,0]
+        rows=np.stack([np.full((15,20,3),i,np.uint8) for i in range(4)])
+        with patch('native_chat_shadow.row_alignment',return_value=(15,0,True)),patch(
+                'native_chat_shadow.bottom_clipped',return_value=False),patch(
+                'native_chat_shadow.aligned_rows',side_effect=[(old,rows),(new,rows)]):
+            self.assertIsNone(s.observe(batch(1,0.,rgb=rgb),.01,CTX))
+            d=s.observe(batch(2,.1,rgb=rgb+1),.11,CTX)
+        self.assertIsNotNone(d)
+        self.assertEqual(len(d.rows),1)
+        self.assertTrue(np.array_equal(d.rows[0],rows[-1]))
+        self.assertIsNone(d.continuity)
+        self.assertIsNone(d.predecessor)
+        self.assertEqual(s.report()['tolerated_positive_overlap'],1)
+
+    def test_live_tolerated_stationary_never_delivers_rows(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},
+                           deliver_rows=True,live_overlap=True)
+        rgb=np.ones((60,20,3),np.uint8)
+        old=np.random.default_rng(23).random((4,15,20))>.5
+        changed=old.copy();changed[0,0,0]=not changed[0,0,0]
+        with patch('native_chat_shadow.row_alignment',return_value=(15,0,True)),patch(
+                'native_chat_shadow.bottom_clipped',return_value=False),patch(
+                'native_chat_shadow.aligned_rows',side_effect=[(old,None),(changed,None)]):
+            s.observe(batch(1,0.,rgb=rgb),.01,CTX)
+            before=s.continuity
+            self.assertIsNone(s.observe(batch(2,.1,rgb=rgb+1),.11,CTX))
+        self.assertEqual(s.last_observation,'stationary_tolerated')
+        self.assertGreater(s.continuity,before)
+        self.assertNotIn('observed_new_rows',s.report())
+
+    def test_live_no_overlap_still_rejects(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},
+                           deliver_rows=True,live_overlap=True)
+        rgb=np.ones((60,20,3),np.uint8)
+        old=np.ones((4,15,20),bool);new=np.zeros_like(old)
+        with patch('native_chat_shadow.row_alignment',return_value=(15,0,True)),patch(
+                'native_chat_shadow.bottom_clipped',return_value=False),patch(
+                'native_chat_shadow.aligned_rows',side_effect=[(old,None),(new,None)]):
+            s.observe(batch(1,0.,rgb=rgb),.01,CTX)
+            self.assertIsNone(s.observe(batch(2,.1,rgb=rgb+1),.11,CTX))
+        self.assertEqual(s.last_observation,'overlap_gap')
+        self.assertNotIn('observed_new_rows',s.report())
 
     def test_no_rows_when_alignment_unconfirmed(self):
         s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'})

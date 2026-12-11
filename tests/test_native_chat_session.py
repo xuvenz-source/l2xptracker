@@ -64,6 +64,17 @@ class NativeSessionTests(unittest.TestCase):
         self.assertEqual(self.session.counts['queued_rows'],2)
         self.assertEqual(self.session.report()['wrap']['paired_prefixes'],1)
 
+    def test_tolerated_stationary_flushes_exact_prefix_without_new_rows(self):
+        self.enable_wrap();self.hold_prefix()
+        self.now+=.1
+        self.shadow.observe.return_value=None
+        self.shadow.last_observation='stationary_tolerated'
+        self.assertEqual(self.session.step(),'no_rows')
+        self.assertEqual(len(self.jobs.get_nowait()[1]),1)
+        self.assertTrue(self.session.validated_frame)
+        self.assertIsNone(self.session.wrap.pending)
+        self.assertEqual(self.session.counts['queued_rows'],1)
+
     def test_pause_flushes_admitted_prefix_without_new_rows(self):
         self.enable_wrap();self.hold_prefix()
         self.gate.toggle()
