@@ -213,6 +213,8 @@ class ShadowTests(unittest.TestCase):
         self.assertEqual(len(d.rows),1)
         self.assertEqual(s.report()['overlap_retries'],1)
         self.assertEqual(s.report()['overlap_recoveries'],1)
+        self.assertIsNone(d.predecessor)
+        self.assertIsNone(d.continuity)
 
     def test_live_retry_is_bounded_and_never_bridges_source_generation(self):
         s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},
@@ -232,6 +234,23 @@ class ShadowTests(unittest.TestCase):
             np.testing.assert_array_equal(s.old,new)
             self.assertIsNone(s.observe(batch(6,.45,generation=1,rgb=rgb),.46,CTX))
         self.assertEqual(s.last_observation,'row_baseline')
+        self.assertNotIn('observed_new_rows',s.report())
+
+    def test_live_retry_cannot_recover_after_original_receipt_expires(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},
+                           deliver_rows=True,live_overlap=True)
+        rgb=np.ones((60,20,3),np.uint8)
+        masks=np.random.default_rng(41).random((5,15,20))>.5
+        old,new=masks[:4],masks[1:]
+        rows=np.zeros((4,15,20,3),np.uint8)
+        with patch('native_chat_shadow.row_alignment',return_value=(15,0,True)),patch(
+                'native_chat_shadow.bottom_clipped',return_value=False),patch(
+                'native_chat_shadow.aligned_rows',side_effect=[(old,rows),(np.zeros_like(old),rows),(new,rows)]):
+            s.observe(batch(1,0.,rgb=rgb),.01,CTX)
+            self.assertIsNone(s.observe(batch(2,.3,rgb=rgb+1),.31,CTX))
+            self.assertIsNone(s.observe(batch(3,.6,rgb=rgb+2),.61,CTX))
+        self.assertEqual(s.last_observation,'row_baseline')
+        self.assertEqual(s.report()['overlap_baseline_expired'],1)
         self.assertNotIn('observed_new_rows',s.report())
 
     def test_no_rows_when_alignment_unconfirmed(self):

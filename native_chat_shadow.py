@@ -146,6 +146,12 @@ class NativeChatShadow:
             self.last_observation=status
             return
         if status=='baseline':self.reset_rows()
+        # A retry must not extend the original committed receipt window.
+        # Check before every comparison, including an apparently exact return.
+        if (self.live_overlap and self.old_received is not None
+                and not 0<=batch.received_at-self.old_received<=MAX_AGE):
+            self.counts['overlap_baseline_expired']+=1
+            self.reset_rows()
         # Static pixels do not need another row mask or overlap calculation.
         if self.old_rgb is not None and np.array_equal(self.old_rgb,rgb):
             self.counts['identical_rgb']+=1
@@ -222,7 +228,8 @@ class NativeChatShadow:
                 if self.preview is not None or self.deliver_rows:
                     try:
                         delivery=detached_rows(batch,context,rows,shift,
-                            continuity=self.continuity if self.deliver_rows and exact else None)
+                            continuity=self.continuity if self.deliver_rows and exact
+                            and not self.overlap_failures else None)
                         if self.preview is not None:self.preview.observe(delivery)
                     except Exception:
                         self.counts['preview_delivery_errors']+=1
@@ -233,7 +240,8 @@ class NativeChatShadow:
                 comparison_reason='ambiguous_positive'
                 self.counts['ambiguous_positive_overlap']+=1
                 self.last_observation='overlap_gap'
-        # Every unresolved comparison becomes a baseline; never bridge a gap.
+        # Unresolved comparisons always break exact wrap continuity.
+        # The bounded live retry below may recover ordinary physical rows.
         if self.last_observation in ('overlap_gap','delivery_failed'):
             self.continuity+=1
         if (self.comparison_evidence and comparison_reason is not None
