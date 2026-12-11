@@ -42,6 +42,7 @@ class SharedCaptureReader:
 
     def reset(self):
         self.cursors = {}
+        self.epochs = {}
         self.generation = None
         self.last_sequence = None
 
@@ -49,8 +50,8 @@ class SharedCaptureReader:
         """Return one result per due consumer; poll source at most once.
 
         Call regularly even when no consumer is due to observe invalidation.
-        A generation change or unavailable poll resets all consumers, including
-        those not due. A consumer's skipped count is not a lost-event count.
+        A global generation change or unavailable poll resets all consumers.
+        Explicitly unavailable regions reset only their dependent consumers. A consumer's skipped count is not a lost-event count.
         """
         names = tuple(self.groups) if due is None else tuple(due)
         if len(set(names)) != len(names) or any(n not in self.groups for n in names):
@@ -62,7 +63,10 @@ class SharedCaptureReader:
             return unavailable('paused')
         try:
             batch = self.source.read()
-            if batch is None or not self.required.issubset(batch.crops):
+            if batch is None:
+                return unavailable('unavailable')
+            missing=batch.unavailable
+            if missing.intersection(batch.crops) or not self.required.issubset(set(batch.crops)|missing):
                 return unavailable('unavailable')
             if self.generation != batch.generation:
                 self.reset()
@@ -70,8 +74,18 @@ class SharedCaptureReader:
             elif self.last_sequence is not None and batch.sequence < self.last_sequence:
                 return unavailable('unavailable')
             self.last_sequence = batch.sequence
+            # Observe local continuity even for consumers that are not due.
+            # Epochs also detect an unavailable/recovered interval between polls.
+            for name, regions in self.groups.items():
+                epochs=tuple(batch.region_epochs.get(r,0) for r in regions)
+                if self.epochs.get(name)!=epochs or missing.intersection(regions):
+                    self.cursors.pop(name,None)
+                self.epochs[name]=epochs
             result = {}
             for name in names:
+                if missing.intersection(self.groups[name]):
+                    result[name]=Delivery('unavailable')
+                    continue
                 previous = self.cursors.get(name)
                 if previous == batch.sequence:
                     result[name] = Delivery('no_new_frame')

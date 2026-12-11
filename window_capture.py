@@ -3,7 +3,7 @@
 Only the explicitly bound HWND is captured. No game process access, input,
 screen fallback, frame export, or recording. Native dependency is optional.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import Lock
 import math
 import time
@@ -85,6 +85,8 @@ class RegionFrame:
     source_tick:int
     crops:dict
     generation:int=0
+    unavailable:frozenset=field(default_factory=frozenset)
+    region_epochs:dict=field(default_factory=dict)
 
 
 class LatestRegions:
@@ -92,14 +94,16 @@ class LatestRegions:
     def __init__(self):
         self.lock=Lock();self.latest=None;self.sequence=0;self.last_tick=None
         self.closed=False;self.generation=0
+        self.region_epochs={};self.unavailable=frozenset()
         self.counts=dict(accepted=0,rejected=0,duplicate=0,invalidated=0,
                          geometry_invalid=0,black_region=0,frame_error=0,
-                         timestamp_regression=0,expired=0,receipt_gap=0)
+                         timestamp_regression=0,expired=0,receipt_gap=0,
+                         partial_batches=0,optional_black_regions=0)
 
     def token(self):
         with self.lock:return self.generation
 
-    def submit(self,crops,source_tick,received_at,generation):
+    def submit(self,crops,source_tick,received_at,generation,*,unavailable=frozenset()):
         with self.lock:
             if self.closed or generation!=self.generation:return False
             if (type(source_tick) is not int or source_tick<0
@@ -114,8 +118,18 @@ class LatestRegions:
                 if gap<0:
                     self._invalidate_locked('timestamp_regression');return False
                 if gap>MAX_AGE:self._invalidate_locked('receipt_gap')
+            unavailable=frozenset(unavailable)
+            if unavailable.intersection(crops):
+                self.counts['rejected']+=1;self._invalidate_locked();return False
+            for name in unavailable.symmetric_difference(self.unavailable):
+                self.region_epochs[name]=self.region_epochs.get(name,0)+1
+            self.unavailable=unavailable
+            if unavailable:
+                self.counts['partial_batches']+=1
+                self.counts['optional_black_regions']+=len(unavailable)
             self.sequence+=1;self.last_tick=source_tick
-            self.latest=RegionFrame(self.sequence,received_at,source_tick,dict(crops),self.generation)
+            self.latest=RegionFrame(self.sequence,received_at,source_tick,dict(crops),self.generation,
+                                    unavailable,dict(self.region_epochs))
             self.counts['accepted']+=1
             return True
 
@@ -139,7 +153,8 @@ class LatestRegions:
             if not 0<=now-item.received_at<=max_age:
                 self._invalidate_locked('expired');return None
             if item.sequence<=after:return None
-            return RegionFrame(item.sequence,item.received_at,item.source_tick,dict(item.crops),item.generation)
+            return RegionFrame(item.sequence,item.received_at,item.source_tick,dict(item.crops),item.generation,
+                               item.unavailable,dict(item.region_epochs))
 
     def report(self):
         with self.lock:return dict(self.counts,closed=self.closed)
@@ -147,9 +162,12 @@ class LatestRegions:
 
 class WindowCapture:
     """Single-use capture session. Start/stop from a controller thread only."""
-    def __init__(self,api,target,regions,*,factory=None):
+    def __init__(self,api,target,regions,*,factory=None,optional_regions=()):
         self.api=api;self.target=target
         self.regions={name:dict(rect) for name,rect in regions.items()}
+        self.optional_regions=frozenset(optional_regions)
+        if not self.optional_regions.issubset(self.regions) or self.optional_regions==set(self.regions):
+            raise ValueError('Optional regions must be a proper subset of capture regions')
         self.factory=factory;self.buffer=LatestRegions()
         self.control=None;self.capture=None;self.geometry=None;self.started=False
         self.error=None;self.slices=None
@@ -189,11 +207,13 @@ class WindowCapture:
             crops=crop_slices(frame.frame_buffer,self.geometry,self.slices)
             if target_geometry(self.api,self.target)!=self.geometry:
                 self.buffer.invalidate('geometry_invalid');return
-            # A fully black region is not trusted, even if others contain ink.
-            # This conservative prototype rejects the whole batch.
-            if any(not crop.any() for crop in crops.values()):
+            # Never deliver black pixels as fresh data. Only explicitly
+            # optional regions may be withheld without invalidating the batch.
+            black=frozenset(name for name,crop in crops.items() if not crop.any())
+            if black-self.optional_regions:
                 self.buffer.invalidate('black_region');return
-            self.buffer.submit(crops,frame.timespan,received,generation)
+            for name in black:del crops[name]
+            self.buffer.submit(crops,frame.timespan,received,generation,unavailable=black)
         except Exception:
             self.error='frame_rejected';self.buffer.invalidate('frame_error')
 

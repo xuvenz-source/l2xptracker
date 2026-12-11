@@ -50,7 +50,8 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
     generation = None
     shared = Counter()
     start = last_publish = clock()
-    source = source_factory(api, target, regions)
+    # Target UI can be absent. Chat and other calibrated regions remain strict.
+    source = source_factory(api, target, regions, optional_regions=('target',) if 'target' in regions else ())
     error = None
     try:
         source.start()
@@ -59,7 +60,9 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
                       for name, rect in regions.items()}
             batch = source.read(after=sequence)
             if batch is not None:
-                if set(batch.crops) != set(regions):
+                missing=batch.unavailable
+                if (missing-set(('target',)) or missing.intersection(batch.crops)
+                        or set(batch.crops)|missing != set(regions)):
                     error = 'capture_failed'
                     break
                 shared['fresh_batches'] += 1
@@ -74,15 +77,23 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
                     after = observation_state(api, target, rect)
                     state = after if before[name] == after else 'uncertain'
                     count = counts[name]
+                    if name in missing:
+                        count['region_unavailable'] += 1
+                        previous.pop(name,None)
+                        continue
                     count[state+'_fresh'] += 1
                     pixels = batch.crops[name]
+                    epoch=batch.region_epochs.get(name,0)
                     prior = previous.get(name)
+                    if prior is not None and prior[2]!=epoch:
+                        count['region_continuity_changes'] += 1
+                        prior=None
                     if prior is not None:
                         if prior[0] != state:
                             count['context_changes'] += 1
                         elif state not in ('uncertain','unavailable') and not np.array_equal(pixels, prior[1]):
                             count[state+'_changed'] += 1
-                    previous[name] = (state, pixels)
+                    previous[name] = (state, pixels, epoch)
             else:
                 for name, state in before.items():
                     if name in previous and state != previous[name][0]:

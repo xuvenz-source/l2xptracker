@@ -61,6 +61,26 @@ class MultiCaptureTrialTests(unittest.TestCase):
         self.assertNotIn('background_obstructed_changed',result['region_counts']['target'])
         self.assertTrue(result['cancelled'])
 
+    def test_optional_target_withheld_and_recovery_not_counted_as_change(self):
+        source=Mock();source.buffer.closed=False;source.buffer.report.return_value={}
+        a=np.ones((2,2,3),np.uint8)
+        source.read.side_effect=[
+            RegionFrame(1,0.,1,{'chat':a,'target':a}),
+            RegionFrame(2,.1,2,{'chat':a+1},0,frozenset(('target',)),{'target':1}),
+            RegionFrame(3,.2,3,{'chat':a+2,'target':a+2},0,frozenset(),{'target':2})]
+        halt=threading.Event();now=[0.]
+        def wait(_):
+            now[0]+=.1
+            if now[0]>.25:halt.set()
+        with patch('multi_capture_trial.observation_state',return_value='background_obstructed'):
+            result=multi_trial(Mock(),Mock(),{'chat':rect(),'target':rect()},
+                               halt,Mock(),source_factory=Mock(return_value=source),
+                               clock=lambda:now[0],wait=wait)
+        self.assertEqual(result['region_counts']['chat']['background_obstructed_changed'],2)
+        self.assertEqual(result['region_counts']['target']['region_unavailable'],1)
+        self.assertNotIn('background_obstructed_changed',result['region_counts']['target'])
+        self.assertIsNone(result['error'])
+
     def test_missing_region_rejects_batch(self):
         source=Mock()
         source.buffer.report.return_value={}

@@ -122,5 +122,5 @@ class CaptureTestPanel(ttk.LabelFrame):
         else:text='No confirmed background context was sampled. This test is inconclusive.'
         if 'region_counts' in result:
             from multi_capture_trial import LABELS
-            text+=' '+ ' · '.join(f"{LABELS[name]}: {counts.get('background_obstructed_fresh',0)} overlap frames / {counts.get('background_obstructed_changed',0)} changed" for name,counts in result['region_counts'].items())+' — '
+            text+=' '+ ' · '.join(f"{LABELS[name]}: {counts.get('background_obstructed_fresh',0)} overlap frames / {counts.get('background_obstructed_changed',0)} changed / {counts.get('region_unavailable',0)} unavailable" for name,counts in result['region_counts'].items())+' — '
         self.status.set(text+' '+self.counts_text(result['counts']))
