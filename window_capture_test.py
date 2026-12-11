@@ -16,9 +16,12 @@ def dependency_available():
 
 
 def eligible(app):
-    return not any(getattr(app,key,False) for key in
-                   ('running','pending','selecting','closing','update_busy',
-                    'diagnostic_export_busy','reset_request'))
+    if any(getattr(app,key,False) for key in
+           ('running','pending','selecting','closing','update_busy',
+            'diagnostic_export_busy','reset_request')):return False
+    if getattr(getattr(app,'item_library_page',None),'installing',False) is True:return False
+    lock=getattr(app,'archive_backup_lock',None)
+    return lock is None or not lock.locked()
 
 
 def capture_trial(api,target,region,halt,publish,*,source_factory=None,duration=DURATION,
