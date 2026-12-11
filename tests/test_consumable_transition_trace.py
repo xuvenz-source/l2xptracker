@@ -60,6 +60,33 @@ class TransitionTraceTests(unittest.TestCase):
             trace.observe(old,new,rgb,CUSTOM_COLOURS,0,0,3.)
         self.assertFalse(any(trace.report()['counts'].values()))
 
+    def test_ineligible_probe_does_not_consume_full_sample_slot(self):
+        old,new,rgb=fixture()
+        trace=ConsumableTransitionTrace()
+        with patch('consumable_transition_trace.row_group',return_value=('other',)) as classify:
+            trace.observe(old,new,rgb,CUSTOM_COLOURS,0,0,1.)
+            trace.observe(old,new,rgb,CUSTOM_COLOURS,0,0,1.1)
+            self.assertEqual(classify.call_count,len(rgb))
+        trace.observe(old,new,rgb,CUSTOM_COLOURS,0,0,1.5)
+        trace.observe(old,new,rgb,CUSTOM_COLOURS,0,0,2.)
+        report=trace.report()
+        self.assertEqual(report['schema'],3)
+        self.assertEqual(report['counts']['changed_zero'],1)
+        self.assertEqual(report['eligibility_probes'],dict(attempted=2,unchanged_mask=0,
+            no_exclusive_consumable=1,no_incoming_consumable=0,retained=1))
+        trace.observe(old,new,rgb,CUSTOM_COLOURS,0,0,3.5)
+        self.assertEqual(trace.report()['counts']['changed_zero'],2)
+
+    def test_positive_shift_without_incoming_use_remains_ineligible(self):
+        old,new,rgb=fixture()
+        trace=ConsumableTransitionTrace()
+        trace.observe(old,new,rgb,CUSTOM_COLOURS,1,1,1.)
+        report=trace.report()
+        self.assertEqual(report['counts']['positive_with_consumable'],0)
+        self.assertEqual(report['eligibility_probes']['no_incoming_consumable'],1)
+        trace.observe(old,new,rgb,CUSTOM_COLOURS,2,2,1.5)
+        self.assertEqual(trace.report()['counts']['positive_with_consumable'],1)
+
     def test_edge_probe_is_shadow_only_and_recovers_exact_anchor_in_fixture(self):
         old,new,rgb=fixture()
         a=np.zeros((6,8,140),dtype=bool);b=a.copy()
