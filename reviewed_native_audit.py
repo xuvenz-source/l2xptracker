@@ -48,7 +48,7 @@ def numeric_comparison(row,kind,event):
     alternate,alternate_reason,alternate_tokens=reward_details(row,kind,alternate=True,_geometry_for=geometry)
     aligned,_=geometry()
     from glyph_failure_audit import reward_token_failures
-    failures=None if aligned is None else reward_token_failures(*aligned,kind,tokens,alternate_tokens)
+    failures=None if aligned is None else reward_token_failures(*aligned,kind,tokens,alternate_tokens,localize=True)
     number_tokens=[]
     if tokens is not None:
         for pos,target in zip(positions,expected):
@@ -109,7 +109,7 @@ def item_profile_comparison(row,event,profile):
     alternate,why=personal_item_context_details(row,profile,_layout_for=layout)
     from glyph_failure_audit import word_failures
     aligned=layout()
-    failures=None if aligned is None else word_failures(*aligned,profile,prefix_count=3)
+    failures=None if aligned is None else word_failures(*aligned,profile,prefix_count=3,localize=True)
     reviewed={}
     if profile=='adena':
         from reviewed_yellow_shadow import name_candidate
@@ -146,7 +146,7 @@ def shot_comparison(row,event):
     failures=None
     if layout is not None:
         low,high,lo,hi=layout
-        if lo==hi:failures=word_failures(low,high,lo,'consumable',prefix_count=1,paired_results=tokens)
+        if lo==hi:failures=word_failures(low,high,lo,'consumable',prefix_count=1,paired_results=tokens,localize=True)
     from reviewed_colour_shadow import blue_candidate
     reviewed,reviewed_reason=blue_candidate(row,_layout_for=lambda:layout)
     return dict(reviewed_blue=status(reviewed,expected),reviewed_blue_reason=reviewed_reason,pooled=status(canonical,expected),
