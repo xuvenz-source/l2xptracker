@@ -45,6 +45,7 @@ class NativeRegionPlan:
     mailbox:CandidateMailbox=field(default_factory=CandidateMailbox)
     target:object=None
     vitals_layout:object=None
+    completed_target_intervals:object=None  # detached local-only trace after owner shutdown
 
 
 def prepare_region_plan(target,chat,status,saved):
@@ -108,7 +109,9 @@ class NativeRegionSession:
 
     def close(self):
         self.adapter.interrupt()
-        if self.target_continuity is not None:self.target_continuity.interrupt()
+        if self.target_continuity is not None:
+            self.target_continuity.interrupt()
+            self.plan.completed_target_intervals=self.target_continuity.snapshot()
         self.plan.mailbox.close()
 
     def report(self):

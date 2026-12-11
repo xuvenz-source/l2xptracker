@@ -64,6 +64,37 @@ class NativeTargetContinuityTests(unittest.TestCase):
         self.assertFalse(self.sample(2,1.25))
         self.assertTrue(self.sample(3,1.5))
 
+    def test_trace_starts_at_confirmation_and_stops_at_last_observation(self):
+        self.sample(1,1.);self.sample(2,1.25);self.sample(3,1.5)
+        self.tracker.interrupt()
+        self.sample(4,2.);self.sample(5,2.25)
+        report=self.tracker.report()['trace']
+        self.assertEqual(report['intervals'],[
+            dict(start=.25,end=.5,context=CTX,observations=2),
+            dict(start=1.25,end=1.25,context=CTX,observations=1)])
+        self.assertNotIn('Wolf',str(report))
+        private=self.tracker.snapshot()
+        self.assertEqual(private['intervals'][0]['name'],'Wolf')
+        private['intervals'][0]['name']='changed'
+        self.assertEqual(self.tracker.snapshot()['intervals'][0]['name'],'Wolf')
+
+    def test_trace_budget_stops_retaining_but_not_measuring(self):
+        self.tracker=NativeTargetContinuity(limit=1)
+        self.sample(1,1.);self.sample(2,1.25)
+        self.sample(3,1.5,'Orc');self.sample(4,1.75,'Orc')
+        self.sample(5,2.,'Orc')
+        report=self.tracker.report()
+        self.assertTrue(report['trace']['saturated'])
+        self.assertEqual(len(report['trace']['intervals']),1)
+        self.assertEqual(report['counts']['unretained_intervals'],1)
+        self.assertEqual(report['counts']['confirmed_intervals'],2)
+        self.assertEqual(report['confirmed_seconds'],.25)
+        self.assertEqual(report['trace']['intervals'][0]['end'],.25)
+
+    def test_invalid_context_cannot_inject_report_key(self):
+        self.assertFalse(self.sample(1,1.,context='private-name'))
+        self.assertNotIn('private-name',str(self.tracker.report()))
+
     def test_regressed_dispatch_cannot_confirm(self):
         self.sample(2,1.);self.assertFalse(self.sample(1,1.1))
         self.assertFalse(self.sample(3,1.25))

@@ -107,6 +107,10 @@ class NativeRegionSessionTests(unittest.TestCase):
         report=self.session.report()['regions']['target_continuity']
         self.assertEqual(report['counts']['confirmed_intervals'],1)
         self.assertEqual(report['confirmed_seconds'],0.)
+        self.session.close()
+        self.assertEqual(plan.completed_target_intervals['intervals'][0]['name'],'Wolf')
+        self.assertNotIn('Wolf',str(self.session.report()))
+        self.assertTrue(plan.mailbox.closed)
 
     def test_plan_requires_coherent_calibration(self):
         status=dict(binding=['Game','Class',800,600],regions={'level':RECT})
