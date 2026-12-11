@@ -9,7 +9,7 @@ from history import consumables_for
 from consumable_costs import cost_summary, money, write_cost_csv
 from loot_values import loot_summary, unit_label, write_loot_csv
 from scroll_ui import table_scroll
-from workspace_widgets import PageHeader,wrapped_label
+from workspace_widgets import PageHeader,wrapped_label,history_sash_position
 from performance_stats import performance
 
 def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
@@ -46,14 +46,6 @@ def history_action_states(kinds):
                 move=bool(kinds),rename=one,delete=bool(kinds),
                 merge=len(kinds)>=2 and reports,review=original,
                 costs=original,export=one and reports)
-
-
-def history_sash_position(height,fraction,row_height):
-    """Reserve room for session rows first, while retaining a detail area."""
-    if height<=1:return None
-    minimum=min(max(1,height-65),3*max(1,row_height)+50)
-    maximum=max(minimum,height-110)
-    return min(height-1,max(minimum,min(maximum,round(height*fraction))))
 
 
 class FolderPicker(simpledialog.Dialog):
