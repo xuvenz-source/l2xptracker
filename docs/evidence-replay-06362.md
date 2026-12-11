@@ -1,0 +1,21 @@
+# 0.63.62 development — evidence replay
+
+Base: published 0.63.61 Experimental (c6cf45c). No live capture, glyph authorization, accounting or published release changes.
+
+## Consumable diagnostic audit
+
+Run from the source checkout with Python 3.12:
+
+    python audit_consumable_bundle.py first.zip second.zip
+
+Each full diagnostic bundle is analyzed independently. Output is fixed-field JSON with archive SHA-256, flow counters, observed recognition outcomes, capture cadence buckets, continuity exclusions, retained transition summaries and edge-probe comparisons. Missing counters appear as null; zero means recorded zero. Older supported flow/trace schemas retain their available counters. Malformed or ambiguous report input fails with a redacted error and nonzero exit status. No images are opened or extracted; private chat text and arbitrary metadata are omitted. Raw evidence remains local.
+
+Do not add counts across exports unless independent collection boundaries are established. A full export and a recent snapshot are not interchangeable. Retained transition samples are bounded and biased by sampling eligibility, not a frame census. A different highest Dice shift after trimming is only a shadow result, not evidence of missing uses or proof of a valid correction. No recall or physical-unit consumption estimate is produced.
+
+## Controlled gameplay evidence
+
+Record weapon, grade, known units consumed per activation, starting and ending stack, acquisitions and non-use removals. Keep weapon and chat settings fixed during the sample. Record tracker activation count separately from Adena cost. Capture a full diagnostic bundle and note whether damage lines were enabled, how many complete chat rows were visible, and any pauses or rebinds. Where possible compare two separate controlled sessions with damage lines on/off, keeping other conditions fixed. A blue colour row is not necessarily a verified activation. Independently observed consumption is needed before modifying live overlap or recognition rules.
+
+## Verification
+
+Seven new regressions cover current and legacy counters, missing values, tied shadow candidates, inconsistent totals, nonfinite scores, archive digest and duplicate/invalid JSON handling. Windows CI and real 0.63.61 evidence remain required. Developer-only script; no runtime import from the tracker.
