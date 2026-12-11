@@ -65,7 +65,7 @@ class TrialController:
     """Single worker, bounded latest progress, one final result."""
     def __init__(self,*,runner=capture_trial,thread_factory=threading.Thread):
         self.runner=runner;self.thread_factory=thread_factory
-        self.halt=threading.Event();self.thread=None;self.result=None
+        self.halt=threading.Event();self.thread=None;self.result=None;self.failed_stop=False
         self.progress=queue.Queue(maxsize=1);self.finished=queue.Queue(maxsize=1)
 
     @property
@@ -77,7 +77,8 @@ class TrialController:
         self.progress.put_nowait((dict(counts),remaining))
 
     def start(self,api,target,region):
-        if self.busy:raise RuntimeError('Capture test already active')
+        if self.busy or self.failed_stop:raise RuntimeError('Capture test already active or requires restart')
+        region=dict(region)
         self.halt=threading.Event();self.result=None
         self.progress=queue.Queue(maxsize=1);self.finished=queue.Queue(maxsize=1)
         def work():
@@ -99,10 +100,6 @@ class TrialController:
             except queue.Empty:self.result=dict(counts={},source={},error='worker_ended',cancelled=False)
             self.thread=None
             # A failed native stop must not permit another native test.
-            if self.result.get('error')=='stop_failed':self.thread=_FailedStop()
+            if self.result.get('error')=='stop_failed':self.failed_stop=True
         return progress,self.result
 
-
-class _FailedStop:
-    """Conservative permanent busy latch; don't start a second native source."""
-    def is_alive(self):return True
