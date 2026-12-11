@@ -19,3 +19,7 @@ Status: development PR, not published.
 ## Release boundary
 
 No merge, release tag, publication, or stable-channel modification is authorised by this preparation. Review CI artifacts and any failures before requesting publication.
+
+## Tester-facing compatibility review
+
+The previous portable README and Settings tracking descriptions still described native capture as a trial-only or chat-only facility. Updated them to match the actual runtime opt-in: default desktop chat, application-run-only native chat preference, focus-pause restriction, pre-session diagnostic collection for calibrated auxiliary recognition, no desktop chat fallback, no native kill or character attribution, stop before rebinding. This is a copy-only correction; configuration, archive schema, recognition code and release conditions are unchanged. Revalidate the revised candidate via CI before publication.

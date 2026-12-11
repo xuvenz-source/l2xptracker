@@ -1965,7 +1965,7 @@ class App(DiagnosticActions):
         ttk.Label(content,text='Tracking',style='Section.TLabel').pack(anchor='w',pady=(4,5))
         self.focus_pause_var=tk.BooleanVar(master=win,value=self.pause_on_blur)
         ttk.Checkbutton(content,text='Pause when Lineage 2 loses focus',variable=self.focus_pause_var,command=self.change_focus_policy).pack(anchor='w')
-        wrapped_label(content,text='Off by default. The session timer keeps running when chat is covered or the game is minimised. Rewards and player status are read only when their game regions are visible. Resized or closed windows still wait safely.',limit=500).pack(fill='x',pady=(3,10))
+        wrapped_label(content,text='Off by default. Desktop mode keeps session time running when chat is covered or the game is minimised, but reads only visible regions. Experimental native mode counts validated chat capture time and waits when capture is interrupted. Resized or closed windows wait safely.',limit=500).pack(fill='x',pady=(3,10))
         if TAHOMA_EXPERIMENT:
             from window_capture_test_ui import CaptureTestPanel
             self.capture_test_panel=CaptureTestPanel(content,self)
@@ -1973,7 +1973,7 @@ class App(DiagnosticActions):
             self.native_chat_var=tk.BooleanVar(master=win,value=getattr(self,'native_chat_requested',False) is True)
             ttk.Checkbutton(content,text='Use experimental background chat capture',variable=self.native_chat_var,
                             command=self.change_native_chat_mode).pack(anchor='w')
-            wrapped_label(content,text='Optional, for this application run only. Applies to the next session. Chat can be read behind other windows; HP/MP and target evidence still require visible regions. Stop before rebinding. Recovery can miss messages; review totals carefully.',limit=500).pack(fill='x',pady=(3,8))
+            wrapped_label(content,text='Optional, for this application run only; applies to the next session. With focus pause off, native chat can read behind other windows. Enable diagnostic collection before starting to try calibrated native HP/MP and level/XP readings and target/character diagnostics. Ordinary desktop readings remain preferred when visible. Stop before rebinding. Capture interruptions can miss messages.',limit=500).pack(fill='x',pady=(3,8))
         hudappearance=ttk.LabelFrame(hudpage,text='General appearance',padding=8);hudappearance.pack(fill='x',pady=(0,8))
         ttk.Checkbutton(hudappearance,text='Show floating game HUD',variable=self.hud_enabled,command=self.apply_hud_config).pack(anchor='w',pady=(0,4))
         opacity=ttk.Frame(hudappearance);opacity.pack(fill='x')
@@ -2350,7 +2350,7 @@ class App(DiagnosticActions):
                 self.native_chat_var.set(previous)
                 messagebox.showinfo('Background capture','Native capture is unavailable in this build.',parent=self.root);return
             if not messagebox.askokcancel('Experimental background chat capture',
-                    'Use native window capture for chat in the next session? Some rewards may be missed. Vitals remain desktop-based. No automatic desktop fallback. Stop before changing the bound areas.',parent=self.root):
+                    'Use experimental native window capture for chat in the next session? With diagnostic collection enabled, calibrated auxiliary regions can also supply experimental HUD readings and target/character diagnostics. Some rewards may be missed; there is no automatic desktop chat fallback. Stop before changing bound areas.',parent=self.root):
                 self.native_chat_var.set(previous);return
         if not eligible(self):
             self.native_chat_var.set(previous);return
