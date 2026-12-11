@@ -18,6 +18,8 @@ from vital_monitor import numeric_crop
 from target_calibration import validate_calibration, matches_binding
 from target_frame_candidate import frame_candidate
 from target_tracking import clean_target
+from character_identity import clean_character
+from native_character import character_reader
 from native_region_scheduler import NativeRegionScheduler, DEFAULT_GROUPS
 
 
@@ -54,6 +56,9 @@ def normalise_vitals(values):
 
 
 def _normalise(group,values):
+    if group=='character':
+        name=clean_character(values)
+        return (name,) if name is not None else None
     if not isinstance(values,tuple) or len(values)!=2:return None
     a,b=values
     if group=='vitals':
@@ -98,6 +103,8 @@ def candidate_readers(target,regions,status,saved):
                     result.append((fraction,pair))
                 return tuple(result)
             readers['vitals']=read_vitals
+            character=character_reader(v['frame'],status.get('name_region'))
+            if character is not None:readers['character']=character
     if 'target' in regions:
         try:
             c=validate_calibration((saved or {}).get('target_calibration'))

@@ -13,7 +13,7 @@ from window_capture import MAX_AGE
 
 VALID_CONTEXTS=frozenset(('focused','background_visible','background_obstructed'))
 DEFAULT_GROUPS={'vitals':(('player',),.15),'progress':(('level','percent'),1.),
-                'target':(('target',),.25)}
+                'target':(('target',),.25),'character':(('player',),1.)}
 
 
 def finite(value):
@@ -39,7 +39,7 @@ class NativeRegionScheduler:
     def __init__(self,regions,groups=None):
         self.regions={k:dict(v) for k,v in regions.items()}
         groups=({k:v for k,v in DEFAULT_GROUPS.items()
-                 if set(v[0]).issubset(regions)} if groups is None else groups)
+                 if k!='character' and set(v[0]).issubset(regions)} if groups is None else groups)
         self.groups={}
         for name,(members,interval) in groups.items():
             if (not isinstance(name,str) or not name or not members

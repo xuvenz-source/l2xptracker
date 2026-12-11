@@ -9,6 +9,7 @@ import time
 from multi_capture_trial import calibrated_regions
 from native_region_candidates import NativeRegionCandidates,candidate_readers
 from native_target_continuity import NativeTargetContinuity
+from native_character import CharacterCandidateContinuity
 from native_region_scheduler import DEFAULT_GROUPS,finite
 from window_capture import MAX_AGE
 from vitals import clean_vitals
@@ -66,6 +67,7 @@ class NativeRegionSession:
         self.adapter=NativeRegionCandidates(plan.regions,plan.readers,clock=clock)
         self.failed=False
         self.target_continuity=NativeTargetContinuity() if 'target' in plan.readers else None
+        self.character_continuity=CharacterCandidateContinuity() if 'character' in plan.readers else None
 
     def contexts(self):
         result={}
@@ -96,11 +98,15 @@ class NativeRegionSession:
                 self.interrupt();return
             if self.target_continuity is not None:
                 self.target_continuity.observe(values.get('target'),self.clock())
+            if self.character_continuity is not None:
+                self.character_continuity.observe(values.pop('character',None),
+                    self.adapter.scheduler.current.get('character'),self.clock())
             self.plan.mailbox.publish(values)
 
     def interrupt(self):
         self.adapter.interrupt()
         if self.target_continuity is not None:self.target_continuity.interrupt()
+        if self.character_continuity is not None:self.character_continuity.interrupt()
         self.plan.mailbox.publish({})
 
     def disable(self):
@@ -112,9 +118,11 @@ class NativeRegionSession:
         if self.target_continuity is not None:
             self.target_continuity.interrupt()
             self.plan.completed_target_intervals=self.target_continuity.snapshot()
+        if self.character_continuity is not None:self.character_continuity.interrupt()
         self.plan.mailbox.close()
 
     def report(self):
         result=dict(self.adapter.report(),failed=self.failed)
         if self.target_continuity is not None:result['target_continuity']=self.target_continuity.report()
+        if self.character_continuity is not None:result['character_continuity']=self.character_continuity.report()
         return result
