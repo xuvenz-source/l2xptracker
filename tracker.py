@@ -2097,18 +2097,30 @@ class App(DiagnosticActions):
         self.hud_preview.bind('<Configure>',lambda e:self.preview_hud())
         self.preview_hud()
     def draw_hud_list(self):
-        for child in self.hud_list.winfo_children():child.destroy()
+        # Keep widget identities stable through reordering and presets. Commands
+        # resolve the current position by key instead of capturing an old index.
+        if getattr(self,'_hud_rows_parent',None) is not self.hud_list:
+            self._hud_rows_parent=self.hud_list;self._hud_rows_by_key={}
+        rows=self._hud_rows_by_key
+        for key in tuple(rows):
+            if key not in self.hud_order:
+                rows.pop(key).destroy()
         self.hud_order_rows=[]
-        for i,k in enumerate(self.hud_order):
-            r=ttk.Frame(self.hud_list);r.grid(row=i,column=0,sticky='w',padx=(0,5),pady=1);self.hud_order_rows.append(r)
-            grip=ttk.Label(r,text='☷',cursor='fleur');grip.pack(side='left',padx=3)
-            grip.bind('<ButtonPress-1>',lambda e,j=i:setattr(self,'hud_drag_index',j))
-            grip.bind('<ButtonRelease-1>',self.drop_widget)
-            ttk.Checkbutton(r,text=WIDGETS[k][0],variable=self.hud_vars[k],command=self.apply_hud_config,width=24).pack(side='left')
-            ttk.Button(r,text='↑',width=2,command=lambda j=i:self.move_widget(j,-1)).pack(side='left')
-            ttk.Button(r,text='↓',width=2,command=lambda j=i:self.move_widget(j,1)).pack(side='left')
+        for k in self.hud_order:
+            if k not in rows:
+                r=rows[k]=ttk.Frame(self.hud_list)
+                grip=ttk.Label(r,text='☷',cursor='fleur');grip.pack(side='left',padx=3)
+                grip.bind('<ButtonPress-1>',lambda e,key=k:setattr(self,'hud_drag_key',key))
+                grip.bind('<ButtonRelease-1>',self.drop_widget)
+                ttk.Checkbutton(r,text=WIDGETS[k][0],variable=self.hud_vars[k],command=self.apply_hud_config,width=24).pack(side='left')
+                ttk.Button(r,text='↑',width=2,command=lambda key=k:self.move_hud_key(key,-1)).pack(side='left')
+                ttk.Button(r,text='↓',width=2,command=lambda key=k:self.move_hud_key(key,1)).pack(side='left')
+                r.grid(row=len(self.hud_order_rows),column=0,sticky='w',padx=(0,5),pady=1)
+            self.hud_order_rows.append(rows[k])
         self._hud_list_columns=None
-        self.reflow_hud_list(self.hud_list.winfo_width())
+        self.reflow_hud_list(max(2,self.hud_list.winfo_width()))
+    def move_hud_key(self,key,delta):
+        if key in self.hud_order:self.move_widget(self.hud_order.index(key),delta)
     def reflow_hud_list(self,width):
         if width<=1 or not self.hud_order_rows:return
         columns=fit_columns(width,max(r.winfo_reqwidth()+5 for r in self.hud_order_rows),3)
@@ -2117,8 +2129,9 @@ class App(DiagnosticActions):
         # Match logical reading order; drag indices remain attached to rows.
         reflow_controls(self.hud_order_rows,columns)
     def drop_widget(self,event):
-        i=getattr(self,'hud_drag_index',None);self.hud_drag_index=None
-        if i is None:return
+        key=getattr(self,'hud_drag_key',None);self.hud_drag_key=None
+        if key not in self.hud_order:return
+        i=self.hud_order.index(key)
         for j,row in enumerate(self.hud_order_rows):
             x,y=row.winfo_rootx(),row.winfo_rooty()
             if x<=event.x_root<x+row.winfo_width() and y<=event.y_root<y+row.winfo_height():
@@ -2143,7 +2156,7 @@ class App(DiagnosticActions):
         for v in self.vital_modes.values():v.set('Both')
         for v in self.hud_panel_rows.values():v.set('Shared default')
         for v in self.hud_controls.values():v.set(True)
-        self.draw_hud_list();self.hud_preset('Classic');self.reset_hud_opacity()
+        self.hud_preset('Classic');self.reset_hud_opacity()
         self.hud_net_adena_var.set(False);self.change_hud_net_adena()
     def apply_hud_config(self,*_):
         show=getattr(self,'hud_show',{}).get('show_vitals')
