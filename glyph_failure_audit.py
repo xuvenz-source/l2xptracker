@@ -7,7 +7,7 @@ from glyph_core import distinct_spellings
 from paired_glyphs import THRESHOLDS,nested_word_masks,profile_index,paired_word_details
 
 
-def threshold_failure(low,high,profile,*,max_gap=3):
+def threshold_failure(low,high,profile,*,max_gap=3,localize=False):
     """Separate missing coverage, ambiguity, and cross-threshold disagreement."""
     if profile not in THRESHOLDS:
         return dict(reason='unsupported_profile')
@@ -19,18 +19,26 @@ def threshold_failure(low,high,profile,*,max_gap=3):
     if not all(mask[:,0].any() and mask[:,-1].any() for mask in (low,high)):
         return dict(reason='boundary')
     t1,t2=THRESHOLDS[profile]
-    a=distinct_spellings(low,profile_index(profile,t1,low.shape[0]),ordered_widths=True,max_gap=max_gap)
-    b=distinct_spellings(high,profile_index(profile,t2,high.shape[0]),ordered_widths=True,max_gap=max_gap)
+    low_index=profile_index(profile,t1,low.shape[0])
+    high_index=profile_index(profile,t2,high.shape[0])
+    a=distinct_spellings(low,low_index,ordered_widths=True,max_gap=max_gap)
+    b=distinct_spellings(high,high_index,ordered_widths=True,max_gap=max_gap)
     def state(paths):
         return 'missing' if not paths else 'unique' if len(paths)==1 else 'ambiguous'
     if len(a)==len(b)==1:
         relation='agree' if a==b else 'conflict'
     else:
         relation='not_comparable'
-    return dict(reason='compared',low=state(a),high=state(b),relation=relation)
+    report=dict(reason='compared',low=state(a),high=state(b),relation=relation)
+    if localize and (not a or not b):
+        from glyph_frontier import segmentation_frontier
+        report['frontier']={}
+        for side,paths,mask,index in (('low',a,low,low_index),('high',b,high,high_index)):
+            if not paths:report['frontier'][side]=segmentation_frontier(mask,index,max_gap=max_gap)
+    return report
 
 
-def word_failures(low,high,spans,profile,*,prefix_count=0,paired_results=None):
+def word_failures(low,high,spans,profile,*,prefix_count=0,paired_results=None,localize=False):
     """Describe each failed token; strict successes need no further search.
 
     The caller supplies a validated aligned layout. No geometry repair or
@@ -45,11 +53,11 @@ def word_failures(low,high,spans,profile,*,prefix_count=0,paired_results=None):
                       else paired_results[i])
         if value is not None:continue
         failures.append(dict(position=i,role='prefix' if i<prefix_count else 'body',
-                             paired_reason=reason,thresholds=threshold_failure(lo,hi,profile)))
+                             paired_reason=reason,thresholds=threshold_failure(lo,hi,profile,**({'localize':True} if localize else {}))))
     return failures
 
 
-def reward_token_failures(low,high,spans,profile,paired_results,alternate_results):
+def reward_token_failures(low,high,spans,profile,paired_results,alternate_results,*,localize=False):
     """Localize every failed numeric/context token after common geometry.
 
     The context alternate is scored for coverage only. Exact strings are
@@ -68,5 +76,6 @@ def reward_token_failures(low,high,spans,profile,paired_results,alternate_result
         if value is not None:continue
         result.append(dict(position=i,role='number' if numeric else 'context',
             paired_reason=reason,alternate_reason=why,alternate_readable=alternate is not None,
-            thresholds=threshold_failure(low[:,a:b],high[:,a:b],profile,max_gap=4 if numeric else 3)))
+            thresholds=threshold_failure(low[:,a:b],high[:,a:b],profile,max_gap=4 if numeric else 3,
+                                         **({'localize':True} if localize else {}))))
     return result
