@@ -28,6 +28,7 @@ class PlayerStatus:
         self.vital_monitor.character_invalidator=self.character_monitor.invalidate
         self.character_summary=tk.StringVar(value='Character: not yet identified')
         self.results=queue.Queue();self.busy=False;self.generation=0;self.next_read=0;self.status_witness=None
+        self.native_progress_feed=None;self.native_progress_active=False;self.status_source_epoch=0
         self.source=tk.StringVar(value='Calibrate player status or enter manually.')
         self.summary=tk.StringVar(value='Player progress: not calibrated')
         self.last_run=None;self.last_xp=0;self.last_binding=None;self.manual_anchor=None;self.manual_xp_cache=None
@@ -294,10 +295,23 @@ class PlayerStatus:
                     if self.manual_xp_cache is None:self.manual_xp_cache=xp_after(a.events,self.manual_anchor)
                     xp=self.manual_xp_cache
                 p.advance(xp,self.config['cap']);self.last_xp=xp
+        native_policy=None
+        if getattr(a,'session_native_chat',False) is True:
+            from native_progress import NativeProgressFeed,native_progress_policy
+            native_policy=native_progress_policy(a,self.config)
+        native_mode=native_policy is not None
+        if native_mode!=getattr(self,'native_progress_active',False):
+            self.native_progress_active=native_mode
+            self.status_source_epoch=getattr(self,'status_source_epoch',0)+1
+            self.status_witness=None;p.candidate=None;self.next_read=0
+            if getattr(self,'native_progress_feed',None) is not None:self.native_progress_feed.reset(p)
+        if native_mode and getattr(self,'native_progress_feed',None) is None:
+            self.native_progress_feed=NativeProgressFeed()
         try:
             while True:
                 gen,level,percent,*outcome=self.results.get_nowait();self.busy=False
-                if gen==self.generation and self.config['mode']=='auto':
+                if (gen==self.generation and self.config['mode']=='auto' and not native_mode
+                        and (len(outcome)<6 or outcome[5]==getattr(self,'status_source_epoch',0))):
                     # The worker's final gate check is not sufficient: a
                     # session or capture policy may change before UI delivery.
                     if len(outcome)>4:
@@ -347,8 +361,15 @@ class PlayerStatus:
                         else:reason='confirmed' if accepted else 'awaiting_confirmation'
                         diagnostic_count('player_status_'+reason)
         except queue.Empty:pass
-        if self.config['mode']=='auto' and a.running and not a.pause_gate.snapshot()[0] and not a.selecting and not self.busy and now>=self.next_read and len(self.protected())==2:
+        if native_mode:
+            result=self.native_progress_feed.consume(a,self.config,p,now,native_policy)
+            if result is not None:
+                level,percent,accepted=result
+                self.last_status_attempt=(level,percent);self.last_capture_issue=None;self.status_witness=None
+                if TAHOMA_EXPERIMENT:diagnostic_count('player_status_native_background_'+('confirmed' if accepted else 'awaiting_confirmation'))
+        if not native_mode and self.config['mode']=='auto' and a.running and not a.pause_gate.snapshot()[0] and not a.selecting and not self.busy and now>=self.next_read and len(self.protected())==2:
             self.busy=True;self.next_read=now+self.config['interval'];target=a.target;regions=dict(self.config['regions']);gen=self.generation
+            source_epoch=getattr(self,'status_source_epoch',0)
             gate=a.pause_gate;_,revision,focus_only=gate.capture_policy()
             context=status_context(gen,a.run_id,target,regions,revision,focus_only,self.config['cap'])
             prior=getattr(self,'status_witness',None)
@@ -377,18 +398,20 @@ class PlayerStatus:
                     diagnostic('Player status capture failed',exc_info=True)
                 with gate.lock:
                     if not gate.accepts(revision):level=percent=None;outcome='capture_invalidated'
-                self.results.put((gen,level,percent,outcome,detail,witness,reused,context))
+                self.results.put((gen,level,percent,outcome,detail,witness,reused,context,source_epoch))
             try:threading.Thread(target=work,daemon=True).start()
             except Exception:
                 self.busy=False
                 if TAHOMA_EXPERIMENT:diagnostic_count('player_status_worker_start_error')
                 diagnostic('Player status worker startup failed',exc_info=True)
-        stale=self.config['mode']=='auto' and (p.seen is None or now-p.seen>max(15,self.config['interval']*4))
+        stale=self.config['mode']=='auto' and (p.seen is None or now-p.seen>max(15,self.config['interval']*4)
+                    or native_mode and not self.native_progress_feed.confirmed)
         label,remaining=eta(p.level,p.percent,a.totals['You','XP / SP'],a.active_seconds,self.config['cap']) if p.level is not None else ('—',None)
         flag='*' if stale and p.level is not None else ''
         self.widgets={'eta':('NEXT LVL',label+flag),'level':('LEVEL',str(p.level)+flag if p.level is not None else '—'),'progress':('EXP %',f'{p.percent:.2f}%'+flag if p.percent is not None else '—')}
         if self.config['mode']=='manual':source='Manual: chat XP estimate; recalibrate after death or character change.'
         elif len(self.protected())!=2:source='Automatic: select both level and XP regions for this game window.'
+        elif native_mode:source=('Automatic: background native reading' if not stale else 'Automatic: waiting for confirmed background native reading.')
         elif stale and getattr(self,'last_capture_issue',None):source='Automatic: capture unavailable or interrupted; waiting for a fresh reading.'
         elif self.last_status_attempt is None:source='Automatic: waiting for a live status reading.'
         elif stale:

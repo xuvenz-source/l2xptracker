@@ -32,6 +32,7 @@ class RegionDelivery:
     contexts:tuple
     crops:object
     baseline:bool
+    continuity:int=0
 
 
 class NativeRegionScheduler:
@@ -49,12 +50,15 @@ class NativeRegionScheduler:
         self.counts={k:Counter() for k in self.groups}
         self.due={};self.keys={};self.current={}
         self.baselines=set(self.groups);self.serial=0
+        self.continuities=dict.fromkeys(self.groups,0)
         self.epoch=None;self.revision=None;self.generation=None
         self.sequence=None;self.received=None;self.tick=None;self.last_clock=None
 
     def _invalidate(self,name):
         if name in self.keys or name in self.current:
             self.counts[name]['interruptions']+=1
+        if name in self.keys or name in self.current:
+            self.continuities[name]+=1
         self.keys.pop(name,None);self.current.pop(name,None)
         self.baselines.add(name)
 
@@ -146,7 +150,7 @@ class NativeRegionScheduler:
             self.counts[name]['delivered']+=1
             if baseline:self.counts[name]['baselines']+=1
             out[name]=RegionDelivery(name,token,self.epoch,revision,b.sequence,b.generation,
-                b.received_at,observed,MappingProxyType(crops),baseline)
+                b.received_at,observed,MappingProxyType(crops),baseline,self.continuities[name])
         return out
 
     def accepts(self,delivery,now,revision,contexts,*,eligible=True):
