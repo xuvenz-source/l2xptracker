@@ -9,7 +9,7 @@ from history import consumables_for
 from consumable_costs import cost_summary, money, write_cost_csv
 from loot_values import loot_summary, unit_label, write_loot_csv
 from scroll_ui import table_scroll
-from workspace_widgets import PageHeader
+from workspace_widgets import PageHeader,wrapped_label
 from performance_stats import performance
 
 def filtered_history_paths(paths,records,summaries,query,kind='All entries'):
@@ -48,6 +48,14 @@ def history_action_states(kinds):
                 costs=original,export=one and reports)
 
 
+def history_sash_position(height,fraction,row_height):
+    """Reserve room for session rows first, while retaining a detail area."""
+    if height<=1:return None
+    minimum=min(max(1,height-65),3*max(1,row_height)+50)
+    maximum=max(minimum,height-110)
+    return min(height-1,max(minimum,min(maximum,round(height*fraction))))
+
+
 class FolderPicker(simpledialog.Dialog):
     def __init__(self,parent,records,title,current='',*,automatic=False):
         self.options=folder_options(records);self.current=current
@@ -73,6 +81,8 @@ class HistoryWindow:
         page_header=PageHeader(self.win,'Session history','Browse, organise and compare your recorded farming sessions.')
         page_header.pack(fill='x',pady=(0,10));header=page_header.actions
         ttk.Button(header,text='Refresh',command=self.refresh,style='Compact.TButton').pack(side='right')
+        self.expand_sessions_button=ttk.Button(header,text='Expand session list',command=self.toggle_session_list,style='Compact.TButton')
+        self.expand_sessions_button.pack(side='right',padx=5)
         if not self.embedded or not hasattr(app,'section_frames'):
             ttk.Button(header,text='Target / kill tracker',command=self.open_target_history,style='Compact.TButton').pack(side='right',padx=5)
         tools=ttk.Frame(self.win,style='Page.Toolbar.TFrame',padding=(6,5));tools.pack(fill='x',pady=(0,4))
@@ -103,17 +113,20 @@ class HistoryWindow:
         self.destination=tk.StringVar(value='New sessions: History root')
         self.drag_hint=tk.StringVar(value='Drag to folders to organise; drag onto sessions to merge.')
         for var in (self.destination,self.drag_hint):
-            label=ttk.Label(self.win,textvariable=var,style='Muted.TLabel');label.pack(fill='x',pady=(0,2))
-            label.bind('<Configure>',lambda e,w=label:w.configure(wraplength=max(100,e.width-8)))
+            wrapped_label(self.win,textvariable=var,limit=1000).pack(fill='x',pady=(0,2))
         self.split=ttk.Panedwindow(self.win,orient='vertical');self.split.pack(fill='both',expand=True,pady=(4,0))
-        frame=ttk.Frame(self.split);self.split.add(frame,weight=3)
+        self.session_list_expanded=False;self.split_fraction=.60
+        self.split_job=None;self.sash_dragging=False
+        frame=ttk.Frame(self.split,height=200);frame.grid_propagate(False)
+        self.split.add(frame,weight=3)
         cols=[('kind','Type',85),('start','Started',145),('active','Active time',80),('xp','EXP/hr',85),('ad','Adena/hr',85),('kills','Kills/hr',72),('review','Reviews',65)]
         self.tree=ttk.Treeview(frame,columns=[c[0] for c in cols],show='tree headings',selectmode='extended',height=5)
         self.tree.heading('#0',text='Section / folder / session');self.tree.column('#0',width=235,minwidth=155,stretch=True)
         self.row_records={};self.drag_origin=None;self.drag_ids=[];self.dragging=False;self.drop_row=None
         for c,t,w in cols:self.tree.heading(c,text=t);self.tree.column(c,width=w,minwidth=w,stretch=False)
         table_scroll(frame,self.tree)
-        lower=ttk.Frame(self.split);self.split.add(lower,weight=2)
+        lower=ttk.Frame(self.split,height=150);lower.pack_propagate(False)
+        self.detail_pane=lower;self.split.add(lower,weight=2)
         self.detail_tabs=ttk.Notebook(lower,style='Compact.TNotebook');self.detail_tabs.pack(fill='both',expand=True)
         overview=ttk.Frame(self.detail_tabs);loot=ttk.Frame(self.detail_tabs)
         self.detail_tabs.add(overview,text='Summary');self.detail_tabs.add(loot,text='Loot & expenses')
@@ -143,8 +156,55 @@ class HistoryWindow:
         self.tree.bind('<Delete>',lambda e:self.delete_selected())
         self.tree.bind('<<TreeviewSelect>>',self.detail)
         self.tree.bind('<<TreeviewSelect>>',self.refresh_action_states,add='+')
+        self.split.bind('<Configure>',self.schedule_split_layout,add='+')
+        self.split.bind('<Map>',self.schedule_split_layout,add='+')
+        self.split.bind('<ButtonPress-1>',self.begin_sash_drag,add='+')
+        self.split.bind('<ButtonRelease-1>',self.end_sash_drag,add='+')
+        self.split.bind('<Destroy>',self.cleanup_split_layout,add='+')
         self.refresh();self.refresh_action_states()
         if hasattr(app,'appearance'):app.appearance.restyle(self.win)
+    def schedule_split_layout(self,event=None):
+        if not self.session_list_expanded and not self.sash_dragging and self.split_job is None:
+            self.split_job=self.split.after_idle(self.apply_split_layout)
+
+    def apply_split_layout(self):
+        self.split_job=None
+        if self.session_list_expanded or self.sash_dragging or not self.split.winfo_ismapped():return
+        height=self.split.winfo_height()
+        try:row_height=int(ttk.Style(self.tree).lookup('Treeview','rowheight') or 24)
+        except (TypeError,ValueError):row_height=24
+        position=history_sash_position(height,self.split_fraction,row_height)
+        if position is not None and abs(self.split.sashpos(0)-position)>1:
+            self.split.sashpos(0,position)
+
+    def begin_sash_drag(self,event):
+        self.sash_dragging=not self.session_list_expanded and str(self.split.identify(event.x,event.y))=='0'
+
+    def end_sash_drag(self,event):
+        if not self.sash_dragging:return
+        self.sash_dragging=False
+        height=self.split.winfo_height()
+        if height>1:self.split_fraction=self.split.sashpos(0)/height
+        self.schedule_split_layout()
+
+    def toggle_session_list(self):
+        """Maximize the tree without destroying selection, filters or detail tabs."""
+        if self.session_list_expanded:
+            self.split.add(self.detail_pane,weight=2)
+            self.session_list_expanded=False
+            self.expand_sessions_button.configure(text='Expand session list')
+            self.schedule_split_layout()
+        else:
+            self.session_list_expanded=True;self.sash_dragging=False
+            self.split.forget(self.detail_pane)
+            self.expand_sessions_button.configure(text='Show session details')
+
+    def cleanup_split_layout(self,event):
+        if event.widget is self.split and self.split_job is not None:
+            try:self.split.after_cancel(self.split_job)
+            except tk.TclError:pass
+            self.split_job=None
+
     def action_menu(self,parent,label,entries):
         button=ttk.Menubutton(parent,text=label,direction='below')
         menu=tk.Menu(button,tearoff=False,postcommand=self.refresh_action_states)
