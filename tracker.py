@@ -2039,6 +2039,7 @@ class App(DiagnosticActions):
         wrapped_label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',limit=620).pack(fill='x')
         ttk.Label(updatepage,text='Preferences are saved automatically.',style='Muted.TLabel').pack(anchor='w',pady=(10,0))
         ttk.Label(advancedpage,text='Diagnostics',style='Section.TLabel').pack(anchor='w')
+        wrapped_label(advancedpage,text='One collection preference and one export for troubleshooting. Nothing is sent automatically.').pack(fill='x',pady=(2,8))
         if not hasattr(self,'diagnostics_var'):
             self.diagnostics_var=tk.BooleanVar(master=self.root,value=self.diagnostics_enabled)
         ttk.Checkbutton(advancedpage,text='Collect diagnostic information',variable=self.diagnostics_var,
@@ -2048,12 +2049,25 @@ class App(DiagnosticActions):
         wrapped_label(advancedpage,textvariable=self.resource_summary,limit=650).pack(fill='x',pady=(2,3))
         if TAHOMA_EXPERIMENT:
             ttk.Button(advancedpage,text='Check target evidence status',command=self.show_target_evidence_status,style='Compact.TButton').pack(anchor='w',pady=(2,4))
-        self.unified_diagnostic_export_controls(advancedpage).pack(anchor='w',pady=(8,0))
+        ttk.Separator(advancedpage).pack(fill='x',pady=(10,8))
+        ttk.Label(advancedpage,text='Export evidence',style='Section.TLabel').pack(anchor='w')
+        self.unified_diagnostic_export_controls(advancedpage).pack(fill='x',pady=(8,0))
         wrapped_label(advancedpage,text='Full export includes all retained diagnostic components. Recent export limits retained chat, resource, vital and target evidence to the selected time window. Review files before sharing.',limit=650).pack(fill='x',pady=(2,6))
         ttk.Label(advancedpage,text='Diagnostic files',style='Section.TLabel').pack(anchor='w',pady=(12,4))
-        actions=ttk.Frame(advancedpage);actions.pack(anchor='w',pady=(5,0))
-        ttk.Button(actions,text='Open diagnostics folder',command=self.open_diagnostic_folder).pack(side='left')
-        ttk.Button(actions,text='Clean up outdated diagnostics…',command=self.clear_outdated_diagnostics).pack(side='left',padx=(8,0))
+        actions=ttk.Frame(advancedpage);actions.pack(fill='x',pady=(5,0))
+        diagnostic_buttons=[]
+        for label,command in (('Open diagnostics folder',self.open_diagnostic_folder),
+                              ('Clean up outdated diagnostics…',self.clear_outdated_diagnostics)):
+            button=ttk.Button(actions,text=label,command=command)
+            button.grid(row=0,column=len(diagnostic_buttons),sticky='w',padx=(0,8),pady=2)
+            diagnostic_buttons.append(button)
+        def reflow_diagnostic_actions(event):
+            if event.width<=1:return
+            columns=2 if event.width>=sum(b.winfo_reqwidth()+8 for b in diagnostic_buttons) else 1
+            if getattr(actions,'_columns',None)==columns:return
+            actions._columns=columns
+            reflow_controls(diagnostic_buttons,columns)
+        actions.bind('<Configure>',reflow_diagnostic_actions,add='+')
         wrapped_label(advancedpage,text='Generated ZIPs older than 30 days can be removed after confirmation. The newest of each type, manually named exports and session history are kept.',limit=650).pack(fill='x',pady=(2,0))
         ttk.Button(advancedpage,text='Open application logs (AppData)',command=self.open_application_logs).pack(anchor='w',pady=(5,0))
         ttk.Label(advancedpage,text='Session archive',style='Section.TLabel').pack(anchor='w',pady=(12,4))
