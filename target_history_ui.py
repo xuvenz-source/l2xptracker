@@ -5,7 +5,7 @@ from inventory_tiles import ItemIcons,LootTileGrid,LootPageCache,inventory_colum
 from settings import settings_path
 from target_history import filter_targets,sort_targets,target_row_key,visible_totals,REASON_LABELS,comparison_metrics,comparison_text,loot_overview,session_projection,table_projection,association_coverage,association_text,monster_rollup
 from scroll_ui import table_scroll
-from workspace_widgets import PageHeader,wrapped_label,fit_columns
+from workspace_widgets import PageHeader,wrapped_label,fit_columns,history_sash_position
 
 TARGET_COLUMNS=(('character','Character',160),('target','Monster',180),('kills','Est. kills',80),('xp','XP',100),('sp','SP',80),('adena','Adena',100),('sessions','Sessions',70))
 
@@ -60,15 +60,25 @@ class TargetHistoryWindow:
         wrapped_label(self.win,textvariable=self.status,limit=900,style='TLabel').pack(fill='x',padx=4)
         self.coverage_label=tk.StringVar(master=self.win,value='')
         wrapped_label(self.win,textvariable=self.coverage_label,limit=900).pack(fill='x',padx=4)
-        split=ttk.Panedwindow(self.win,orient='vertical');split.pack(fill='both',expand=True,padx=10,pady=8)
-        top=ttk.Frame(split);split.add(top,weight=3)
+        views=ttk.Frame(self.win,padding=(10,0));views.pack(fill='x',pady=(3,0))
+        ttk.Label(views,text='View:',style='Muted.TLabel').pack(side='left',padx=(0,5))
+        self.view_choice=tk.StringVar(master=self.win,value='Split')
+        for label in ('Split','Monster list','Details'):
+            ttk.Radiobutton(views,text=label,value=label,variable=self.view_choice,
+                            command=self.change_pane_view).pack(side='left',padx=(0,8))
+        split=ttk.Panedwindow(self.win,orient='vertical');split.pack(fill='both',expand=True,padx=10,pady=4)
+        self.split=split;self.pane_view='Split';self.split_fraction=.55
+        self.split_job=None;self.sash_dragging=False
+        top=ttk.Frame(split,height=200);top.grid_propagate(False)
+        self.list_pane=top;split.add(top,weight=3)
         columns=TARGET_COLUMNS
         self.tree=ttk.Treeview(top,columns=[x[0] for x in columns],show='headings',selectmode='browse')
         for key,title,width in columns:
             self.tree.heading(key,text=title,command=lambda k=key:self.sort_by(k));self.tree.column(key,width=width,minwidth=55,stretch=key in ('character','target'))
         self.refresh_sort_headers()
         table_scroll(top,self.tree)
-        bottom=ttk.Frame(split);split.add(bottom,weight=2)
+        bottom=ttk.Frame(split,height=170);bottom.pack_propagate(False)
+        self.detail_pane=bottom;split.add(bottom,weight=2)
         self.detail=tk.StringVar(master=self.win,value='Select a target or unattributed row.')
         wrapped_label(bottom,textvariable=self.detail,limit=900,style='TLabel').pack(fill='x')
         self.character_coverage=tk.StringVar(master=self.win,value='')
@@ -118,8 +128,53 @@ class TargetHistoryWindow:
         self.grid.bind('<Configure>',lambda e:cv.configure(scrollregion=cv.bbox('all')))
         cv.bind('<Configure>',lambda e:self.resize_inventory(window,e.width))
         self.tree.bind('<<TreeviewSelect>>',self.show_detail)
+        split.bind('<Configure>',self.schedule_split_layout,add='+')
+        split.bind('<Map>',self.schedule_split_layout,add='+')
+        split.bind('<ButtonPress-1>',self.begin_sash_drag,add='+')
+        split.bind('<ButtonRelease-1>',self.end_sash_drag,add='+')
         if hasattr(history.app,'appearance'):history.app.appearance.restyle(self.win)
         self.refresh()
+
+    def change_pane_view(self):
+        mode=self.view_choice.get()
+        if mode==self.pane_view or mode not in ('Split','Monster list','Details'):return
+        self.cancel_job('split_job');self.sash_dragging=False
+        # Pane identities and all contained controls are retained.
+        panes=tuple(str(p) for p in self.split.panes())
+        if mode=='Monster list':
+            if str(self.detail_pane) in panes:self.split.forget(self.detail_pane)
+            if str(self.list_pane) not in panes:self.split.add(self.list_pane,weight=3)
+        elif mode=='Details':
+            if str(self.list_pane) in panes:self.split.forget(self.list_pane)
+            if str(self.detail_pane) not in panes:self.split.add(self.detail_pane,weight=2)
+        else:
+            if str(self.list_pane) not in panes:self.split.insert(0,self.list_pane,weight=3)
+            if str(self.detail_pane) not in panes:self.split.add(self.detail_pane,weight=2)
+        self.pane_view=mode
+        self.schedule_split_layout()
+
+    def schedule_split_layout(self,event=None):
+        if self.pane_view=='Split' and not self.sash_dragging and self.split_job is None:
+            self.split_job=self.win.after_idle(self.apply_split_layout)
+
+    def apply_split_layout(self):
+        self.split_job=None
+        if self.pane_view!='Split' or self.sash_dragging or not self.split.winfo_ismapped():return
+        try:row_height=int(ttk.Style(self.tree).lookup('Treeview','rowheight') or 24)
+        except (TypeError,ValueError):row_height=24
+        position=history_sash_position(self.split.winfo_height(),self.split_fraction,row_height)
+        if position is not None and abs(self.split.sashpos(0)-position)>1:
+            self.split.sashpos(0,position)
+
+    def begin_sash_drag(self,event):
+        self.sash_dragging=self.pane_view=='Split' and str(self.split.identify(event.x,event.y))=='0'
+
+    def end_sash_drag(self,event):
+        if not self.sash_dragging:return
+        self.sash_dragging=False
+        height=self.split.winfo_height()
+        if height>1:self.split_fraction=self.split.sashpos(0)/height
+        self.schedule_split_layout()
 
     def cancel_job(self,name):
         job=getattr(self,name,None)
@@ -129,7 +184,7 @@ class TargetHistoryWindow:
 
     def on_destroy(self,event):
         if event.widget is not self.win:return
-        for name in ('filter_job','loot_job','icon_import_job'):
+        for name in ('filter_job','loot_job','icon_import_job','split_job'):
             try:self.cancel_job(name)
             except tk.TclError:pass
         # Tk variable traces retain bound methods even after widget
