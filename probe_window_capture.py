@@ -1,13 +1,15 @@
 """Developer smoke probe; no reward tracking, screenshots or game inputs."""
 import argparse
 from collections import Counter
+from contextlib import nullcontext
 import ctypes
 import json
 import os
 import time
 import numpy as np
-from window_focus import Windows
+from window_focus import Windows,capture_region
 from window_capture import WindowCapture
+from capture_parity import ParityAudit
 
 
 def enable_physical_coordinates():
@@ -19,10 +21,23 @@ def enable_physical_coordinates():
         raise RuntimeError('Cannot establish per-monitor DPI context')
 
 
-def probe(api,target,regions,seconds):
+def visible_rect(api,target,region,desktop):
+    # Even focused windows must pass the stricter occlusion check for
+    # desktop parity; overlays must not pollute the comparison.
+    rect,_=capture_region(api,target,region,desktop,pause_on_blur=True)
+    return rect if rect is not None and api.region_clear(target.hwnd,rect) else None
+
+
+def probe(api,target,regions,seconds,*,compare_visible=False):
     counts=Counter();sequence=0;previous=None
     start=time.monotonic()
-    with WindowCapture(api,target,regions) as source:
+    audit=ParityAudit() if compare_visible else None
+    pending=None;last_comparison=0.
+    if compare_visible:
+        import mss
+        desktop=mss.mss()
+    else:desktop=nullcontext()
+    with desktop as screen,WindowCapture(api,target,regions) as source:
         while time.monotonic()-start<seconds:
             focused=api.foreground()==target.hwnd
             state='focused' if focused else 'background'
@@ -35,12 +50,35 @@ def probe(api,target,regions,seconds):
                 if previous is not None and not np.array_equal(pixels,previous):
                     counts[state+'_changed_batches']+=1
                 previous=pixels
+                if audit is not None:
+                    if pending is not None:
+                        before,reference,rect,began,finished=pending
+                        pending=None
+                        if visible_rect(api,target,regions['test'],screen.monitors[0])==rect:
+                            audit.observe(before,reference,batch,'test',
+                                          desktop_started=began,desktop_finished=finished)
+                        else:audit.counts['visibility_changed']+=1
+                    now=time.monotonic()
+                    if now-last_comparison>=.5:
+                        last_comparison=now
+                        rect=visible_rect(api,target,regions['test'],screen.monitors[0])
+                        if rect is None:audit.counts['not_visible']+=1
+                        else:
+                            began=time.monotonic()
+                            reference=np.asarray(screen.grab(rect))[:,:,2::-1].copy()
+                            finished=time.monotonic()
+                            if visible_rect(api,target,regions['test'],screen.monitors[0])==rect:
+                                pending=(batch,reference,rect,began,finished)
+                            else:audit.counts['visibility_changed']+=1
             elif not api.usable(target.hwnd):counts['unavailable_polls']+=1
             else:counts[state+'_no_fresh_batch_polls']+=1
+            if pending is not None and time.monotonic()-pending[0].received_at>.25:
+                audit.counts['bracket_timeout']+=1;pending=None
             if source.buffer.closed:break
             time.sleep(.025)
         report=source.buffer.report()
-    return dict(scope='Read-only window capture smoke probe; fresh refers to callback receipt, not proven game progress. No image or text retained.',
+    if pending is not None:audit.counts['probe_ended']+=1
+    return dict(parity=audit.report() if audit is not None else None,scope='Read-only window capture smoke probe; fresh refers to callback receipt, not proven game progress. No image or text retained.',
                 observations=dict(counts),source=report)
 
 
@@ -50,6 +88,7 @@ def main(argv=None):
                    help='Client-local pixel rectangle; choose an animated game region')
     p.add_argument('--seconds',type=int,default=30)
     p.add_argument('--countdown',type=int,default=5)
+    p.add_argument('--compare-visible',action='store_true',help='Also compare stationary visible desktop pixels, only when game is focused and unobstructed')
     args=p.parse_args(argv)
     if os.name!='nt':p.error('Requires Windows')
     if not 5<=args.seconds<=120 or not 3<=args.countdown<=15:p.error('Duration or countdown out of range')
@@ -60,7 +99,7 @@ def main(argv=None):
     time.sleep(args.countdown)
     api=Windows();target=api.bind_foreground()
     print('Bound selected window. Keep it visible briefly, then cover it without minimising.',flush=True)
-    print(json.dumps(probe(api,target,{'test':dict(left=l,top=t,width=w,height=h)},args.seconds),indent=2))
+    print(json.dumps(probe(api,target,{'test':dict(left=l,top=t,width=w,height=h)},args.seconds,compare_visible=args.compare_visible),indent=2))
     return 0
 
 
