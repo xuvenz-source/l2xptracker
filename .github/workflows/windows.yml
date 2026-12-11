@@ -159,7 +159,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python audit_window_capture_wheel.py native-build-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output native-build-audit.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install --no-index --find-links native-build-wheels --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture-probe.txt
+          python -m pip install --no-index --find-links native-build-wheels --only-binary=:all: --no-deps --require-hashes --force-reinstall -r requirements-window-capture-probe.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip check
       - name: Check experimental candidate version availability
@@ -216,6 +216,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Base download failed' }
           python -c "import sys,hashlib; from pathlib import Path; from updater import expected_hash; p=Path(sys.argv[1]); assert hashlib.file_digest(p.open('rb'),'sha256').hexdigest()==expected_hash(p.with_name(p.name+'.sha256').read_bytes(),p.name)" (Join-Path $dir $old)
           if ($LASTEXITCODE -ne 0) { throw 'Base checksum failed' }
+          if ($env:GITHUB_HEAD_REF -eq 'dev/06362-evidence-replay') {
+            python -c "import json,sys; from pathlib import Path; from package_inventory import package_inventory; a,b=map(Path,sys.argv[1:]); x,y=map(package_inventory,(a,b)); print(json.dumps(dict(scope='Whole release comparison, not isolated native cost',previous_archive_bytes=a.stat().st_size,candidate_archive_bytes=b.stat().st_size,archive_delta_bytes=b.stat().st_size-a.stat().st_size,installed_delta_bytes=y['totals']['installed_bytes']-x['totals']['installed_bytes']),indent=2))" (Join-Path $dir $old) (Join-Path 'Share with friends' $name)
+            if ($LASTEXITCODE -ne 0) { throw 'Package size comparison failed' }
+          }
           python delta.py (Join-Path $dir $old) (Join-Path 'Share with friends' $name) ($previous.TrimStart('v')) $version (Join-Path $dir $patch) --channel experimental
           if ($LASTEXITCODE -ne 0) { throw 'Experimental reconstruction failed' }
           if (Test-Path (Join-Path $dir $patch)) {
