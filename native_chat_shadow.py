@@ -104,6 +104,13 @@ class NativeChatShadow:
         self.old=None
         self.old_rgb=None
 
+    def reset_source(self):
+        height,width,_=self.fence.shape
+        self.fence=ChatFrameFence(width,height)
+        self.reset_rows()
+        self.counts['source_resets']+=1
+        if self.preview is not None:self.preview.last_sequence=None
+
     def reset_rows(self):
         self.alignment=None
         self.last_alignment=None

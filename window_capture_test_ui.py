@@ -52,14 +52,14 @@ class CaptureTestPanel(ttk.LabelFrame):
                 self.status.set('Invalid or oversized calibration. Check Bound areas first.');return
             if len(selected)==1:
                 self.status.set('Only chat is calibrated. Use the chat test or bind more areas.');return
-            runner=multi_trial
+            runner=partial(multi_trial,recover=True)
             # Copy Tk-owned configuration before starting the worker.
             try:
                 from native_chat_shadow import NativeChatShadow
                 from native_row_preview import NativeRowPreview
                 colours=dict(a.chat_style['colours'])
                 shadow=NativeChatShadow(region,int(a.pitch.get()),colours,preview=NativeRowPreview(colours))
-                runner=partial(multi_trial,chat_shadow=shadow)
+                runner=partial(multi_trial,chat_shadow=shadow,recover=True)
             except (ValueError,TypeError,KeyError,AttributeError):
                 pass  # Pixel trial remains available without a valid chat style.
             scope=', '.join(LABELS[name] for name in selected)
@@ -95,7 +95,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         if self.busy or self.displayed_result is None:return
         # Explicit user action; the worker report contains only counters and
         # fixed error labels. Never attach native exception text or pixels.
-        report=dict(schema=5 if 'native_preview' in self.displayed_result.get('chat_shadow',{}) else (4 if 'chat_shadow' in self.displayed_result else (3 if 'region_counts' in self.displayed_result else 2)),scope='Calibrated capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
+        report=dict(schema=6 if 'lifecycle' in self.displayed_result else (5 if 'native_preview' in self.displayed_result.get('chat_shadow',{}) else (4 if 'chat_shadow' in self.displayed_result else (3 if 'region_counts' in self.displayed_result else 2))),scope='Calibrated capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
                     **self.displayed_result)
         try:
             self.clipboard_clear()
@@ -139,4 +139,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         if 'native_preview' in result.get('chat_shadow',{}):
             preview=result['chat_shadow']['native_preview']['counts']
             text+=f" Native preview: {preview.get('attempted_rows',0)} rows evaluated (not rewards). — "
+        if 'lifecycle' in result:
+            lifecycle=result['lifecycle']
+            text+=f" Capture starts: {lifecycle['start_attempts']} (bounded recovery). — "
         self.status.set(text+' '+self.counts_text(result['counts']))
