@@ -422,7 +422,13 @@ class PlayerStatus:
         set_changed(self.summary,f'Level {p.level}{flag}  •  {p.percent:.2f}%  •  Next level: {label}{flag}  •  Remaining XP: {remaining:,}' if p.level is not None else 'Player progress: not calibrated')
         self.update_sp(remaining,stale)
         if hasattr(self,'vital_monitor'):
-            values=self.vital_monitor.tick(a,self.config,self.generation,now)
+            native_covered=False
+            if getattr(a,'session_native_chat',False) is True:
+                from native_hud_vitals import native_vitals_covers_desktop
+                native_covered=native_vitals_covers_desktop(a,self.config,now)
+            if native_covered:
+                values=self.vital_monitor.tick(a,self.config,self.generation,now,native_covered=True)
+            else:values=self.vital_monitor.tick(a,self.config,self.generation,now)
             readings=self.vital_monitor.readings;native_bars=set()
             if getattr(a,'session_native_chat',False) is True:
                 from native_hud_vitals import supplement_vitals

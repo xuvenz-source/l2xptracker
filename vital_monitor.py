@@ -94,6 +94,8 @@ class VitalMonitor:
         self.frames=queue.Queue();self.numbers=queue.Queue()
         self.capture_busy=False;self.ocr_busy=set();self.key=None
         self.next_capture=0;self.sample=None;self.readings={};self.invalid_since=0
+        self.desktop_source_epoch=0;self.desktop_suppressed=False;self.desktop_base_key=None
+        self.native_suppressed_ticks=0;self.native_source_switches=0
         self.scheduler_counts={k:dict.fromkeys(SCHEDULER_COUNTS,0) for k in ('hp','mp')}
         self.capture_counts=dict.fromkeys(CAPTURE_COUNTS,0)
         self.capture_unavailable_reasons=dict.fromkeys(CAPTURE_UNAVAILABLE_REASONS,0)
@@ -109,18 +111,27 @@ class VitalMonitor:
         if callback is not None:
             try:callback()
             except Exception:pass
-    def tick(self,a,config,generation,now):
+    def tick(self,a,config,generation,now,*,native_covered=False):
         layout=config.get('vitals');target=a.target
         gate=a.pause_gate
         revision,focus_only=gate.vital_policy()
         # Manual pause freezes farming statistics, not the live HP/MP feed.
         active=bool(layout and target and config['binding']==binding_for(target) and a.running and not a.selecting)
-        key=(generation,revision,a.run_id,target.hwnd,target.pid) if active else None
+        base_key=(generation,revision,a.run_id,target.hwnd,target.pid) if active else None
+        suppressed=bool(active and native_covered is True and not gate.snapshot()[0])
+        if suppressed!=self.desktop_suppressed:
+            self.desktop_source_epoch+=1;self.native_source_switches+=1
+            self.desktop_suppressed=suppressed
+        if suppressed:self.native_suppressed_ticks+=1
+        key=None if suppressed else base_key
+        if key is not None and self.desktop_source_epoch:key=(*key,self.desktop_source_epoch)
+        base_changed=base_key!=self.desktop_base_key
+        self.desktop_base_key=base_key
         collect=getattr(a,'ocr_evidence',None) is not None
         if not collect and (self.native_misses or self.miss_attempts or self.missing_fill or any(self.fill_controls.values())):self.clear_native_misses()
         if key!=self.key:
             self.invalidate_character_capture()
-            if key is not None:self.clear_native_misses()
+            if base_changed and base_key is not None:self.clear_native_misses()
             self.key=key;self.sample=None;self.next_capture=0;self.invalid_since=now
             self.clear_evidence()
         while True:
@@ -342,7 +353,7 @@ class VitalMonitor:
                 self.scheduler_counts[k]['ocr_start_failed']+=1
                 self.scheduler_gates[k]='start_failed'
                 diagnostic('Vital OCR worker startup failed',exc_info=True)
-        if active and not self.capture_busy and now>=self.next_capture:
+        if active and not suppressed and not self.capture_busy and now>=self.next_capture:
             self.capture_busy=True;self.next_capture=now+.25
             region=dict(layout['frame'])
             def capture(token=key,stamp=now,target=target,region=region,revision=revision,focus_only=focus_only):
@@ -697,6 +708,9 @@ class VitalMonitor:
                     capture=dict(self.capture_counts),capture_in_flight=self.capture_busy,
                     capture_unavailable_reasons=dict(self.capture_unavailable_reasons),
                     capture_preflight_skips=self.capture_preflight_skips,
+                    native_desktop_suppression=dict(active=self.desktop_suppressed,
+                        ticks=self.native_suppressed_ticks,source_switches=self.native_source_switches,
+                        scope='UI scheduling ticks, not measured avoided capture calls.'),
                     capture_worker_cost=self.capture_cost_report(),
                     workers_in_flight=sorted(self.ocr_busy))
 

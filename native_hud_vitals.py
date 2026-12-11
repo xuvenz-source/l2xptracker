@@ -11,7 +11,7 @@ from native_region_candidates import checked_pair
 from window_capture_test import observation_state
 
 
-def supplement_vitals(app,config,now,values,readings,*,context=observation_state):
+def supplement_vitals(app,config,now,values,readings,*,context=observation_state,require_exact_background=False):
     """Return display values/readings and the set of native-sourced bars."""
     plan=getattr(app,'native_region_plan',None)
     if (getattr(app,'session_native_chat',False) is not True
@@ -33,6 +33,10 @@ def supplement_vitals(app,config,now,values,readings,*,context=observation_state
         # Query only when a fresh native candidate could actually help.
         candidate=plan.mailbox.read(revision,now).get('vitals')
         if candidate is None:return values,readings,set()
+        if require_exact_background and (candidate.delivery.contexts!=('background_obstructed',)
+                or len(candidate.values)!=2 or len(candidate.pairs)!=2
+                or any(checked_pair(p,f) is None for f,p in zip(candidate.values,candidate.pairs))):
+            return values,readings,set()
         state=context(app.api,target,layout['frame'])
         if (candidate.delivery.contexts!=(state,) or (focus and state!='focused')):
             return values,readings,set()
@@ -53,3 +57,14 @@ def supplement_vitals(app,config,now,values,readings,*,context=observation_state
     except Exception:
         # Native supplementation must never disrupt ordinary HUD rendering.
         return values,readings,set()
+
+
+def native_vitals_covers_desktop(app,config,now,*,context=observation_state):
+    """Veto desktop work only with both exact pairs in a covered frame.
+
+    The caller must still revalidate the native result when rendering.
+    Desktop monitoring resumes immediately when the witness disappears.
+    """
+    _,readings,used=supplement_vitals(app,config,now,{}, {},context=context,
+                                     require_exact_background=True)
+    return used=={'hp','mp'} and all(readings[k][1] is not None for k in used)

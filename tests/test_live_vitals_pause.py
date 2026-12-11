@@ -59,6 +59,40 @@ class LiveVitalsPauseTests(unittest.TestCase):
             self.assertIsNone(m.key)
             self.assertEqual(m.readings,{'hp':(None,None),'mp':(None,None)})
 
+    def test_native_suppression_fences_old_workers_and_resumes_immediately(self):
+        a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1;a.pause_gate=PauseGate()
+        m=VitalMonitor();m.character_invalidator=Mock()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':REG,'bars':{}}}
+        with patch('vital_monitor.threading.Thread') as worker:
+            m.tick(a,config,1,10)
+            original=m.key
+            m.sample=(10,{'hp':.8,'mp':.4})
+            m.tick(a,config,1,10.1,native_covered=True)
+            self.assertIsNone(m.key);self.assertIsNone(m.sample)
+            self.assertEqual(m.readings,{'hp':(None,None),'mp':(None,None)})
+            m.frames.put((original,10.1,None))
+            m.tick(a,config,1,10.2,native_covered=True)
+            worker.assert_called_once()
+            self.assertFalse(m.capture_busy)
+            m.tick(a,config,1,10.21)
+            self.assertNotEqual(m.key,original)
+            self.assertEqual(worker.call_count,2)
+            m.frames.put((original,10.3,None))
+            m.tick(a,config,1,10.3)
+            self.assertEqual(m.capture_counts['stale'],2)
+            self.assertEqual(m.scheduler_report()['native_desktop_suppression']['ticks'],2)
+
+    def test_manual_pause_overrides_native_suppression(self):
+        a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1;a.pause_gate=PauseGate()
+        a.pause_gate.toggle()
+        m=VitalMonitor()
+        config={'binding':binding_for(TARGET),'vitals':{'frame':REG,'bars':{}}}
+        with patch('vital_monitor.threading.Thread') as worker:
+            m.tick(a,config,1,10,native_covered=True)
+            worker.assert_called_once()
+            self.assertIsNotNone(m.key)
+            self.assertFalse(m.desktop_suppressed)
+
     def test_selection_binding_change_and_stale_capture_clear_readings(self):
         a=Mock();a.target=TARGET;a.running=True;a.selecting=False;a.run_id=1;a.pause_gate=PauseGate()
         a.pause_gate.toggle()

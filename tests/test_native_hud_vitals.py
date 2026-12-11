@@ -2,7 +2,7 @@ import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
-from native_hud_vitals import supplement_vitals
+from native_hud_vitals import supplement_vitals,native_vitals_covers_desktop
 from native_region_candidates import RegionCandidate
 from native_region_scheduler import RegionDelivery
 from native_region_session import NativeRegionPlan
@@ -38,6 +38,30 @@ class NativeHudVitalsTests(unittest.TestCase):
     def merge(self,now=1.1):
         return supplement_vitals(self.app,self.config,now,self.values,self.readings,
                                  context=self.context)
+
+    def covered(self,now=1.1):
+        return native_vitals_covers_desktop(self.app,self.config,now,context=self.context)
+
+    def test_only_both_exact_obstructed_bars_suppress_desktop(self):
+        self.assertFalse(self.covered())
+        self.context.assert_not_called()
+        self.publish(pairs=((80,100),(40,100)))
+        self.assertTrue(self.covered())
+        self.context.return_value='background_visible'
+        self.assertFalse(self.covered())
+        self.context.return_value=CTX
+        self.publish(pairs=((80,100),(10,100)))
+        self.assertFalse(self.covered())
+
+    def test_covered_guard_rejects_pause_stale_and_rebind(self):
+        self.publish(pairs=((80,100),(40,100)))
+        self.assertFalse(self.covered(1.6))
+        self.publish(pairs=((80,100),(40,100)))
+        self.app.pause_gate.toggle()
+        self.assertFalse(self.covered())
+        self.app.pause_gate=PauseGate()
+        self.app.target=Target(9,44,'Game',800,600,'Class')
+        self.assertFalse(self.covered())
 
     def test_fill_only_fallback_is_approximate_and_nonmutating(self):
         values,readings,used=self.merge()
