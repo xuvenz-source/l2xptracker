@@ -36,7 +36,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06362-evidence-replay' && github.event.pull_request.head.repo.full_name == github.repository
     needs: window_capture_dependency_audit
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,6 +66,14 @@ jobs:
           $status = $LASTEXITCODE
           Get-Content native-smoke.json
           exit $status
+      - name: Install isolated frozen-probe build tooling
+        run: |
+          & capture-probe-env/Scripts/python.exe -m pip install --only-binary=:all: "PyInstaller>=6.11,<7"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & capture-probe-env/Scripts/python.exe -m pip check
+      - name: Freeze and test standalone owned-window executable
+        run: |
+          & capture-probe-env/Scripts/python.exe freeze_capture_smoke.py --reviewed-dependency --output frozen-capture-smoke.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -73,6 +81,7 @@ jobs:
           path: |
             native-wheel-audit.json
             native-smoke.json
+            frozen-capture-smoke.json
           if-no-files-found: warn
   test:
     runs-on: windows-2022

@@ -29,7 +29,7 @@ def visible_rect(api,target,region,desktop):
 
 
 def probe(api,target,regions,seconds,*,compare_visible=False):
-    counts=Counter();sequence=0;previous=None
+    counts=Counter();sequence=0;previous=None;previous_context=None
     start=time.monotonic()
     audit=ParityAudit() if compare_visible else None
     pending=None;last_comparison=0.
@@ -47,9 +47,11 @@ def probe(api,target,regions,seconds,*,compare_visible=False):
                 if sequence:counts['superseded_batches']+=batch.sequence-sequence-1
                 sequence=batch.sequence
                 pixels=batch.crops['test']
-                if previous is not None and not np.array_equal(pixels,previous):
+                # Never attribute a change across a focus/continuity boundary.
+                context=(state,batch.generation)
+                if previous is not None and previous_context==context and not np.array_equal(pixels,previous):
                     counts[state+'_changed_batches']+=1
-                previous=pixels
+                previous=pixels;previous_context=context
                 if audit is not None:
                     if pending is not None:
                         before,reference,rect,began,finished=pending
@@ -72,6 +74,8 @@ def probe(api,target,regions,seconds,*,compare_visible=False):
                             else:audit.counts['visibility_changed']+=1
             elif not api.usable(target.hwnd):counts['unavailable_polls']+=1
             else:counts[state+'_no_fresh_batch_polls']+=1
+            if batch is None and (previous_context is not None and previous_context[0]!=state or not api.usable(target.hwnd)):
+                previous=None;previous_context=None
             if pending is not None and time.monotonic()-pending[0].received_at>.25:
                 audit.counts['bracket_timeout']+=1;pending=None
             if source.buffer.closed:break
