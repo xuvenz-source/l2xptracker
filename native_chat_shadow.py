@@ -89,7 +89,7 @@ class NativeChatShadow:
     Counters are observations, not reward counts or a live accuracy score.
     Geometry and uncertain context transitions always reset the baseline.
     """
-    def __init__(self,region,pitch,colours,*,preview=None):
+    def __init__(self,region,pitch,colours,*,preview=None,deliver_rows=False):
         if type(pitch) is not int or not 10<=pitch<=40 or region['height']//pitch<3:
             raise ValueError('Invalid chat pitch')
         if not isinstance(colours,dict) or not colours:
@@ -99,6 +99,7 @@ class NativeChatShadow:
         self.fence=ChatFrameFence(region['width'],region['height'])
         self.counts=Counter()
         self.preview=preview
+        self.deliver_rows=bool(deliver_rows)
         self.alignment=None
         self.last_alignment=None
         self.old=None
@@ -145,6 +146,7 @@ class NativeChatShadow:
             self.reset_rows()
             return
         masks,rows=aligned_rows(rgb,*self.alignment[:2],self.colours)
+        delivery=None
         if self.old is None:
             self.counts['row_baselines']+=1
         else:
@@ -156,14 +158,19 @@ class NativeChatShadow:
             elif exact_unique_overlap(self.old,masks,shift):
                 self.counts['exact_positive_overlap']+=1
                 self.counts['observed_new_rows']+=shift
-                if self.preview is not None:
-                    try:self.preview.observe(detached_rows(batch,context,rows,shift))
-                    except Exception:self.counts['preview_delivery_errors']+=1
+                if self.preview is not None or self.deliver_rows:
+                    try:
+                        delivery=detached_rows(batch,context,rows,shift)
+                        if self.preview is not None:self.preview.observe(delivery)
+                    except Exception:
+                        self.counts['preview_delivery_errors']+=1
+                        delivery=None
             else:
                 self.counts['ambiguous_positive_overlap']+=1
         # Every unresolved comparison becomes a baseline; never bridge a gap.
         self.old=masks.copy()
         self.old_rgb=rgb.copy()
+        return delivery if self.deliver_rows else None
 
     def report(self):
         return dict(self.counts)

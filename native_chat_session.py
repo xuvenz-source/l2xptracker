@@ -1,0 +1,124 @@
+"""Development-only session producer adapter, not selected by tracker startup.
+
+One owner thread, immutable calibration, existing OCR job format. No OCR,
+session event interpretation, fallback to desktop, or native control on Tk.
+"""
+from collections import Counter
+from datetime import datetime
+from queue import Full
+import time
+from capture_lifecycle import CaptureLifecycle
+from native_chat_shadow import NativeChatShadow, VALID_CONTEXTS
+from window_capture import MAX_AGE
+from window_capture_test import observation_state
+
+
+class NativeChatSession:
+    def __init__(self,api,target,region,pitch,colours,halt,jobs,gate,*,
+                 lifecycle=None,shadow=None,context=observation_state,
+                 clock=time.monotonic,stamp=None):
+        self.api=api;self.target=target;self.region=dict(region)
+        self.halt=halt;self.jobs=jobs;self.gate=gate
+        self.clock=clock;self.context=context
+        self.stamp=stamp or (lambda:datetime.now().isoformat(timespec='microseconds'))
+        self.source=lifecycle if lifecycle is not None else CaptureLifecycle(
+            api,target,{'chat':self.region},clock=clock)
+        self.shadow=shadow if shadow is not None else NativeChatShadow(
+            self.region,pitch,colours,deliver_rows=True)
+        self.revision=None;self.epoch=None;self.terminal=None;self.closed=False
+        self.counts=Counter()
+
+    def _status(self,status):
+        self.counts[status]+=1
+        return status
+
+    def _interrupt(self):
+        self.shadow.fence.interrupt(self.clock())
+        self.shadow.reset_rows()
+
+    def _retire(self,status):
+        self.terminal=status
+        self._interrupt()
+        try:self.source.close()
+        except Exception:self.terminal='stop_failed'
+        return self._status(self.terminal)
+
+    def _context(self):
+        try:return self.context(self.api,self.target,self.region)
+        except Exception:return 'uncertain'
+
+    def step(self):
+        """Poll once, enqueue at most one admitted OCR job, never block on queue.
+
+        Caller handles status display, active time and final FIFO sentinel.
+        A generation/revision or interruption changes the baseline, not
+        already committed jobs from a valid prior capture.
+        """
+        if self.terminal:return self._status(self.terminal)
+        if self.closed or self.halt.is_set():return self._status('stopped')
+        paused,rev,focus_only,target,region=self.gate.capture_context(self.target,self.region)
+        if target!=self.target or region!=self.region:
+            return self._retire('binding_changed')
+        if rev!=self.revision:
+            self._interrupt()
+            self.revision=rev
+        before=self._context()
+        suspended=paused or (focus_only and before!='focused')
+        if suspended:self._interrupt()
+        try:poll=self.source.poll(paused=suspended)
+        except Exception:return self._retire('source_failed')
+        if self.source.terminal:
+            return self._retire(self.source.terminal)
+        if poll.epoch!=self.epoch:
+            self.shadow.reset_source()
+            self.epoch=poll.epoch
+            self._interrupt()
+            # Do not admit a frame received before this source reset.
+            return self._status('source_baseline')
+        if suspended:
+            return self._status('paused' if paused else 'focus_wait')
+        after=self._context()
+        if before!=after or after not in VALID_CONTEXTS:
+            self._interrupt()
+            return self._status('context_wait')
+        if poll.status not in ('frame','no_new_frame'):
+            self._interrupt()
+            return self._status(poll.status)
+        try:
+            delivery=self.shadow.observe(poll.batch,self.clock(),after)
+        except Exception:return self._retire('row_error')
+        # Check the exact revision even when no rows were found: otherwise a
+        # pause/resume between samples could preserve an invalid baseline.
+        with self.gate.lock:
+            if self.halt.is_set() or not self.gate.accepts(rev):
+                self._interrupt()
+                return self._status('revision_discarded')
+            if delivery is None:
+                return self._status('no_rows')
+            if not 0<=self.clock()-delivery.received_at<=MAX_AGE:
+                self._interrupt()
+                return self._status('expired_before_queue')
+            # Existing OCR worker consumes (timestamp, RGB rows). No source
+            # switches within a session; native metadata stays in counters.
+            try:self.jobs.put_nowait((self.stamp(),delivery.rows))
+            except Full:
+                self.counts['dropped_rows']+=len(delivery.rows)
+                self._interrupt()
+                return self._status('queue_full')
+            self.counts['queued_rows']+=len(delivery.rows)
+            return self._status('queued')
+
+    def close(self):
+        if self.closed:
+            if self.terminal=='stop_failed':raise RuntimeError('Native stop failed')
+            return
+        self.closed=True
+        self._interrupt()
+        try:self.source.close()
+        except Exception:
+            self.terminal='stop_failed'
+            raise
+
+    def report(self):
+        return dict(counts=dict(self.counts),terminal=self.terminal,
+                    capture=self.source.report(),rows=self.shadow.report())
