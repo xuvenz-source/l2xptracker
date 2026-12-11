@@ -2864,6 +2864,7 @@ class App(DiagnosticActions):
         self._diagnostic_save_failed=False
         self.target_evidence_sampler=None
         self.native_chat_report=None
+        self.native_region_plan=None
         self.target_evidence_setup='session_preparation_failed' if TAHOMA_EXPERIMENT else 'unsupported_channel'
         self.ocr_exited=threading.Event()
         self._completed_chat_workers=set()
@@ -2883,6 +2884,13 @@ class App(DiagnosticActions):
             return
         if getattr(self,'session_native_chat',False) is True:
             self.target_evidence_setup='native_chat_not_integrated'
+            if self.ocr_evidence is not None:
+                try:
+                    from native_region_session import prepare_region_plan
+                    self.native_region_plan=prepare_region_plan(self.target,self.region,
+                        getattr(getattr(self,'player',None),'config',{}),self.saved)
+                except Exception:
+                    diagnostic('Native auxiliary recognition setup unavailable',exc_info=True)
         elif TAHOMA_EXPERIMENT:
             try:
                 from target_evidence_sampler import prepare_target_sampler

@@ -1,0 +1,103 @@
+"""Session-owned auxiliary native recognition and latest-only scalar handoff.
+
+No extra capture source, OCR, Tk calls or reward authority. The current
+experimental session may collect candidate diagnostics; no UI consumer yet.
+"""
+from dataclasses import dataclass,field
+from threading import Lock
+import time
+from multi_capture_trial import calibrated_regions
+from native_region_candidates import NativeRegionCandidates,candidate_readers
+from native_region_scheduler import DEFAULT_GROUPS,finite
+from window_capture import MAX_AGE
+from window_capture_test import observation_state
+
+
+class CandidateMailbox:
+    def __init__(self):
+        self.lock=Lock();self.latest={};self.closed=False
+
+    def publish(self,candidates):
+        # Adapter already strips pixels. Reject accidental raw delivery.
+        if len(candidates)>3 or any(c.delivery.crops is not None for c in candidates.values()):
+            raise ValueError('Invalid scalar snapshot')
+        with self.lock:
+            if not self.closed:self.latest=dict(candidates)
+
+    def read(self,revision,now):
+        with self.lock:
+            if self.closed:return {}
+            self.latest={k:c for k,c in self.latest.items()
+                if c.delivery.revision==revision and finite(now)
+                and 0<=now-c.delivery.received_at<=MAX_AGE}
+            return dict(self.latest)
+
+    def close(self):
+        with self.lock:self.closed=True;self.latest.clear()
+
+
+@dataclass
+class NativeRegionPlan:
+    regions:dict
+    readers:dict
+    mailbox:CandidateMailbox=field(default_factory=CandidateMailbox)
+
+
+def prepare_region_plan(target,chat,status,saved):
+    regions=calibrated_regions(target,chat,status,saved)
+    readers=candidate_readers(target,regions,status,saved)
+    if not readers:return None
+    needed={'chat'}|{r for group in readers for r in DEFAULT_GROUPS[group][0]}
+    return NativeRegionPlan({k:dict(v) for k,v in regions.items() if k in needed},readers)
+
+
+class NativeRegionSession:
+    def __init__(self,plan,api,target,chat,halt,gate,*,clock=time.monotonic,
+                 context=observation_state):
+        self.plan=plan;self.api=api;self.target=target;self.chat=dict(chat)
+        self.halt=halt;self.gate=gate;self.clock=clock;self.context=context
+        self.adapter=NativeRegionCandidates(plan.regions,plan.readers,clock=clock)
+        self.failed=False
+
+    def contexts(self):
+        result={}
+        for name,rect in self.plan.regions.items():
+            if name=='chat':continue
+            try:result[name]=self.context(self.api,self.target,rect)
+            except Exception:result[name]='uncertain'
+        return result
+
+    def policy(self):
+        paused,revision,focus,target,chat=self.gate.capture_context(self.target,self.chat)
+        contexts=self.contexts()
+        if focus:
+            contexts={k:v if v=='focused' else 'uncertain' for k,v in contexts.items()}
+        return revision,contexts,not (paused or self.halt.is_set() or
+                                     target!=self.target or chat!=self.chat)
+
+    def advance(self,poll,revision,before):
+        if self.failed:return
+        current,after,eligible=self.policy()
+        contexts={k:v if before.get(k)==v else 'uncertain' for k,v in after.items()}
+        values=self.adapter.advance(poll,revision,contexts,self.policy,
+                                    eligible=eligible and current==revision)
+        # Policy queries and recognition are outside the gate lock. Only
+        # publish scalar data under the exact unchanged capture revision.
+        with self.gate.lock:
+            if self.halt.is_set() or not self.gate.accepts(revision):
+                self.interrupt();return
+            self.plan.mailbox.publish(values)
+
+    def interrupt(self):
+        self.adapter.interrupt()
+        self.plan.mailbox.publish({})
+
+    def disable(self):
+        self.failed=True
+        self.interrupt()
+
+    def close(self):
+        self.adapter.interrupt();self.plan.mailbox.close()
+
+    def report(self):
+        return dict(self.adapter.report(),failed=self.failed)

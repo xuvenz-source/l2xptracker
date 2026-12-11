@@ -37,8 +37,10 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
         if value!=last_state:
             app.inbox.put(('capture_state',value));last_state=value
     try:
+        plan=getattr(app,'native_region_plan',None)
+        options={'region_plan':plan} if plan is not None else {}
         session=session_factory(api_factory(),target,region,pitch,
-                                app.session_colours,halt,jobs,gate,clock=clock)
+                                app.session_colours,halt,jobs,gate,clock=clock,**options)
         app.inbox.put(('status','Experimental background chat capture — waiting for a fresh baseline.'))
         while not halt.is_set():
             tick=clock()

@@ -17,13 +17,19 @@ from window_capture_test import observation_state
 class NativeChatSession:
     def __init__(self,api,target,region,pitch,colours,halt,jobs,gate,*,
                  lifecycle=None,shadow=None,context=observation_state,
-                 clock=time.monotonic,stamp=None):
+                 clock=time.monotonic,stamp=None,region_plan=None):
         self.api=api;self.target=target;self.region=dict(region)
         self.halt=halt;self.jobs=jobs;self.gate=gate
         self.clock=clock;self.context=context
         self.stamp=stamp or (lambda:datetime.now().isoformat(timespec='microseconds'))
+        regions={'chat':self.region} if region_plan is None else region_plan.regions
+        self.auxiliary=None;self.aux_before=None
+        if region_plan is not None:
+            from native_region_session import NativeRegionSession
+            self.auxiliary=NativeRegionSession(region_plan,api,target,region,halt,gate,
+                                               clock=clock,context=context)
         self.source=lifecycle if lifecycle is not None else CaptureLifecycle(
-            api,target,{'chat':self.region},clock=clock)
+            api,target,regions,optional_regions=tuple(k for k in regions if k!='chat'),clock=clock)
         self.shadow=shadow if shadow is not None else NativeChatShadow(
             self.region,pitch,colours,deliver_rows=True)
         self.wrap=NativeWrapBuffer(colours)
@@ -64,6 +70,19 @@ class NativeChatSession:
         except Exception:return 'uncertain'
 
     def step(self):
+        self.aux_before=None
+        status=self._step()
+        aux=self.auxiliary
+        if aux is not None and not aux.failed:
+            try:
+                if (self.aux_before is not None and status in ('queued','no_rows','row_baseline',
+                        'row_wait','row_gap','row_delivery_failed','queue_full','expired_before_queue')):
+                    aux.advance(self.last_poll,self.revision,self.aux_before)
+                else:aux.interrupt()
+            except Exception:aux.disable()
+        return status
+
+    def _step(self):
         """Poll once and enqueue ordered admitted OCR jobs; never block on queue.
 
         Caller handles status display, active time and final FIFO sentinel.
@@ -82,6 +101,9 @@ class NativeChatSession:
         before=self._context()
         suspended=paused or (focus_only and before!='focused')
         if suspended:self._interrupt()
+        elif self.auxiliary is not None and not self.auxiliary.failed:
+            try:self.aux_before=self.auxiliary.contexts()
+            except Exception:self.auxiliary.disable()
         try:poll=self.source.poll(paused=suspended)
         except Exception:return self._retire('source_failed')
         self.last_poll=poll
@@ -151,6 +173,7 @@ class NativeChatSession:
             if self.terminal=='stop_failed':raise RuntimeError('Native stop failed')
             return
         self.closed=True
+        if self.auxiliary is not None:self.auxiliary.close()
         self._interrupt()
         try:self.source.close()
         except Exception:
@@ -158,5 +181,7 @@ class NativeChatSession:
             raise
 
     def report(self):
-        return dict(counts=dict(self.counts),terminal=self.terminal,
+        result=dict(counts=dict(self.counts),terminal=self.terminal,
                     capture=self.source.report(),rows=self.shadow.report(),wrap=self.wrap.report())
+        if self.auxiliary is not None:result['regions']=self.auxiliary.report()
+        return result
