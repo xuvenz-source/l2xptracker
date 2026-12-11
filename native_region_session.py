@@ -15,6 +15,7 @@ from native_region_scheduler import DEFAULT_GROUPS,finite
 from window_capture import MAX_AGE
 from vitals import clean_vitals
 from window_capture_test import observation_state
+from performance_stats import performance
 
 
 class CandidateMailbox:
@@ -76,10 +77,11 @@ class NativeRegionSession:
 
     def contexts(self):
         result={}
-        for name,rect in self.plan.regions.items():
-            if name=='chat':continue
-            try:result[name]=self.context(self.api,self.target,rect)
-            except Exception:result[name]='uncertain'
+        with performance.timed('native_region_context'):
+            for name,rect in self.plan.regions.items():
+                if name=='chat':continue
+                try:result[name]=self.context(self.api,self.target,rect)
+                except Exception:result[name]='uncertain'
         return result
 
     def policy(self):
@@ -95,8 +97,9 @@ class NativeRegionSession:
         if self.reward_clock is not None:self.reward_clock.check()
         current,after,eligible=self.policy()
         contexts={k:v if before.get(k)==v else 'uncertain' for k,v in after.items()}
-        values=self.adapter.advance(poll,revision,contexts,self.policy,
-                                    eligible=eligible and current==revision)
+        with performance.timed('native_region_dispatch'):
+            values=self.adapter.advance(poll,revision,contexts,self.policy,
+                                        eligible=eligible and current==revision)
         # Policy queries and recognition are outside the gate lock. Only
         # publish scalar data under the exact unchanged capture revision.
         with self.gate.lock:

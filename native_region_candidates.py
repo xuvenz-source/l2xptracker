@@ -23,6 +23,7 @@ from target_tracking import clean_target
 from character_identity import clean_character
 from native_character import character_reader
 from native_region_scheduler import NativeRegionScheduler, DEFAULT_GROUPS
+from performance_stats import performance
 
 
 @dataclass(frozen=True)
@@ -141,44 +142,62 @@ class NativeRegionCandidates:
         self.scheduler=NativeRegionScheduler(regions,{k:DEFAULT_GROUPS[k] for k in readers})
         self.readers=dict(readers);self.clock=clock
         self.current={};self.counts={k:Counter() for k in readers}
+        self.policy_counts=Counter()
 
     def interrupt(self):
         self.scheduler.interrupt();self.current.clear()
 
-    def _accepted(self,delivery,policy):
+    def _policy(self,policy):
+        self.policy_counts['queries']+=1
         try:
             revision,contexts,eligible=policy()
+            return revision,dict(contexts),eligible
+        except Exception:
+            self.policy_counts['errors']+=1
+            return None
+
+    def _accepted(self,delivery,state):
+        if state is None:return False
+        try:
+            revision,contexts,eligible=state
             return self.scheduler.accepts(delivery,self.clock(),revision,contexts,eligible=eligible)
         except Exception:return False
 
     def snapshot(self,policy):
         """Return only current scalar candidates; invalidation is permanent."""
+        if not self.current:return {}
+        # One fresh, detached context snapshot for all existing scalar
+        # candidates. Age is still checked separately for each delivery.
+        state=self._policy(policy)
+        self.policy_counts['snapshot_candidates']+=len(self.current)
         for group,candidate in tuple(self.current.items()):
-            if not self._accepted(candidate.delivery,policy):
+            if not self._accepted(candidate.delivery,state):
                 self.current.pop(group,None)
                 self.counts[group]['invalidated']+=1
         return dict(self.current)
 
     def advance(self,poll,revision,contexts,policy,*,eligible=True):
         deliveries=self.scheduler.advance(poll,revision,contexts,self.clock(),eligible=eligible)
+        if not deliveries:return self.snapshot(policy)
         self.snapshot(policy)
         for group,delivery in deliveries.items():
             self.current.pop(group,None)
             count=self.counts[group]
-            if not self._accepted(delivery,policy):
+            if not self._accepted(delivery,self._policy(policy)):
                 count['discarded']+=1;continue
             count['attempts']+=1
             pairs=(None,None);columns=None
             try:
-                raw=self.readers[group](delivery.crops)
-                if group=='vitals':values,pairs=normalise_vitals(raw)
-                elif group=='target' and isinstance(raw,tuple) and len(raw)==3:
-                    values=_normalise(group,raw[:2]);columns=checked_columns(raw[2])
-                    if values is None or values[1] is None:columns=None
-                else:values=_normalise(group,raw)
+                with performance.timed('native_region_'+group):
+                    raw=self.readers[group](delivery.crops)
+                    if group=='vitals':values,pairs=normalise_vitals(raw)
+                    elif group=='target' and isinstance(raw,tuple) and len(raw)==3:
+                        values=_normalise(group,raw[:2]);columns=checked_columns(raw[2])
+                        if values is None or values[1] is None:columns=None
+                    else:values=_normalise(group,raw)
             except Exception:
                 count['errors']+=1;continue
-            if not self._accepted(delivery,policy):
+            if not self._accepted(delivery,self._policy(policy)):
                 count['discarded']+=1;continue
             if values is None:
                 count['abstained']+=1;continue
@@ -191,5 +210,5 @@ class NativeRegionCandidates:
 
     def report(self):
         return dict(counts={k:dict(v) for k,v in self.counts.items()},
-                    scheduling=self.scheduler.report(),
+                    scheduling=self.scheduler.report(),policy=dict(self.policy_counts),
                     scope='Native scalar candidates only; no verified readings or attribution.')

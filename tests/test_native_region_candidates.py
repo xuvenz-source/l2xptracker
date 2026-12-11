@@ -90,6 +90,36 @@ class NativeCandidateTests(unittest.TestCase):
         self.readers['target'].return_value=('target',None,0)
         self.assertIsNone(self.frame(2,.3)['target'].target_columns)
 
+    def test_idle_poll_uses_one_shared_policy_snapshot(self):
+        self.policy=Mock(side_effect=self.policy)
+        self.frame(1,0.)
+        self.assertEqual(self.policy.call_count,7)
+        self.policy.reset_mock()
+        result=self.frame(2,.05)
+        self.assertEqual(set(result),{'vitals','progress','target'})
+        self.assertEqual(self.policy.call_count,1)
+        self.assertEqual(self.a.report()['policy']['snapshot_candidates'],6)
+
+    def test_empty_snapshot_skips_policy_and_failed_snapshot_is_permanent(self):
+        self.policy=Mock(side_effect=self.policy)
+        self.assertEqual(self.a.snapshot(self.policy),{})
+        self.policy.assert_not_called()
+        self.frame(1,0.)
+        self.policy.side_effect=RuntimeError('unavailable')
+        self.assertEqual(self.a.snapshot(self.policy),{})
+        self.policy.side_effect=None
+        self.policy.return_value=(0,self.contexts,True)
+        self.assertEqual(self.a.snapshot(self.policy),{})
+        self.assertEqual(self.a.report()['policy']['errors'],1)
+
+    def test_shared_snapshot_invalidates_only_changed_context(self):
+        self.frame(1,0.)
+        self.contexts['target']='focused'
+        result=self.a.snapshot(self.policy)
+        self.assertEqual(set(result),{'vitals','progress'})
+        self.contexts['target']=CTX
+        self.assertNotIn('target',self.a.snapshot(self.policy))
+
     def test_reader_exception_is_local(self):
         self.readers['target'].side_effect=ValueError('private')
         result=self.frame(1,0.)
