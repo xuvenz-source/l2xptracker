@@ -32,6 +32,48 @@ jobs:
           name: window-capture-static-audit
           path: window-capture-wheel-audit.json
           if-no-files-found: error
+  window_capture_native_probe:
+    if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06362-evidence-replay' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: window_capture_dependency_audit
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Download exact probe dependency closure
+        run: |
+          python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture-probe.txt -d probe-wheels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python audit_window_capture_wheel.py probe-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output native-wheel-audit.json
+      - name: Install into disposable isolated virtual environment
+        run: |
+          python -m venv capture-probe-env
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & capture-probe-env/Scripts/python.exe -m pip install --no-index --find-links probe-wheels --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture-probe.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & capture-probe-env/Scripts/python.exe -m pip check
+      - name: Verify native imports and installed versions
+        run: |
+          & capture-probe-env/Scripts/python.exe -I -c "from importlib.metadata import version; import numpy,cv2,windows_capture; assert version('windows-capture')=='2.0.1'; assert version('numpy')=='2.5.5'; assert version('opencv-python')=='5.1.0.95'; print('Pinned native modules imported successfully')"
+      - name: Capture owned synthetic windows only
+        run: |
+          & capture-probe-env/Scripts/python.exe run_capture_smoke.py --reviewed-dependency > native-smoke.json
+          $status = $LASTEXITCODE
+          Get-Content native-smoke.json
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-capture-native-probe
+          path: |
+            native-wheel-audit.json
+            native-smoke.json
+          if-no-files-found: warn
   test:
     runs-on: windows-2022
     steps:
