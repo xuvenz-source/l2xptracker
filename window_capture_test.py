@@ -1,0 +1,108 @@
+"""Read-only capture trial controller; no reward pipeline, screenshot or disk writes."""
+import importlib.util
+import queue
+import threading
+import time
+from collections import Counter
+import numpy as np
+
+DURATION=20.
+POLL_INTERVAL=.05
+
+
+def dependency_available():
+    try:return importlib.util.find_spec('windows_capture') is not None
+    except (ImportError,ValueError):return False
+
+
+def eligible(app):
+    return not any(getattr(app,key,False) for key in
+                   ('running','pending','selecting','closing','update_busy',
+                    'diagnostic_export_busy','reset_request'))
+
+
+def capture_trial(api,target,region,halt,publish,*,source_factory=None,duration=DURATION,
+                  clock=time.monotonic,wait=None):
+    """Worker-only trial; publish immutable scalar summaries, never pixels."""
+    from window_capture import WindowCapture
+    factory=WindowCapture if source_factory is None else source_factory
+    wait=halt.wait if wait is None else wait
+    counts=Counter();sequence=0;previous=None;previous_generation=None
+    start=clock();last_publish=start
+    source=factory(api,target,{'chat':dict(region)})
+    error=None
+    try:
+        source.start()
+        while not halt.is_set() and clock()-start<duration:
+            state='focused' if api.foreground()==target.hwnd else 'background'
+            batch=source.read(after=sequence)
+            if batch is not None:
+                counts[state+'_fresh']+=1
+                if sequence:counts['superseded']+=max(0,batch.sequence-sequence-1)
+                pixels=batch.crops['chat']
+                if previous_generation==batch.generation and previous is not None:
+                    if not np.array_equal(pixels,previous):counts[state+'_changed']+=1
+                elif previous_generation is not None:counts['continuity_changes']+=1
+                previous=pixels;previous_generation=batch.generation;sequence=batch.sequence
+            if source.buffer.closed:
+                error='source_closed';break
+            now=clock()
+            if now-last_publish>=.25:
+                publish(dict(counts),max(0.,duration-(now-start)))
+                last_publish=now
+            wait(POLL_INTERVAL)
+    except Exception:
+        error='capture_failed'
+    finally:
+        # Close on the worker, never block Tk on a native join.
+        try:source.stop()
+        except Exception:error='stop_failed'
+    return dict(counts=dict(counts),source=source.buffer.report(),error=error,
+                cancelled=halt.is_set())
+
+
+class TrialController:
+    """Single worker, bounded latest progress, one final result."""
+    def __init__(self,*,runner=capture_trial,thread_factory=threading.Thread):
+        self.runner=runner;self.thread_factory=thread_factory
+        self.halt=threading.Event();self.thread=None;self.result=None
+        self.progress=queue.Queue(maxsize=1);self.finished=queue.Queue(maxsize=1)
+
+    @property
+    def busy(self):return self.thread is not None
+
+    def publish(self,counts,remaining):
+        try:self.progress.get_nowait()
+        except queue.Empty:pass
+        self.progress.put_nowait((dict(counts),remaining))
+
+    def start(self,api,target,region):
+        if self.busy:raise RuntimeError('Capture test already active')
+        self.halt=threading.Event();self.result=None
+        self.progress=queue.Queue(maxsize=1);self.finished=queue.Queue(maxsize=1)
+        def work():
+            try:result=self.runner(api,target,dict(region),self.halt,self.publish)
+            except Exception:result=dict(counts={},source={},error='capture_failed',cancelled=self.halt.is_set())
+            self.finished.put_nowait(result)
+        self.thread=self.thread_factory(target=work,name='WindowCaptureTest',daemon=True)
+        try:self.thread.start()
+        except Exception:self.thread=None;raise
+
+    def cancel(self):self.halt.set()
+
+    def poll(self):
+        progress=None
+        try:progress=self.progress.get_nowait()
+        except queue.Empty:pass
+        if self.thread is not None and not self.thread.is_alive():
+            try:self.result=self.finished.get_nowait()
+            except queue.Empty:self.result=dict(counts={},source={},error='worker_ended',cancelled=False)
+            self.thread=None
+            # A failed native stop must not permit another native test.
+            if self.result.get('error')=='stop_failed':self.thread=_FailedStop()
+        return progress,self.result
+
+
+class _FailedStop:
+    """Conservative permanent busy latch; don't start a second native source."""
+    def is_alive(self):return True
