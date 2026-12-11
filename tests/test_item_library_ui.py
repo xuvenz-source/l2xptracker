@@ -72,6 +72,19 @@ class ItemLibraryLifecycleTests(unittest.TestCase):
         log.assert_called_once()
         self.assertIn('Artwork installed, but',page.status.set.call_args.args[0])
 
+    def test_lost_completion_schedule_can_be_recovered_without_restarting_worker(self):
+        page=self.page();page.result=queue.Queue()
+        page.after.side_effect=RuntimeError('callback unavailable')
+        with patch('item_library_ui.diagnostic') as log:
+            page.poll()
+            log.assert_called_once()
+        self.assertTrue(page.installing)
+        self.assertIsNone(page.poll_job)
+        page.result.put((True,{'mapped_names':2,'unique_images':1}))
+        page.poll()
+        self.assertFalse(page.installing)
+        page.on_installed.assert_called_once_with()
+
     def test_installation_blocks_shutdown_and_update_until_completion(self):
         from tracker import App
         from update_ui import UpdateUI
