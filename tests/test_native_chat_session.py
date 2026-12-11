@@ -90,6 +90,8 @@ class NativeSessionTests(unittest.TestCase):
         args=evidence.consumable_flow.observe_queue.call_args.args
         self.assertIs(args[0],self.shadow.observe.return_value.rows)
         self.assertTrue(args[2])
+        # A distinct admitted batch, not a duplicate consumed by the wrap fence.
+        self.shadow.observe.return_value=self.wrap_delivery(3,[9])
         self.assertEqual(self.session.step(),'queue_full')
         self.assertFalse(evidence.consumable_flow.observe_queue.call_args.args[2])
         evidence.frame.assert_called_once()
