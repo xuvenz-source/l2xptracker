@@ -72,6 +72,24 @@ class WorkspaceNavigationTests(unittest.TestCase):
         app.command_window.lift.assert_called_once_with()
         app.command_entry.focus_set.assert_called_once_with()
 
+    def test_command_dismiss_restores_only_visible_focus_when_safe(self):
+        from tracker import App
+        from unittest.mock import Mock
+        app=App.__new__(App);app.update_busy=False;app.selecting=False
+        window=Mock();prior=Mock()
+        prior.winfo_exists.return_value=True;prior.winfo_viewable.return_value=True
+        self.assertEqual(app.dismiss_command_search(window,prior),'break')
+        window.destroy.assert_called_once_with();prior.focus_set.assert_called_once_with()
+        prior.focus_set.reset_mock();prior.winfo_viewable.return_value=False
+        app.dismiss_command_search(window,prior)
+        prior.focus_set.assert_not_called()
+        prior.winfo_viewable.return_value=True;app.selecting=True
+        app.dismiss_command_search(window,prior)
+        prior.focus_set.assert_not_called()
+        app.selecting=False;app.update_busy=True
+        app.dismiss_command_search(window,prior)
+        prior.focus_set.assert_not_called()
+
     def test_command_search_matching_empty_and_multiword(self):
         from tracker import App
         from unittest.mock import Mock
