@@ -15,6 +15,10 @@ from diagnostics import diagnostic
 from managed_backups import daily_backup
 from ocr_evidence import evidence_directory,evidence_directory_path
 from preferences import save_ocr_evidence
+from workspace_widgets import ResponsiveFields,wrapped_label
+
+DIAGNOSTIC_RANGES=('All retained','5 minutes','15 minutes','30 minutes')
+RECENT_MINUTES={'5 minutes':5,'15 minutes':15,'30 minutes':30}
 
 @contextmanager
 def diagnostic_memory(operation):
@@ -53,18 +57,32 @@ class DiagnosticActions:
         if not hasattr(self,'snapshot_window'):
             self.snapshot_window=tk.StringVar(master=self.root,value='All retained')
         row=ttk.Frame(parent)
-        ttk.Label(row,text='Export range:').pack(side='left',padx=(0,6))
-        ttk.Combobox(row,textvariable=self.snapshot_window,values=('All retained','5 minutes','15 minutes','30 minutes'),state='readonly',width=15).pack(side='left')
-        ttk.Button(row,text='Export diagnostics',command=self.export_diagnostics).pack(side='left',padx=(8,0))
+        fields=ResponsiveFields(row);fields.pack(fill='x',pady=(0,4))
+        fields.add('Export range:',ttk.Combobox(fields,textvariable=self.snapshot_window,
+                   values=DIAGNOSTIC_RANGES,state='readonly',width=15))
+        self.diagnostic_export_button=ttk.Button(row,text='Export diagnostics',
+                    command=self.export_diagnostics,style='Primary.TButton')
+        self.diagnostic_export_button.pack(anchor='w')
         if not hasattr(self,'diagnostic_export_status'):
             self.diagnostic_export_status=tk.StringVar(master=self.root,value='')
-        ttk.Label(row,textvariable=self.diagnostic_export_status,style='Muted.TLabel').pack(side='left',padx=(8,0))
+        wrapped_label(row,textvariable=self.diagnostic_export_status,limit=650).pack(fill='x',pady=(4,0))
+        self.sync_diagnostic_export_control()
         return row
 
+    def sync_diagnostic_export_control(self):
+        button=getattr(self,'diagnostic_export_button',None)
+        if button is None:return
+        try:
+            if button.winfo_exists():
+                state='disabled' if getattr(self,'diagnostic_export_busy',False) else '!disabled'
+                if not button.instate([state]):button.state([state])
+        except tk.TclError:pass
+
     def export_diagnostics(self):
-        if self.snapshot_window.get() in ('5 minutes','15 minutes','30 minutes'):
-            self.export_evidence_snapshot()
-        else:self.export_diagnostic_bundle()
+        selected=self.snapshot_window.get()
+        if selected in RECENT_MINUTES:self.export_evidence_snapshot()
+        elif selected=='All retained':self.export_diagnostic_bundle()
+        else:messagebox.showwarning('Diagnostics','Choose an export range first.',parent=self.root)
 
     def change_diagnostics_preference(self):
         """Apply a single collection policy only when session workers are idle."""
@@ -242,6 +260,7 @@ class DiagnosticActions:
         return True
 
     def diagnostic_export_state(self,text):
+        self.sync_diagnostic_export_control()
         variable=getattr(self,'diagnostic_export_status',None)
         if variable is not None:
             try:variable.set(text)
@@ -294,6 +313,7 @@ class DiagnosticActions:
             self._diagnostic_poll=None
             self._diagnostic_poll_recovery=None
             self.diagnostic_export_busy=False
+            self.sync_diagnostic_export_control()
             try:
                 if ok:complete(value)
                 else:
@@ -553,7 +573,7 @@ class DiagnosticActions:
     def export_evidence_snapshot(self):
         from evidence_snapshot import prepare_snapshot,write_snapshot,NoRecentEvidence
         if not self.diagnostic_export_available():return
-        minutes={'5 minutes':5,'15 minutes':15,'30 minutes':30}.get(self.snapshot_window.get(),5)
+        minutes=RECENT_MINUTES.get(self.snapshot_window.get(),5)
         with diagnostic_memory('evidence_snapshot_confirm'):
             confirmed=messagebox.askokcancel('Evidence snapshot',
             f'Save retained OCR samples, resource readings, opted-in HP/MP masks and target crops recorded in the last {minutes} minutes to the local diagnostics folder? Chat rows may contain player names. Review before sharing. No upload is performed.',parent=self.root)
