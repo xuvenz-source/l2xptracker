@@ -59,7 +59,8 @@ class NativeRegionPlan:
 
 def prepare_region_plan(target,chat,status,saved):
     regions=calibrated_regions(target,chat,status,saved)
-    readers=candidate_readers(target,regions,status,saved)
+    # This plan is created only for the existing opt-in diagnostic session.
+    readers=candidate_readers(target,regions,status,saved,level_evidence=True)
     if not readers:return None
     needed={'chat'}|{r for group in readers for r in DEFAULT_GROUPS[group][0]}
     layout=clean_vitals(status.get('vitals'),target.width,target.height) if 'vitals' in readers else None

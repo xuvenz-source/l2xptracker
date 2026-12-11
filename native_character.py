@@ -12,6 +12,10 @@ from window_capture import MAX_AGE
 from collections import Counter
 
 MAX_GAP=2.5
+# Closed reason vocabulary: no decoded names, glyph strings or exceptions.
+NAME_REASONS=frozenset(('geometry','empty','full','edge_pixels','non_nested',
+    'threshold_bounds','unreviewed_height','word_bounds','word_geometry','word_spacing',
+    'no_common_segmentation','ambiguous','grammar','candidate'))
 
 
 def character_reader(frame,region):
@@ -27,6 +31,8 @@ def character_reader(frame,region):
         result=analyze(masks,reason,followup=True)
         value=clean_character(result['candidate']) if result['reason']=='candidate' else None
         counts['candidate' if value is not None else 'grammar_rejected' if result['reason']=='candidate' else 'glyph_or_layout_abstained']+=1
+        why=result['reason']
+        if value is None:counts['reason_'+(why if why in NAME_REASONS else 'other')]+=1
         return value
     read.diagnostic_counts=counts
     return read
