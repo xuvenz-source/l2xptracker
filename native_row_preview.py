@@ -22,9 +22,11 @@ class ObservedRows:
     received_at:float
     context:str
     rows:np.ndarray
+    predecessor:np.ndarray=None
+    continuity:int=None
 
 
-def detached_rows(batch,context,rows,shift):
+def detached_rows(batch,context,rows,shift,*,continuity=None):
     if (not isinstance(rows,np.ndarray) or rows.dtype!=np.uint8 or rows.ndim!=4
             or rows.shape[-1]!=3 or not 10<=rows.shape[1]<=40
             or type(shift) is not int or not 0<shift<len(rows)-1
@@ -32,7 +34,16 @@ def detached_rows(batch,context,rows,shift):
         raise ValueError('Invalid observed rows')
     owned=np.array(rows[-shift:],copy=True,order='C')
     owned.setflags(write=False)
-    return ObservedRows(batch.sequence,batch.generation,batch.received_at,context,owned)
+    predecessor=None
+    if continuity is not None:
+        if type(continuity) is not int or continuity<0:
+            raise ValueError('Invalid continuity token')
+        if rows[-shift-1].size+owned.size>MAX_BATCH_PIXELS*3:
+            raise ValueError('Observed rows and predecessor exceed pixel budget')
+        predecessor=np.array(rows[-shift-1],copy=True,order='C')
+        predecessor.setflags(write=False)
+    return ObservedRows(batch.sequence,batch.generation,batch.received_at,context,owned,
+                        predecessor,continuity)
 
 
 def native_outcome(row,colours):

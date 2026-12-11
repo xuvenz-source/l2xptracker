@@ -103,6 +103,7 @@ class NativeChatShadow:
         self.counts=Counter()
         self.preview=preview
         self.deliver_rows=bool(deliver_rows)
+        self.continuity=0
         self.last_observation='unavailable'
         self.alignment=None
         self.last_alignment=None
@@ -117,6 +118,7 @@ class NativeChatShadow:
         if self.preview is not None:self.preview.last_sequence=None
 
     def reset_rows(self):
+        self.continuity+=1
         self.alignment=None
         self.last_alignment=None
         self.old=None
@@ -147,6 +149,7 @@ class NativeChatShadow:
                 return
             if self.alignment is not None and self.alignment[:2]!=measured[:2]:
                 self.counts['alignment_changes']+=1
+                self.continuity+=1
                 self.old=None
                 self.old_rgb=None
             self.alignment=measured
@@ -179,7 +182,8 @@ class NativeChatShadow:
                 self.counts['observed_new_rows']+=shift
                 if self.preview is not None or self.deliver_rows:
                     try:
-                        delivery=detached_rows(batch,context,rows,shift)
+                        delivery=detached_rows(batch,context,rows,shift,
+                            continuity=self.continuity if self.deliver_rows else None)
                         if self.preview is not None:self.preview.observe(delivery)
                     except Exception:
                         self.counts['preview_delivery_errors']+=1
@@ -190,6 +194,8 @@ class NativeChatShadow:
                 self.counts['ambiguous_positive_overlap']+=1
                 self.last_observation='overlap_gap'
         # Every unresolved comparison becomes a baseline; never bridge a gap.
+        if self.last_observation in ('overlap_gap','delivery_failed'):
+            self.continuity+=1
         self.old=masks.copy()
         self.old_rgb=rgb.copy()
         return delivery if self.deliver_rows else None

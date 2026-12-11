@@ -24,6 +24,35 @@ class NativePreviewTests(unittest.TestCase):
         self.assertEqual((delivered.sequence,delivered.generation,delivered.context),(7,2,CTX))
         with self.assertRaises(ValueError):detached_rows(batch,CTX,rows,4)
 
+    def test_predecessor_is_detached_and_not_a_new_row(self):
+        rows,batch=self.sample()
+        rows[2]=7;rows[3]=8;rows[4]=9
+        d=detached_rows(batch,CTX,rows,2,continuity=3)
+        rows[:]=0
+        self.assertEqual(d.continuity,3)
+        self.assertTrue((d.predecessor==7).all())
+        self.assertFalse(d.predecessor.flags.writeable)
+        self.assertEqual(len(d.rows),2)
+        self.assertTrue((d.rows[0]==8).all())
+        self.assertIsNone(detached_rows(batch,CTX,rows,2).predecessor)
+
+    def test_shadow_bridge_changes_across_generation_reset(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},deliver_rows=True)
+        rng=np.random.default_rng(19)
+        mask=rng.random((6,15,20))>.5
+        rgb=np.ones((60,20,3),np.uint8)
+        rows=np.ones((4,15,20,3),np.uint8)
+        with patch('native_chat_shadow.row_alignment',return_value=(15,0,True)),patch(
+                'native_chat_shadow.bottom_clipped',return_value=False),patch(
+                'native_chat_shadow.aligned_rows',side_effect=[
+                    (mask[:4],rows),(mask[1:5],rows),(mask[:4],rows),(mask[1:5],rows)]):
+            self.assertIsNone(s.observe(RegionFrame(1,0.,1,{'chat':rgb}),.01,CTX))
+            first=s.observe(RegionFrame(2,.1,2,{'chat':rgb+1}),.11,CTX)
+            self.assertIsNone(s.observe(RegionFrame(3,.2,3,{'chat':rgb},1),.21,CTX))
+            second=s.observe(RegionFrame(4,.3,4,{'chat':rgb+1},1),.31,CTX)
+        self.assertIsNotNone(first.predecessor)
+        self.assertNotEqual(first.continuity,second.continuity)
+
     def test_budget_duplicate_and_no_text(self):
         rows,batch=self.sample()
         reader=Mock(return_value=('xp','candidate'))
