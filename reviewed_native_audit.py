@@ -250,6 +250,68 @@ def reviewed_shape_summary(rows):
                                     ('item','yellow_context_alternate','reviewed_yellow_name')))
 
 
+# Closed categories: never turn arbitrary label text into report keys.
+GEOMETRY_STATES=('legacy_unavailable','invalid','inconsistent','partial','consistent')
+TOKEN_ROLES=('number','context','prefix','body')
+THRESHOLD_STATES=('missing','unique','ambiguous')
+THRESHOLD_RELATIONS=('agree','conflict','not_comparable')
+FAILURE_REASONS=('geometry','non_nested','boundary','unsupported_profile',
+                 'no_common_segmentation','ambiguous_segmentation',
+                 'unsupported_weak_edges','independent_path_conflict')
+
+
+def glyph_coverage_summary(rows):
+    """Separate token failure cohorts, geometry and unavailable comparisons.
+
+    Item colour profiles remain distinct: the same physical row can appear
+    in both profile cohorts. A missing token audit does not imply success.
+    """
+    profiles=(('xp','xp',None),('adena','adena',None),
+              ('item','green',None),('item','yellow','yellow_profile'),
+              ('consumable','blue',None))
+    geometry=[];tokens=[]
+    for kind in READERS:
+        cohort=[r for r in rows if r.get('kind')==kind]
+        if not cohort:continue
+        states=Counter()
+        for row in cohort:
+            state=row.get('capture_geometry')
+            states[state if row.get('status')=='compared' and state in GEOMETRY_STATES
+                   else 'unavailable']+=1
+        geometry.append(dict(kind=kind,rows=len(cohort),
+            **{key:states[key] for key in (*GEOMETRY_STATES,'unavailable')}))
+    for kind,profile,nested in profiles:
+        cohort=[r for r in rows if r.get('kind')==kind]
+        if not cohort:continue
+        audited=0;failed_rows=0;counts=Counter()
+        for row in cohort:
+            if row.get('status')!='compared':continue
+            comparison=row.get('comparison',{})
+            if nested is not None:comparison=comparison.get(nested,{})
+            failures=comparison.get('word_failures')
+            if not isinstance(failures,list):continue
+            audited+=1
+            failed_rows+=bool(failures)
+            for failure in failures:
+                role=failure.get('role')
+                role=role if role in TOKEN_ROLES else 'other'
+                reason=failure.get('paired_reason')
+                reason=reason if reason in FAILURE_REASONS else 'other'
+                threshold=failure.get('thresholds',{})
+                low=threshold.get('low');high=threshold.get('high')
+                relation=threshold.get('relation')
+                counts[(role,reason,low if low in THRESHOLD_STATES else 'unavailable',
+                        high if high in THRESHOLD_STATES else 'unavailable',
+                        relation if relation in THRESHOLD_RELATIONS else 'unavailable')]+=1
+        tokens.append(dict(kind=kind,profile=profile,rows=len(cohort),
+            audited_rows=audited,unavailable_rows=len(cohort)-audited,
+            rows_with_failed_tokens=failed_rows,failed_tokens=sum(counts.values()),
+            categories=[dict(role=role,reason=reason,low=low,high=high,relation=relation,count=n)
+                        for (role,reason,low,high,relation),n in sorted(counts.items())]))
+    return dict(capture_geometry=geometry,token_profiles=tokens,
+        scope='Independently labelled personal reward rows eligible for comparison. Token counts cover failed strict tokens only. Missing token audit is unavailable, not verified. Green and yellow profiles overlap; do not sum their row totals.')
+
+
 def capture_geometry_status(sample,row_shape):
     """Validate optional batch provenance separately from reader outcomes.
 
@@ -321,7 +383,7 @@ def audit_archive(path,labels):
                 comparison_summary=comparison_summary(results),reviewed_shape_transitions=reviewed_shape_summary(results),
                 reviewed_colour_transitions=reviewed_colour_summary(results),
                 reviewed_xp_transitions=reviewed_xp_summary(results),
-                numeric_composition=numeric_composition_summary(results),details=results)
+                numeric_composition=numeric_composition_summary(results),glyph_coverage=glyph_coverage_summary(results),details=results)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
