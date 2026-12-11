@@ -4008,6 +4008,8 @@ def native_capture_self_test(report):
     try:
         if BUILD_CHANNEL!='experimental':
             raise RuntimeError('Experimental only')
+        if importlib.util.find_spec('cv2') is not None:
+            raise RuntimeError('Unexpected OpenCV in minimal capture build')
         result=importlib.import_module('smoke_window_capture').run()
         output.write_text(json.dumps(result,indent=2),encoding='utf-8')
         return 0 if result['passed'] else 1

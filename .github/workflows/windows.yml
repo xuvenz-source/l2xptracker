@@ -161,11 +161,13 @@ jobs:
       - name: Install audited native research candidate dependencies
         if: github.event_name == 'pull_request' && github.base_ref == 'experimental' && github.head_ref == 'dev/06362-evidence-replay' && github.event.pull_request.head.repo.full_name == github.repository
         run: |
-          python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture-probe.txt -d native-build-wheels
+          python -m pip download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r requirements-window-capture.txt -r requirements-window-capture-numpy.txt -d native-build-wheels
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python audit_window_capture_wheel.py native-build-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl --output native-build-audit.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install --no-index --find-links native-build-wheels --only-binary=:all: --no-deps --require-hashes --force-reinstall -r requirements-window-capture-probe.txt
+          python -c "from pathlib import Path; from audit_native_closure import WHEELS,inspect_distribution; p=next(Path('native-build-wheels').glob('numpy-*.whl')); print(inspect_distribution(p,WHEELS[p.name]))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --no-index --find-links native-build-wheels --only-binary=:all: --no-deps --require-hashes --force-reinstall -r requirements-window-capture-numpy.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip check
       - name: Check experimental candidate version availability
@@ -195,7 +197,7 @@ jobs:
         shell: pwsh
         run: |
           if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_HEAD_REF -eq 'dev/06362-evidence-replay') {
-            python build_portable.py --tesseract "$env:PINNED_OCR" --native-capture-research
+            python build_portable.py --tesseract "$env:PINNED_OCR" --native-capture-research --native-capture-wheel native-build-wheels/windows_capture-2.0.1-cp39-abi3-win_amd64.whl
           } else {
             python build_portable.py --tesseract "$env:PINNED_OCR"
           }
