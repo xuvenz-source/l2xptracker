@@ -47,6 +47,22 @@ class PriceLibraryTests(unittest.TestCase):
         page.tree.selection_set.assert_not_called();page.tree.see.assert_not_called()
         page.empty_status.set.assert_called_once_with('')
 
+    def test_rebuilt_rows_restore_focus_by_name_not_old_index(self):
+        page=PriceLibraryPage.__new__(PriceLibraryPage)
+        page.tree=Mock();page.tree.selection.return_value=('0',)
+        page.kind=Mock(get=Mock(return_value='Item values'))
+        page.query=Mock(get=Mock(return_value=''))
+        page.row_names={'0':'iron ore'};page.rendered_kind='Item values'
+        page.projection=(('iron ore','20'),)
+        page.read_defaults=Mock(return_value={'bone':'5','iron ore':'20'})
+        page.count=Mock();page.help=Mock();page.empty_status=Mock()
+        page.selection_changed=Mock()
+        page.refresh()
+        self.assertEqual(page.row_names,{'0':'bone','1':'iron ore'})
+        page.tree.selection_set.assert_called_once_with('1')
+        page.tree.focus.assert_called_once_with('1')
+        page.tree.see.assert_called_once_with('1')
+
     def test_new_price_outside_filter_is_revealed_after_save(self):
         page=PriceLibraryPage.__new__(PriceLibraryPage)
         page.kind=Mock();page.kind.get.return_value='Item values'
