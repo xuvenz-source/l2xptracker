@@ -1,0 +1,71 @@
+import unittest
+from unittest.mock import patch
+import numpy as np
+from window_capture import RegionFrame
+from native_chat_shadow import ChatFrameFence,NativeChatShadow
+
+CTX='background_obstructed'
+
+
+def batch(seq,received,*,generation=0,rgb=None,tick=None):
+    if rgb is None:rgb=np.ones((60,20,3),np.uint8)
+    return RegionFrame(seq,received,seq if tick is None else tick,{'chat':rgb},generation)
+
+
+class FrameFenceTests(unittest.TestCase):
+    def test_latest_only_baselines_and_duplicate(self):
+        f=ChatFrameFence(20,60)
+        self.assertEqual(f.admit(batch(1,0.),.01,CTX)[0],'baseline')
+        self.assertEqual(f.admit(batch(1,0.),.02,CTX)[0],'no_new_frame')
+        self.assertEqual(f.admit(batch(5,.1),.11,CTX)[0],'new_frame')
+        self.assertEqual(f.admit(batch(6,.2,generation=1),.21,CTX)[0],'baseline')
+
+    def test_pause_fence_rejects_pre_resume_pixels(self):
+        f=ChatFrameFence(20,60)
+        f.admit(batch(1,0.),.01,CTX)
+        f.interrupt(.2)
+        self.assertEqual(f.admit(batch(2,.15),.21,CTX)[0],'expired')
+        self.assertEqual(f.admit(batch(3,.22),.23,CTX)[0],'baseline')
+
+    def test_expiry_and_context_change(self):
+        f=ChatFrameFence(20,60)
+        f.admit(batch(1,0.),.01,CTX)
+        self.assertEqual(f.admit(None,.6,CTX)[0],'expired')
+        self.assertEqual(f.admit(batch(2,.61),.62,CTX)[0],'baseline')
+        self.assertEqual(f.admit(batch(3,.63),.64,'focused')[0],'baseline')
+
+    def test_regressed_and_invalid_frames(self):
+        f=ChatFrameFence(20,60)
+        f.admit(batch(3,0.),.01,CTX)
+        self.assertEqual(f.admit(batch(4,.1,tick=2),.11,CTX)[0],'regression')
+        self.assertEqual(f.admit(batch(5,.2,rgb=np.zeros((3,3,3),np.uint8)),.21,CTX)[0],'invalid')
+        self.assertEqual(f.admit(batch(6,.22),.23,CTX)[0],'baseline')
+
+
+class ShadowTests(unittest.TestCase):
+    def test_exact_positive_overlap_and_reset(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'})
+        rng=np.random.default_rng(13)
+        rows=rng.random((5,12,20))>.5
+        a,b=rows[:4],rows[1:]
+        rgb=np.ones((60,20,3),np.uint8)
+        with patch('native_chat_shadow.row_alignment',return_value=(15,0,True)),patch(
+                'native_chat_shadow.bottom_clipped',return_value=False),patch(
+                'native_chat_shadow.aligned_rows',side_effect=[(a,None),(b,None),(a,None)]):
+            s.observe(batch(1,0.,rgb=rgb),.01,CTX)
+            s.observe(batch(2,.1,rgb=rgb+1),.11,CTX)
+            s.observe(batch(3,.2,rgb=rgb+1),.21,CTX)
+            s.observe(batch(4,.3,generation=1,rgb=rgb),.31,CTX)
+        self.assertEqual(s.report()['observed_new_rows'],1)
+        self.assertEqual(s.report()['row_baselines'],2)
+        self.assertEqual(s.report()['identical_rgb'],1)
+
+    def test_no_rows_when_alignment_unconfirmed(self):
+        s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'})
+        with patch('native_chat_shadow.row_alignment',return_value=(15,0,False)):
+            s.observe(batch(1,0.),.01,CTX)
+        self.assertEqual(s.report()['unconfirmed_alignment'],1)
+        self.assertNotIn('observed_new_rows',s.report())
+
+
+if __name__=='__main__':unittest.main()

@@ -1,5 +1,6 @@
 """Experimental source-checkout capture trial panel. No automatic capture."""
 import json
+from functools import partial
 import tkinter as tk
 from tkinter import ttk,messagebox
 from workspace_widgets import wrapped_label
@@ -52,6 +53,13 @@ class CaptureTestPanel(ttk.LabelFrame):
             if len(selected)==1:
                 self.status.set('Only chat is calibrated. Use the chat test or bind more areas.');return
             runner=multi_trial
+            # Copy Tk-owned configuration before starting the worker.
+            try:
+                from native_chat_shadow import NativeChatShadow
+                shadow=NativeChatShadow(region,int(a.pitch.get()),dict(a.chat_style['colours']))
+                runner=partial(multi_trial,chat_shadow=shadow)
+            except (ValueError,TypeError,KeyError,AttributeError):
+                pass  # Pixel trial remains available without a valid chat style.
             scope=', '.join(LABELS[name] for name in selected)
         if not messagebox.askokcancel('Background capture test',
                 f'Test {scope} for 20 seconds? Switch to the game briefly, then cover it with another window without minimising. No rewards or screenshots will be saved.',parent=a.root):return
@@ -85,7 +93,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         if self.busy or self.displayed_result is None:return
         # Explicit user action; the worker report contains only counters and
         # fixed error labels. Never attach native exception text or pixels.
-        report=dict(schema=3 if 'region_counts' in self.displayed_result else 2,scope='Calibrated capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
+        report=dict(schema=4 if 'chat_shadow' in self.displayed_result else (3 if 'region_counts' in self.displayed_result else 2),scope='Calibrated capture trial; overlap is a conservative desktop observation, not proven opacity or compositor timing.',
                     **self.displayed_result)
         try:
             self.clipboard_clear()
@@ -123,4 +131,7 @@ class CaptureTestPanel(ttk.LabelFrame):
         if 'region_counts' in result:
             from multi_capture_trial import LABELS
             text+=' '+ ' · '.join(f"{LABELS[name]}: {counts.get('background_obstructed_fresh',0)} overlap frames / {counts.get('background_obstructed_changed',0)} changed / {counts.get('region_unavailable',0)} unavailable" for name,counts in result['region_counts'].items())+' — '
+        if 'chat_shadow' in result:
+            shadow=result['chat_shadow'];counts=shadow['counts']
+            text+=' Chat row test: '+('unavailable' if shadow['failed'] else f"{counts.get('observed_new_rows',0)} observed new rows; {counts.get('unresolved_overlap',0)} unresolved comparisons (not rewards).")+' — '
         self.status.set(text+' '+self.counts_text(result['counts']))

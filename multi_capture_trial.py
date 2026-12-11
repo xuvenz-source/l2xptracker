@@ -39,7 +39,7 @@ def calibrated_regions(target, chat, status, saved):
 
 
 def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCapture,
-                duration=DURATION, clock=time.monotonic, wait=None):
+                duration=DURATION, clock=time.monotonic, wait=None, chat_shadow=None):
     """Sample all requested regions from one batch; export only counters."""
     if not regions or 'chat' not in regions or any(n not in LABELS for n in regions):
         raise ValueError('Invalid trial regions')
@@ -53,6 +53,7 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
     # Target UI can be absent. Chat and other calibrated regions remain strict.
     source = source_factory(api, target, regions, optional_regions=('target',) if 'target' in regions else ())
     error = None
+    shadow_failed=False
     try:
         source.start()
         while not halt.is_set() and clock() - start < duration:
@@ -77,6 +78,9 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
                     after = observation_state(api, target, rect)
                     state = after if before[name] == after else 'uncertain'
                     count = counts[name]
+                    if name=='chat' and chat_shadow is not None and not shadow_failed:
+                        try:chat_shadow.observe(batch,clock(),state)
+                        except Exception:shadow_failed=True
                     if name in missing:
                         count['region_unavailable'] += 1
                         previous.pop(name,None)
@@ -95,6 +99,9 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
                             count[state+'_changed'] += 1
                     previous[name] = (state, pixels, epoch)
             else:
+                if chat_shadow is not None and not shadow_failed:
+                    try:chat_shadow.observe(None,clock(),before['chat'])
+                    except Exception:shadow_failed=True
                 for name, state in before.items():
                     if name in previous and state != previous[name][0]:
                         del previous[name]
@@ -113,6 +120,10 @@ def multi_trial(api, target, regions, halt, publish, *, source_factory=WindowCap
             source.stop()
         except Exception:
             error = 'stop_failed'
-    return dict(counts=dict(counts['chat']), region_counts={n: dict(c) for n,c in counts.items()},
+    result=dict(counts=dict(counts['chat']), region_counts={n: dict(c) for n,c in counts.items()},
                 shared=dict(shared), source=source.buffer.report(), error=error,
                 cancelled=halt.is_set())
+    if chat_shadow is not None:
+        result['chat_shadow']=dict(counts=chat_shadow.report(),failed=shadow_failed,
+                                  scope='Read-only row overlap; no OCR or reward counts.')
+    return result
