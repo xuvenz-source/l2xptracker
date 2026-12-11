@@ -34,6 +34,53 @@ class HistoryPaneTests(unittest.TestCase):
         self.assertEqual(history_sash_position(400,.95,29),290)
         self.assertGreater(history_sash_position(80,.60,34),0)
 
+    def test_mapped_session_tree_remains_visible_and_expand_restores_details(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        import tkinter as tk
+        from tkinter import ttk
+        from appearance import Appearance
+        from history import Archive
+        from test_v016 import data
+        try:root=tk.Tk()
+        except tk.TclError:self.skipTest('No desktop display')
+        try:
+            root.geometry('1080x620')
+            appearance=Appearance(root)
+            appearance.apply('dark','classic')
+            parent=ttk.Frame(root);parent.pack(fill='both',expand=True)
+            with tempfile.TemporaryDirectory() as folder:
+                archive=Archive(Path(folder)/'sessions.sqlite3')
+                for i in range(8):archive.save(str(i),f'Session {i}',data(100,20,30))
+                page=HistoryWindow(SimpleNamespace(root=root,archive=archive,
+                    appearance=appearance,section_frames={}),parent=parent)
+                root.update()
+                row=page.tree.get_children()[0]
+                page.tree.selection_set(row);page.tree.focus(row);root.update()
+                for width,height,theme in ((1080,620,'classic'),(840,440,'classic'),
+                                           (1080,620,'prestige')):
+                    appearance.apply('dark',theme)
+                    root.geometry(f'{width}x{height}');root.update()
+                    position=page.split.sashpos(0)
+                    expected=history_sash_position(page.split.winfo_height(),page.split_fraction,
+                        int(ttk.Style(root).lookup('Treeview','rowheight')))
+                    self.assertGreaterEqual(position,expected-8)
+                    x,y,w,h=page.tree.bbox(row)
+                    self.assertGreater(h,0)
+                    self.assertLessEqual(y+h,page.tree.winfo_height())
+                page.detail_tabs.select(page.inventory);root.update()
+                before=page.tree.winfo_height()
+                page.expand_sessions_button.invoke();root.update()
+                self.assertEqual(len(page.split.panes()),1)
+                self.assertGreater(page.tree.winfo_height(),before)
+                self.assertEqual(page.tree.selection(),(row,))
+                page.expand_sessions_button.invoke();root.update()
+                self.assertEqual(len(page.split.panes()),2)
+                self.assertEqual(page.detail_tabs.select(),str(page.inventory))
+                self.assertEqual(page.tree.selection(),(row,))
+        finally:root.destroy()
+
     def test_expand_and_restore_preserves_pane_and_fraction(self):
         page=HistoryWindow.__new__(HistoryWindow)
         page.session_list_expanded=False;page.sash_dragging=False;page.split_fraction=.65
