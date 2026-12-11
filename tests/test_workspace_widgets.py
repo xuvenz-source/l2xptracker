@@ -52,6 +52,34 @@ class WorkspaceWidgetTests(unittest.TestCase):
         self.assertEqual(control.grid.call_count,3)
         control.destroy.assert_not_called()
 
+    def test_mapped_responsive_form_preserves_selected_value_and_widget(self):
+        try:root=tk.Tk()
+        except tk.TclError:self.skipTest('No desktop display')
+        try:
+            root.geometry('800x400')
+            form=ResponsiveFields(root);form.pack(fill='x')
+            value=tk.StringVar(master=root,value='large')
+            control=form.add('Default widgets per row',
+                             ttk.Combobox(form,textvariable=value,values=('compact','large'),
+                                          state='readonly',width=22))
+            root.update()
+            label=form.fields[0][0]
+            needed=label.winfo_reqwidth()+control.winfo_reqwidth()+10
+            narrow=max(label.winfo_reqwidth(),control.winfo_reqwidth())+4
+            root.geometry(f'{needed+80}x400');root.update()
+            self.assertFalse(form.stacked)
+            root.geometry(f'{narrow}x400');root.update()
+            self.assertTrue(form.stacked)
+            self.assertEqual(int(control.grid_info()['row']),1)
+            self.assertEqual(value.get(),'large')
+            self.assertIs(form.fields[0][1],control)
+            self.assertTrue(control.winfo_ismapped())
+            root.geometry(f'{needed+80}x400');root.update()
+            self.assertFalse(form.stacked)
+            self.assertEqual(int(control.grid_info()['column']),1)
+            self.assertEqual(value.get(),'large')
+        finally:root.destroy()
+
     def test_navigation_arrows_move_focus_without_activation(self):
         buttons={key:Mock() for key in ('a','b','c')}
         self.assertEqual(move_navigation_focus(buttons,'a',-1),'break')
