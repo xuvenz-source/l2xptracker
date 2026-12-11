@@ -49,7 +49,7 @@ from small_reward import recognise as recognise_small_reward
 from recognition_row_cache import result_reader
 from experimental_tahoma import compare_chat,ENABLED as TAHOMA_EXPERIMENT,initialise as initialise_tahoma,active as tahoma_active,set_active as set_tahoma_active
 from ocr_evidence import OcrEvidence, png as evidence_png, LINE_PROFILE, NUMERIC_PROFILE
-from workspace_widgets import PageHeader,wrapped_label,fit_columns,reflow_controls
+from workspace_widgets import PageHeader,wrapped_label,fit_columns,reflow_controls,ResponsiveFields
 from scroll_ui import ScrollPage,table_scroll
 from player_ui import PlayerStatus
 from region_editor import RegionEditor,OverlayRegionEditor,draft_regions,calibration_data,verified_auto_reading
@@ -2006,15 +2006,13 @@ class App(DiagnosticActions):
         self.auto_update_var=tk.BooleanVar(master=win,value=self.auto_update)
         ttk.Checkbutton(updatepage,text='Automatically install updates',variable=self.auto_update_var,command=self.change_update_policy).pack(anchor='w',pady=(6,3))
         wrapped_label(updatepage,text='On by default. Checks GitHub on launch and every 30 minutes; installs published releases and restarts only when idle. Turn off to approve updates manually.',limit=500).pack(fill='x')
-        channel_row=ttk.Frame(updatepage);channel_row.pack(fill='x',pady=(10,2))
-        ttk.Label(channel_row,text='Update channel:').pack(side='left',padx=(0,8))
+        channel_row=ResponsiveFields(updatepage);channel_row.pack(fill='x',pady=(10,2))
         self.update_channel_var=tk.StringVar(value=load_update_channel(snapshot=snapshot).title())
-        channel_picker=ttk.Combobox(channel_row,textvariable=self.update_channel_var,values=('Stable','Experimental'),state='readonly',width=18);channel_picker.pack(side='left');channel_picker.bind('<<ComboboxSelected>>',self.change_update_channel)
+        channel_picker=channel_row.add('Update channel:',ttk.Combobox(channel_row,textvariable=self.update_channel_var,values=('Stable','Experimental'),state='readonly',width=18));channel_picker.bind('<<ComboboxSelected>>',self.change_update_channel)
         wrapped_label(updatepage,text=f'Installed: {BUILD_CHANNEL.title()} v{VERSION}. Experimental builds may contain bugs or inaccurate tracking. Switching channels requires confirmation; future updates follow your selected channel. Return to Dashboard to install.',limit=620).pack(fill='x')
-        backup_row=ttk.Frame(updatepage);backup_row.pack(fill='x',pady=(8,2))
-        ttk.Label(backup_row,text='Keep installation backups:').pack(side='left',padx=(0,8))
+        backup_row=ResponsiveFields(updatepage);backup_row.pack(fill='x',pady=(8,2))
         self.backup_retention_var=tk.StringVar(value={1:'1 previous version',2:'2 previous versions',0:'Keep all'}[load_backup_retention(snapshot=snapshot)])
-        backup_picker=ttk.Combobox(backup_row,textvariable=self.backup_retention_var,values=('1 previous version','2 previous versions','Keep all'),state='readonly',width=22);backup_picker.pack(side='left');backup_picker.bind('<<ComboboxSelected>>',self.change_backup_retention)
+        backup_picker=backup_row.add('Keep installation backups:',ttk.Combobox(backup_row,textvariable=self.backup_retention_var,values=('1 previous version','2 previous versions','Keep all'),state='readonly',width=22));backup_picker.bind('<<ComboboxSelected>>',self.change_backup_retention)
         wrapped_label(updatepage,text='Older recognised installation backups are removed on normal startup and after successful updates. Session history and preferences are stored separately.',limit=620).pack(fill='x')
         ttk.Label(updatepage,text='Preferences are saved automatically.',style='Muted.TLabel').pack(anchor='w',pady=(10,0))
         ttk.Label(advancedpage,text='Diagnostics',style='Section.TLabel').pack(anchor='w')
@@ -2053,11 +2051,10 @@ class App(DiagnosticActions):
         def group(title):
             frame=ttk.LabelFrame(parent,text=title,padding=8);frame.pack(fill='x',pady=(4,8));return frame
         def choices(frame,entries):
-            for i,(label,var,options) in enumerate(entries):
-                ttk.Label(frame,text=label).grid(row=i,column=0,sticky='w',padx=(0,10),pady=3)
-                cb=ttk.Combobox(frame,textvariable=var,values=options,state='readonly',width=18)
-                cb.grid(row=i,column=1,sticky='ew',pady=3);cb.bind('<<ComboboxSelected>>',self.apply_hud_config)
-            frame.columnconfigure(1,weight=1)
+            fields=ResponsiveFields(frame);fields.pack(fill='x')
+            for label,var,options in entries:
+                cb=fields.add(label,ttk.Combobox(fields,textvariable=var,values=options,state='readonly',width=18))
+                cb.bind('<<ComboboxSelected>>',self.apply_hud_config)
         visibility=group('Visible panels')
         for k,label in [('show_xp','XP / SP'),('show_loot','Adena / Loot'),('show_vitals','Health / Mana')]:
             ttk.Checkbutton(visibility,text=label,variable=self.hud_show[k],command=self.apply_hud_config).pack(anchor='w',pady=2)
@@ -2067,8 +2064,8 @@ class App(DiagnosticActions):
             for panel,title,keys in (('progression','XP / SP rows',PROGRESSION),('loot','Adena / Loot rows',LOOT),('vitals','Health / Mana rows',VITALS))])
         vitals=group('Health & mana appearance')
         choices(vitals,[('HP/MP style',self.vital_style,('Numbers','Globes')),('HP text',self.vital_modes['hp'],DISPLAY_MODES),('MP text',self.vital_modes['mp'],DISPLAY_MODES)])
-        for i,kind in enumerate(VITALS,3):
-            buttons=ttk.Frame(vitals);buttons.grid(row=i,column=0,columnspan=2,sticky='w',pady=3)
+        for kind in VITALS:
+            buttons=ttk.Frame(vitals);buttons.pack(anchor='w',pady=3)
             ttk.Button(buttons,text='Move '+kind.upper()+' globe',command=lambda k=kind:self.place_globe(k)).pack(side='left',padx=(0,5))
             ttk.Button(buttons,text='Resize '+kind.upper(),command=lambda k=kind:self.resize_globe(k)).pack(side='left')
         controls=group('Session controls')
