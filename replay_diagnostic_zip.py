@@ -210,8 +210,15 @@ def replay_sample(archive,sample,colours,templates,tahoma,*,label=None):
     known_kind=isinstance(old_kind,str) and old_kind in ACCEPTED+PARTIAL+REVIEWS
     result=dict(row=row_id,previous_kind=old_kind if known_kind else None,requested_ocr=0,matched_votes=0,
                 recorded_votes=0,unused_votes=0,matched_numeric_votes=0,matched_profile_votes=0,matched_legacy_votes=0)
-    if label is not None:result['independent_status']='replay_unavailable'
+    if label is not None:
+        result['independent_status']='replay_unavailable'
+        # Compare the recorded credit decision separately from the new
+        # replay. Even an unavailable replay cannot erase the old baseline.
+        result['recorded_independent_status']='invalid_recorded_sample'
     try:
+        if label is not None and known_kind and isinstance(old_text,str) and len(old_text)<=65536:
+            result['recorded_independent_status']=compare_label(label,[(old_kind,old_text)],
+                tracker.parse,tracker.parse_xp_resolution)
         if not known_kind or not isinstance(old_text,str) or len(old_text)>65536:
             raise ValueError('Invalid diagnostic outcome')
         rows,passes=sample_inputs(archive,sample)
@@ -305,6 +312,14 @@ def replay_archive(path,*,tahoma,labels=None):
                 counts=dict(Counter(r['status'] for r in results)),details=results)
     if labels is not None:
         report['independent_counts']=dict(Counter(r.get('independent_status','unlabelled') for r in results))
+        report['recorded_independent_counts']=dict(Counter(r.get('recorded_independent_status','unlabelled') for r in results))
+        report['independent_transitions']={}
+        for row in results:
+            before=row.get('recorded_independent_status','unlabelled')
+            after=row.get('independent_status','unlabelled')
+            key=before+' -> '+after
+            report['independent_transitions'][key]=report['independent_transitions'].get(key,0)+1
+        report['recorded_independent_scope']='Prior retained outcome interpreted by the current event parser; not an archive of actual session credits. Replays that fail remain unavailable, never a recovery.'
         report['independent_scope']='Manually reviewed labels, not prior recognition. Missing/unreadable labels are not proof of accuracy; incomplete replay is unavailable. Names and amounts are omitted from output.'
     return report
 

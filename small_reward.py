@@ -568,6 +568,20 @@ ADENA_06357={
      'w:Adena.':'9x37:1008000001c04000000a1e38b0e051932440804891220c3e44f913211224089100513044898278f223c8'},
 }
 
+# 0.63.64 completed bundle rows 01/04/07: individually reviewed digits
+# in 182, 138 and 208. Exact nine-row variants only. Reserved fields,
+# whole amounts and context words are excluded. Keep all old vetoes.
+ADENA_06364_DIGITS={
+    180:(('0','9x5:74a318c63270'),('1','9x4:2e222222f0'),
+         ('2','9x5:7042111198f8'),('2','9x5:70c2111998f8'),
+         ('3','9x5:f042618423f0'),('8','9x5:7463a7463170'),
+         ('8','9x5:7463a7463370')),
+    195:(('0','9x5:74a318c63270'),('1','9x4:2e222222f0'),
+         ('2','9x5:7042111198f8'),('3','9x5:7042608423f0'),
+         ('8','9x5:746387463170')),
+}
+
+
 @lru_cache(maxsize=2)
 def small_adena_library(threshold):
     data=merge_small_library('adena',threshold,ADENA_SMALL_GLYPHS)
@@ -576,6 +590,17 @@ def small_adena_library(threshold):
         shape,bits=encoded.split(':');sig=(shape,int(bits,16))
         competing={key for key,values in data.items() if sig in values}
         if competing<={label}:data.setdefault(label,set()).add(sig)
+    # Check against the complete merged vocabulary and against every
+    # other proposed label before adding anything. Never resolve an
+    # existing ambiguity in favour of a newly reviewed digit.
+    proposals={}
+    for digit,encoded in ADENA_06364_DIGITS.get(threshold,()):
+        shape,bits=encoded.split(':');sig=(shape,int(bits,16))
+        proposals.setdefault(sig,set()).add('d:'+digit)
+    for sig,labels in proposals.items():
+        competing={key for key,values in data.items() if sig in values}
+        if len(labels)==1 and competing<=labels:
+            data.setdefault(next(iter(labels)),set()).add(sig)
     return data
 
 def recognise_small_adena_mask(mask,threshold):
@@ -678,7 +703,7 @@ def paired_small_reward(row,kind,*,_mask_for=None):
     if not adapted or not values or values[0]<=0:return None
     return tuple(values)
 
-def recognise(row,kind,*,allow_paired=True,_mask_for=None):
+def recognise(row,kind,*,allow_paired=True,allow_observed_adena=False,_mask_for=None):
     if kind not in THRESHOLDS or getattr(row,'ndim',None)!=3 or row.shape[2]!=3:return None
     # Alignment pitch is padding, not glyph size. Keep the established
     # 16/18-pixel legacy readers; the strict glyph paths validate complete
@@ -705,8 +730,16 @@ def recognise(row,kind,*,allow_paired=True,_mask_for=None):
     if strict[0] is not None and strict[0]==strict[1]:return strict[0]
     if not allow_paired:return None
     candidate=paired_small_reward(row,kind,_mask_for=mask_for)
-    if candidate is not None and all(v==candidate for v in known):
+    if candidate is not None:
+        if not all(v==candidate for v in known):return None
         from experimental_tahoma import active,count
         if active():count('small_'+kind+'_paired_word_recovery')
         return candidate
+    if kind=='adena' and allow_observed_adena:
+        from observed_adena_live import recognise as observed
+        candidate=observed(row,_mask_for=mask_for)
+        if candidate is not None and all(v==candidate for v in known):
+            from experimental_tahoma import active,count
+            if active():count('small_adena_observed_pair_recovery')
+            return candidate
     return None

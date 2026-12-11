@@ -50,7 +50,24 @@ def verify():
     if inspect(variant(968),followup=True)['candidate']!='Kadif Werewolf':
         raise RuntimeError('Frozen target variant probe failed')
 
+    # Reconstruct only reviewed individual digits with their observed
+    # 3/2-column gaps, not the full diagnostic row or OCR text.
+    from observed_adena_live import RECORDS,indexes as cash_indexes,has_reviewed_run,recognise as cash_reader
+    from observed_word_cache import read
+    cash_parts=[]
+    for digit in '138':
+        _,h,w,lo,hi=next(r for r in RECORDS if r[0]==digit)
+        cash_parts.append(tuple(unpack_mask(bytes.fromhex(v),h,w) for v in (lo,hi)))
+    cash_pair=tuple(np.concatenate((cash_parts[0][k],np.zeros((9,3),bool),
+                                    cash_parts[1][k],np.zeros((9,2),bool),
+                                    cash_parts[2][k]),axis=1) for k in (0,1))
+    if (not has_reviewed_run(*cash_pair)
+            or read(*cash_pair,'adena',4,cash_indexes())!=('138','verified')):
+        raise RuntimeError('Frozen observed Adena pair probe failed')
+
     blank=np.zeros((19,345,3),np.uint8)
+    if cash_reader(blank) is not None:
+        raise RuntimeError('Frozen observed Adena blank control failed')
     for profile in ('item','adena'):
         if any(v[0] is not None for v in compare(blank,profile).values()):
             raise RuntimeError('Frozen native singular blank control failed')

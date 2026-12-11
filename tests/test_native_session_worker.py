@@ -36,6 +36,31 @@ class NativeWorkerTests(unittest.TestCase):
         self.assertIsNone(self.jobs.get_nowait())
         self.assertEqual(self.messages()[-1],('done','capture'))
         self.assertEqual(self.app.native_chat_report['worker_terminal'],None)
+    def test_opt_in_live_report_detached_and_final_replaces_it(self):
+        self.app.ocr_evidence=object()
+        source={'counts':{'queued_rows':1}}
+        self.session.report.return_value=source
+        observed=[]
+        def wait(delay):
+            report=self.app.native_chat_report
+            observed.append(report)
+            source['counts']['queued_rows']+=1
+            self.wait(delay)
+        run_native_session(self.app,object(),{},15,self.halt,self.jobs,self.gate,
+            api_factory=Mock(),session_factory=Mock(return_value=self.session),
+            clock=lambda:self.now,wait=wait)
+        self.assertEqual(observed[0]['report_phase'],'live')
+        self.assertEqual(observed[0]['counts']['queued_rows'],1)
+        self.assertIs(observed[0],observed[-1])
+        self.assertEqual(self.app.native_chat_report['report_phase'],'final')
+        self.assertEqual(self.app.native_chat_report['counts']['queued_rows'],4)
+        self.assertEqual(self.session.report.call_count,2)
+
+    def test_without_evidence_only_final_report_is_published(self):
+        self.run_worker()
+        self.session.report.assert_called_once_with()
+        self.assertEqual(self.app.native_chat_report['report_phase'],'final')
+
     def test_stop_failure_latched(self):
         self.session.close.side_effect=RuntimeError()
         self.run_worker()

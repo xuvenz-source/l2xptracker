@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 import math
 import time
+from native_status_evidence import LevelMissEvidence,ExactMissCache
 from PIL import Image
 from leveling import binding_for
 from status_digits import recognise_status
@@ -16,7 +17,7 @@ from vitals import clean_vitals, crop_bar, bar_fraction, compatible_pair
 from vital_digits import recognise_vital_pair
 from vital_monitor import numeric_crop
 from target_calibration import validate_calibration, matches_binding
-from target_frame_candidate import frame_candidate
+from target_frame_candidate import native_frame_candidate as frame_candidate, reviewed_native_geometry
 from target_bar_witness import inspect_track
 from native_target_track import checked_columns
 from target_tracking import clean_target
@@ -83,7 +84,9 @@ def _normalise(group,values):
 
 def target_track_columns(rgb,region):
     try:
-        result=inspect_track(rgb,region)
+        mapped=reviewed_native_geometry(rgb,region)
+        if mapped is None:return None
+        result=inspect_track(*mapped)
         n=checked_columns(result['columns'])
         if n is not None and result['status']==('empty_track' if n==0 else 'filled_track'):
             return n
@@ -91,23 +94,31 @@ def target_track_columns(rgb,region):
     return None
 
 
-def candidate_readers(target,regions,status,saved):
+def candidate_readers(target,regions,status,saved,*,level_evidence=False):
     """Build native-only readers from the exact existing calibration."""
     readers={}
     if isinstance(status,dict) and status.get('binding')==binding_for(target):
         configured=status.get('regions',{})
         if all(k in regions and regions[k]==configured.get(k) for k in ('level','percent')):
-            progress_counts=Counter()
+            progress_counts=Counter();level_misses=LevelMissEvidence() if level_evidence else None
+            miss_cache=ExactMissCache()
             def read_progress(crops):
                 values=[]
                 for k in ('level','percent'):
-                    try:value=recognise_status(Image.fromarray(crops[k]),k)
+                    try:
+                        if k=='level' and miss_cache.reuse(crops[k]):
+                            value=None;progress_counts['level_exact_miss_reused']+=1
+                        else:
+                            value=recognise_status(Image.fromarray(crops[k]),k)
+                            if k=='level':miss_cache.remember(crops[k],value)
                     except Exception:
+                        if k=='level':miss_cache.clear()
                         progress_counts[k+'_error']+=1;value=None
                     else:progress_counts[k+('_candidate' if value is not None else '_abstained')]+=1
                     values.append(value)
                 return tuple(values)
             read_progress.diagnostic_counts=progress_counts
+            read_progress.level_misses=level_misses
             readers['progress']=read_progress
         v=clean_vitals(status.get('vitals'),target.width,target.height)
         if v is not None and regions.get('player')==v['frame']:
@@ -140,6 +151,8 @@ def candidate_readers(target,regions,status,saved):
                     result=frame_candidate(crops['target'],name)
                     reason=result.get('presence_reason')
                     target_counts[reason if reason in ('unsupported_geometry','icon_mismatch','icon_witness') else 'other_presence']+=1
+                    if reviewed_native_geometry(crops['target'],name) is not None:
+                        target_counts['reviewed_expanded_geometry' if crops['target'].shape==(46,173,3) else 'reviewed_original_geometry']+=1
                     if result['presence']=='target':
                         target_counts['name_candidate' if result['name'] is not None else 'name_abstained']+=1
                     columns=target_track_columns(crops['target'],name) if result['name'] is not None and result['presence']=='target' else None
@@ -234,7 +247,7 @@ class NativeRegionCandidates:
                 self.deferred_order.remove(group)
                 count['deferred_priority_attempts']+=1
             count['attempts']+=1
-            pairs=(None,None);columns=None;identity=None
+            pairs=(None,None);columns=None;identity=None;raw=None
             try:
                 with performance.timed('native_region_'+group):
                     if group=='vitals' and self.cache_vitals:
@@ -258,6 +271,10 @@ class NativeRegionCandidates:
             if not self._accepted(delivery,self._policy(policy)):
                 if group=='vitals':self.vital_cache=None
                 count['discarded']+=1;continue
+            if group=='progress' and isinstance(raw,tuple) and len(raw)==2 and raw[0] is None:
+                misses=getattr(self.readers[group],'level_misses',None)
+                if isinstance(misses,LevelMissEvidence):
+                    misses.observe(delivery.crops['level'])
             if values is None:
                 count['abstained']+=1
                 if group=='progress':self.scheduler.reject(group)
@@ -277,6 +294,8 @@ class NativeRegionCandidates:
                     deferred_groups=list(self.deferred_order),
                     reader_diagnostics={k:dict(v.diagnostic_counts) for k,v in self.readers.items()
                                         if isinstance(getattr(v,'diagnostic_counts',None),Counter)},
+                    level_miss_evidence={k:v.level_misses.report() for k,v in self.readers.items()
+                                         if isinstance(getattr(v,'level_misses',None),LevelMissEvidence)},
                     vital_cache=dict(enabled=self.cache_vitals,retained_bytes=len(self.vital_cache[0][-1]) if self.vital_cache is not None else 0,
                                      max_bytes=VITAL_CACHE_MAX_BYTES,scope='One exact successful player crop; not an independent decoder vote.'),
                     scope='Native scalar candidates only; no verified readings or attribution.')

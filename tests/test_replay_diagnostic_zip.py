@@ -65,6 +65,33 @@ class DiagnosticZipReplayTests(unittest.TestCase):
         for sample in self.manifest['samples']:
             self.assertNotIn(sample['text'],text)
 
+    def test_reviewed_baseline_survives_unavailable_replay(self):
+        from replay_diagnostic_zip import replay_sample
+        with zipfile.ZipFile(self.path) as archive:
+            sample=next(s for s in self.manifest['samples'] if s['passes'])
+            expected=tracker.parse(next(c[2] for c in final_cases() if c[0]==1))
+            self.assertIsNotNone(expected)
+            label=dict(state='reward',event=list(expected))
+            # Force a replay stop after baseline scoring.
+            from replay_diagnostic_zip import ReplayStop
+            with patch('replay_diagnostic_zip.sample_inputs',side_effect=ReplayStop('missing_recorded_vote')):
+                result=replay_sample(archive,sample,CUSTOM_COLOURS,True,True,label=label)
+        self.assertEqual(result['recorded_independent_status'],'reward_withheld')
+        self.assertEqual(result['independent_status'],'replay_unavailable')
+        self.assertEqual(result['status'],'missing_recorded_vote')
+
+    def test_reviewed_labelled_report_separates_baseline_and_replay(self):
+        import hashlib
+        expected_native=tracker.parse(next(iter(accepted_cases()))[2])
+        expected_review=tracker.parse(next(c[2] for c in final_cases() if c[0]==1))
+        labels=dict(schema=1,sha256=hashlib.sha256(self.path.read_bytes()).hexdigest(),
+                    labels={s['folder']:dict(state='reward',event=list(expected_review if s['passes'] else expected_native))
+                            for s in self.manifest['samples']})
+        report=replay_archive(self.path,tahoma=True,labels=labels)
+        self.assertEqual(report['recorded_independent_counts'],{'correct':1,'reward_withheld':1})
+        self.assertEqual(report['independent_counts'],{'correct':1,'reward_withheld':1})
+        self.assertEqual(report['independent_transitions'],{'correct -> correct':1,'reward_withheld -> reward_withheld':1})
+
     def test_changed_ocr_pixels_never_reuse_recorded_text(self):
         def change(name,data):
             if name!=self.pass_name:return data

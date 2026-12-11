@@ -121,6 +121,28 @@ class ShadowTests(unittest.TestCase):
         self.assertEqual(s.report()['observed_new_rows'],1)
         self.assertEqual(s.alignment[:2],(15,0))
 
+    def test_live_phase_jitter_checks_only_reassigned_scanlines(self):
+        from chat_style import stabilize_alignment
+        colours={'item':'#00FF00'}
+        old=np.zeros((113,345,3),np.uint8);new=old.copy()
+        # Evidence layout: phase 13 -> 14 at pitch 18; y13+18k
+        # is blank, but the adjacent y14 may contain palette ink.
+        old[14,20:32]=[0,255,0];new[14,20:32]=[0,255,0]
+        previous=(18,13,True);measured=(18,14,True)
+        self.assertEqual(stabilize_alignment(previous,measured,new,old,colours),measured)
+        self.assertEqual(stabilize_alignment(previous,measured,new,old,colours,
+                                            exact_reassigned=True),previous)
+        for frame in (new,old):
+            frame[31,20]=[0,255,0]
+            self.assertEqual(stabilize_alignment(previous,measured,new,old,colours,
+                                                exact_reassigned=True),measured)
+            frame[31,20]=0
+        new[-1,20:30]=[0,255,0]
+        self.assertEqual(stabilize_alignment(previous,measured,new,old,colours,
+                                            exact_reassigned=True),measured)
+        self.assertEqual(stabilize_alignment(previous,(19,14,True),new,old,colours,
+                                            exact_reassigned=True),(19,14,True))
+
     def test_live_tolerated_scroll_delivers_only_new_rows_without_wrap_proof(self):
         s=NativeChatShadow({'width':20,'height':60},15,{'item':'#00FF00'},
                            deliver_rows=True,live_overlap=True,comparison_evidence=True)

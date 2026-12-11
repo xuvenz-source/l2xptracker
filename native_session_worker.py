@@ -1,9 +1,11 @@
 """Opt-in native session producer. Same worker FIFO/completion contract as desktop.
 
-No Tk calls, no desktop fallback. Scalar diagnostics published only after
-the owner has closed the source. Timing covers fresh validated chat frames.
+No Tk calls, no desktop fallback. Opt-in detached scalar snapshots are
+published by the owner periodically and finalized after source shutdown.
+Timing covers fresh validated chat frames.
 """
 import time
+from copy import deepcopy
 from native_chat_session import NativeChatSession
 from window_focus import Windows
 from worker_lifecycle import signal_end
@@ -12,6 +14,7 @@ from performance_stats import performance
 from window_capture import MAX_AGE
 
 POLL_INTERVAL=.05
+LIVE_REPORT_INTERVAL=5.
 WAIT_REASONS={
     'source_baseline':'Waiting for a fresh native source frame.',
     'row_baseline':'Waiting for new chat lines after baseline.',
@@ -40,6 +43,7 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
     session=None;last_state=None;last_active=None;last_revision=None
     interrupted=False;terminal=None;reported_drops=0
     last_reason=None;last_reason_at=-float('inf')
+    last_report_at=-float('inf')
     wait=halt.wait if wait is None else wait
     def account_drops():
         nonlocal reported_drops
@@ -107,6 +111,14 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
             elif status in WAIT_REASONS and status!=last_reason and now-last_reason_at>=1.:
                 app.inbox.put(('status','Background capture: '+WAIT_REASONS[status]))
                 last_reason=status;last_reason_at=now
+            if evidence is not None and now-last_report_at>=LIVE_REPORT_INTERVAL:
+                last_report_at=now
+                try:
+                    # Owner thread only; publish a detached snapshot in one
+                    # assignment. Never call source/region owners from Tk.
+                    app.native_chat_report=dict(deepcopy(session.report()),
+                                                worker_terminal=None,report_phase='live')
+                except Exception:diagnostic('Native live report failed',exc_info=True)
             performance.observe_queue(jobs.qsize())
             interval=session.poll_interval() if active and callable(getattr(session,'poll_interval',None)) else POLL_INTERVAL
             if type(interval) not in (int,float) or not 1/30<=interval<=POLL_INTERVAL:interval=POLL_INTERVAL
@@ -114,7 +126,7 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
     except Exception:
         terminal='worker_error';halt.set()
         if session is None:
-            app.native_chat_report=dict(worker_terminal=terminal,initialization_failed=True,counts={})
+            app.native_chat_report=dict(worker_terminal=terminal,initialization_failed=True,counts={},report_phase='final')
         diagnostic('Native chat producer failed',exc_info=True)
         app.inbox.put(('gap','Native chat capture stopped unexpectedly. No desktop fallback.'))
     finally:
@@ -127,7 +139,7 @@ def run_native_session(app,target,region,pitch,halt,jobs,gate,*,
                 finally:
                     if account_drops():
                         app.inbox.put(('gap','Native chat OCR backlog full during shutdown; physical rows dropped.'))
-                    try:app.native_chat_report=dict(session.report(),worker_terminal=terminal)
+                    try:app.native_chat_report=dict(session.report(),worker_terminal=terminal,report_phase='final')
                     except Exception:diagnostic('Native capture report failed',exc_info=True)
         finally:
             try:signal_end(jobs,getattr(app,'ocr_exited',None))

@@ -391,11 +391,13 @@ def row_bounds(height,pitch,phase):
     count=max(0,(height-start)//pitch)
     return start,start+count*pitch
 
-def stabilize_alignment(previous,measured,rgb,old_rgb,colours):
+def stabilize_alignment(previous,measured,rgb,old_rgb,colours,*,exact_reassigned=False):
     """Retain a confirmed phase for harmless one-pixel estimator jitter.
 
     Never suppress pitch changes, row-count changes, newly clipped text,
     or a boundary moving across visible palette ink in either frame.
+    The live native opt-in checks exactly the one reassigned scanline
+    at each boundary, at the broader clipping palette tolerance.
     """
     if (previous is None or not previous[2] or not measured[2]
             or previous[0]!=measured[0] or old_rgb is None
@@ -405,13 +407,20 @@ def stabilize_alignment(previous,measured,rgb,old_rgb,colours):
     a,b=row_bounds(len(rgb),pitch,previous[1])
     c,d=row_bounds(len(rgb),pitch,measured[1])
     if abs(a-c)!=1 or abs(b-d)!=1 or b-a!=d-c:return measured
-    # Only pixels reassigned between bands matter. Read narrow boundary
-    # strips rather than allocating a second complete frame mask.
+    # Only pixels reassigned between bands matter. The legacy path
+    # retains its wider boundary guard. The native opt-in also checks
+    # both lattices for clipping in both images before retaining phase.
+    if exact_reassigned:
+        for frame in (rgb,old_rgb):
+            if (bottom_clipped(frame,pitch,previous[1],colours)
+                    or bottom_clipped(frame,pitch,measured[1],colours)):
+                return measured
     for edge in range(min(a,c),min(b,d)+1,pitch):
-        lo=max(0,edge-1);hi=min(len(rgb),edge+2)
+        lo=max(0,edge if exact_reassigned else edge-1)
+        hi=min(len(rgb),edge+1 if exact_reassigned else edge+2)
         if lo>=hi:continue
         for frame in (rgb,old_rgb):
-            if palette_union(frame[lo:hi],colours,tolerance=25).any():return measured
+            if palette_union(frame[lo:hi],colours,tolerance=30 if exact_reassigned else 25).any():return measured
     return previous
 
 

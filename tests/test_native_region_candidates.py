@@ -267,6 +267,23 @@ class NativeCandidateTests(unittest.TestCase):
         self.eligible=True;self.a.interrupt()
         self.assertEqual(self.a.snapshot(self.policy),{})
 
+    def test_opt_in_level_miss_evidence_is_separate_from_progress_authority(self):
+        target=Target(7,42,'Game',800,600,'Class')
+        status={'binding':['Game','Class',800,600],'regions':{'level':RECT,'percent':RECT}}
+        readers=candidate_readers(target,self.regions,status,{},level_evidence=True)
+        self.a=NativeRegionCandidates(self.regions,readers,clock=lambda:self.now)
+        with patch('native_region_candidates.recognise_status',
+                   side_effect=[None,Decimal('12.34'),Decimal('12.34')]) as decode:
+            self.assertNotIn('progress',self.frame(1,0.))
+            self.assertNotIn('progress',self.frame(2,1.))
+        self.assertEqual(decode.call_count,3)
+        report=self.a.report()
+        self.assertEqual(report['reader_diagnostics']['progress']['level_exact_miss_reused'],1)
+        self.assertEqual(report['reader_diagnostics']['progress']['level_abstained'],2)
+        self.assertEqual(len(report['level_miss_evidence']['progress']['samples']),1)
+        self.assertNotIn('12.34',str(report))
+        self.assertEqual(self.a.scheduler.report()['progress']['recognition_rejected'],2)
+
     def test_calibrated_progress_requires_pair_and_matching_binding(self):
         target=Target(7,42,'Game',800,600,'Class')
         status={'binding':['Game','Class',800,600],'regions':{'level':RECT,'percent':RECT}}
